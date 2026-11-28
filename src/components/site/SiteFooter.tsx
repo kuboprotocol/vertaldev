@@ -4,7 +4,7 @@ import { APP_NAME, BRAND } from '@/config/brand'
 import { cn } from '@/lib/utils'
 import { focusRing } from './siteUi'
 
-type FooterLink = { label: string; to: string; external?: boolean }
+type FooterLink = { label: string; to: string; external?: boolean; icon?: string }
 
 const COLUMNS: { title: string; links: FooterLink[] }[] = [
   {
@@ -31,6 +31,7 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
     links: [
       { label: 'X (Twitter)', to: 'https://x.com/KUBOPROTOCOL', external: true },
       { label: 'Telegram', to: 'https://t.me/+WoYG4tMTuJY5ZjNh', external: true },
+      { label: 'Discord', to: 'https://discord.gg/6pXnxJdKr', external: true, icon: '/discord-logo.png' },
       { label: 'GitHub', to: 'https://github.com/kuboprotocol/kubovibe', external: true },
       {
         label: 'Spotify',
@@ -62,7 +63,13 @@ export default function SiteFooter() {
                 {col.links.map((l) => (
                   <li key={l.label}>
                     {l.external ? (
-                      <a href={l.to} target="_blank" rel="noopener noreferrer" className={linkCls}>
+                      <a
+                        href={l.to}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={cn(linkCls, l.icon && 'inline-flex items-center gap-1.5')}
+                      >
+                        {l.icon && <img src={l.icon} alt="" width={14} height={14} className="h-3.5 w-3.5 rounded-[3px] object-cover" loading="lazy" />}
                         {l.label}
                       </a>
                     ) : (
