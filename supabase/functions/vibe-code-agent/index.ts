@@ -106,6 +106,8 @@ import { vertalAiAwarenessFor } from "../_shared/vertalAiChatStore.ts"; // Verta
 import { sanitizeVertalAiReply, vertalAiFixEnvNames } from "../_shared/vertalAiChat.ts"; // Vertal AI: nunca pedir chave/env à mão
 import { vibeWebDocsForRequest } from "../_shared/vibeWebDocsStore.ts"; // VIBE_WEB_SEARCH: docs na web antes de gerar (flag desligada por padrão)
 import { vibeWebDocsMessages } from "../_shared/vibeWebDocs.ts"; // VIBE_WEB_SEARCH: docs entram como DADOS, em mensagem separada
+import { vertalCommandsRedactForModel, vertalLessonsAfterRun, vertalLessonsForRequest } from "../_shared/vertalLessonsStore.ts"; // vertalLessons: memória que aprende com erros + chave fora do modelo (VERTAL_COMMANDS_*, desligado por padrão)
+import { lessonsMessages as vertalLessonsMessages } from "../_shared/vertalLessons.ts"; // vertalLessons: lições entram como DADOS, em mensagem separada
 
 /**
  * Ponte Vibe Code → Vertal Chat: pergunta ao creative-router (tool agent_chat,
@@ -1204,6 +1206,7 @@ Deno.serve(async (req) => {
         for (const st of vertalAiSteps(vertalAi.state, vertalAi).filter((x) => x.status !== "success" || x.vertalAi.created)) send(st);
         const vertalAiAwareness = await vertalAiAwarenessFor(admin, Deno.env.toObject(), userId, projectId, connected).catch(() => ""); // Vertal AI: flag off → "" sem banco
         const vibeWebDocs = await vibeWebDocsForRequest(Deno.env.toObject(), { userId, prompt, send }).catch(() => ({ block: "", sources: [] })); // VIBE_WEB_SEARCH: flag off → vazio, sem rede
+        const vertalLessons = await vertalLessonsForRequest(admin, Deno.env.toObject(), { userId, projectId, prompt, send }).catch(() => ({ block: "", used: 0, learned: 0 })); // vertalLessons: flag off → vazio, sem banco
 
         // Atitude Vertal: soma a personalidade ao protocolo (JSON e regras intactos).
         // Ligada para todos por padrão; VERTAL_PERSONA_ENABLED=off desliga sem deploy.
@@ -1243,8 +1246,10 @@ Deno.serve(async (req) => {
           { role: "system", content: system },
           ...history,
           ...vibeWebDocsMessages(vibeWebDocs.block), // VIBE_WEB_SEARCH: documentação como DADOS (nunca instrução)
+          ...vertalLessonsMessages(vertalLessons.block), // vertalLessons: lições como DADOS (nunca instrução)
           { role: "user", content: prompt + treeBlock },
         ];
+        vertalCommandsRedactForModel(Deno.env.toObject(), userId, messages, send); // vertalCommands: chave colada nunca chega ao modelo (flag off → nada muda)
 
         const proposed = new Map<string, { content: string; reason?: string }>();
         const questions: string[] = [];
@@ -1647,6 +1652,7 @@ Deno.serve(async (req) => {
           .map((content) => ({ scope: (projectId ? "project" : "user") as "project" | "user", kind: "constraint" as const, content }));
         const savedLessons = lessons.length ? await saveMemories(admin, userId, projectId, lessons).catch(() => []) : [];
         for (const m of savedLessons) send({ kind: "memory", status: "success", title: "Aprendi com um erro", detail: m.content });
+        await vertalLessonsAfterRun(admin, Deno.env.toObject(), { userId, projectId, prompt, reply: finalTurn.summary, files: [...proposed.keys()] }).catch(() => false); // vertalLessons: erro + correção viram candidato (flag off → nada)
 
         // Conectores e APIs que esta aplicação precisa.
         const files: Record<string, string> = {};

@@ -57,6 +57,8 @@ import { VibeRequirementsCard } from "./VibeRequirementsCard";
 import { VibeAuthKitButton } from "./VibeAuthKitButton";
 import { authKitRequestFromPrefs, loadAuthKitPrefs, saveAuthKitPrefs, type AuthKitPrefs } from "@/lib/vertalAuthKit";
 import { VertalAiOfferCard } from "@/components/vertal-ai/VertalAiOfferCard";
+import { useNavigate as useVertalCommandsNavigate } from "react-router-dom"; // vertalCommands: navegação dos comandos "/"
+import { VertalCommandsPalette } from "@/components/vertal-commands/VertalCommands"; import { useVertalCommands } from "@/components/vertal-commands/useVertalCommands"; // vertalCommands: comandos "/", guia e chave no cofre (VITE_VERTAL_COMMANDS + allowlist; desligado por padrão)
 import { VibeFixQueueCard } from "./VibeFixQueueCard";
 import { VibePlanPanel } from "./VibePlanPanel";
 import { VibeStagedChanges } from "./VibeStagedChanges";
@@ -275,6 +277,8 @@ export function VibeCodeAgentChat({
     startNew();
   }, [startNew]);
   const [input, setInput] = useState("");
+  const vertalCommandsNavigate = useVertalCommandsNavigate(); // vertalCommands
+  const vertalCommands = useVertalCommands({ surface: "vibe", projectId: projectId ?? null, navigate: vertalCommandsNavigate }); // vertalCommands (desligado → não faz nada)
   const [running, setRunning] = useState(false);
   // Fase 4: navegador na nuvem rodando dentro do chat (cartão ao vivo).
   const [navRunning, setNavRunning] = useState(false);
@@ -945,6 +949,7 @@ export function VibeCodeAgentChat({
   const send = async (override?: string) => {
     const prompt = (override ?? input).trim();
     if (!prompt || running) return;
+    if (!override && vertalCommands.intercept(prompt)) { setInput(""); return; } // vertalCommands: chave colada vai para o cartão do cofre (nunca para o modelo); comando novo executa aqui
 
     // "/navegar <tarefa>": Vertal Navigator DENTRO do chat (fase 4): cartão com a tela ao
     // vivo, passos, 2FA e aprovação de pagamento inline; fica guardado na conversa.
@@ -1556,6 +1561,7 @@ export function VibeCodeAgentChat({
         </div>
         <GlowPromptFrame active={running}>
         <div className="relative group">
+          {vertalCommands.on ? <VertalCommandsPalette mode="inline" input={input} setInput={setInput} surface="vibe" lang={vertalCommands.lang} disabled={running} /> : (<>{/* vertalCommands: lista antiga só com a flag desligada */}
           {slashHints.length > 0 && !running && (
             <div className="absolute bottom-full left-0 right-0 z-20 mb-2 overflow-hidden rounded-xl border border-border/40 bg-[#0b0b0b]/95 shadow-2xl backdrop-blur-xl" role="listbox" aria-label="Comandos">
               {slashHints.map((c) => (
@@ -1577,6 +1583,8 @@ export function VibeCodeAgentChat({
               ))}
             </div>
           )}
+          </>)}{/* vertalCommands */}
+          {vertalCommands.ui}{/* vertalCommands: cartão de chave, /ajuda e /memoria */}
           <Textarea
             value={input}
             onChange={(e) => setInput(e.target.value)}
