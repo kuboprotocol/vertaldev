@@ -13,7 +13,8 @@ const TEXT = {
     "parceiro de rede (este computador vira um ponto de saída). Antes de ligar, você vê a tela de " +
     "consentimento do parceiro, com os termos e a política de privacidade. Você ganha créditos no " +
     "Vertal Dev por dia ativo e pode desligar quando quiser.",
-  activate: "Ativar (abre a tela de consentimento)",
+  activate: "ATIVAR",
+  activateHint: "Abre a tela de consentimento do parceiro. Nada liga antes de você aceitar.",
   share: "Compartilhar internet",
   running: "Compartilhando agora",
   stopped: "Parado",
@@ -26,7 +27,11 @@ export function mountVertalNodePanel(root, { vertalNode = window.vertalNode } = 
     <section class="vertal-node">
       <h2>${TEXT.title}</h2>
       <p data-role="disclosure">${TEXT.disclosure}</p>
-      <button type="button" data-role="activate">${TEXT.activate}</button>
+      <button type="button" data-role="activate"
+        style="display:block;width:100%;min-height:56px;margin:12px 0 4px;border:0;border-radius:14px;cursor:pointer;
+               background:linear-gradient(90deg,#7c3aed,#a855f7);color:#fff;font-size:20px;font-weight:700;letter-spacing:.08em;
+               box-shadow:0 8px 24px rgba(124,58,237,.35)">${TEXT.activate}</button>
+      <p data-role="activate-hint" style="margin:0 0 12px;font-size:12px;opacity:.75">${TEXT.activateHint}</p>
       <label data-role="toggle-row">
         <input type="checkbox" data-role="toggle" /> ${TEXT.share}
       </label>

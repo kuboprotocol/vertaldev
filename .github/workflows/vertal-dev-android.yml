@@ -1,0 +1,99 @@
+name: Vertal Dev Android (APK de teste com Vertal Node embutido)
+
+# Monta o APK de TESTE (debug) do app nativo do Vertal Dev (Capacitor, appId dev.kubovibe.app) com o
+# Vertal Node embutido LIGADO só neste build: VITE_VERTAL_NODE_EMBEDDED_SDK=true no web e
+# -PVERTAL_NODE_EMBEDDED_SDK=1 no Gradle. pull_request: só artifact. workflow_dispatch: também publica a
+# pré-release de TESTE vertal-dev-android-test-<sha7> com o APK. Não muda segredo nem deploy.
+# A chave do Cash Raven vem do secret CASHRAVEN_API_KEY_ANDROID (BuildConfig do plugin; nunca no repo).
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'android/**'
+      - 'native/node-sdks/capacitor/**'
+      - 'src/lib/vertalNodeEmbedded.ts'
+      - 'src/components/shortlinks/VertalNodeCard.tsx'
+      - 'src/components/shortlinks/EmbeddedVertalNode.tsx'
+      - '.github/workflows/vertal-dev-android.yml'
+
+concurrency:
+  group: vertal-dev-android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # só para a pré-release de teste (workflow_dispatch)
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CASHRAVEN_API_KEY_ANDROID: ${{ secrets.CASHRAVEN_API_KEY_ANDROID }}
+      VITE_VERTAL_NODE_EMBEDDED_SDK: 'true'
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Dependências (npm ci)
+        run: npm ci --no-audit --no-fund
+
+      - name: Build web (vite) com o Vertal Node embutido ligado
+        run: npx vite build
+
+      - name: Capacitor sync (android)
+        run: npx cap sync android
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21' # Capacitor 8
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Chave do SDK presente?
+        run: |
+          if [ -n "$CASHRAVEN_API_KEY_ANDROID" ]; then echo "CASHRAVEN_API_KEY_ANDROID: presente" >> "$GITHUB_STEP_SUMMARY";
+          else echo "CASHRAVEN_API_KEY_ANDROID: AUSENTE (o card mostra que o recurso não está disponível)" >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: APK debug (Vertal Node embutido)
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          SHORT=$(echo "$HEAD_SHA" | cut -c1-7)
+          gradle --no-daemon --stacktrace -p android -PVERTAL_NODE_EMBEDDED_SDK=1 assembleDebug
+          mkdir -p dist-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist-apk/vertal-dev-android-test-$SHORT.apk"
+          ls -la dist-apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vertal-dev-android-test
+          path: dist-apk/*.apk
+          if-no-files-found: error
+
+      - name: Pré-release de teste com o APK (só workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHORT=$(echo "$GITHUB_SHA" | cut -c1-7)
+          TAG="vertal-dev-android-test-$SHORT"
+          if [ -n "$CASHRAVEN_API_KEY_ANDROID" ]; then KEY_PRESENT=sim; else KEY_PRESENT=não; fi
+          SUM=$(sha256sum dist-apk/*.apk | cut -d' ' -f1)
+          NOTE="APK de TESTE (debug) do app Android do Vertal Dev (Capacitor, dev.kubovibe.app) com o Vertal Node embutido LIGADO neste build (VITE_VERTAL_NODE_EMBEDDED_SDK=true, -PVERTAL_NODE_EMBEDDED_SDK=1, Cash Raven SDK 4.1.4), commit $GITHUB_SHA. Não é release de produção e não está na Play Store; no web de produção o flag segue desligado. Chave do SDK no build: $KEY_PRESENT. SHA-256: $SUM"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist-apk/*.apk --clobber
+          else
+            gh release create "$TAG" dist-apk/*.apk --prerelease --latest=false \
+              --target "$GITHUB_SHA" --title "Vertal Dev Android (teste) $SHORT — Vertal Node embutido" --notes "$NOTE"
+          fi
+          echo "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
