@@ -16,6 +16,15 @@ on:
       apk_b:
         description: URL do APK do Vertal Dev com o SDK embutido
         default: https://github.com/kuboprotocol/vertaldev/releases/download/vertal-dev-android-test-09cdd41/vertal-dev-android-test-09cdd41.apk
+      mode:
+        description: "node = teste original (app A + ponte JS do app B); card = card do Vertal Node no Vertal Dev com conta de teste logada"
+        default: node
+      test_email:
+        description: "(modo card) e-mail da conta de TESTE do Vertal Dev"
+        default: ''
+      test_password:
+        description: "(modo card) senha da conta de TESTE (mascarada no log; a conta é apagada depois do teste)"
+        default: ''
 
 concurrency:
   group: vertal-node-emulator
@@ -31,7 +40,14 @@ jobs:
     env:
       APK_A_URL: ${{ inputs.apk_a || 'https://github.com/kuboprotocol/vertaldev/releases/download/vertal-node-android-test-69927b5/vertal-node-android-test-69927b5.apk' }}
       APK_B_URL: ${{ inputs.apk_b || 'https://github.com/kuboprotocol/vertaldev/releases/download/vertal-dev-android-test-09cdd41/vertal-dev-android-test-09cdd41.apk' }}
+      E2E_SCRIPT: ${{ inputs.mode == 'card' && 'vertal-dev-card-e2e.sh' || 'vertal-node-e2e.sh' }}
+      VN_EMAIL: ${{ inputs.test_email }}
     steps:
+      - name: Mascarar a senha da conta de teste (modo card)
+        run: |
+          PW=$(jq -r '.inputs.test_password // ""' "$GITHUB_EVENT_PATH")
+          if [ -n "$PW" ]; then echo "::add-mask::$PW"; { echo "VN_PASSWORD<<__VNPW__"; echo "$PW"; echo "__VNPW__"; } >> "$GITHUB_ENV"; fi
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
@@ -61,7 +77,7 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: OUT=$PWD/emu-out bash tests/emulator/vertal-node-e2e.sh
+          script: OUT=$PWD/emu-out bash tests/emulator/$E2E_SCRIPT
 
       - uses: actions/upload-artifact@v4
         if: always()
