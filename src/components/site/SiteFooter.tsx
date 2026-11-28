@@ -31,7 +31,7 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
     links: [
       { label: 'X (Twitter)', to: 'https://x.com/KUBOPROTOCOL', external: true },
       { label: 'Telegram', to: 'https://t.me/+WoYG4tMTuJY5ZjNh', external: true },
-      { label: 'Discord', to: 'https://discord.gg/6pXnxJdKr', external: true, icon: '/connectors/discord.png' },
+      { label: 'Discord', to: 'https://discord.gg/6pXnxJdKr', external: true, icon: '/discord-logo.png' },
       { label: 'GitHub', to: 'https://github.com/kuboprotocol/kubovibe', external: true },
       {
         label: 'Spotify',
@@ -69,7 +69,7 @@ export default function SiteFooter() {
                         rel="noopener noreferrer"
                         className={cn(linkCls, l.icon && 'inline-flex items-center gap-1.5')}
                       >
-                        {l.icon && <img src={l.icon} alt="" width={14} height={14} className="h-3.5 w-3.5" loading="lazy" />}
+                        {l.icon && <img src={l.icon} alt="" width={14} height={14} className="h-3.5 w-3.5 rounded-[3px] object-cover" loading="lazy" />}
                         {l.label}
                       </a>
                     ) : (

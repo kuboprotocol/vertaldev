@@ -40,7 +40,7 @@ import {
 const DISCORD_INVITE_URL = 'https://discord.gg/6pXnxJdKr'
 
 const DiscordLogo = ({ className }: { className?: string }) => (
-  <img src="/connectors/discord.png" alt="" className={className} />
+  <img src="/discord-logo.png" alt="" className={`rounded-md object-cover ${className ?? ''}`} />
 )
 
 const SHOW_CRM_DOCS = String(import.meta.env.VITE_VERTAL_CRM_DOCS ?? '').toLowerCase() !== 'false'
