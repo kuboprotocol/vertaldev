@@ -306,3 +306,53 @@ grava a revogação) ficam no card. Nada liga antes do toque; abrir o app só re
   ponto de saída de um parceiro, com consentimento e opt-out (política de *Device and Network Abuse* /
   *Mobile Unwanted Software*). Sem ativação silenciosa: cumprido pelo fluxo acima.
 - `RECEIVE_BOOT_COMPLETED` só retoma quem aceitou e deixou ligado.
+
+---
+
+## Por que a Vertal paga pela banda (texto público · pt-BR)
+
+> Mesmo texto da página pública `/ganhar-compartilhando-internet` (gerada por
+> `vite-plugins/vertalNodeSeo.ts` a partir de `src/config/vertalNodeSeo.ts`, só com
+> `VERTAL_NODE_SEO=true` no build — desligada por padrão). Mude o texto lá; aqui é a cópia para a doc.
+
+### Ganhe recompensas compartilhando a internet que você não usa
+
+Com o Vertal Node, você escolhe compartilhar uma parte pequena e limitada da sua conexão ociosa e
+recebe créditos na Vertal por cada dia em que o compartilhamento fica ativo. Você liga e desliga
+quando quiser, dentro do próprio app.
+
+**Por que a Vertal faz o contrário.** Meta, Google (Alphabet) e Microsoft passaram de US$ 1 trilhão em
+valor de mercado. O Duolingo vale bilhões de dólares. Grandes empresas de tecnologia construíram
+negócios trilionários com os dados e a atenção das pessoas, sem devolver a elas parte desse dinheiro.
+A Vertal Company decidiu fazer o contrário: em vez de lucrar com os seus dados, damos créditos pela
+banda de internet que você escolhe compartilhar. No Vertal Node, dados pessoais sensíveis nós não
+coletamos, e não damos aos nossos clientes acesso a eles.
+
+**Privacidade: o que é verdade**
+- Só com opt-in: começa depois que você aceita a tela de consentimento; pausar e desativar a qualquer momento.
+- A banda, não os seus dados: o Vertal Node não tem acesso aos seus arquivos, fotos, mensagens ou senhas
+  e não pede essas permissões. Para compartilhar, usa só internet, notificação e o serviço em primeiro plano.
+- O que a Vertal recebe: um ID pseudônimo do aparelho, a plataforma, a versão do app e se o
+  compartilhamento está ligado (heartbeat `vertal-node-heartbeat`), só para creditar os seus dias.
+- Transparência: o tráfego de clientes verificados do parceiro passa pela sua conexão; o seu endereço
+  IP pode ficar visível para os sites acessados por essa rede, como a tela de consentimento da Cash Raven informa.
+- Segundo a Cash Raven, a rede bloqueia por padrão domínios .gov e .edu, bancos, páginas de login e a
+  rede local do aparelho, e verifica os clientes que compram o tráfego:
+  [ética](https://cashraven.io/ethics) · [privacidade](https://cashraven.io/legal/privacy-policy) ·
+  [termos](https://cashraven.io/legal/terms-of-use).
+
+Buscas que a página responde: ganhar recompensa compartilhando internet · vender banda larga ·
+ganhar dinheiro com SDK de banda · compartilhar internet e ganhar créditos.
+
+## Why Vertal pays for bandwidth (public copy · en)
+
+Public page: `/en/earn-rewards-sharing-bandwidth` (same flag).
+
+Meta, Google (Alphabet) and Microsoft are each worth more than US$1 trillion. Duolingo is worth
+billions. Big tech built trillion-dollar businesses on people's data and attention, without giving
+people a share of that money. Vertal Company decided to do the opposite: instead of profiting from
+your data, we give you credits for the bandwidth you choose to share. In Vertal Node we do not collect
+sensitive personal data, and we do not give our customers access to it. Opt-in only, pause or turn
+off anytime, no access to files, messages or passwords; your IP may be visible to websites reached
+through the partner network, as Cash Raven's consent screen says.
+Searches: earn rewards sharing bandwidth · sell unused bandwidth · share internet and earn credits.

@@ -46,6 +46,9 @@ import { freeCrmSitemapEntries, renderFreeCrmPages } from "./freeCrm";
 import { renderIntegrationPages } from "./integrations";
 // Mesmas páginas em 21 idiomas + sitemaps por idioma (índice em /sitemap_index.xml).
 import { renderIntegrationI18nPages, renderIntegrationSitemaps, renderSitemapIndex } from "./integrationsI18n";
+// Vertal Node ("ganhe créditos compartilhando internet", pt-BR + en). Interruptor: VERTAL_NODE_SEO=true (desligado por padrão).
+import { isVertalNodeSeoEnabled } from "../src/config/vertalNodeSeo";
+import { renderVertalNodeSeoPages, vertalNodeSeoUrls } from "./vertalNodeSeo";
 
 /** Rotas públicas indexáveis (sem login). */
 const PUBLIC_ROUTES = [
@@ -69,6 +72,7 @@ export function sitemapUrls(origin: string = SITE_ORIGIN): string[] {
     ...paths.map((p) => `${origin}${p === "/" ? "/" : p}`),
     ...vibePayUrls(origin),
     ...localizedUrls(origin),
+    ...(isVertalNodeSeoEnabled() ? vertalNodeSeoUrls(origin) : []),
   ];
 }
 
@@ -324,6 +328,7 @@ export function seoPlugin(): Plugin {
         ...renderVibePayPages(),
         ...renderIntegrationI18nPages(),
         ...(isFreeCrmSeoEnabled() ? renderFreeCrmPages() : []),
+        ...(isVertalNodeSeoEnabled() ? renderVertalNodeSeoPages() : []),
       ]);
       for (const [file, html] of pages) {
         const out = join(dir, file);
