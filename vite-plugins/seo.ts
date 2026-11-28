@@ -27,6 +27,8 @@ import {
 } from "../src/config/alternatives";
 import {
   DESCRIPTION_MAX,
+  DOCS_FAQ,
+  DOCS_OVERVIEW,
   HOME_SEO,
   ROUTE_SEO,
   TITLE_MAX,
@@ -49,6 +51,9 @@ import { renderIntegrationI18nPages, renderIntegrationSitemaps, renderSitemapInd
 // Vertal Node ("ganhe créditos compartilhando internet", pt-BR + en). Interruptor: VERTAL_NODE_SEO=true (desligado por padrão).
 import { isVertalNodeSeoEnabled } from "../src/config/vertalNodeSeo";
 import { renderVertalNodeSeoPages, vertalNodeSeoUrls } from "./vertalNodeSeo";
+// "Comandos /, conectores guiados e memória que aprende" (en/pt-BR/es, HTML estático). Interruptor: VERTAL_AGENT_COMMANDS_SEO=false.
+import { agentCommandsLive, isAgentCommandsSeoEnabled } from "../src/config/agentCommandsDocs";
+import { agentDocsUrls, renderAgentDocsPages } from "./agentCommandsDocs";
 
 /** Rotas públicas indexáveis (sem login). */
 const PUBLIC_ROUTES = [
@@ -73,6 +78,7 @@ export function sitemapUrls(origin: string = SITE_ORIGIN): string[] {
     ...vibePayUrls(origin),
     ...localizedUrls(origin),
     ...(isVertalNodeSeoEnabled() ? vertalNodeSeoUrls(origin) : []),
+    ...(isAgentCommandsSeoEnabled() ? agentDocsUrls(origin) : []),
   ];
 }
 
@@ -238,6 +244,23 @@ ${groups}
 </main>`;
 }
 
+/** Conteúdo estático de /docs (o React troca ao carregar): buscadores leem sem JavaScript. */
+function renderDocsBody(origin: string): string {
+  const items = DOCS_OVERVIEW.map((d) => {
+    const href = d.id === "ai-agent-commands" && isAgentCommandsSeoEnabled() ? `${origin}/docs/ai-agent-commands` : `/docs#${d.id}`;
+    return `<li><a style="${LINK}" href="${href}">${esc(d.title)}</a> — <span style="${MUTED}">${esc(d.summary)}</span></li>`;
+  }).join("");
+  return `<main style="${PAGE_STYLE}">
+<nav><a style="${LINK}" href="/">${esc(APP_NAME)}</a> › Docs</nav>
+<h1>${esc(APP_NAME)} documentation</h1>
+<p style="${MUTED}">${esc(ROUTE_SEO["/docs"].description)}</p>
+<ul>${items}</ul>
+<h2>Questions</h2>
+<dl>${DOCS_FAQ.map((f) => `<dt><strong>${esc(f.q)}</strong></dt><dd style="${MUTED};margin:4px 0 16px">${esc(f.a)}</dd>`).join("")}</dl>
+<p><a style="${LINK}" href="/auth">Start building for free</a></p>
+</main>`;
+}
+
 /** Troca o "Loading…" de dentro de #root pelo conteúdo estático da página. */
 function withBody(html: string, body: string): string {
   return html.replace(/<div id="root">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/, `<div id="root">${body}</div>`);
@@ -261,9 +284,19 @@ export function prerenderPages(html: string, origin: string = SITE_ORIGIN): Map<
     if (path === "/") continue;
     const extra = [jsonLd(breadcrumb(origin, [home, [seo.title, path]]))];
     if (path === "/alternativas") extra.push(hreflangLinks(origin, path));
+    if (path === "/docs") {
+      extra.push(
+        jsonLd({
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: DOCS_FAQ.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+        }),
+      );
+    }
     const base = isEnglishRoute(path) ? englishHtml : indexHtml;
     let html = applyHead(base, seo, `${origin}${path}`, extra.join("\n    "));
     if (path === "/alternativas") html = withBody(html, renderAlternativesIndexBody());
+    if (path === "/docs") html = withBody(html, renderDocsBody(origin));
     pages.set(`${path.slice(1)}.html`, html);
   }
 
@@ -291,8 +324,13 @@ export function prerenderPages(html: string, origin: string = SITE_ORIGIN): Map<
 }
 
 export function seoPlugin(): Plugin {
+  // Selo "Coming soon" da página de comandos some quando o build liga VITE_VERTAL_COMMANDS.
+  let agentLive = false;
   return {
     name: "vertal-seo",
+    configResolved(cfg) {
+      agentLive = agentCommandsLive(cfg.env);
+    },
     // "pre" roda antes da substituição de %ENV% do próprio Vite, que avisaria
     // sobre %SITE_ORIGIN% por não ser variável de ambiente.
     transformIndexHtml: {
@@ -329,6 +367,7 @@ export function seoPlugin(): Plugin {
         ...renderIntegrationI18nPages(),
         ...(isFreeCrmSeoEnabled() ? renderFreeCrmPages() : []),
         ...(isVertalNodeSeoEnabled() ? renderVertalNodeSeoPages() : []),
+        ...(isAgentCommandsSeoEnabled() ? renderAgentDocsPages({ live: agentLive }) : []),
       ]);
       for (const [file, html] of pages) {
         const out = join(dir, file);

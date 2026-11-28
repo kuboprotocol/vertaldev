@@ -2,6 +2,7 @@ import { APP_NAME } from '@/config/brand'
 import { VERTAL_DEV_EMBED_SNIPPET } from '@/lib/ecosystem'
 import { INTEGRATIONS, INTEGRATIONS_PATH, integrationGroups, integrationPath } from '@/config/integrations'
 import SitePage from '@/components/site/SitePage'
+import { AGENT_DOCS_PATHS, agentCommandsLive } from '@/config/agentCommandsDocs'
 import { useState, useMemo, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -25,6 +26,7 @@ import {
   Globe,
   Workflow,
   Users,
+  Terminal,
 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -42,6 +44,9 @@ const DISCORD_INVITE_URL = 'https://discord.gg/6pXnxJdKr'
 const DiscordLogo = ({ className }: { className?: string }) => (
   <img src="/discord-logo.png" alt="" className={`rounded-md object-cover ${className ?? ''}`} />
 )
+
+/** Comandos /, conectores guiados e memória: selo "Coming soon" até o build ligar VITE_VERTAL_COMMANDS. */
+const AGENT_COMMANDS_LIVE = agentCommandsLive(import.meta.env as Record<string, unknown>)
 
 const SHOW_CRM_DOCS = String(import.meta.env.VITE_VERTAL_CRM_DOCS ?? '').toLowerCase() !== 'false'
 
@@ -395,6 +400,65 @@ testimonials and a waitlist form.`}</Pre>
         } as DocSection,
       ]
     : []),
+  {
+    id: 'ai-agent-commands',
+    title: 'Slash commands & memory',
+    icon: Terminal,
+    group: 'Core Features',
+    content: (
+      <>
+        {!AGENT_COMMANDS_LIVE && (
+          <p className="mb-3 inline-block rounded-full border border-amber-500/40 px-3 py-0.5 text-sm text-amber-300">
+            Coming soon — rolling out to early accounts first
+          </p>
+        )}
+        <H2>Slash commands, guided connectors and memory</H2>
+        <P>
+          The {APP_NAME} AI coding agent works in Vertal Chat and Vibe Code. Type <Code>/</Code> to see every
+          command, let the agent guide you to the right connector, and keep API keys in your encrypted vault.
+        </P>
+        <H3>Slash commands (/)</H3>
+        <P>
+          Type <Code>/</Code> in the message box and a short, searchable list opens. Use the arrow keys and Enter,
+          or tap. Names work in English, Portuguese and Spanish (<Code>/connect</Code> = <Code>/conectar</Code>).
+        </P>
+        <UL>
+          <li><Code>/help</Code> — lists every command and turns guide tips on or off</li>
+          <li><Code>/connect [name]</Code> — turns on a connector (<Code>vertal-ai</Code>, <Code>spotify</Code>, <Code>github</Code>…) or opens the list</li>
+          <li><Code>/keys [VARIABLE]</Code> — saves an API key in your vault with a masked card, or opens the vault</li>
+          <li><Code>/memory</Code> and <Code>/forget &lt;text | all&gt;</Code> — see and delete what the agent remembers</li>
+          <li><Code>/credits</Code> — your credit balance · <Code>/web &lt;topic&gt;</Code> — web search with sources (Vertal Chat)</li>
+        </UL>
+        <H3>Guided connectors and API keys</H3>
+        <P>
+          When a request needs a service, the agent suggests the right command in one or two sentences and walks
+          you through it — at most one tip per message, easy to dismiss or turn off. Vertal AI turns on with one
+          click; Spotify, Gmail, GitHub and Slack open their own sign-in; services with an API key open a masked
+          card that saves the key straight into your vault.
+        </P>
+        <Callout type="tip">
+          API keys never go into the chat or to the AI model. If you paste one by mistake, it is not sent: it moves
+          to the vault card so you can save or discard it. The agent only sees &ldquo;connected&rdquo;.
+        </Callout>
+        <Pre>{`"Build a playlist app with my Spotify"  →  tip: /connect spotify
+"Add a chatbot to my store"             →  tip: /connect vertal-ai   (one click)
+/connect stripe                         →  masked key card → vault (STRIPE_SECRET_KEY)`}</Pre>
+        <H3>An agent memory that learns from errors</H3>
+        <P>
+          The agent keeps lessons from build, runtime and lint errors it already fixed: the error signature and the
+          fix that worked. If the same error comes back, it notes that the last fix did not solve it, so it does
+          not repeat it. Before writing or fixing code it reads the relevant lessons as reference data, with a size
+          limit. Secrets are never stored.
+        </P>
+        <P>
+          Full guide:{' '}
+          <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS.en}>English</a> ·{' '}
+          <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS['pt-BR']} hrefLang="pt-BR" lang="pt-BR">Português</a> ·{' '}
+          <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS.es} hrefLang="es" lang="es">Español</a>
+        </P>
+      </>
+    ),
+  },
   {
     id: 'creative-studio',
     title: 'Creative Studio',
