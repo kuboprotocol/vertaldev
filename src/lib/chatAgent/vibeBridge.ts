@@ -36,6 +36,8 @@ export function vibeCodeRequestBody(action: VibeCodeAction, chatConversationId?:
     delegationDepth: 1,
     ...(action.conversationId ? { conversationId: action.conversationId } : {}),
     ...(chatConversationId ? { chatConversationId } : {}),
+    // Projeto do app criado no chat: o Vibe Code abre esse projeto (não um vazio).
+    ...('projectId' in action && action.projectId ? { projectId: action.projectId } : {}),
   };
   switch (action.op) {
     case 'start':

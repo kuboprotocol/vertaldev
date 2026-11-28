@@ -91,7 +91,7 @@ import {
 import { validatePublicUrl } from "../_shared/security.ts";
 import { wantsAuthKit } from "../_shared/vertalAuthKit.ts";
 import { connectorAllowed, detectAiNeeds, loadConnectorConfig } from "../_shared/vertalAiConnector.ts"; // Vertal AI
-import { applyVertalAiChat } from "../_shared/vertalAiChat.ts"; // Vertal AI no chat: app com IA → Vibe Code com o conector
+import { applyVertalAiChat, attachChatProject, lastChatAppProjectId } from "../_shared/vertalAiChat.ts"; // Vertal AI no chat: app com IA → Vibe Code com o conector
 import { loadVertalAiChat } from "../_shared/vertalAiChatStore.ts"; // Vertal AI: conectores do Dev (só nomes/status)
 import { decodeImageDataUrl, generateChatImage } from "../_shared/chatImage.ts";
 import { GMAIL_SECRETARY_COST } from "../_shared/gmailBilling.ts";
@@ -882,6 +882,11 @@ async function handleAgentChat(
     // Vertal AI no chat: app com IA vira Vibe Code com o conector, sem painel de segredos e sem artefato escrito como texto.
     const vertalAiOut = vertalAiChat ? applyVertalAiChat({ actions: final ? [] : actions, reply: turn.reply, ctx: vertalAiChat.ctx }) : null;
     if (vertalAiOut) { actions = vertalAiOut.actions as typeof actions; turn = { ...turn, reply: vertalAiOut.reply }; if (vertalAiOut.rewrote) console.warn(`[creative-router] vertalAi mode=${vertalAiChat?.ctx.mode} ${vertalAiOut.rewrote} ação(ões) ajustada(s)`); }
+    // Projeto atual da conversa: vibe_code sem projectId leva o do último app criado aqui (caso SunkAI).
+    if (actions.length) {
+      const chatProject = attachChatProject(actions, lastChatAppProjectId(all.filter((m) => m.role === "assistant").map((m) => m.content)));
+      if (chatProject.attached) { actions = chatProject.actions as typeof actions; console.warn(`[creative-router] agent_chat projeto do app anexado a ${chatProject.attached} ação(ões) vibe_code`); }
+    }
     if (brain.planPhase) actions = actions.filter((a) => a.tool !== "plan");
     // Clonador de voz: conta fora da lista nunca recebe a ação (o creative-music também recusa).
     if (!voiceCloneOk) actions = actions.filter((a) => a.tool !== "voice_clone");

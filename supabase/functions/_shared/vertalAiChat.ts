@@ -52,6 +52,31 @@ export function wantsVertalAiApp(userTexts: string[]): { on: boolean; needs: AiN
 const VIBE_CONV_RE = /vibe code "[^"\n]*", conversationId ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
 const VIBE_RESULT_RE = /Vibe Code \(conversa ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\)/gi;
 
+const APP_PROJECT_RE = /\[artefato [a-z0-9_-]{1,40}: aplicativo "[^"\n]*", projectId ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]/gi;
+
+/** Último app (projeto do Dev Code) criado nesta conversa do chat, pela nota do histórico. */
+export function lastChatAppProjectId(texts: string[]): string | null {
+  let last: string | null = null;
+  for (const t of texts) for (const m of (t ?? "").matchAll(APP_PROJECT_RE)) last = m[1].toLowerCase();
+  return last;
+}
+
+/**
+ * Projeto atual da conversa: vibe_code sem projectId leva o do último app do chat, para o
+ * Vibe Code abrir o projeto certo (antes abria um "projeto vazio" e perguntava nome/ID).
+ */
+export function attachChatProject<T extends AnyAction>(actions: T[], projectId: string | null): { actions: T[]; attached: number } {
+  if (!projectId) return { actions, attached: 0 };
+  let attached = 0;
+  const out = actions.map((raw) => {
+    const a = raw as unknown as Loose;
+    if (a.tool !== "vibe_code" || a.op === "status" || typeof a.projectId === "string") return raw;
+    attached++;
+    return { ...a, projectId } as unknown as T;
+  });
+  return { actions: out, attached };
+}
+
 /** Última conversa do Vibe Code citada no histórico (artefato ou resultado de ferramenta). */
 export function lastVibeConversationId(texts: string[]): string | null {
   let last: string | null = null;
@@ -183,7 +208,8 @@ export function rewriteVertalAiActions<T extends AnyAction>(actions: T[], ctx: V
   return { actions: out as unknown as T[], rewrote };
 }
 
-const FAKE_ARTIFACT_RE = /^\s*\[artefato [a-z0-9_-]{1,40}:[^\]\n]*\]\s*$/gim;
+// Com ou sem id: o modelo também escreve "[artefato: github create_repo …]" (caso SunkAI 28/11).
+const FAKE_ARTIFACT_RE = /^\s*\[artefato(?: [a-z0-9_-]{1,40})?:[^\]\n]*\]\s*$/gim;
 const ENV_ASK_RE =
   /vari[áa]ve(?:l|is) de ambiente|environment variables?|\benv vars?\b|\.env\b|painel de segredos|secrets? panel|cofre de segredos|configur\w*\s+(?:a|sua|the|your)\s+(?:chave|key)|coloque?\s+(?:a|sua)\s+chave|set (?:the|your) (?:api )?key|VERTAL_API_(?:KEY|URL)|\.env\.local|(?:env(?:ironment)?|vari[áa]ve(?:l|is))[^.\n]{0,60}\b(?:vercel|netlify|railway|deploy)\b|\b(?:vercel|netlify|railway)\b[^.\n]{0,60}(?:\benv\b|environment|vari[áa]ve(?:l|is))|\b(?:add|paste|enter|provide|insira|cole|informe|forne[çc]a|adicione)\b[^.\n]{0,25}\b(?:api[ -])?(?:key|chave)\b/i;
 /** Com a Vertal AI ativa/ativando, "modo demo" não existe mais. */
@@ -193,6 +219,7 @@ const DEMO_RE = /\bmodo demo\b|\bdemo mode\b|\bcai no (?:modo )?demo\b|\broda em
 export function sanitizeVertalAiReply(reply: string, ctx: Pick<VertalAiChatContext, "mode">, built = false): string {
   if (ctx.mode === "off" || !reply) return reply;
   let text = reply.replace(FAKE_ARTIFACT_RE, "");
+  const onlyFakeArtifact = !text.trim() && !!reply.trim();
   const kept: string[] = [];
   let dropped = 0;
   for (const line of text.split("\n")) {
@@ -203,6 +230,11 @@ export function sanitizeVertalAiReply(reply: string, ctx: Pick<VertalAiChatConte
     if (ok.length || !line.trim()) kept.push(ok.join(" "));
   }
   text = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  if (onlyFakeArtifact && !built) {
+    // A resposta era só um "artefato" escrito como texto: nada rodou. Dizer "já está conectada"
+    // escondia isso e parecia que o chat esqueceu o pedido; agora fica honesto.
+    return "Ainda não executei isso: nenhuma ferramenta rodou nesta resposta. Diga **continue** que eu faço agora.";
+  }
   if (dropped || !text) {
     const note = ctx.mode === "offer"
       ? "Este app usa IA: toque em **Ativar Vertal AI** abaixo e eu conecto tudo, sem configurar nada."
