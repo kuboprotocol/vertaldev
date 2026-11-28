@@ -83,7 +83,7 @@ verify() {
   grep -E "NotificationRecord.*pkg=$pkg" "$OUT/$l-notifications.txt" > "$OUT/$l-notif-records.txt" && notif=yes
   # conexão de rede do app (evidência de SDK conectado: o SDK quase não loga): sockets TCP ESTABLISHED do uid
   local uid est
-  uid=$(adb shell dumpsys package "$pkg" | grep -m1 -oE "userId=[0-9]+" | cut -d= -f2)
+  uid=$(adb shell cmd package list packages -U "$pkg" | grep -oE "uid:[0-9]+" | head -1 | cut -d: -f2)
   adb shell "cat /proc/net/tcp /proc/net/tcp6" > "$OUT/$l-tcp.txt" 2>&1
   est=$(awk -v u="$uid" '$4=="01" && $8==u' "$OUT/$l-tcp.txt" | wc -l)
   local p9000; p9000=$(awk -v u="$uid" '$4=="01" && $8==u && $3 ~ /:2328$/' "$OUT/$l-tcp.txt" | wc -l)
