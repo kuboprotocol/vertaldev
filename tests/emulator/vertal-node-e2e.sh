@@ -63,9 +63,13 @@ partner_consent() {
   xy=$(node_at "$f" 'CheckBox' --attr class); adb shell input tap $xy; log "caixa marcada ($xy)"; sleep 1
   f=$(dump "$p-checked")
   shot "$p-02-caixa-marcada"
-  xy=$(node_at "$f" 'aceit|accept|agree|concord|allow|continu' --attr text --enabled --not "$DECLINE_RX") \
+  # só Button (o parágrafo do parceiro também tem a palavra "Accept"); rótulo visto: "I agree — start sharing"
+  xy=$(node_at "$f" 'aceit|accept|agree|concord|allow|continu|start' --attr text --class 'Button' --enabled --not "$DECLINE_RX") \
     || xy=$(node_at "$f" 'Button' --attr class --enabled --not "$DECLINE_RX") || { log "botão Aceitar não achado"; return 2; }
   adb shell input tap $xy; log "Aceitar em $xy"; sleep 6
+  # a tela do parceiro tem que ter fechado
+  f=$(dump "$p-after-accept")
+  if node_at "$f" 'CheckBox' --attr class >/dev/null; then shot "$p-03-tela-nao-fechou"; return 3; fi
   return 0
 }
 
@@ -73,19 +77,29 @@ partner_consent() {
 verify() {
   local pkg=$1 l=$2 svc=no notif=no
   adb shell dumpsys activity services "$pkg" > "$OUT/$l-services.txt" 2>&1
-  grep -q "ServiceRecord" "$OUT/$l-services.txt" && svc=yes
+  grep -qE "ServiceRecord.*io\.cashraven\.sdk\.CashRavenService" "$OUT/$l-services.txt" && svc=yes
+  grep -A40 "io.cashraven.sdk.CashRavenService" "$OUT/$l-services.txt" | grep -q "isForeground=true" && svc="$svc(foreground)"
   adb shell dumpsys notification --noredact > "$OUT/$l-notifications.txt" 2>&1
-  grep -q "pkg=$pkg" "$OUT/$l-notifications.txt" && notif=yes
-  echo "svc=$svc notif=$notif"
+  grep -E "NotificationRecord.*pkg=$pkg" "$OUT/$l-notifications.txt" > "$OUT/$l-notif-records.txt" && notif=yes
+  # conexão de rede do app (evidência de SDK conectado: o SDK quase não loga): sockets TCP ESTABLISHED do uid
+  local uid est
+  uid=$(adb shell dumpsys package "$pkg" | grep -m1 -oE "userId=[0-9]+" | cut -d= -f2)
+  adb shell "cat /proc/net/tcp /proc/net/tcp6" > "$OUT/$l-tcp.txt" 2>&1
+  est=$(awk -v u="$uid" '$4=="01" && $8==u' "$OUT/$l-tcp.txt" | wc -l)
+  adb shell dumpsys netstats detail 2>/dev/null | grep -A3 "uid=$uid " > "$OUT/$l-netstats-uid.txt"
+  echo "svc=$svc notif=$notif tcp_established=$est"
 }
 perm_granted() { adb shell dumpsys package "$1" | grep -q "POST_NOTIFICATIONS: granted=true" && echo yes || echo no; }
 
 save_logs() {
   local pkg=$1 l=$2
-  adb logcat -d -v threadtime > "$OUT/$l-logcat.txt" 2>&1
-  adb logcat -d -b crash -v threadtime > "$OUT/$l-logcat-crash.txt" 2>&1
+  # a URL do SDK leva a developer key (o CapacitorCookies loga): mascarar antes de subir o artifact
+  adb logcat -d -v threadtime 2>&1 | sed -E 's/key=[0-9a-f]{12,}/key=REDACTED/g' > "$OUT/$l-logcat.txt"
+  adb logcat -d -b crash -v threadtime 2>&1 | sed -E 's/key=[0-9a-f]{12,}/key=REDACTED/g' > "$OUT/$l-logcat-crash.txt"
   grep -iE "cashraven|cr_android|io\.cashraven|VertalNode" "$OUT/$l-logcat.txt" > "$OUT/$l-logcat-cashraven.txt"
-  grep -E "FATAL EXCEPTION|ANR in|Process: $pkg" "$OUT/$l-logcat.txt" > "$OUT/$l-crashes.txt"
+  # só o nosso app (o emulador às vezes dá ANR no launcher, que não é nosso)
+  grep -E "ANR in $pkg|Process: $pkg|FATAL EXCEPTION.*$pkg" "$OUT/$l-logcat.txt" > "$OUT/$l-crashes.txt"
+  grep -E "ANR in " "$OUT/$l-logcat.txt" | grep -v "ANR in $pkg" > "$OUT/$l-anr-outros-apps.txt"
 }
 
 status_a() { local f; f=$(dump "A-status-$1"); node_at "$f" 'dev.vertal.node:id/status' --attr id --text; }

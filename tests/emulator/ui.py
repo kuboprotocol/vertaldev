@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Acha um nó no dump do uiautomator e imprime o centro "x y".
-uso: ui.py DUMP.xml REGEX [--attr text|class|id|desc|any] [--enabled] [--clickable] [--not REGEX] [--text] [--all]
+uso: ui.py DUMP.xml REGEX [--attr text|class|id|desc|any] [--enabled] [--clickable] [--not REGEX] [--class REGEX] [--text] [--all]
 Sem resultado: sai com código 1."""
 import re, sys, xml.etree.ElementTree as ET
 
@@ -19,6 +19,8 @@ def main():
         if '--enabled' in a and n.get('enabled') != 'true':
             continue
         if '--clickable' in a and n.get('clickable') != 'true':
+            continue
+        if '--class' in a and not re.search(a[a.index('--class') + 1], n.get('class', '') or ''):
             continue
         if '--not' in a and re.search(a[a.index('--not') + 1], n.get('text', '') or '', re.I):
             continue
