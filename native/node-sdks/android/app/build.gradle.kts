@@ -34,6 +34,11 @@ android {
         versionName = prop("VERTAL_NODE_VERSION_NAME").ifBlank { "0.2.0-test" }
         buildConfigField("String", "VERTAL_SUPABASE_URL", "\"${prop("VERTAL_SUPABASE_URL")}\"")
         buildConfigField("String", "VERTAL_SUPABASE_ANON_KEY", "\"${prop("VERTAL_SUPABASE_ANON_KEY")}\"")
+        // Botão "Baixar a versão mais recente" (padrão: pré-releases de teste no GitHub).
+        buildConfigField(
+            "String", "VERTAL_NODE_DOWNLOAD_URL",
+            "\"${prop("VERTAL_NODE_DOWNLOAD_URL").ifBlank { "https://github.com/kuboprotocol/vertaldev/releases?q=vertal-node-android-test" }}\""
+        )
     }
     flavorDimensions += "nodeSdk"
     productFlavors {

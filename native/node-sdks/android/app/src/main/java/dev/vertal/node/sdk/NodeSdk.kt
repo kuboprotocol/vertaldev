@@ -31,6 +31,24 @@ interface NodeSdk {
      */
     fun requestConsent(activity: Activity?, onConsentResult: (Boolean) -> Unit = {})
 
+    /**
+     * Igual a [requestConsent], mas com `force = true` a tela do parceiro aparece DE NOVO mesmo que o
+     * usuário já tenha recusado ou feito opt-out antes. Usado só no toque em ATIVAR (pedido explícito
+     * do usuário). Sem isso, o Cash Raven devolve "recusado" na hora, sem mostrar nada, e o app fica
+     * travado para sempre depois de um "Recusar" ou "Desativar". Padrão: ignora `force`.
+     */
+    fun requestConsent(activity: Activity?, force: Boolean, onConsentResult: (Boolean) -> Unit) =
+        requestConsent(activity, onConsentResult)
+
+    /** O SDK guardou uma decisão de "não" (Recusar na tela do parceiro ou opt-out). Padrão: false. */
+    val consentDeclined: Boolean get() = false
+
+    /**
+     * Código técnico para a linha de status (nunca dado pessoal), ex.:
+     * "auth_rejected:unknown_key", "serving:quota_exceeded". null = nada a relatar.
+     */
+    val diagnostic: String? get() = null
+
     val isOptedIn: Boolean
     val isRunning: Boolean
     val lastError: Throwable? get() = null

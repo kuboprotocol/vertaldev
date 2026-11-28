@@ -49,6 +49,13 @@ class VertalNodeManager(
     val isOptedIn: Boolean get() = sdk.isOptedIn
     val isRunning: Boolean get() = sdk.isRunning
     val lastError: Throwable? get() = sdk.lastError
+    val consentDeclined: Boolean get() = sdk.consentDeclined
+    val diagnostic: String? get() = sdk.diagnostic
+
+    /** Última recusa do Android ao iniciar o serviço em primeiro plano (nome da exceção), ou null. */
+    @Volatile
+    var startError: String? = null
+        private set
 
     /** PAUSAR / DESATIVAR gravam isto: o app não religa sozinho (abrir o app, reiniciar) até o próximo "Ativar". */
     val isPausedByUser: Boolean get() = prefs.getBoolean(KEY_USER_PAUSED, false)
@@ -57,12 +64,14 @@ class VertalNodeManager(
      * Botão "Ativar" (ou o deep link do "Accept & activate" do vertal.dev, que o usuário já aceitou lá).
      * Abre o consentimento DO SDK se preciso; só inicia depois do aceite. Nunca chama optIn() por conta própria.
      */
-    fun activate(activity: Activity?, onDone: (Boolean) -> Unit = {}) {
+    fun activate(activity: Activity?, force: Boolean = false, onDone: (Boolean) -> Unit = {}) {
         if (!sdk.enabled) return onDone(false)
         if (sdk.isOptedIn) {
             onDone(startAfterConsent())
         } else {
-            sdk.requestConsent(activity) { accepted ->
+            // force = true no toque em ATIVAR: mostra a tela do parceiro mesmo depois de um "Recusar"
+            // ou de um DESATIVAR (senão o SDK devolve "recusado" sem abrir nada — o bug do "travado").
+            sdk.requestConsent(activity, force) { accepted ->
                 onDone(if (accepted) startAfterConsent() else false)
                 sendHeartbeatAsync()
             }
@@ -82,9 +91,11 @@ class VertalNodeManager(
     /** start() do SDK sem derrubar o app (ex.: Android 12+ recusa serviço em primeiro plano vindo do fundo). */
     private fun safeStart(): Boolean = try {
         if (!sdk.isRunning) sdk.start()
+        startError = null
         true
     } catch (e: Exception) {
         Log.w(TAG, "start do SDK falhou", e)
+        startError = e.javaClass.simpleName
         false
     }
 
@@ -101,6 +112,7 @@ class VertalNodeManager(
 
     /** PAUSAR: para o serviço; o consentimento continua, mas não religa sozinho. */
     fun stop() {
+        startError = null
         prefs.edit().putBoolean(KEY_USER_PAUSED, true).apply()
         runCatching { sdk.stop() }.onFailure { Log.w(TAG, "stop falhou", it) }
         sendHeartbeatAsync()
@@ -108,6 +120,7 @@ class VertalNodeManager(
 
     /** DESATIVAR (opt-out): retira o consentimento, para na hora e desliga a retomada no boot. */
     fun optOut() {
+        startError = null
         prefs.edit().putBoolean(KEY_USER_PAUSED, true).apply()
         runCatching { sdk.setStartOnBoot(appContext, false) }
         runCatching { sdk.optOut() }.onFailure { Log.w(TAG, "optOut falhou", it) }
