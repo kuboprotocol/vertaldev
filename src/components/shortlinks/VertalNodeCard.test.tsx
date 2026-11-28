@@ -189,6 +189,23 @@ describe('VertalNodeCard', () => {
 })
 
 describe('VertalNodeCard dentro do app nativo (SDK embutido)', () => {
+  it('chave recusada pelo parceiro: mostra o motivo (configuração, não o aparelho)', async () => {
+    mockConsent()
+    const embedded = bridgeMock({ available: true, optedIn: false, running: false, paused: false, accepted: false, diagnostic: 'auth_rejected:unknown_key' })
+    render(<VertalNodeCard platform="android" embedded={embedded} />)
+    fireEvent.click(await screen.findByTestId('vertal-node-accept'))
+    expect(await screen.findByTestId('vertal-node-notice')).toHaveTextContent(/rejected this app's key \(unknown_key\)/)
+  })
+
+  it('ATIVAR em destaque e download do app separado continua disponível', async () => {
+    mockConsent()
+    const embedded = bridgeMock({ available: true, optedIn: false, running: false, paused: false, accepted: false })
+    render(<VertalNodeCard platform="android" embedded={embedded} />)
+    expect(await screen.findByTestId('vertal-node-accept')).toHaveTextContent('ACTIVATE')
+    expect(screen.getByTestId('vertal-node-standalone')).toHaveTextContent('Download Vertal Node')
+    expect(screen.getByTestId('vertal-node-embedded-hint')).toBeInTheDocument()
+  })
+
   function bridgeMock(activate: Record<string, unknown>) {
     return {
       kind: 'capacitor' as const,
@@ -216,9 +233,9 @@ describe('VertalNodeCard dentro do app nativo (SDK embutido)', () => {
     await waitFor(() => expect(embedded.status).toHaveBeenCalled())
     expect(embedded.activate).not.toHaveBeenCalled()
     expect(screen.queryByTestId('vertal-node-android')).toBeNull()
+    // Um toque só (app com SDK embutido): grava o aceite e abre a tela do parceiro.
     fireEvent.click(await screen.findByTestId('vertal-node-accept'))
-    expect(embedded.activate).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByTestId('vertal-node-confirm'))
+    expect(screen.queryByTestId('vertal-node-consent')).toBeNull()
     await waitFor(() => expect(embedded.activate).toHaveBeenCalledTimes(1))
     expect(invoke).toHaveBeenCalledWith('vertal-node-heartbeat?action=consent', {
       method: 'POST',
@@ -234,7 +251,6 @@ describe('VertalNodeCard dentro do app nativo (SDK embutido)', () => {
     const embedded = bridgeMock({ available: true, optedIn: false, running: false, paused: false, accepted: false })
     render(<VertalNodeCard platform="android" embedded={embedded} />)
     fireEvent.click(await screen.findByTestId('vertal-node-accept'))
-    fireEvent.click(screen.getByTestId('vertal-node-confirm'))
     expect(await screen.findByTestId('vertal-node-notice')).toHaveTextContent(/nothing was turned on/)
     expect(screen.queryByTestId('vertal-node-embedded-controls')).toBeNull()
   })
@@ -244,7 +260,6 @@ describe('VertalNodeCard dentro do app nativo (SDK embutido)', () => {
     const embedded = bridgeMock({ available: true, optedIn: true, running: true, paused: false, accepted: true })
     render(<VertalNodeCard platform="android" embedded={embedded} />)
     fireEvent.click(await screen.findByTestId('vertal-node-accept'))
-    fireEvent.click(screen.getByTestId('vertal-node-confirm'))
     fireEvent.click(await screen.findByTestId('vertal-node-optout'))
     await waitFor(() => expect(embedded.optOut).toHaveBeenCalledTimes(1))
     await waitFor(() =>

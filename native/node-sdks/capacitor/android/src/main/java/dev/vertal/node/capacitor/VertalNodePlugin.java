@@ -72,8 +72,10 @@ public class VertalNodePlugin extends Plugin {
             resolveActivated(call, true);
             return;
         }
-        // Tela DO SDK; no aceite o próprio SDK chama optIn(). Não mostra nada se a decisão já existe.
-        activity.runOnUiThread(() -> cr.requestConsent(activity, result -> {
+        // Tela DO SDK; no aceite o próprio SDK chama optIn(). force = true: activate() é sempre um toque do
+        // usuário, então a tela aparece de novo mesmo depois de um "Recusar" ou de um optOut(). Sem isso o
+        // SDK 4.1.4 devolve DECLINED na hora, sem mostrar nada (bug "não dá pra ativar" do APK 3cbbeec).
+        activity.runOnUiThread(() -> cr.requestConsent(activity, true, result -> {
             boolean granted = result == CrConsentResult.GRANTED;
             activity.runOnUiThread(() -> resolveActivated(call, granted));
         }));
@@ -110,6 +112,10 @@ public class VertalNodePlugin extends Plugin {
         s.put("running", VertalNodeCore.isRunning());
         s.put("paused", VertalNodeCore.isPaused(getContext()));
         s.put("deviceId", VertalNodeCore.deviceId(getContext()));
+        s.put("consentDeclined", VertalNodeCore.consentDeclined());
+        s.put("limitPaused", VertalNodeCore.isLimitPaused(getContext()));
+        String diagnostic = VertalNodeCore.diagnostic();
+        if (diagnostic != null) s.put("diagnostic", diagnostic);
         return s;
     }
 }

@@ -137,6 +137,9 @@ export default function VertalNodeCard({
     try {
       const r = await bridge.activate();
       setLocal(r);
+      if (r.diagnostic?.startsWith("auth_rejected")) {
+        return `Sharing couldn't start: the partner rejected this app's key (${r.diagnostic.slice("auth_rejected:".length) || "unknown"}). It's a setup issue on our side, not your device.`;
+      }
       if (!r.available) {
         return r.reason === "api_key_missing"
           ? "Sharing isn't available in this build of the app yet."
@@ -253,7 +256,7 @@ export default function VertalNodeCard({
           </p>
         )}
 
-        {step === "consent" || step === "saving" ? (
+        {!bridge && (step === "consent" || step === "saving") ? (
           <div
             className="space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-3"
             role="region"
@@ -303,11 +306,19 @@ export default function VertalNodeCard({
           </div>
         ) : (
           <Button
-            className="w-full"
-            disabled={busy}
+            className={
+              bridge
+                ? "h-14 w-full bg-gradient-to-r from-violet-600 to-fuchsia-500 text-lg font-bold tracking-wide text-white shadow-lg shadow-primary/30 hover:from-violet-500 hover:to-fuchsia-400"
+                : "w-full"
+            }
+            disabled={busy || step === "saving" || (!!bridge && local?.running === true)}
             onClick={async () => {
-              if (accepted && bridge) {
-                setNotice(await runEmbedded());
+              if (bridge) {
+                // App com o SDK embutido: um toque. Grava o aceite (LGPD) e abre a tela de
+                // consentimento DO PARCEIRO por cima do app; nada liga sem o "Aceitar" dela.
+                setNotice(null);
+                if (accepted) setNotice(await runEmbedded());
+                else await confirm();
               } else if (accepted) {
                 setNotice(launch());
               } else {
@@ -318,8 +329,21 @@ export default function VertalNodeCard({
             data-testid="vertal-node-accept"
           >
             <Power className="mr-2 h-4 w-4" />
-            {accepted ? (bridge ? (local?.running ? "Sharing on this device" : "Activate on this device") : "Open Vertal Node") : "Accept & activate"}
+            {bridge
+              ? local?.running
+                ? "ACTIVE ✓ Sharing on this device"
+                : busy || step === "saving"
+                  ? "Activating…"
+                  : "ACTIVATE"
+              : accepted
+                ? "Open Vertal Node"
+                : "Accept & activate"}
           </Button>
+        )}
+        {bridge && !local?.running && (
+          <p className="text-xs text-muted-foreground" data-testid="vertal-node-embedded-hint">
+            Tap Activate, then tick the box and tap Accept on the partner screen that opens. Nothing turns on before that.
+          </p>
         )}
         {bridge && local?.optedIn && step !== "consent" && (
           <div className="flex flex-col gap-2 sm:flex-row" data-testid="vertal-node-embedded-controls">
@@ -341,6 +365,20 @@ export default function VertalNodeCard({
         {notice && (
           <p className="text-xs text-muted-foreground" role="status" data-testid="vertal-node-notice">
             {notice}
+          </p>
+        )}
+
+        {bridge && (
+          <p className="text-center text-xs text-muted-foreground" data-testid="vertal-node-standalone">
+            Prefer a separate app?{" "}
+            <a
+              href={bridge.kind === "electron" ? (desktopUrl ?? androidUrl ?? DEFAULT_VERTAL_NODE_ANDROID_URL) : (androidUrl ?? DEFAULT_VERTAL_NODE_ANDROID_URL)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline"
+            >
+              Download Vertal Node
+            </a>
           </p>
         )}
 

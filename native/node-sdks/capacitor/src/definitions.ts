@@ -20,6 +20,12 @@ export interface VertalNodeStatus {
   paused: boolean;
   /** Id pseudônimo do aparelho (uid passado ao SDK; sem dado pessoal). */
   deviceId?: string;
+  /** O SDK guardou um "não" (Recusar ou opt-out). activate() mostra a tela do parceiro de novo. */
+  consentDeclined?: boolean;
+  /** Parado pelo limite de 6 h/24 h do Android 15 (dataSync); volta ao abrir o app. */
+  limitPaused?: boolean;
+  /** "auth_rejected:<unknown_key|key_disabled|device_cap|not_consented|app_identity>" (configuração). */
+  diagnostic?: string;
 }
 
 export interface VertalNodeActivateResult extends VertalNodeStatus {

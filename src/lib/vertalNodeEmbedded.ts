@@ -16,6 +16,10 @@ export interface EmbeddedNodeState {
   optedIn: boolean;
   running: boolean;
   paused: boolean;
+  /** O SDK guardou um "não" antes; ATIVAR mostra a tela do parceiro de novo. */
+  consentDeclined?: boolean;
+  /** Ex.: "auth_rejected:unknown_key" (chave recusada pelo parceiro: configuração, não rede). */
+  diagnostic?: string;
 }
 
 export interface EmbeddedNodeBridge {
@@ -42,6 +46,8 @@ function toState(raw: Raw, availableKey: "available" | "enabled"): EmbeddedNodeS
     optedIn: r.optedIn === true,
     running: r.running === true,
     paused: r.paused === true,
+    ...(r.consentDeclined === true ? { consentDeclined: true } : {}),
+    ...(typeof r.diagnostic === "string" ? { diagnostic: r.diagnostic } : {}),
   };
 }
 
