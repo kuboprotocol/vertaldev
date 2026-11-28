@@ -1,0 +1,71 @@
+name: Vertal Node — teste de ativação no emulador (manual)
+
+# Teste ponta a ponta do ATIVAR no emulador Android (API 34, x86_64, google_apis) com os APKs de TESTE
+# já publicados como pré-release. Roda só em push na branch test/vertal-node-emulator ou manualmente.
+# ATENÇÃO: cada execução registra aparelhos no Cash Raven (limite de 100 até a revisão do app).
+# Não usa segredo, não publica nada, não mexe em deploy.
+
+on:
+  push:
+    branches: [test/vertal-node-emulator]
+  workflow_dispatch:
+    inputs:
+      apk_a:
+        description: URL do APK standalone do Vertal Node
+        default: https://github.com/kuboprotocol/vertaldev/releases/download/vertal-node-android-test-69927b5/vertal-node-android-test-69927b5.apk
+      apk_b:
+        description: URL do APK do Vertal Dev com o SDK embutido
+        default: https://github.com/kuboprotocol/vertaldev/releases/download/vertal-dev-android-test-09cdd41/vertal-dev-android-test-09cdd41.apk
+
+concurrency:
+  group: vertal-node-emulator
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      APK_A_URL: ${{ inputs.apk_a || 'https://github.com/kuboprotocol/vertaldev/releases/download/vertal-node-android-test-69927b5/vertal-node-android-test-69927b5.apk' }}
+      APK_B_URL: ${{ inputs.apk_b || 'https://github.com/kuboprotocol/vertaldev/releases/download/vertal-dev-android-test-09cdd41/vertal-dev-android-test-09cdd41.apk' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22' # WebSocket global (ponte JS do WebView pelo DevTools)
+
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Baixar os APKs de teste
+        run: |
+          mkdir -p apks
+          curl -fsSL -o apks/node.apk "$APK_A_URL"
+          curl -fsSL -o apks/vertal-dev.apk "$APK_B_URL"
+          sha256sum apks/*.apk | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Emulador + teste (adb/uiautomator)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: OUT=$PWD/emu-out bash tests/emulator/vertal-node-e2e.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vertal-node-emulator-results
+          path: emu-out/
+          if-no-files-found: warn
