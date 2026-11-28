@@ -4,6 +4,10 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.PowerManager
+import android.provider.Settings
+import android.util.Log
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -23,6 +27,11 @@ import android.widget.TextView
  * no Realme UI, a IU do sistema parou de responder. Agora não há Toast: o motivo aparece na própria
  * tela, o botão fica desligado quando o SDK está indisponível, e há trava contra toques repetidos.
  * A permissão de notificação e a tela de consentimento do parceiro também não abrem mais ao mesmo tempo.
+ *
+ * "Não dá pra ativar / travado" (0.2.0-test+3cbbeec, Realme): depois de um "Recusar" na tela do
+ * parceiro ou de um DESATIVAR, o SDK guardava a decisão "não" e o ATIVAR devolvia "Sem consentimento"
+ * sem abrir nada, para sempre. Agora o toque em ATIVAR pede a tela de novo (force = true), cada motivo
+ * de falha tem texto próprio (ActivationStatus) e a ativação inteira acontece nesta tela.
  */
 class MainActivity : Activity() {
     private val node get() = (application as VertalNodeApp).node
@@ -49,6 +58,8 @@ class MainActivity : Activity() {
         findViewById<EditText>(R.id.device_id).setText(node.deviceId)
 
         findViewById<Button>(R.id.activate).setOnClickListener { onActivateTapped() }
+        findViewById<Button>(R.id.download).setOnClickListener { openUrl(BuildConfig.VERTAL_NODE_DOWNLOAD_URL) }
+        findViewById<Button>(R.id.battery).setOnClickListener { openBatterySettings() }
         findViewById<Button>(R.id.pause).setOnClickListener {
             if (node.sdk.enabled) node.stop()
             refresh()
@@ -104,6 +115,7 @@ class MainActivity : Activity() {
     /** Passo 1: permissão de notificação (Android 13+), só se faltar. Passo 2 vem no resultado. */
     private fun startActivation() {
         if (activating || !node.sdk.enabled) return
+        if (node.isOptedIn && node.isRunning) { refresh(); return }
         activating = true
         setBusy(true)
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -121,15 +133,26 @@ class MainActivity : Activity() {
         if (requestCode == REQ_NOTIF && activating) continueActivation()
     }
 
-    /** Passo 2: consentimento do parceiro (tela do SDK) e start só depois do aceite. */
+    /**
+     * Passo 2: consentimento do parceiro (tela do SDK, por cima desta) e start só depois do aceite.
+     * force = true: ATIVAR é sempre um pedido explícito do usuário, então a tela aparece mesmo depois
+     * de um "Recusar"/DESATIVAR anterior (senão o SDK responde "recusado" sem mostrar nada).
+     */
     private fun continueActivation() {
-        node.activate(this) { _ ->
+        val finish = {
             ui.post {
                 activating = false
                 setBusy(false)
                 refresh()
                 scheduleRefresh()
             }
+        }
+        try {
+            node.activate(this, force = true) { _ -> finish() }
+        } catch (e: Exception) {
+            // Nunca deixar o botão preso em "Ativando…".
+            Log.w("VertalNode", "ativação falhou", e)
+            finish()
         }
     }
 
@@ -150,29 +173,52 @@ class MainActivity : Activity() {
         ui.postDelayed(refreshLater, 1500)
     }
 
-    private fun setBusy(busy: Boolean) {
-        findViewById<Button>(R.id.activate).isEnabled = !busy && node.sdk.enabled
+    private fun setBusy(@Suppress("UNUSED_PARAMETER") busy: Boolean) = refresh()
+
+    private fun currentView(): ActivationView = ActivationStatus.view(
+        ActivationInput(
+            sdkEnabled = node.sdk.enabled,
+            unavailableReason = if (node.sdk.enabled) null else node.sdk.lastError?.message,
+            activating = activating,
+            optedIn = node.isOptedIn,
+            running = node.isRunning,
+            pausedByUser = node.isPausedByUser,
+            consentDeclined = node.consentDeclined,
+            diagnostic = node.diagnostic,
+            startError = node.startError,
+        ),
+    )
+
+    private fun refresh() {
+        val v = currentView()
+        findViewById<TextView>(R.id.status).text = v.status
+        findViewById<Button>(R.id.activate).apply {
+            text = v.activateLabel
+            isEnabled = v.activateEnabled
+        }
+        findViewById<TextView>(R.id.consent_hint).visibility = if (v.showConsentHint) View.VISIBLE else View.GONE
+        findViewById<Button>(R.id.battery).visibility =
+            if (node.isOptedIn && !isIgnoringBatteryOptimizations()) View.VISIBLE else View.GONE
     }
 
-    private fun statusText(): String {
-        val sdk = node.sdk
-        val reason = sdk.lastError?.message
-        return when {
-            !sdk.enabled && reason == "api_key_missing" ->
-                "Chave não configurada — este build não tem a chave do SDK."
-            !sdk.enabled && reason == "sdk_init_failed" -> "O SDK do parceiro não iniciou neste aparelho."
-            !sdk.enabled -> "Indisponível nesta versão."
-            node.lastError != null -> "Erro: ${node.lastError?.message}"
-            activating -> "Ativando…"
-            !node.isOptedIn -> "Sem consentimento — nada está sendo compartilhado."
-            node.isRunning -> "Compartilhando agora"
-            else -> "Pausado"
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        val pm = getSystemService(PowerManager::class.java) ?: return true
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    /** Abre a lista de otimização de bateria (sem permissão extra). O usuário decide; nunca forçamos. */
+    private fun openBatterySettings() {
+        val tries = listOf(
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)),
+        )
+        for (i in tries) {
+            if (runCatching { startActivity(i) }.isSuccess) return
         }
     }
 
-    private fun refresh() {
-        findViewById<TextView>(R.id.status).text = statusText()
-        findViewById<Button>(R.id.activate).isEnabled = node.sdk.enabled && !activating
+    private fun openUrl(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 
     companion object {
