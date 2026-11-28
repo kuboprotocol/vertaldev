@@ -44,6 +44,7 @@ import { useVertalCrmAccess, VERTAL_CRM_ROUTE } from '@/lib/vertalCrm/client';
 // VertalWallet (MetaMask; servidor = ação "wallet" do VERTAL Code AI): botão "Trader" e comando "compre 0.01 ETH de UNI quando cair 5%" (não renderiza/age com VITE_VERTAL_METAMASK desligado).
 import { VertalWalletEntryButton } from '@/components/vertal-wallet/VertalWalletEntryButton'; // VERTAL Code AI · ação wallet
 import { isVertalTraderCommand as isVertalWalletTraderCommand, useVertalWalletAccess, vertalTraderHrefFromChat as vertalWalletTraderHref } from '@/lib/vertalWallet/client'; // VERTAL Code AI · ação wallet
+import { VertalCommandsPalette } from '@/components/vertal-commands/VertalCommands'; import { useVertalCommands } from '@/components/vertal-commands/useVertalCommands'; // vertalCommands: comandos "/", guia e chave no cofre (VITE_VERTAL_COMMANDS + allowlist; desligado por padrão)
 
 const SIDEBAR_KEY = 'vertal-chat-sidebar';
 const CHAT_ONLY_KEY = 'vertal-chat-only';
@@ -215,6 +216,7 @@ export function VertalChat() {
     el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
   }, [input]);
 
+  const vertalCommands = useVertalCommands({ surface: 'chat', navigate, gates: { crm: vertalCrmAccess === 'allowed' }, sendText: (vertalCommandsText) => void chat.send(vertalCommandsText) }); // vertalCommands (desligado → não faz nada)
   const submit = () => {
     if (!input.trim() || chat.busy) return;
     if (dictation.listening) dictation.stop();
@@ -222,6 +224,7 @@ export function VertalChat() {
     if (vertalCrmAccess === 'allowed' && /^(\/crm|(abrir|abra|abre|open)( o| el| the| my| meu| mi)? (vertal )?crm)\s*$/i.test(input.trim())) return navigate(VERTAL_CRM_ROUTE); // VertalCrm: abre o CRM (só liberado)
     if (vertalProspectorAccess === 'allowed' && isVertalProspectorCommand(input)) return navigate(vertalProspectorHrefFromChat(input)); // Vertal Prospector: comando abre o pipeline (só liberado)
     if (vertalWalletTraderAccess === 'allowed' && isVertalWalletTraderCommand(input)) return navigate(vertalWalletTraderHref(input)); // VertalWallet Trader: ordem vai para a MetaMask (testnet, só liberado; VERTAL Code AI · ação wallet)
+    if (vertalCommands.intercept(input)) return setInput(''); // vertalCommands: chave colada vai para o cartão do cofre (nunca para o chat); comando novo executa aqui
     const text = input;
     setInput('');
     void chat.send(text);
@@ -565,6 +568,7 @@ export function VertalChat() {
       <FormApprovalDialog approval={chat.formApproval} />
       <NavigatorApprovalDialog />
       <ConnectionsDialog open={connectionsOpen} onOpenChange={setConnectionsOpen} onOpenVault={() => navigate('/secrets')} />
+      {vertalCommands.ui}{vertalCommands.on && <VertalCommandsPalette mode="portal" input={input} setInput={setInput} surface="chat" lang={vertalCommands.lang} gates={{ crm: vertalCrmAccess === 'allowed' }} getTextarea={() => inputRef.current} disabled={chat.busy} />} {/* vertalCommands: paleta "/" */}
       <MemoryDialog open={memoryOpen} onOpenChange={setMemoryOpen} />
     </div>
   );

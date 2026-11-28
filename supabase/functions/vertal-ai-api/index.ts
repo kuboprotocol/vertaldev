@@ -28,6 +28,7 @@ import { apiCostMicro, apiMaxCostMicro, checkSpend, loadPricing, MICRO, worstCla
 import { assertOwner, bearerFrom, checkKeyRow, hashAiKey } from "../_shared/vertalCodeAi/apiKeys.ts";
 import { AI_KEY_COLS, createAiKeyRecord } from "../_shared/vertalCodeAi/apiKeysStore.ts";
 import { handleConnector } from "./connector.ts";
+import { handleVertalCommands } from "./commands.ts"; // comandos "/" (VERTAL_COMMANDS_ENABLED, desligado por padrão)
 import { billingFlags, billingV2For, expandBillingEnv, isBillingKind, isPriceError, loadBilling, pickBillingLocale, priceRequest, wholesaleBalanceGate } from "../_shared/vertalCodeAi/billing.ts";
 import { type BillingRuntime, notifyIfLow, usageStatement } from "../_shared/vertalCodeAi/billingRuntime.ts";
 import { makeEngine as makeFluxosEngine } from "../_shared/fluxosApps.ts";
@@ -93,6 +94,9 @@ Deno.serve(async (req) => {
   try {
     // Conector Vertal AI (flag própria, desligada por padrão): /connector (JWT) e proxy /p/<ref>/v1/… → connector.ts.
     // Desligado: devolve null e tudo abaixo segue exatamente como antes.
+    // Comandos "/" do Chat/Vibe Code: só diz se este Dev pode usar (desligado → allowed:false).
+    const vertalCommands = await handleVertalCommands(req, path);
+    if (vertalCommands) return vertalCommands;
     const connector = await handleConnector(req, admin, path, (r, p) => route(r, admin, p));
     if (connector) return connector;
     return await route(req, admin, path);
