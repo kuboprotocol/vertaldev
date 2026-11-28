@@ -86,6 +86,8 @@ verify() {
   uid=$(adb shell dumpsys package "$pkg" | grep -m1 -oE "userId=[0-9]+" | cut -d= -f2)
   adb shell "cat /proc/net/tcp /proc/net/tcp6" > "$OUT/$l-tcp.txt" 2>&1
   est=$(awk -v u="$uid" '$4=="01" && $8==u' "$OUT/$l-tcp.txt" | wc -l)
+  local p9000; p9000=$(awk -v u="$uid" '$4=="01" && $8==u && $3 ~ /:2328$/' "$OUT/$l-tcp.txt" | wc -l)
+  est="$est(porta9000=$p9000)"
   adb shell dumpsys netstats detail 2>/dev/null | grep -A3 "uid=$uid " > "$OUT/$l-netstats-uid.txt"
   echo "svc=$svc notif=$notif tcp_established=$est"
 }
@@ -180,7 +182,7 @@ test_b() {
   [ "$how" = cdp ] && result B activate-retorno "$(b_wait_result)"
   sleep 15; shot B-03-ativo
   r=$(b_state); v=$(verify $P B-ativo); echo "$r" > "$OUT/B-status-ativo.json"
-  case "$r" in *'"running":true'*) result B status-ativo "PASS $r $v";; *) result B status-ativo "FAIL $r $v";; esac
+  case "$r" in *'running\":true'*|*'"running":true'*) result B status-ativo "PASS $r $v";; *) result B status-ativo "FAIL $r $v";; esac
   sleep 30; result B status-apos-45s "$(b_state) $(verify $P B-ativo45)"
   save_logs $P B-fase1
 
@@ -191,7 +193,7 @@ test_b() {
   if partner_consent B-c2; then result B REGRESSAO-tela-parceiro-reaparece "PASS (aceito de novo)"; else result B REGRESSAO-tela-parceiro-reaparece "FAIL (rc=$?)"; fi
   result B activate-2-retorno "$(b_wait_result)"
   sleep 15; shot B-05-reativado; r=$(b_state); v=$(verify $P B-reativado)
-  case "$r" in *'"running":true'*) result B status-reativado "PASS $r $v";; *) result B status-reativado "FAIL $r $v";; esac
+  case "$r" in *'running\":true'*|*'"running":true'*) result B status-reativado "PASS $r $v";; *) result B status-reativado "FAIL $r $v";; esac
   save_logs $P B-final
   [ -s "$OUT/B-final-crashes.txt" ] && result B crash-ANR "FAIL ver B-final-crashes.txt" || result B crash-ANR "PASS nenhum"
   grep -ciE "cashraven" "$OUT/B-final-logcat.txt" | xargs -I{} result B linhas-log-cashraven {}
