@@ -196,7 +196,10 @@ export function historyContent(text: string, extras: MessageExtras): string {
   const notes = extras.artifacts.map((a) =>
     a.kind === 'vibe'
       ? `[artefato ${a.id}: vibe code "${a.title}", conversationId ${a.conversationId}]`
-      : `[artefato ${a.id}: ${KIND_LABEL[a.kind].toLowerCase()} "${a.title}"]`,
+      : a.kind === 'app' && a.projectId
+        // O projeto do app fica visível ao agente: segue no mesmo projeto sem pedir nome/ID.
+        ? `[artefato ${a.id}: ${KIND_LABEL[a.kind].toLowerCase()} "${a.title.replace(/"/g, "'")}", projectId ${a.projectId}]`
+        : `[artefato ${a.id}: ${KIND_LABEL[a.kind].toLowerCase()} "${a.title}"]`,
   );
   const failed = extras.errors.map((e) => `[falhou: ${e}]`);
   return [text, ...notes, ...failed].filter(Boolean).join('\n') || '(sem texto)';

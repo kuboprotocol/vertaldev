@@ -167,9 +167,9 @@ export type AgentAction =
   | { tool: "plan"; goal: string; tasks: ChatPlanTask[] }
   // Ponte Chat → Vibe Code: start/continue/ask levam prompt; continue/status exigem a conversa.
   // authKit: o Dev aceitou o "Login com Google gerenciado pelo Vertal" (logo do Vertal; marca branca só no Vertal Code).
-  | { tool: "vibe_code"; op: VibeCodeOp; prompt: string; conversationId?: string; authKit?: boolean }
+  | { tool: "vibe_code"; op: VibeCodeOp; prompt: string; conversationId?: string; authKit?: boolean; projectId?: string }
   // Conector Vertal AI: o Dev aceitou no chat → o Vibe Code ativa (idempotente; flag e allowlist no servidor).
-  | { tool: "vibe_code"; op: VibeCodeOp; prompt: string; conversationId?: string; authKit?: boolean; vertalAi: true }
+  | { tool: "vibe_code"; op: VibeCodeOp; prompt: string; conversationId?: string; authKit?: boolean; projectId?: string; vertalAi: true }
   // Navegador na nuvem: lê, pré-visualiza e (com aprovação do usuário) envia formulários de sites.
   | { tool: "browser_form"; op: BrowserFormOp; url: string; values?: FormValues; submitSelector?: string }
   // Vertal Navigator: navegador na nuvem com sessão persistente (login, navegar, pesquisar dentro de sites).
@@ -560,7 +560,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     `- {"tool":"figcraft","op":"list"} → lista os designs do usuário. Você recebe a lista na rodada seguinte e responde com ela.`,
     // Conversa de e-mail: o comando avançado do figCraft sai para caber no orçamento (new/open/list continuam).
     mailOn ? "" : `- {"tool":"figcraft","op":"run","design_id":"uuid (opcional: o design aberto)","commands":[{"command":"nome.do.comando","params":{}}]} → executa comandos do engine do figCraft no design, em ordem, até ${FIGCRAFT_MAX_COMMANDS} por pedido. Comandos: ${FIGCRAFT_COMMAND_HINT}. Se o design não estiver aberto, o figCraft abre ao lado e aplica os comandos.`,
-    `- {"tool":"vibe_code","op":"start|continue|ask|status","prompt":"...","conversationId":"uuid"} → cria/continua projeto de app/site no Vertal Vibe Code; continue/status usam o conversationId (${TOOL_COSTS.vibe_code}).`,
+    `- {"tool":"vibe_code","op":"start|continue|ask|status","prompt":"...","conversationId":"uuid","projectId":"uuid"} → cria/continua projeto de app/site no Vertal Vibe Code; continue/status usam o conversationId; app já criado nesta conversa (nota "aplicativo …, projectId …") → mande esse projectId e siga, sem perguntar nome ou ID ao usuário (${TOOL_COSTS.vibe_code}).`,
     `- {"tool":"cad","op":"new","prompt":"o que o arquiteto quer: cômodos, medidas, área, orientação"} → desenha uma planta baixa profissional no Auto Cadê (CAD, com carimbo e escala) e abre ao lado. Use quando pedirem planta, desenho técnico, layout de casa/apartamento/escritório (${TOOL_COSTS.cad}). Com "op":"edit", ajusta o desenho que está aberto no Auto Cadê. {"tool":"cad","op":"open"} abre o editor vazio para desenhar à mão.`,
     `- {"tool":"world_time","places":["Tóquio","Lisboa"]} → hora local agora em outras cidades (${TOOL_COSTS.world_time}).`,
     `- {"tool":"schedule_alarm","time":"07:30","label":"...","repeatDays":[1,2,3,4,5],"soundId":"nome do som (opcional)","ringTimes":1} → agenda um alarme no Vertal Clock; "repeatDays" 0=domingo…6=sábado, vazio = uma vez (${TOOL_COSTS.schedule_alarm}).`,
@@ -698,11 +698,14 @@ export function parseVibeCodeAction(a: Record<string, unknown>): Extract<AgentAc
   const authKit = (a.auth_kit === true || a.authKit === true) && op !== "ask" ? { authKit: true } : {};
   // Conector Vertal AI: só entra quando o modelo manda "vertal_ai":true (a regra só está no prompt com a flag).
   const vertalAi = (a.vertal_ai === true || a.vertalAi === true) && op !== "ask";
-  if (vertalAi && op === "start") return { tool: "vibe_code", op, prompt, ...authKit, vertalAi: true };
-  if (vertalAi && conversationId) return { tool: "vibe_code", op, prompt, conversationId, ...authKit, vertalAi: true };
-  if (vertalAi) return { tool: "vibe_code", op, prompt, ...authKit, vertalAi: true };
-  if (op === "start") return { tool: "vibe_code", op, prompt, ...authKit };
-  return conversationId ? { tool: "vibe_code", op, prompt, conversationId, ...authKit } : { tool: "vibe_code", op, prompt, ...authKit };
+  // Projeto do Dev Code (app criado no chat): o Vibe Code abre esse projeto em vez de um vazio.
+  const rawProject = a.projectId ?? a.project_id;
+  const project = isVibeConversationId(rawProject) ? { projectId: rawProject.toLowerCase() } : {};
+  if (vertalAi && op === "start") return { tool: "vibe_code", op, prompt, ...authKit, ...project, vertalAi: true };
+  if (vertalAi && conversationId) return { tool: "vibe_code", op, prompt, conversationId, ...authKit, ...project, vertalAi: true };
+  if (vertalAi) return { tool: "vibe_code", op, prompt, ...authKit, ...project, vertalAi: true };
+  if (op === "start") return { tool: "vibe_code", op, prompt, ...authKit, ...project };
+  return conversationId ? { tool: "vibe_code", op, prompt, conversationId, ...authKit, ...project } : { tool: "vibe_code", op, prompt, ...authKit, ...project };
 }
 
 /** Navegador na nuvem. URL pública obrigatória; valores e botão só fazem sentido em preview/submit. */
