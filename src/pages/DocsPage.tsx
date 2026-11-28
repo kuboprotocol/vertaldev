@@ -37,6 +37,12 @@ import {
 } from '@/config/freeCrmCosts'
 
 /** Seção "Vertal CRM" nesta página (VITE_VERTAL_CRM_DOCS=false tira; padrão: mostra). */
+const DISCORD_INVITE_URL = 'https://discord.gg/6pXnxJdKr'
+
+const DiscordLogo = ({ className }: { className?: string }) => (
+  <img src="/connectors/discord.png" alt="" className={className} />
+)
+
 const SHOW_CRM_DOCS = String(import.meta.env.VITE_VERTAL_CRM_DOCS ?? '').toLowerCase() !== 'false'
 
 interface DocSection {
@@ -894,6 +900,36 @@ const { data, error } = await supabase.functions.invoke('runway-generate', {
           Full security checklist lives in <Code>docs/SECURITY_CHECKLIST.md</Code> in the
           repository.
         </Callout>
+      </>
+    ),
+  },
+  {
+    id: 'community',
+    title: 'Community & Support',
+    icon: DiscordLogo,
+    group: 'Developers',
+    content: (
+      <>
+        <H2>Community & Support</H2>
+        <P>
+          Join the {APP_NAME} community on Discord to ask questions, share what you built, report
+          bugs and hear about new features first.
+        </P>
+        <p className="mb-6">
+          <a
+            href={DISCORD_INVITE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-xl border border-white/[0.08] bg-secondary/40 px-4 py-2.5 text-[15px] font-medium text-foreground transition-colors hover:bg-secondary/70"
+          >
+            <DiscordLogo className="h-5 w-5" />
+            Join us on Discord
+          </a>
+        </p>
+        <P>
+          Discord invite: <a href={DISCORD_INVITE_URL} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2">discord.gg/6pXnxJdKr</a>.
+          For account or billing help you can also use the <Link to="/support" className="text-primary underline underline-offset-2">Support</Link> page.
+        </P>
       </>
     ),
   },
