@@ -17,6 +17,17 @@ import SitePage from '@/components/site/SitePage'
 import { PageHeader, Reveal, SectionHeading, focusRing, surface } from '@/components/site/siteUi'
 import { ContactDialog } from '@/components/pricing/ContactDialog'
 import { cn } from '@/lib/utils'
+import {
+  PLAN_PRICES,
+  PIX_PASS_DAYS,
+  TOPUP_PRICES,
+  USD_CARD_NOTICE,
+  BRL_COPY,
+  formatPlanPrice,
+  looksBrazilian,
+  type PayCurrency,
+  type PayMethod,
+} from '../../supabase/functions/_shared/planCheckout'
 
 type Period = 'monthly' | 'annual' | 'lifetime'
 
@@ -37,8 +48,29 @@ const MONTHLY_CREDITS: Record<string, number> = {
   premium_1: 650,    // $49.99/month
 }
 
-function priceFor(monthly: number, period: Period): { display: string; suffix: string } {
-  if (monthly === 0) return { display: '$0', suffix: 'forever' }
+// Moeda escolhida na página: reais para quem parece estar no Brasil (a conta
+// Stripe é BR e não cobra cartão brasileiro em dólar). Lembrada no navegador.
+const CURRENCY_KEY = 'vd_pay_currency'
+function initialCurrency(): PayCurrency {
+  try {
+    const saved = localStorage.getItem(CURRENCY_KEY)
+    if (saved === 'brl' || saved === 'usd') return saved
+    const q = new URLSearchParams(window.location.search)
+    if (q.get('brl') === '1') return 'brl'
+    const langs = navigator.languages?.length ? navigator.languages : [navigator.language]
+    return looksBrazilian(langs, Intl.DateTimeFormat().resolvedOptions().timeZone) ? 'brl' : 'usd'
+  } catch {
+    return 'usd'
+  }
+}
+
+function priceFor(monthly: number, period: Period, plan?: string, currency: PayCurrency = 'usd'): { display: string; suffix: string } {
+  const table = plan ? PLAN_PRICES[plan] : undefined
+  if (table && currency === 'brl') {
+    const suffix = period === 'monthly' ? BRL_COPY.perMonth : period === 'annual' ? BRL_COPY.perYear : BRL_COPY.oneTime
+    return { display: formatPlanPrice(table.brl[period], 'brl'), suffix }
+  }
+  if (monthly === 0) return { display: currency === 'brl' ? 'R$ 0' : '$0', suffix: currency === 'brl' ? BRL_COPY.forever : 'forever' }
   if (period === 'monthly') return { display: `$${monthly.toFixed(2)}`, suffix: 'per month' }
   if (period === 'annual') {
     const yearly = monthly * 12 * 0.8
@@ -82,8 +114,9 @@ interface PlanCardProps {
   period: Period
   currentPlan?: string
   loadingPlan: string | null
-  onCheckout: (plan: string) => void
+  onCheckout: (plan: string, method?: PayMethod) => void
   onFree: () => void
+  currency?: PayCurrency
   variant?: 'default' | 'gold'
 }
 
@@ -96,10 +129,13 @@ const pillSecondary = cn(
   focusRing,
 )
 
-function PlanCard({ plan, period, currentPlan, loadingPlan, onCheckout, onFree, variant = 'default' }: PlanCardProps) {
+function PlanCard({ plan, period, currentPlan, loadingPlan, onCheckout, onFree, variant = 'default', currency = 'usd' }: PlanCardProps) {
   const cfg = getPlanConfig(plan)
   const badge = BADGES[plan]
-  const price = priceFor(cfg.priceUsd, period)
+  const price = priceFor(cfg.priceUsd, period, plan, currency)
+  const isBrl = currency === 'brl'
+  const passDays = PIX_PASS_DAYS[period]
+  const pixLoading = loadingPlan === `${plan}:pix`
   const isCurrent = currentPlan === plan
   const isFree = plan === 'free'
   const loading = loadingPlan === plan
@@ -163,8 +199,27 @@ function PlanCard({ plan, period, currentPlan, loadingPlan, onCheckout, onFree, 
             </>
           ) : (
             <>
-              Subscribe with Stripe <ArrowRight className="h-4 w-4" aria-hidden />
+              {isBrl ? (period === 'lifetime' ? BRL_COPY.payCard : BRL_COPY.subscribeCard) : 'Subscribe with Stripe'}{' '}
+              <ArrowRight className="h-4 w-4" aria-hidden />
             </>
+          )}
+        </button>
+      )}
+      {!isFree && !isCurrent && isBrl && (
+        <button
+          type="button"
+          onClick={() => onCheckout(plan, 'pix')}
+          disabled={pixLoading}
+          className={cn(pillSecondary, 'mt-2')}
+        >
+          {pixLoading ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> {BRL_COPY.generatingPix}
+            </>
+          ) : passDays ? (
+            BRL_COPY.pixDays(passDays)
+          ) : (
+            BRL_COPY.payPix
           )}
         </button>
       )}
@@ -179,25 +234,34 @@ export default function PricingPage() {
   const [period, setPeriod] = useState<Period>('monthly')
   const [loadingPlan, setLoadingPlan] = useState<string | null>(null)
   const [contactOpen, setContactOpen] = useState(false)
+  const [currency, setCurrencyState] = useState<PayCurrency>(initialCurrency)
+  const setCurrency = (c: PayCurrency) => {
+    setCurrencyState(c)
+    try {
+      localStorage.setItem(CURRENCY_KEY, c)
+    } catch {
+      /* navegador sem storage */
+    }
+  }
 
   const currentPlan = subscription?.plan
 
-  const handleStripeCheckout = async (plan: string) => {
+  const handleStripeCheckout = async (plan: string, method: PayMethod = 'card') => {
     if (!user) {
       navigate('/auth')
       return
     }
-    setLoadingPlan(plan)
+    setLoadingPlan(method === 'pix' ? `${plan}:pix` : plan)
     try {
       const { data: { session } } = await supabase.auth.getSession()
       const { data, error } = await supabase.functions.invoke('create-checkout', {
-        body: { plan, period },
+        body: { plan, period, currency: method === 'pix' ? 'brl' : currency, method },
         headers: { Authorization: `Bearer ${session?.access_token}` },
       })
       if (error) throw error
       if (data?.url) window.open(data.url, '_blank')
     } catch {
-      toast.error('We could not open checkout. Please try again.')
+      toast.error(currency === 'brl' ? BRL_COPY.checkoutError : 'We could not open checkout. Please try again.')
     } finally {
       setLoadingPlan(null)
     }
@@ -246,6 +310,24 @@ export default function PricingPage() {
         <p className="-mt-6 mb-6 text-center text-[13px] text-primary">One payment. No renewals.</p>
       )}
 
+      <div className="-mt-4 mb-8 flex flex-col items-center gap-2 px-6 text-center text-[13px]">
+        {currency === 'brl' ? (
+          <>
+            <p className="text-emerald-400">{BRL_COPY.brlHeadline}</p>
+            <button type="button" onClick={() => setCurrency('usd')} className={cn('text-muted-foreground underline underline-offset-4 hover:text-foreground', focusRing)}>
+              {BRL_COPY.switchToUsd}
+            </button>
+          </>
+        ) : (
+          <>
+            <p role="note" className="max-w-xl text-amber-300/90">{USD_CARD_NOTICE}</p>
+            <button type="button" onClick={() => setCurrency('brl')} className={cn('text-primary underline underline-offset-4 hover:text-primary/80', focusRing)}>
+              {BRL_COPY.switchToBrl}
+            </button>
+          </>
+        )}
+      </div>
+
       {/* Plans for sale */}
       <section aria-labelledby="plans-title" className="px-6 pb-20">
         <div className="mx-auto max-w-6xl">
@@ -262,6 +344,7 @@ export default function PricingPage() {
                 loadingPlan={loadingPlan}
                 onCheckout={handleStripeCheckout}
                 onFree={() => navigate('/auth')}
+                currency={currency}
               />
             ))}
           </div>
@@ -276,14 +359,16 @@ export default function PricingPage() {
           </SectionHeading>
           <div className="mx-auto mt-12 grid max-w-4xl grid-cols-1 gap-5 sm:grid-cols-3">
             {[
-              { credits: 50, price: 4.99, label: 'Small' },
-              { credits: 150, price: 12.99, label: 'Medium' },
-              { credits: 350, price: 24.99, label: 'Large' },
+              { credits: 50, label: 'Small' },
+              { credits: 150, label: 'Medium' },
+              { credits: 350, label: 'Large' },
             ].map((recharge) => (
               <Reveal key={recharge.credits} className={cn(surface.card, 'flex flex-col p-6')}>
                 <p className="text-[13px] text-muted-foreground">{recharge.label} top-up</p>
                 <p className="mt-2 text-3xl font-semibold tracking-[-0.02em]">{recharge.credits} credits</p>
-                <p className="mt-1 text-xl text-foreground/85">${recharge.price.toFixed(2)}</p>
+                <p className="mt-1 text-xl text-foreground/85">
+                  {formatPlanPrice(TOPUP_PRICES[`recharge_${recharge.credits}`][currency], currency)}
+                </p>
                 <button
                   type="button"
                   onClick={() => handleStripeCheckout(`recharge_${recharge.credits}`)}
@@ -296,10 +381,20 @@ export default function PricingPage() {
                     </>
                   ) : (
                     <>
-                      Buy with Stripe <ArrowRight className="h-4 w-4" aria-hidden />
+                      {currency === 'brl' ? BRL_COPY.buyCard : 'Buy with Stripe'} <ArrowRight className="h-4 w-4" aria-hidden />
                     </>
                   )}
                 </button>
+                {currency === 'brl' && (
+                  <button
+                    type="button"
+                    onClick={() => handleStripeCheckout(`recharge_${recharge.credits}`, 'pix')}
+                    disabled={!user || loadingPlan === `recharge_${recharge.credits}:pix`}
+                    className={cn(pillSecondary, 'mt-2')}
+                  >
+                    {loadingPlan === `recharge_${recharge.credits}:pix` ? BRL_COPY.generatingPix : BRL_COPY.buyPix}
+                  </button>
+                )}
               </Reveal>
             ))}
           </div>
