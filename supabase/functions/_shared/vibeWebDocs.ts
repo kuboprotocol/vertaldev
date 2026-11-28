@@ -350,3 +350,87 @@ export function vibeWebDocsMessages(block: string): Array<{ role: "user"; conten
 export function formatDocSources(pages: Array<Pick<WebPage, "title" | "url">>): string {
   return pages.map((p) => `${oneLine(p.title, 80)} — ${oneLine(p.url, 200)}`).join("\n");
 }
+
+// ---------------------------------------------------------------------------
+// Cobrança da busca (VERTAL_VIBE_WEB_SEARCH_CHARGE_ENABLED, desligada por padrão)
+// ---------------------------------------------------------------------------
+//
+// Regra (decisão do Laércio, 2026-11-28): 5 créditos por PEDIDO do Vibe Code em que a busca
+// rodou e trouxe documentação útil. Uma cobrança por pedido (não por página); nada se falhou,
+// estourou o tempo ou não achou nada; nunca duas vezes no retry do mesmo pedido (chave de
+// idempotência por usuário + pedido + janela de tempo). Débito pelo mesmo RPC que o Vibe Code
+// já usa (execute_atomic_credit_deduction). Saldo insuficiente: pula a busca e segue sem ela.
+
+export const VIBE_WEB_CHARGE_DEFAULTS = {
+  /** Créditos por pedido com documentação útil (VERTAL_VIBE_WEB_SEARCH_CREDITS). */
+  credits: 5,
+  /** Saldo que precisa sobrar para a geração depois da busca (VERTAL_VIBE_WEB_SEARCH_CREDIT_RESERVE; 4 = custo do modelo "pro"). */
+  reserve: 4,
+  /** Mesmo pedido repetido dentro desta janela = retry (não cobra de novo). */
+  dedupeWindowMs: 10 * 60_000,
+  /** Mínimo de texto lido (somando as páginas) para contar como documentação útil. */
+  minUsefulChars: 200,
+  maxCredits: 100,
+} as const;
+
+export interface VibeWebChargeConfig {
+  enabled: boolean;
+  credits: number;
+  reserve: number;
+}
+
+function intIn(v: string | undefined, def: number, min: number, max: number): number {
+  const n = Number.parseInt((v ?? "").trim(), 10);
+  return Number.isFinite(n) && n >= min && n <= max ? n : def;
+}
+
+export function loadVibeWebChargeConfig(envIn: Env): VibeWebChargeConfig {
+  const env = vibeWebEnvFrom(envIn);
+  const credits = intIn(env.VERTAL_VIBE_WEB_SEARCH_CREDITS, VIBE_WEB_CHARGE_DEFAULTS.credits, 0, VIBE_WEB_CHARGE_DEFAULTS.maxCredits);
+  return {
+    enabled: truthy(env.VERTAL_VIBE_WEB_SEARCH_CHARGE_ENABLED) && credits > 0,
+    credits,
+    reserve: intIn(env.VERTAL_VIBE_WEB_SEARCH_CREDIT_RESERVE, VIBE_WEB_CHARGE_DEFAULTS.reserve, 0, 1_000),
+  };
+}
+
+/** Documentação útil = alguma página com texto de verdade (somando, ≥ minUsefulChars). */
+export function vibeWebUseful(pages: Array<Pick<WebPage, "markdown">>, minChars: number = VIBE_WEB_CHARGE_DEFAULTS.minUsefulChars): boolean {
+  const total = (pages ?? []).reduce((n, p) => n + (p?.markdown ?? "").replace(/\s+/g, " ").trim().length, 0);
+  return total >= minChars;
+}
+
+/** Saldo que libera a busca paga: o preço da busca + a reserva para a geração. */
+export function vibeWebHasBalance(balance: number | null | undefined, cfg: VibeWebChargeConfig): boolean {
+  return typeof balance === "number" && Number.isFinite(balance) && balance >= cfg.credits + cfg.reserve;
+}
+
+export function vibeWebChargedTitle(credits: number, replayed = false): string {
+  return `${VIBE_WEB_DONE_TITLE} · ${credits} crédito${credits === 1 ? "" : "s"}${replayed ? " (já cobrados)" : ""}`;
+}
+
+export function vibeWebLowBalanceDetail(cfg: VibeWebChargeConfig): string {
+  return `Busca na web pulada: saldo insuficiente (a pesquisa custa ${cfg.credits} créditos). Seguindo sem documentação externa.`;
+}
+
+async function sha256Hex(s: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Chaves de idempotência do pedido: a da janela atual e a da anterior. Retry do mesmo pedido
+ * (mesmo usuário + mesmo texto normalizado) dentro de 10–20 min nunca cobra de novo.
+ */
+export async function vibeWebChargeKeys(
+  userId: string,
+  prompt: string,
+  nowMs: number = Date.now(),
+  windowMs: number = VIBE_WEB_CHARGE_DEFAULTS.dedupeWindowMs,
+): Promise<{ current: string; previous: string }> {
+  const norm = (prompt ?? "").normalize("NFC").replace(/\s+/g, " ").trim().toLowerCase().slice(0, 4_000);
+  const h = (await sha256Hex(`${userId.toLowerCase()}\n${norm}`)).slice(0, 24);
+  const bucket = Math.floor(nowMs / windowMs);
+  const k = (b: number) => `vibe-web-${userId.toLowerCase()}-${h}-${b}`;
+  return { current: k(bucket), previous: k(bucket - 1) };
+}
