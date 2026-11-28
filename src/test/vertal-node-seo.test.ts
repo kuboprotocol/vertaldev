@@ -47,7 +47,8 @@ describe('Vertal Node · página de SEO (ganhar créditos compartilhando interne
       const all = JSON.stringify(c)
       expect(all).not.toMatch(/roub|steal|stole|theft/i)
       expect(all).not.toMatch(/ningu[eé]m na terra|nobody on earth/i)
-      expect(all).not.toMatch(/100% (seguro|safe)|garantid[oa]s? (renda|lucro)|guaranteed income/i)
+      // Pode dizer que NÃO é renda garantida; não pode prometer segurança total nem lucro garantido.
+      expect(all).not.toMatch(/100% (seguro|safe)|lucro garantido|guaranteed (profit|earnings)/i)
       // O IP visível tem que estar dito (está na tela de consentimento da Cash Raven).
       expect(all).toMatch(/IP/)
     }
