@@ -40,9 +40,14 @@ import {
 
 /** Seção "Vertal CRM" nesta página (VITE_VERTAL_CRM_DOCS=false tira; padrão: mostra). */
 const DISCORD_INVITE_URL = 'https://discord.gg/6pXnxJdKr'
+const WHATSAPP_CHANNEL_URL = 'https://whatsapp.com/channel/0029Vb9h1KnGJP88C7gNvL2q'
 
 const DiscordLogo = ({ className }: { className?: string }) => (
   <img src="/discord-logo.png" alt="" className={`rounded-md object-cover ${className ?? ''}`} />
+)
+
+const WhatsAppLogo = ({ className }: { className?: string }) => (
+  <img src="/whatsapp-logo.svg" alt="" className={`rounded-md object-cover ${className ?? ''}`} />
 )
 
 /** Comandos /, conectores guiados e memória: selo "Coming soon" até o build ligar VITE_VERTAL_COMMANDS. */
@@ -977,7 +982,7 @@ const { data, error } = await supabase.functions.invoke('runway-generate', {
         <H2>Community & Support</H2>
         <P>
           Join the {APP_NAME} community on Discord to ask questions, share what you built, report
-          bugs and hear about new features first.
+          bugs and hear about new features first. Follow our WhatsApp channel for news and updates.
         </P>
         <p className="mb-6">
           <a
@@ -989,9 +994,18 @@ const { data, error } = await supabase.functions.invoke('runway-generate', {
             <DiscordLogo className="h-5 w-5" />
             Join us on Discord
           </a>
+          <a
+            href={WHATSAPP_CHANNEL_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ml-3 mt-3 inline-flex items-center gap-2 rounded-xl border border-white/[0.08] bg-secondary/40 px-4 py-2.5 text-[15px] font-medium text-foreground transition-colors hover:bg-secondary/70 sm:mt-0"
+          >
+            <WhatsAppLogo className="h-5 w-5" />
+            Follow on WhatsApp
+          </a>
         </p>
         <P>
-          Discord invite: <a href={DISCORD_INVITE_URL} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2">discord.gg/6pXnxJdKr</a>.
+          Discord invite: <a href={DISCORD_INVITE_URL} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2">discord.gg/6pXnxJdKr</a>. WhatsApp channel: <a href={WHATSAPP_CHANNEL_URL} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2">whatsapp.com/channel/0029Vb9h1KnGJP88C7gNvL2q</a>.
           For account or billing help you can also use the <Link to="/support" className="text-primary underline underline-offset-2">Support</Link> page.
         </P>
       </>

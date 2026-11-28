@@ -32,6 +32,12 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
       { label: 'X (Twitter)', to: 'https://x.com/KUBOPROTOCOL', external: true },
       { label: 'Telegram', to: 'https://t.me/+WoYG4tMTuJY5ZjNh', external: true },
       { label: 'Discord', to: 'https://discord.gg/6pXnxJdKr', external: true, icon: '/discord-logo.png' },
+      {
+        label: 'WhatsApp',
+        to: 'https://whatsapp.com/channel/0029Vb9h1KnGJP88C7gNvL2q',
+        external: true,
+        icon: '/whatsapp-logo.svg',
+      },
       { label: 'GitHub', to: 'https://github.com/kuboprotocol/kubovibe', external: true },
       {
         label: 'Spotify',
