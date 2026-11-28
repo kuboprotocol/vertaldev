@@ -108,9 +108,13 @@ public class VertalNodePlugin extends Plugin {
         if (!available) s.put("reason", reason != null ? reason : "sdk_init_failed");
         s.put("provider", "cashraven");
         s.put("platform", "android");
-        s.put("optedIn", VertalNodeCore.isOptedIn());
-        s.put("running", VertalNodeCore.isRunning());
-        s.put("paused", VertalNodeCore.isPaused(getContext()));
+        boolean optedIn = VertalNodeCore.isOptedIn();
+        boolean paused = VertalNodeCore.isPaused(getContext());
+        s.put("optedIn", optedIn);
+        // O serviço do SDK para/sobe alguns segundos depois de optOut()/pause()/activate(): "running" só é
+        // true com aceite, serviço rodando e sem pausa, para o card não mostrar "ACTIVE" logo depois de desligar.
+        s.put("running", optedIn && VertalNodeCore.isRunning() && !paused);
+        s.put("paused", paused);
         s.put("deviceId", VertalNodeCore.deviceId(getContext()));
         s.put("consentDeclined", VertalNodeCore.consentDeclined());
         s.put("limitPaused", VertalNodeCore.isLimitPaused(getContext()));
