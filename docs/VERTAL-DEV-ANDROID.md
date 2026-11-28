@@ -32,8 +32,9 @@ npx cap sync android
 CASHRAVEN_API_KEY_ANDROID=... gradle -p android -PVERTAL_NODE_EMBEDDED_SDK=1 assembleDebug   # JDK 21, Gradle 8.14
 ```
 
-CI: `.github/workflows/vertal-dev-android.yml` (pull_request/workflow_dispatch) gera o APK de teste como
-artifact `vertal-dev-android-test` (não publica nada).
+CI: `.github/workflows/vertal-dev-android.yml` gera o APK de teste como
+artifact `vertal-dev-android-test` (pull_request) e, no workflow_dispatch, também a pré-release de teste
+`vertal-dev-android-test-<sha7>`.
 
 ## Antes da Play Store
 - Divulgação em destaque + consentimento: o card mostra o texto antes do ATIVAR e a Cash Raven pede o aceite
