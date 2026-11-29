@@ -169,6 +169,9 @@ export function detectVertalHallmarkGenre(prompt: string): "atmospheric" | "mode
   return "editorial";
 }
 
+/** Palavras genéricas do catálogo que aparecem em quase todo pedido e não dizem nada do assunto. */
+const GENERIC_KEYWORDS = new Set(["site", "app", "mobile", "product", "product launch", "make", "create", "build", "launch", "page", "web"]);
+
 function hash32(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {
@@ -199,6 +202,7 @@ export function pickVertalHallmarkTheme(prompt: string, themes: VertalHallmarkTh
   const scored = themes.map((t, i) => {
     let score = 0;
     for (const k of t.keywords) {
+      if (GENERIC_KEYWORDS.has(k)) continue;
       const re = new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`);
       if (re.test(text)) score += 2;
       if (extra.has(k)) score += 1;
@@ -221,35 +225,33 @@ export function pickVertalHallmarkTheme(prompt: string, themes: VertalHallmarkTh
 // ---------------------------------------------------------------------------
 
 const NEVER = [
-  "Nunca uma palavra do título destacada por cor, negrito, itálico, marca-texto ou sublinhado; o título inteiro de um jeito só.",
-  "Nunca eyebrow: rótulo curto acima do título de cada seção, pílula \"Novo\", \"TRUSTED BY\", numeração 01/02 enfeitando seções.",
-  "Nunca rótulo em CAIXA ALTA com letter-spacing (labels, nav, tags, chips, cabeçalho de tabela): fonte do corpo, um passo menor, sentence case, sem tracking.",
-  "Nunca gradiente roxo-azul ou roxo-rosa, texto em gradiente, blobs/orbs desfocados, halo, glow ou spotlight atrás do texto.",
-  "Nunca o formulário de e-mail no fim de toda página: só quando o trabalho da página for assinar/entrar numa lista.",
-  "Nunca o template de IA: hero + 3 cards de feature com ícone num quadradinho + CTA + rodapé de 4 colunas com redes sociais.",
-  "Nunca card dentro de card, nem três colunas iguais de ícone-acima-do-título.",
-  "Nunca métrica, depoimento, logo de cliente ou número inventado: só o que o usuário deu; sem dado, a seção não existe.",
-  "Nunca emoji como ícone, janela de navegador/OS desenhada, ilustração SVG de pessoa/objeto, mockup falso de produto em divs.",
-  "Nunca meta com pontos médios (A · B · C), seta colada no texto do link (\"Saiba mais →\") ou bolinha de status decorativa.",
-  "Nunca buzzword (seamless, robust, empower, unlock, elevate, next-generation, revolucione, potencialize, sem esforço, de outro nível), travessão como tique, nem um segundo botão genérico (\"Saiba mais\", \"Get started\").",
-  "Nunca Inter, Roboto, Poppins, Open Sans ou fonte do sistema no display, nem a paleta padrão do Tailwind (indigo-500, violet-600, slate-900).",
-  "Nunca transition: all, nem animar width/height/top/left (só transform e opacity); nunca hero em vh (use dvh/svh).",
+  "Uma palavra do título destacada (cor, negrito, itálico, sublinhado): o título inteiro de um jeito só.",
+  "Eyebrow: rótulo curto acima do título de cada seção, pílula \"Novo\", \"TRUSTED BY\", 01/02 enfeitando seções.",
+  "Rótulo em CAIXA ALTA com letter-spacing (labels, nav, tags, cabeçalho de tabela): use a fonte do corpo, um passo menor, sentence case.",
+  "Gradiente roxo-azul ou roxo-rosa, texto em gradiente, blobs/orbs desfocados, glow, halo atrás do texto.",
+  "Formulário de e-mail no fim de toda página (só se o trabalho da página for assinar).",
+  "O template de IA: hero + 3 cards de ícone num quadradinho + CTA + rodapé de 4 colunas; card dentro de card.",
+  "Métrica, depoimento, logo de cliente ou número inventado: só o que o usuário deu, senão a seção não existe.",
+  "Emoji como ícone, janela de navegador desenhada, ilustração SVG de pessoa/objeto, mockup falso em divs.",
+  "Meta com pontos médios (A · B · C), seta colada no link (\"Saiba mais →\"), bolinha de status decorativa.",
+  "Buzzword (seamless, robust, unlock, elevate, revolucione, potencialize, sem esforço), travessão como tique, segundo botão genérico (\"Saiba mais\").",
+  "Inter, Roboto, Poppins ou fonte do sistema no display; paleta padrão do Tailwind (indigo-500, violet-600, slate-900).",
+  "transition: all; animar width/height/top/left (só transform e opacity); hero em vh (use dvh/svh).",
 ];
 
 const DO = [
-  "Antes do layout, diga para si o que o visitante veio fazer (comprar, agendar, assinar, baixar, usar a ferramenta, contratar) e monte a página em volta disso: a ação no primeiro ecrã e de novo onde a decisão acontece; termine no que ele veio fazer.",
-  "Hero: título de até 7 palavras, uma frase de até 12, uma ou duas ações; tudo visível em 1280x800 sem rolar.",
-  "Uma ideia por tela, grande: ~80 palavras por tela, 6 a 9 seções, cada seção com massa (o produto, uma tabela, uma foto real, uma afirmação grande), separadores variados.",
-  "Mostre o produto real (a tela funcionando, um print, o componente de verdade) em vez de descrever; foto só a do usuário ou um espaço marcado para ela.",
-  "Toda cor e toda fonte via token (CSS variables em :root; no Tailwind, theme.extend apontando para var(--…)); nada de cor literal fora dos tokens.",
-  "Estados em todo controle (hover, focus-visible instantâneo, active, disabled, loading), prefers-reduced-motion, conteúdo visível sem JavaScript, contraste AA.",
+  "Antes do layout, defina o que o visitante veio fazer (comprar, agendar, assinar, baixar, usar, contratar) e monte a página em volta disso: a ação na primeira tela e de novo onde a decisão acontece; termine nela.",
+  "Hero: título de até 7 palavras, uma frase de até 12, uma ou duas ações, tudo visível em 1280x800.",
+  "Uma ideia por tela, grande (~80 palavras por tela, 6 a 9 seções), cada seção com massa (o produto, uma tabela, uma foto real, uma frase grande); separadores variados.",
+  "Mostre o produto real funcionando em vez de descrever; foto só do usuário ou um espaço marcado para ela.",
+  "Toda cor e fonte via token (CSS variables em :root; no Tailwind, theme.extend com var(--...)); nenhuma cor literal fora dos tokens.",
+  "Estados em todo controle (hover, focus-visible instantâneo, active, disabled), prefers-reduced-motion, conteúdo visível sem JS, contraste AA.",
 ];
 
 const RESPONSIVE = [
-  "Responsivo de 360 a 2560 px: confira 360, 768, 1280, 1920 e 2560.",
-  "Container com max-width entre 1360 e 1520 px, centralizado: em 1920/2560 crescem as margens, não as colunas nem a medida do texto.",
-  "overflow-x: clip em html e body (nunca hidden, nunca 100vw); grids com minmax(0, 1fr); títulos com overflow-wrap: break-word e min-width: 0.",
-  "Texto corrido entre 45 e 75 caracteres por linha; corpo de 16 px ou mais; botões que não quebram linha; alvos de toque de 44 px no celular.",
+  "Responsivo de 360 a 2560 px (confira 360, 768, 1280, 1920, 2560): container max-width 1360 a 1520 px centralizado; em telas largas crescem as margens, não as colunas.",
+  "overflow-x: clip em html e body (nunca 100vw); grids com minmax(0, 1fr); títulos com overflow-wrap: break-word e min-width: 0.",
+  "Texto corrido de 45 a 75 caracteres por linha, corpo de 16 px ou mais, botões sem quebra de linha, alvos de toque de 44 px.",
 ];
 
 const SURFACE_NOTES: Record<VertalHallmarkSurface, string> = {
@@ -295,22 +297,21 @@ export function buildVertalHallmarkGuide(prompt: string, surface: VertalHallmark
   const existing = opts.existingProject
     ? "O projeto já tem arquivos: se já existe um sistema visual (tokens, tailwind.config, DESIGN.md, tema), mantenha-o e aplique só a lista \"Nunca\" no que for novo; não refaça o design sem o usuário pedir."
     : "";
+  const compact = cap < 3_000;
   const themeBlock = [
-    `Tema sugerido: ${t.name} (${pick.reason === "named" ? "pedido pelo usuário" : pick.reason === "keywords" ? "combina com o assunto" : `gênero ${t.genre}`}), papel ${BAND_PT[t.band] ?? t.band}, display ${t.display}. Material: ${t.material}.`,
+    `Tema sugerido: ${t.name} (${pick.reason === "named" ? "pedido pelo usuário" : pick.reason === "keywords" ? "combina com o assunto" : `gênero ${t.genre}`}), papel ${BAND_PT[t.band] ?? t.band}, display ${t.display}.${compact ? "" : ` Material: ${t.material}.`}`,
     themeCss(t),
     t.fonts.length ? `Fontes: ${t.fonts.join(" ")}` : "",
-    pick.alternatives.length ? `Se não couber no projeto: ${pick.alternatives.map((a) => `${a.name} (${a.display}, papel ${BAND_PT[a.band] ?? a.band})`).join(" ou ")}. O tema é material (papel, tinta, fontes, superfícies), não a ordem das seções.` : "",
+    !compact && pick.alternatives.length ? `Se não couber no projeto: ${pick.alternatives.map((a) => `${a.name} (${a.display}, papel ${BAND_PT[a.band] ?? a.band})`).join(" ou ")}. O tema é material (papel, tinta, fontes, superfícies), não a ordem das seções.` : "",
   ].filter(Boolean).join("\n");
 
-  const sections: string[] = [
-    header,
-    existing,
-    themeBlock,
-    `Nunca:\n${NEVER.map((l) => `- ${l}`).join("\n")}`,
-    SURFACE_NOTES[surface],
-    `Faça:\n${DO.map((l) => `- ${l}`).join("\n")}`,
-    `Responsivo:\n${RESPONSIVE.map((l) => `- ${l}`).join("\n")}`,
-  ].filter(Boolean);
+  const never = `Nunca:\n${NEVER.map((l) => `- ${l}`).join("\n")}`;
+  // Compacto: o essencial do responsivo entra antes da lista "Nunca" (que pode ser cortada no fim).
+  const responsive = `Responsivo:\n${(compact ? RESPONSIVE.slice(0, 2) : RESPONSIVE).map((l) => `- ${l}`).join("\n")}`;
+  const sections: string[] = (compact
+    ? [header, existing, themeBlock, responsive, never, SURFACE_NOTES[surface]]
+    : [header, existing, themeBlock, never, responsive, SURFACE_NOTES[surface], `Faça:\n${DO.map((l) => `- ${l}`).join("\n")}`]
+  ).filter(Boolean);
 
   // Cabe no teto: entram as seções em ordem; uma que não cabe inteira entra só nas linhas que cabem.
   const out: string[] = [];

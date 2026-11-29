@@ -93,20 +93,20 @@ export const CONNECTOR_FLAGGED = [
 export const VERTAL_AI_LINE = /vertalAi|VertalAi|VERTAL_AI|vertal_ai|Vertal AI/;
 
 /**
- * Busca de documentação na web do Vibe Code (VERTAL_VIBE_WEB_SEARCH_ENABLED, desligada por padrão).
- * Mesma regra: só linhas NOVAS no motor, e toda linha nova tem que ser da busca (VIBE_WEB_LINE).
- * Lista fechada; coberta por src/test/vibe-web-docs.test.ts ("engine guard").
- */
-export const VIBE_WEB_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
-export const VIBE_WEB_LINE = /vibeWebDocs|VibeWebDocs|VIBE_WEB_SEARCH/;
-
-/**
  * Vertal Hallmark Design (VERTAL_HALLMARK_DESIGN_ENABLED, desligado por padrão; ver docs/VERTAL-HALLMARK-DESIGN.md).
  * Mesma regra: só linhas NOVAS no motor, e toda linha nova tem que ser do guia (VERTAL_HALLMARK_DESIGN_LINE).
  * Lista fechada; coberta por src/test/vertal-hallmark-design.test.ts ("engine guard").
  */
 export const VERTAL_HALLMARK_DESIGN_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts', 'supabase/functions/generate-code/index.ts'];
 export const VERTAL_HALLMARK_DESIGN_LINE = /vertalHallmarkDesign|VertalHallmarkDesign|VERTAL_HALLMARK_DESIGN/;
+
+/**
+ * Busca de documentação na web do Vibe Code (VERTAL_VIBE_WEB_SEARCH_ENABLED, desligada por padrão).
+ * Mesma regra: só linhas NOVAS no motor, e toda linha nova tem que ser da busca (VIBE_WEB_LINE).
+ * Lista fechada; coberta por src/test/vibe-web-docs.test.ts ("engine guard").
+ */
+export const VIBE_WEB_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
+export const VIBE_WEB_LINE = /vibeWebDocs|VibeWebDocs|VIBE_WEB_SEARCH/;
 
 const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
