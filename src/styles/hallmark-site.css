@@ -1,0 +1,169 @@
+/* Hallmark · shape: Workbench (/), kept (inner pages) · genre: modern-minimal · theme: console (dealt 2/3, seed app-builder-developers-describe-71c3·ccbd0078·2026-11-29·r0) · console: graphite · redesign: full (/), restyle (inner pages and panels)
+ * paper: oklch(17% 0.008 250) · accent: brand amber hsl(43 80% 55%) · display: Host Grotesk 500 · body: Host Grotesk 400 · outlier: Atkinson Hyperlegible Mono (measured values only) · hero: Stage (/), kept elsewhere · nav: edge-aligned, wordmark and one action · footer: link columns over the legal line · signature: the prompt box that starts a real build, set as the first screen's object
+ * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: S, inner pages keep their own layout (restyle depth), so the system carries them and only the home was recomposed */
+/* Hallmark · waive 8 · the home keeps its section order (content and wiring are the owner's); the composition of each section changed */
+/* Hallmark · answered 58 · copy kept as written (the owner's plain-English copy rules); no line was cut for the screen budget */
+
+/*
+ * Design adapted from Hallmark (https://github.com/Nutlope/hallmark), MIT License,
+ * Copyright (c) 2026 Hallmark contributors. Theme: Console. See THIRD_PARTY_NOTICES.md.
+ *
+ * Scope: every rule lives under .vtl-hm, the root class of the shared site
+ * design system (src/components/site/). The Builder / Vibe Code screens never
+ * carry that class, so nothing here reaches them.
+ */
+@import url("https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500&family=Atkinson+Hyperlegible+Mono:wght@400;500&display=swap");
+
+.vtl-hm {
+  /* Console tokens (oklch), graphite colourway; accent is the Vertal brand amber. */
+  --color-paper: oklch(17% 0.008 250);
+  --color-paper-2: oklch(21% 0.009 250);
+  --color-paper-3: oklch(13.5% 0.007 250);
+  --color-ink: oklch(95% 0.005 250);
+  --color-ink-2: oklch(83% 0.008 250);
+  --color-muted: oklch(71% 0.01 250);
+  --color-rule: oklch(31% 0.01 250);
+  --color-rule-2: oklch(42% 0.012 250);
+  --color-accent: hsl(43 80% 55%);
+  --color-accent-ink: oklch(18% 0.04 75);
+  --color-accent-soft: oklch(29% 0.05 80);
+  --color-focus: hsl(43 80% 55%);
+  --color-cool: oklch(77% 0.12 245);
+  --color-cool-soft: oklch(29% 0.05 245);
+  --font-display: "Host Grotesk", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-body: var(--font-display);
+  --font-outlier: "Atkinson Hyperlegible Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --radius-card: 10px;
+  --radius-pill: 6px;
+  --rule-hair: 1px;
+  --tracking-display: -0.03em;
+  --display-weight: 500;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-short: 220ms;
+
+  /* The app's Tailwind tokens (HSL triplets), re-pointed to Console inside the scope only. */
+  --background: 211 19% 6%;
+  --foreground: 211 18% 94%;
+  --card: 211 14% 10%;
+  --card-foreground: 211 18% 94%;
+  --popover: 211 14% 10%;
+  --popover-foreground: 211 18% 94%;
+  --primary: 43 80% 55%;
+  --primary-foreground: 31 100% 5%;
+  --secondary: 211 14% 10%;
+  --secondary-foreground: 211 8% 78%;
+  --muted: 211 10% 13%;
+  --muted-foreground: 211 6% 66%;
+  --accent: 39 70% 13%;
+  --accent-foreground: 43 80% 65%;
+  --border: 211 9% 19%;
+  --input: 211 9% 19%;
+  --ring: 43 80% 55%;
+  --radius: 10px;
+
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+  caret-color: var(--color-accent);
+}
+
+html:has(.vtl-hm),
+body:has(.vtl-hm) {
+  overflow-x: clip;
+}
+
+.vtl-hm ::selection {
+  background: color-mix(in oklab, var(--color-accent) 25%, transparent);
+  color: var(--color-ink);
+}
+
+/* Heads: one face, one weight, calm at size. Beats the app's Orbitron default for h1-h6. */
+.vtl-hm :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-synthesis: none;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+.vtl-hm :is(h1, h2) {
+  letter-spacing: var(--tracking-display);
+  line-height: 1.05;
+  text-wrap: balance;
+}
+.vtl-hm :is(h3, h4) {
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+/* Focus appears at once, on every control. */
+.vtl-hm :focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  transition: none;
+}
+
+.vtl-hm a {
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
+/* What an instrument wrote: a price, a count, an id, a step number. */
+.vtl-hm .hm-measured {
+  font-family: var(--font-outlier);
+  font-variant-numeric: tabular-nums slashed-zero;
+  letter-spacing: 0;
+}
+
+/* Panels cut from one surface, divided by 1px seams. */
+.vtl-hm .hm-panels {
+  display: grid;
+  gap: var(--rule-hair);
+  background: var(--color-rule);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+.vtl-hm .hm-panels > * {
+  background: var(--color-paper-2);
+  min-width: 0;
+}
+
+/* Audit-trail rows on a spine (used by "how it works"). */
+.vtl-hm .hm-trail > li {
+  position: relative;
+  padding-left: 2.75rem;
+}
+.vtl-hm .hm-trail > li::before {
+  content: "";
+  position: absolute;
+  left: 0.875rem;
+  top: 2.25rem;
+  bottom: -2rem;
+  width: var(--rule-hair);
+  background: var(--color-rule-2);
+}
+.vtl-hm .hm-trail > li:last-child::before {
+  display: none;
+}
+
+/* The deepest step, for code, the prompt well and pictures. */
+.vtl-hm .hm-well {
+  background: var(--color-paper-3);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vtl-hm *,
+  .vtl-hm *::before,
+  .vtl-hm *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

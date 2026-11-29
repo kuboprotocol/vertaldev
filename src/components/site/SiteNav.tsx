@@ -1,5 +1,5 @@
 /**
- * Translucent top bar shared by the landing page and the public pages.
+ * Solid top bar shared by the landing page and the public pages.
  * Links are passed in so each surface keeps its own destinations.
  */
 import { useState } from 'react'
@@ -7,7 +7,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { Menu, X } from 'lucide-react'
 import { APP_NAME } from '@/config/brand'
 import { cn } from '@/lib/utils'
-import { focusRing, surface } from './siteUi'
+import { focusRing, smallButton, surface } from './siteUi'
 
 export type SiteNavLink = { label: string; to: string }
 
@@ -33,7 +33,7 @@ export const PUBLIC_NAV_LINKS: SiteNavLink[] = [
   { label: 'Support', to: '/support' },
 ]
 
-const linkCls = cn('rounded-md px-3 py-2 text-[13px] text-foreground/75 transition-colors hover:text-foreground', focusRing)
+const linkCls = cn('rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground', focusRing)
 
 export default function SiteNav({ links = LANDING_NAV_LINKS }: { links?: SiteNavLink[] }) {
   const [open, setOpen] = useState(false)
@@ -44,7 +44,7 @@ export default function SiteNav({ links = LANDING_NAV_LINKS }: { links?: SiteNav
 
   return (
     <header className={cn('sticky top-0 z-50 border-b', surface.bar)}>
-      <nav aria-label="Main" className="mx-auto flex h-14 max-w-6xl items-center justify-between px-6">
+      <nav aria-label="Main" className="mx-auto flex h-16 max-w-[75rem] items-center justify-between gap-4 px-6">
         <Link to="/" aria-label={`${APP_NAME} home`} className={cn('flex shrink-0 items-center rounded-md', focusRing)}>
           <img
             src="/vertal-dev-logo-horizontal.webp"
@@ -62,7 +62,7 @@ export default function SiteNav({ links = LANDING_NAV_LINKS }: { links?: SiteNav
               <Link
                 to={l.to}
                 aria-current={isCurrent(l.to) ? 'page' : undefined}
-                className={cn(linkCls, isCurrent(l.to) && 'text-foreground')}
+                className={cn(linkCls, isCurrent(l.to) && 'text-foreground underline decoration-primary decoration-2 underline-offset-[0.6em]')}
               >
                 {l.label}
               </Link>
@@ -76,10 +76,7 @@ export default function SiteNav({ links = LANDING_NAV_LINKS }: { links?: SiteNav
           </Link>
           <Link
             to="/auth"
-            className={cn(
-              'rounded-full bg-primary px-4 py-1.5 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90',
-              focusRing,
-            )}
+            className={smallButton}
           >
             Get started
           </Link>
@@ -97,8 +94,8 @@ export default function SiteNav({ links = LANDING_NAV_LINKS }: { links?: SiteNav
       </nav>
 
       {open && (
-        <div id="site-mobile-menu" className={cn('border-t border-white/[0.06]', inlineAt === 'lg' ? 'lg:hidden' : 'md:hidden')}>
-          <ul className="mx-auto max-w-6xl px-6 py-3">
+        <div id="site-mobile-menu" className={cn('border-t border-border', inlineAt === 'lg' ? 'lg:hidden' : 'md:hidden')}>
+          <ul className="mx-auto max-w-[75rem] px-6 py-3">
             {[...links, { label: 'Log in', to: '/auth' }].map((l) => (
               <li key={l.label}>
                 <Link

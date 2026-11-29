@@ -1,15 +1,19 @@
 /**
- * Vertal design system (Apple-style), shared by the landing page ("/"), the
- * public pages and the logged-in panels.
+ * Vertal design system, shared by the landing page ("/"), the public pages and
+ * the logged-in panels. Since the Hallmark redesign it wears the Console theme
+ * from Hallmark (https://github.com/Nutlope/hallmark, MIT): a graphite ground in
+ * three steps, hairline panels, Host Grotesk for reading, a mono face only for
+ * measured values, and the Vertal amber as the one signal.
  *
- * Visual rules
- * - Type: system font stack (San Francisco on Apple devices). Large, tight
- *   headlines; body text 17px on public pages, 15px in panels.
- * - Color: the app theme tokens from src/index.css (background, card,
- *   foreground, muted-foreground, primary). No new colors.
- * - Surfaces: flat cards with a hairline border (white/6%), radius 2xl on
- *   public pages and xl in panels. No glow, no heavy gradients.
- * - Motion: one short fade-in per block, turned off for reduced motion.
+ * Visual rules (Hallmark floor, see docs/VERTAL-HALLMARK-DESIGN.md)
+ * - Colours and fonts come from tokens in src/styles/hallmark-site.css, scoped to
+ *   the .vtl-hm root class. The Builder / Vibe Code screens never get that class.
+ * - Heads: Host Grotesk 500, tight, sentence case. Body 16-17px.
+ * - No eyebrow labels, no tracked capitals, no coloured word inside a heading,
+ *   no decorative dots, no purple-to-blue gradients, no card inside a card.
+ * - Surfaces: 1px rules, radius 10px on panels and 6px on controls. No glow,
+ *   no shadow, no blur.
+ * - Motion: none on scroll. Colour changes only, never `transition: all`.
  *
  * Copy rules
  * - English only, short plain sentences, no idioms or slang, so browser
@@ -22,41 +26,42 @@
  */
 import type { CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { motion } from 'framer-motion'
-import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import '@/styles/hallmark-site.css'
 
 /* ------------------------------------------------------------------ tokens */
 
-/** System font stack (San Francisco on Apple devices, Inter / Segoe UI / Roboto elsewhere). */
+/** Body face of the design system (Host Grotesk, from the Hallmark Console theme). */
 export const SITE_FONT: CSSProperties = {
-  fontFamily:
-    '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+  fontFamily: 'var(--font-body)',
 }
 
 /**
- * Root classes of every page in the design system. Headings inherit the system
- * font (the app default for h1-h6 is Orbitron).
+ * Root classes of every page in the design system. `vtl-hm` turns on the
+ * Hallmark tokens (scoped, so the app outside the site keeps its own look).
  */
-export const siteRoot =
-  'bg-background text-foreground antialiased [&_:is(h1,h2,h3,h4,h5,h6)]:[font-family:inherit]'
+export const siteRoot = 'vtl-hm bg-background text-foreground antialiased'
 
 /** Type scale. Use these class strings instead of ad-hoc sizes. */
 export const type = {
   /** Page title on public pages. */
-  display: 'text-4xl font-semibold leading-[1.08] tracking-[-0.025em] md:text-6xl',
+  display: 'text-4xl font-medium leading-[1.04] tracking-[-0.03em] md:text-6xl',
   /** Section title. */
-  title: 'text-3xl font-semibold leading-[1.1] tracking-[-0.02em] md:text-5xl',
+  title: 'text-3xl font-medium leading-[1.06] tracking-[-0.03em] md:text-5xl',
   /** Card or panel heading. */
-  heading: 'text-xl font-semibold tracking-[-0.01em]',
+  heading: 'text-xl font-medium tracking-[-0.01em]',
   /** Lead paragraph under a title. */
-  lead: 'text-lg leading-relaxed text-muted-foreground md:text-xl',
+  lead: 'text-lg leading-relaxed text-foreground/80 md:text-xl',
   /** Body text on public pages. */
-  body: 'text-[17px] leading-relaxed text-foreground/85',
+  body: 'text-[17px] leading-relaxed text-muted-foreground',
   /** Small print, captions, notes. */
   caption: 'text-[13px] leading-normal text-muted-foreground',
-  /** Small label above a title. */
-  eyebrow: 'text-sm font-medium text-primary',
+  /** Label: body face, a step smaller, sentence case, untracked (never above a heading). */
+  label: 'text-sm font-medium text-muted-foreground',
+  /** @deprecated Hallmark floor: no eyebrows. Kept so old imports compile; renders as a plain label. */
+  eyebrow: 'text-sm font-medium text-muted-foreground',
+  /** A value an instrument wrote: price, count, id, step number. */
+  measured: 'hm-measured',
 } as const
 
 /** Spacing scale for page sections and containers. */
@@ -70,45 +75,45 @@ export const space = {
 
 /** Radius scale. */
 export const radius = {
-  card: 'rounded-2xl',
-  panel: 'rounded-xl',
-  control: 'rounded-full',
+  card: 'rounded-[10px]',
+  panel: 'rounded-[10px]',
+  control: 'rounded-md',
 } as const
 
 /** Surfaces. */
 export const surface = {
   /** Hairline used for borders and dividers. */
-  hairline: 'border-white/[0.06]',
-  /** Default card. */
-  card: 'rounded-2xl border border-white/[0.06] bg-card/50',
+  hairline: 'border-border',
+  /** Default card: one step up from the ground, a 1px rule. */
+  card: 'rounded-[10px] border border-border bg-card',
   /** Card that reacts to hover (links). */
   cardInteractive:
-    'rounded-2xl border border-white/[0.06] bg-card/50 transition-colors hover:border-white/[0.14] hover:bg-card/70',
+    'rounded-[10px] border border-border bg-card transition-colors hover:border-foreground/30',
   /** Panel surface inside the logged-in app. */
-  panel: 'rounded-xl border border-white/[0.06] bg-card/50',
-  /** Translucent bar (nav, toolbars). */
-  bar: 'border-white/[0.06] bg-background/70 backdrop-blur-xl backdrop-saturate-150',
+  panel: 'rounded-[10px] border border-border bg-card',
+  /** Solid bar (nav, toolbars). */
+  bar: 'border-border bg-background',
 } as const
 
-/** Visible keyboard focus for every interactive element. */
+/** Visible keyboard focus for every interactive element (appears at once). */
 export const focusRing =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background'
+  'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary'
 
-/** Primary pill button (one per screen). */
+/** Primary button: amber fill (one per screen). */
 export const primaryButton = cn(
-  'inline-flex items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-[15px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60',
+  'inline-flex items-center justify-center gap-2 rounded-md border border-primary bg-primary px-5 py-2.5 text-[15px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60',
   focusRing,
 )
 
-/** Secondary pill button. */
+/** Secondary button: 1px outline on the raised step. */
 export const secondaryButton = cn(
-  'inline-flex items-center justify-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.04] px-6 py-3 text-[15px] font-medium text-foreground transition-colors hover:bg-white/[0.08] disabled:opacity-60',
+  'inline-flex items-center justify-center gap-2 rounded-md border border-foreground/25 bg-card px-5 py-2.5 text-[15px] font-medium text-foreground transition-colors hover:border-foreground/45 disabled:opacity-60',
   focusRing,
 )
 
-/** Small pill button for bars and cards. */
+/** Small button for bars and cards. */
 export const smallButton = cn(
-  'inline-flex items-center justify-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60',
+  'inline-flex items-center justify-center gap-1.5 rounded-md bg-primary px-3.5 py-1.5 text-[13px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60',
   focusRing,
 )
 
@@ -119,11 +124,14 @@ export function Brand({ children }: { children: ReactNode }) {
   return <span translate="no">{children}</span>
 }
 
-/** Fade in once when the block enters the screen. Turned off by MotionConfig for reduced motion. */
+/**
+ * Block wrapper kept for old imports. The Console theme keeps still: no reveal on
+ * scroll, so content is always visible (also with scripting off or reduced motion).
+ * `delay` is accepted and ignored.
+ */
 export function Reveal({
   children,
   className,
-  delay = 0,
   as = 'div',
 }: {
   children: ReactNode
@@ -131,18 +139,8 @@ export function Reveal({
   delay?: number
   as?: 'div' | 'li'
 }) {
-  const Tag = as === 'li' ? motion.li : motion.div
-  return (
-    <Tag
-      initial={{ opacity: 0, y: 16 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: '-80px' }}
-      transition={{ duration: 0.6, ease: [0.25, 0.1, 0.25, 1], delay }}
-      className={className}
-    >
-      {children}
-    </Tag>
-  )
+  const Tag = as
+  return <Tag className={className}>{children}</Tag>
 }
 
 /** Section wrapper with the site's spacing scale. */
@@ -167,38 +165,46 @@ export function Section({
   )
 }
 
-/** Centered headline + one short paragraph. */
+/**
+ * Section headline + one short paragraph. Left-aligned by default (Hallmark:
+ * never more centred heading groups than left-aligned ones).
+ * `eyebrow` is accepted for old callers and not rendered (Hallmark floor: no eyebrows).
+ */
 export function SectionHeading({
   id,
-  eyebrow,
   title,
   children,
+  align = 'left',
 }: {
   id: string
+  /** @deprecated not rendered */
   eyebrow?: ReactNode
   title: ReactNode
   children?: ReactNode
+  align?: 'left' | 'center'
 }) {
   return (
-    <Reveal className="mx-auto max-w-2xl text-center">
-      {eyebrow && <p className={cn('mb-3', type.eyebrow)}>{eyebrow}</p>}
-      <h2 id={id} className="text-4xl font-semibold leading-[1.1] tracking-[-0.02em] text-foreground md:text-5xl">
+    <div className={cn('max-w-2xl', align === 'center' && 'mx-auto text-center')}>
+      <h2 id={id} className={cn(type.title, 'text-foreground')}>
         {title}
       </h2>
-      {children && <p className={cn('mt-5', type.lead)}>{children}</p>}
-    </Reveal>
+      {children && <p className={cn('mt-5 max-w-xl', align === 'center' && 'mx-auto', type.lead)}>{children}</p>}
+    </div>
   )
 }
 
-/** Title block at the top of an inner public page (one h1 per page). */
+/**
+ * Title block at the top of an inner public page (one h1 per page). Left-aligned
+ * by default. `eyebrow` is accepted for old callers and not rendered.
+ */
 export function PageHeader({
-  eyebrow,
   title,
   children,
   actions,
-  align = 'center',
+  align = 'left',
   id = 'page-title',
 }: {
+  /** @deprecated not rendered */
   eyebrow?: ReactNode
   title: ReactNode
   children?: ReactNode
@@ -209,13 +215,12 @@ export function PageHeader({
   return (
     <header
       className={cn(
-        'px-6 pb-12 pt-16 md:pb-16 md:pt-24',
+        'border-b border-border px-6 pb-12 pt-16 md:pb-16 md:pt-24',
         align === 'center' ? 'text-center' : 'text-left',
       )}
     >
       <div className={cn(align === 'center' ? 'mx-auto max-w-3xl' : space.container)}>
-        {eyebrow && <p className={cn('mb-3', type.eyebrow)}>{eyebrow}</p>}
-        <h1 id={id} className={cn(type.display, 'text-foreground')}>
+        <h1 id={id} className={cn(type.display, 'max-w-[20ch] text-foreground', align === 'center' && 'mx-auto')}>
           {title}
         </h1>
         {children && (
@@ -250,7 +255,10 @@ export function Card({
   return <Tag className={cn(surface.card, 'p-6', className)}>{children}</Tag>
 }
 
-/** Text link with a chevron, used as the secondary action. Internal paths use the router. */
+/**
+ * Secondary action as a plain underlined text link (Hallmark floor: no arrow
+ * glued to link text). Internal paths use the router.
+ */
 export function MoreLink({
   to,
   children,
@@ -263,26 +271,20 @@ export function MoreLink({
   external?: boolean
 }) {
   const cls = cn(
-    'group inline-flex items-center gap-0.5 rounded-sm text-[17px] text-primary hover:underline underline-offset-4',
+    'inline-flex items-center rounded-sm text-[17px] font-medium text-foreground underline decoration-foreground/30 underline-offset-[0.22em] transition-colors hover:text-primary hover:decoration-primary',
     focusRing,
     className,
-  )
-  const inner = (
-    <>
-      {children}
-      <ChevronRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" aria-hidden />
-    </>
   )
   if (external) {
     return (
       <a href={to} target="_blank" rel="noopener noreferrer" className={cls}>
-        {inner}
+        {children}
       </a>
     )
   }
   return (
     <Link to={to} className={cls}>
-      {inner}
+      {children}
     </Link>
   )
 }
@@ -292,9 +294,9 @@ export function Prose({ children, className }: { children: ReactNode; className?
   return (
     <div
       className={cn(
-        'text-[17px] leading-relaxed text-foreground/85',
-        '[&_h2]:mt-12 [&_h2]:mb-4 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:tracking-[-0.01em] [&_h2]:text-foreground',
-        '[&_h3]:mt-8 [&_h3]:mb-3 [&_h3]:text-lg [&_h3]:font-semibold [&_h3]:text-foreground',
+        'max-w-[68ch] text-[17px] leading-relaxed text-foreground/85',
+        '[&_h2]:mt-12 [&_h2]:mb-4 [&_h2]:text-2xl [&_h2]:font-medium [&_h2]:tracking-[-0.01em] [&_h2]:text-foreground',
+        '[&_h3]:mt-8 [&_h3]:mb-3 [&_h3]:text-lg [&_h3]:font-medium [&_h3]:text-foreground',
         '[&_p]:mt-4 [&_ul]:mt-4 [&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-6 [&_ol]:mt-4 [&_ol]:list-decimal [&_ol]:space-y-2 [&_ol]:pl-6',
         '[&_a]:text-primary [&_a]:underline-offset-4 hover:[&_a]:underline [&_strong]:text-foreground',
         className,
