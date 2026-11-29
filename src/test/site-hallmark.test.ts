@@ -49,11 +49,11 @@ describe('Hallmark site theme (Console)', () => {
     expect(css).toContain('MIT')
   })
 
-  it('every rule is scoped to .vtl-hm (no global selectors)', () => {
+  it('every rule is scoped to .vtl-hm (only the token block sits at :root)', () => {
     const css = read('styles/hallmark-site.css').replace(/\/\*[\s\S]*?\*\//g, '')
     const selectors = [...css.matchAll(/(^|\})\s*([^{}@]+)\{/g)].map((m) => m[2].trim())
     expect(selectors.length).toBeGreaterThan(5)
-    for (const sel of selectors) expect(sel, sel).toMatch(/\.vtl-hm/)
+    for (const sel of selectors) if (sel !== ':root') expect(sel, sel).toMatch(/\.vtl-hm/)
   })
 
   it('siteRoot turns the theme on; siteRootApp (core screens) does not', () => {
@@ -85,4 +85,18 @@ describe('Hallmark site theme (Console)', () => {
       expect(src, `${file}: middle-dot meta`).not.toMatch(/>\s*·\s*\{|\}\s*·\s*</)
     })
   }
+})
+
+describe('Hallmark token block', () => {
+  it('declares only theme-unique custom properties at :root', () => {
+    const css = read('styles/hallmark-site.css').replace(/\/\*[\s\S]*?\*\//g, '')
+    const root = css.match(/:root\s*\{([^}]*)\}/)
+    expect(root).not.toBeNull()
+    const names = [...root![1].matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1])
+    expect(names.length).toBeGreaterThan(10)
+    // The app's own tokens are re-pointed inside .vtl-hm only, never globally.
+    const appTokens = ['--background', '--foreground', '--primary', '--card', '--border', '--radius', '--muted', '--accent']
+    for (const n of names) expect(appTokens, n).not.toContain(n)
+    expect(root![1]).not.toMatch(/^\s*[a-z][a-z-]*\s*:/m)
+  })
 })

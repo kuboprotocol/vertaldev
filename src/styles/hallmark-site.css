@@ -2,8 +2,6 @@
  * paper: oklch(17% 0.008 250) · accent: brand amber hsl(43 80% 55%) · display: Host Grotesk 500 · body: Host Grotesk 400 · outlier: Atkinson Hyperlegible Mono (measured values only) · hero: Stage (/), kept elsewhere · nav: edge-aligned, wordmark and one action · footer: link columns over the legal line · signature: the prompt box that starts a real build, set as the first screen's object
  * axes: dark/grotesk-sans/chromatic-amber · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: S, inner pages keep their own layout (restyle depth), so the system carries them and only the home was recomposed */
-/* Hallmark · waive 8 · the home keeps its section order (content and wiring are the owner's); the composition of each section changed */
-/* Hallmark · answered 58 · copy kept as written (the owner's plain-English copy rules); no line was cut for the screen budget */
 
 /*
  * Design adapted from Hallmark (https://github.com/Nutlope/hallmark), MIT License,
@@ -15,7 +13,9 @@
  */
 @import url("https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500&family=Atkinson+Hyperlegible+Mono:wght@400;500&display=swap");
 
-.vtl-hm {
+/* Token block. Every name is unique to this theme (nothing else in the app reads them),
+ * so declaring them at :root changes nothing outside the .vtl-hm scope. */
+:root {
   /* Console tokens (oklch), graphite colourway; accent is the Vertal brand amber. */
   --color-paper: oklch(17% 0.008 250);
   --color-paper-2: oklch(21% 0.009 250);
@@ -42,25 +42,40 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-short: 220ms;
 
-  /* The app's Tailwind tokens (HSL triplets), re-pointed to Console inside the scope only. */
-  --background: 211 19% 6%;
-  --foreground: 211 18% 94%;
-  --card: 211 14% 10%;
-  --card-foreground: 211 18% 94%;
-  --popover: 211 14% 10%;
-  --popover-foreground: 211 18% 94%;
-  --primary: 43 80% 55%;
-  --primary-foreground: 31 100% 5%;
-  --secondary: 211 14% 10%;
-  --secondary-foreground: 211 8% 78%;
-  --muted: 211 10% 13%;
-  --muted-foreground: 211 6% 66%;
-  --accent: 39 70% 13%;
-  --accent-foreground: 43 80% 65%;
-  --border: 211 9% 19%;
-  --input: 211 9% 19%;
-  --ring: 43 80% 55%;
-  --radius: 10px;
+  /* The same palette as HSL triplets, for the app's Tailwind tokens (hsl(var(--x))). */
+  --hm-tw-paper: 211 19% 6%;
+  --hm-tw-paper-2: 211 14% 10%;
+  --hm-tw-ink: 211 18% 94%;
+  --hm-tw-ink-2: 211 8% 78%;
+  --hm-tw-muted-bg: 211 10% 13%;
+  --hm-tw-muted: 211 6% 66%;
+  --hm-tw-accent: 43 80% 55%;
+  --hm-tw-accent-ink: 31 100% 5%;
+  --hm-tw-accent-soft: 39 70% 13%;
+  --hm-tw-accent-light: 43 80% 65%;
+  --hm-tw-rule: 211 9% 19%;
+}
+
+.vtl-hm {
+  /* The app's Tailwind tokens, re-pointed to Console inside the scope only. */
+  --background: var(--hm-tw-paper);
+  --foreground: var(--hm-tw-ink);
+  --card: var(--hm-tw-paper-2);
+  --card-foreground: var(--hm-tw-ink);
+  --popover: var(--hm-tw-paper-2);
+  --popover-foreground: var(--hm-tw-ink);
+  --primary: var(--hm-tw-accent);
+  --primary-foreground: var(--hm-tw-accent-ink);
+  --secondary: var(--hm-tw-paper-2);
+  --secondary-foreground: var(--hm-tw-ink-2);
+  --muted: var(--hm-tw-muted-bg);
+  --muted-foreground: var(--hm-tw-muted);
+  --accent: var(--hm-tw-accent-soft);
+  --accent-foreground: var(--hm-tw-accent-light);
+  --border: var(--hm-tw-rule);
+  --input: var(--hm-tw-rule);
+  --ring: var(--hm-tw-accent);
+  --radius: var(--radius-card);
 
   /* Read by the surface helpers in src/components/site/siteUi.tsx (they fall back outside the scope). */
   --hm-hair: var(--color-rule);
@@ -84,6 +99,9 @@ html:has(.vtl-hm),
 body:has(.vtl-hm) {
   overflow-x: clip;
 }
+html:has(.vtl-hm) {
+  scrollbar-color: var(--color-rule-2) var(--color-paper);
+}
 
 .vtl-hm ::selection {
   background: color-mix(in oklab, var(--color-accent) 25%, transparent);
@@ -106,6 +124,11 @@ body:has(.vtl-hm) {
 .vtl-hm :is(h3, h4) {
   letter-spacing: -0.01em;
   line-height: 1.25;
+}
+
+/* Pressed state for every control. */
+.vtl-hm :is(a, button, [role="button"], summary):active {
+  opacity: 0.82;
 }
 
 /* Focus appears at once, on every control. */
@@ -135,9 +158,11 @@ body:has(.vtl-hm) {
   border: var(--rule-hair) solid var(--color-rule);
   border-radius: var(--radius-card);
   overflow: hidden;
+  color: var(--color-ink);
 }
 .vtl-hm .hm-panels > * {
   background: var(--color-paper-2);
+  color: var(--color-ink);
   min-width: 0;
 }
 
