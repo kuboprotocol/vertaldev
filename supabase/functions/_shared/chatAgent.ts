@@ -299,6 +299,8 @@ export interface AgentPromptContext {
   timezone?: string;
   /** Conexões que o cliente adicionou no chat. */
   connections?: UserConnection[];
+  /** Dona Maria Pix (subpágina do Painel Criativo, flag DONA_MARIA_PIX_ENABLED): bloco da persona e dos conectores. */
+  donaMariaPix?: string;
   /** Memória ligada? (o usuário pode desligar no painel Memória). null = indisponível agora. */
   memoryEnabled?: boolean | null;
   /** Memórias relevantes, já formatadas (DADOS). */
@@ -592,6 +594,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.authKit ? `${AUTH_KIT_RULES}\n` : "",
     ctx.vertalAi ? `${VERTAL_AI_RULES}\n` : "",
     ctx.vertalAiConnectors ? `${ctx.vertalAiConnectors}\n` : "",
+    ctx.donaMariaPix ? `${ctx.donaMariaPix}\n` : "",
     ctx.scheduler ? `${SCHEDULER_RULES}\n` : "",
     ctx.voiceClone ? `${VOICE_CLONE_RULES}\n` : "",
     ctx.memoryEnabled === false ? MEMORY_OFF : ctx.memoryEnabled === null ? MEMORY_UNAVAILABLE : MEMORY_RULES,

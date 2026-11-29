@@ -5,6 +5,8 @@ import { fluxosConnectors, FLUXOS_SHARED_APPS } from './fluxosConnectors'
 import { mobileStudioCatalog } from './mobileStudio/connectors'
 // MetaMask (Sign-In with Ethereum; flag VITE_VERTAL_METAMASK, padrão desligado).
 import { metamaskCatalog } from './vertalWallet/config'
+// AbacatePay (Pix transparente, API v2) para a Dona Maria Pix (flag VITE_DONA_MARIA_PIX, padrão desligado).
+import { donaMariaPixCatalog } from './donaMariaPix/config'
 
 export interface ConnectorSetupStep {
   title: string
@@ -630,6 +632,7 @@ export const connectors: ConnectorConfig[] = [
   ...fluxosConnectors,
   ...mobileStudioCatalog(),
   ...metamaskCatalog(),
+  ...donaMariaPixCatalog(),
 ]
 
 export function getConnectorBySlug(slug: string): ConnectorConfig | undefined {

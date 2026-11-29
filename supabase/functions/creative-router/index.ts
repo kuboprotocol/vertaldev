@@ -100,6 +100,8 @@ import { schedulerAllowed, wantsScheduler } from "../_shared/chatScheduler.ts";
 // Clonador de voz: só com VERTAL_OWN_VOICE_ENABLED + conta na lista (padrão: só o Laércio); senão nada muda.
 import { voiceCloneAllowed, voiceCloneCosts, voiceEnvFrom, wantsVoiceClone } from "../_shared/voiceClone.ts";
 import { vertalPersonaEnabled, withVertalPersona } from "../_shared/vertalPersona.ts";
+// Dona Maria Pix (subpágina do Painel Criativo; DONA_MARIA_PIX_ENABLED, padrão desligado).
+import { DONA_MARIA_PAYMENT_PROVIDERS, DONA_MARIA_PERSONA, DONA_MARIA_PUBLISH_TARGETS, donaMariaPixAllowed, donaMariaPixBlock } from "../_shared/donaMariaPix.ts";
 
 const InputSchema = z.object({
   messages: z.array(z.object({
@@ -617,6 +619,10 @@ const AgentInput = z.object({
     connections: z.array(z.record(z.any())).max(20).optional(),
     // Conversa atual (resumo rolante e memória); a posse é conferida no servidor.
     conversation_id: z.string().uuid().optional(),
+    // Dona Maria Pix (subpágina do Painel Criativo): persona, conector escolhido e loja. Nunca chaves.
+    persona: z.literal(DONA_MARIA_PERSONA).optional(),
+    payment_provider: z.enum(DONA_MARIA_PAYMENT_PROVIDERS).optional(),
+    store_id: z.string().uuid().optional(),
   }).optional(),
   // Última rodada de ferramentas do turno: o modelo tem de responder, sem novas ações.
   final: z.boolean().optional(),
@@ -732,12 +738,27 @@ async function handleAgentChat(
   const voiceEnv = voiceEnvFrom(Deno.env.toObject());
   const voiceCloneOk = !delegated && voiceCloneAllowed(voiceEnv, user.id);
   const voiceCloneOn = voiceCloneOk && wantsVoiceClone([...all.slice(-6), ...results.slice(-4).map((r) => JSON.stringify(r))]);
+  // Dona Maria Pix: só com a flag do servidor E a conversa vindo da subpágina; senão o prompt é o mesmo.
+  let donaMariaPix = "";
+  if (!delegated && agent.data.context?.persona === DONA_MARIA_PERSONA && donaMariaPixAllowed(Deno.env.toObject(), user.id)) {
+    const { data: creds } = await supaAdmin().from("api_credentials").select("connector_slug")
+      .eq("user_id", user.id).in("connector_slug", [...DONA_MARIA_PAYMENT_PROVIDERS, ...DONA_MARIA_PUBLISH_TARGETS]);
+    donaMariaPix = donaMariaPixBlock({
+      connected: (creds ?? []).map((r: { connector_slug: string }) => r.connector_slug),
+      preferred: agent.data.context?.payment_provider,
+      storeId: agent.data.context?.store_id,
+      checkoutUrl: `${Deno.env.get("SUPABASE_URL") ?? ""}/functions/v1/dona-maria-pix`,
+      // Linguagem simples: leitura "Entendi assim" da última mensagem (sem IA, sem custo). O original fica na conversa.
+      lastUserText: [...all].reverse().find((m) => m.role === "user")?.content,
+    });
+  }
   const system = buildAgentSystemPrompt({
     secretNames,
     today: new Date().toISOString().slice(0, 10),
     localNow: now.text,
     timezone: now.timezone,
     connections: parseConnections(agent.data.context?.connections),
+    ...(donaMariaPix ? { donaMariaPix } : {}),
     memoryEnabled: brain.memoryEnabled,
     memories: brain.memories,
     recall: brain.recall,

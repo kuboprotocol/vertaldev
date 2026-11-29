@@ -82,6 +82,12 @@ async function testConnector(slug: string, apiKey: string): Promise<TestResult> 
       headers['Authorization'] = `Bearer ${apiKey}`
       parse = (j) => j?.email || j?.id
       break
+    case 'abacatepay':
+      // Dona Maria Pix: API v2; GET /stores/get devolve o nome da loja (chave de teste abc_dev_ funciona igual).
+      url = 'https://api.abacatepay.com/v2/stores/get'
+      headers['Authorization'] = `Bearer ${apiKey}`
+      parse = (j) => j?.data?.name ? `${j.data.name}${apiKey.startsWith('abc_dev_') ? ' (Modo Teste)' : ''}` : j?.data?.id
+      break
     case 'figma':
       url = 'https://api.figma.com/v1/me'
       headers['X-Figma-Token'] = apiKey

@@ -28,6 +28,21 @@ export interface ConnectorCopy {
 }
 
 const COPY: Record<string, ConnectorCopy> = {
+  // Dona Maria Pix (flag VITE_DONA_MARIA_PIX): AbacatePay, Pix transparente (API v2).
+  abacatepay: {
+    description: 'Get paid by Pix with a QR code and copy and paste, right inside the app you built.',
+    longDescription:
+      'AbacatePay is a Brazilian payments platform. With this connector, the app you build in Vertal (for example, a Dona Maria Pix store) creates a Pix charge with a QR code and copy and paste on the spot, without sending the customer to another page, and receives the payment confirmation. Your key stays encrypted on the Vertal server and never goes into the published app.',
+    features: ['Pix with QR code and copy and paste', 'Test mode (sandbox) with no real money', 'Confirmation by webhook', 'Encrypted key (AES-256-GCM)'],
+    apiKeyLabel: 'AbacatePay API key',
+    apiKeyPlaceholder: 'abc_dev_... (test) or abc_...',
+    apiKeyHelp: 'Use the API key (not the public pk_ key). To test without real money, create the key in Test mode. It needs the TRANSPARENT:CREATE and TRANSPARENT:READ permissions.',
+    setupSteps: [
+      { title: 'Open AbacatePay', description: 'Sign in (or create an account). To start with no risk, turn on Test mode.' },
+      { title: 'Create an API key', description: 'In Integrations → API keys, create a key with the TRANSPARENT:CREATE and TRANSPARENT:READ permissions.' },
+      { title: 'Paste the key here', description: 'Vertal tests and encrypts the key before saving it. It never shows up in the chat or in the published app.' },
+    ],
+  },
   'vertal-vibe-pay': {
     description: 'Your digital account in Vertal Dev: Pix, boleto, cards, payment links and a global account in more than one currency.',
     longDescription:

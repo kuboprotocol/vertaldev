@@ -58,6 +58,9 @@ project_id = "sccizjlpwezsgaxkclot"
     verify_jwt = false
   [functions.asaas-webhook]
     verify_jwt = false
+  # Dona Maria Pix: checkout/status/webhook públicos (o comprador não tem conta); flag DONA_MARIA_PIX_ENABLED.
+  [functions.dona-maria-pix]
+    verify_jwt = false
   [functions.stripe-webhook]
     verify_jwt = false
   [functions.stripe-connect-webhook]
