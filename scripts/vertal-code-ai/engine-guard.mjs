@@ -231,7 +231,7 @@ export function chatFilesAllow(violations, mergeBase) {
 }
 
 /**
- * Conector nativo SniperPay (VERTAL_SNIPERPAY_ENABLED, desligado por padrão; ver docs/SNIPERPAY-CONECTOR.md).
+ * Conector nativo SniperPay (VERTAL_SNIPERPAY_ENABLED, desligado por padrão; ver docs/MARIA-PAY-CONECTOR.md).
  * Mesma regra: só linhas NOVAS no motor, e toda linha nova nestes arquivos tem que ser do conector
  * (SNIPERPAY_LINE). Lista fechada; coberta por src/test/sniperpay-connector.test.ts ("engine guard").
  */

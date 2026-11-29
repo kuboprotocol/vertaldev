@@ -11,7 +11,7 @@ import {
   type DonaMariaPaymentProvider,
   type DonaMariaProduct,
 } from '@/lib/donaMariaPix/config'
-// SniperPay: principal quando o servidor libera (VERTAL_SNIPERPAY_*); loja que escolhe SniperPay guarda null (= padrão).
+// Maria Pay: principal quando o servidor libera (VERTAL_SNIPERPAY_*); loja que escolhe Maria Pay guarda null (= padrão).
 import { useSniperPayAccess } from '@/lib/sniperpay/access'
 import { toDbStoreProvider } from '../../supabase/functions/_shared/sniperpay'
 

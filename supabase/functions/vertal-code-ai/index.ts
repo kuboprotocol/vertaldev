@@ -103,7 +103,7 @@ import { verifyFluxosKey as verifyVertalCrmFluxosKey } from "../_shared/fluxosBr
 import { makeEngine as makeVertalCrmEngine } from "../_shared/fluxosApps.ts";
 import { vertalPersonaEnabled } from "../_shared/vertalPersona.ts";
 import { loadConnectorConfig, withVertalAiHint } from "../_shared/vertalAiConnector.ts";
-import { loadSniperPayConfig, withSniperPayHint } from "../_shared/sniperpay.ts"; // SniperPay: app brasileiro com pagamento (flag VERTAL_SNIPERPAY_ENABLED)
+import { loadSniperPayConfig, withSniperPayHint } from "../_shared/sniperpay.ts"; // Maria Pay: app brasileiro com pagamento (flag VERTAL_SNIPERPAY_ENABLED)
 // VERTAL Code AI → Vertal Data Library (Vertaldephin): desligado por padrão (config VERTAL_DATA_LIBRARY); só com consentimento gravado.
 import {
   dataLibraryConfig as vcaDataLibraryConfig,

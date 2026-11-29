@@ -1,7 +1,7 @@
-// Conector SniperPay: acesso a dados (edge functions). A lógica pura está em ./sniperpay.ts.
+// Conector Maria Pay: acesso a dados (edge functions). A lógica pura está em ./sniperpay.ts.
 //
 // Onde a chave do Dev fica: api_credentials (connector_slug "sniperpay", cifrada, salva pelo
-// campo mascarado de Conectores → SniperPay) e um ESPELHO no Cofre (kubo_secrets,
+// campo mascarado de Conectores → Maria Pay) e um ESPELHO no Cofre (kubo_secrets,
 // SNIPERPAY_API_KEY + SNIPERPAY_BASE_URL), que é de onde o servidor do app gerado lê.
 // Nunca loga nem devolve o valor. Flag desligada → nada aqui toca no banco.
 import { decryptSecret, encryptSecret } from "./connectorCrypto.ts";
@@ -54,8 +54,8 @@ async function putVault(admin: Admin, ownerId: string, envKey: string, name: str
 
 /** Grava a chave do Dev (e a base URL) no Cofre, de onde o servidor do app lê. Trocar teste→produção = gravar a chave nova. */
 export async function mirrorSniperPayKeyToVault(admin: Admin, ownerId: string, apiKey: string, cfg: Pick<SniperPayConfig, "baseUrl">): Promise<void> {
-  await putVault(admin, ownerId, SNIPERPAY_SECRET_API_KEY, `${SNIPERPAY_LABEL} · chave`, "Sua chave SniperPay (Pix e boleto). sp_test_ = Modo teste, sp_live_ = produção. Troque em Conectores → SniperPay.", apiKey);
-  await putVault(admin, ownerId, SNIPERPAY_SECRET_BASE_URL, `${SNIPERPAY_LABEL} · URL`, "Base URL da API SniperPay.", cfg.baseUrl);
+  await putVault(admin, ownerId, SNIPERPAY_SECRET_API_KEY, `${SNIPERPAY_LABEL} · chave`, "Sua chave Maria Pay (Pix e boleto). sp_test_ = Modo teste, sp_live_ = produção. Troque em Conectores → Maria Pay.", apiKey);
+  await putVault(admin, ownerId, SNIPERPAY_SECRET_BASE_URL, `${SNIPERPAY_LABEL} · URL`, "Base URL da API Maria Pay.", cfg.baseUrl);
 }
 
 /** Chave do Dev em api_credentials (decifrada só aqui) ou null. */

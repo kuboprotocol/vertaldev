@@ -28,18 +28,18 @@ export interface ConnectorCopy {
 }
 
 const COPY: Record<string, ConnectorCopy> = {
-  // SniperPay (VERTAL_SNIPERPAY_ENABLED): native Pix and boleto connector, default for Brazilian apps.
+  // Maria Pay (VERTAL_SNIPERPAY_ENABLED): native Pix and boleto connector, default for Brazilian apps.
   sniperpay: {
     badge: 'Pix and boleto · Pix R$ 0,99 · boleto R$ 3,49',
     description: 'Get paid by Pix and boleto in the app you built. The default for Brazilian apps.',
     longDescription:
       'Native Vertal connector for Brazilian apps: your app creates Pix charges (QR code and copy and paste) and boletos and receives the payment confirmation. For you: Pix R$ 0,99 and boleto R$ 3,49, charged only when the payment is paid. Your key stays encrypted in the Vertal vault and never goes into the chat or the published app. An sp_test_ key means Test mode (no real money); to charge for real, paste your sp_live_ key in the same field, with no code changes.',
     features: ['Pix with QR code and copy and paste', 'Boleto with built-in Pix', 'Test mode with an sp_test_ key', 'Key encrypted in the vault'],
-    apiKeyLabel: 'SniperPay key',
+    apiKeyLabel: 'Maria Pay key',
     apiKeyPlaceholder: 'sp_test_... (test) or sp_live_... (live)',
-    apiKeyHelp: 'Each developer uses their own SniperPay key. For now the Vertal team issues it (self-service sign-up is not ready yet): ask Vertal Dev support. Start with the test key (sp_test_); to go live, paste the sp_live_ key in this same field.',
+    apiKeyHelp: 'Each developer uses their own Maria Pay key. For now the Vertal team issues it (self-service sign-up is not ready yet): ask Vertal Dev support. Start with the test key (sp_test_); to go live, paste the sp_live_ key in this same field.',
     setupSteps: [
-      { title: 'Ask for your key', description: 'For now the Vertal team issues SniperPay keys (self-service is not ready yet). Ask Vertal Dev support.' },
+      { title: 'Ask for your key', description: 'For now the Vertal team issues Maria Pay keys (self-service is not ready yet). Ask Vertal Dev support.' },
       { title: 'Start in Test mode', description: 'An sp_test_ key creates test Pix charges and boletos with no real money. The screen shows "Test mode".' },
       { title: 'Paste the key here', description: 'Vertal checks and encrypts the key. To go live, paste the sp_live_ key in the same field: no code changes.' },
     ],

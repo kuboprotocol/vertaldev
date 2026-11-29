@@ -159,7 +159,8 @@ describe("prompts: sem fornecedores, sem chave no chat", () => {
     const a = sniperpayPromptBlock(active, cfg);
     const p = sniperpayPromptBlock(pending, cfg);
     for (const s of [a, p, sniperpayChatBlock(active, cfg), sniperpayChatBlock(pending, cfg), withSniperPayHint(BR_SHOP, cfg, OTHER)]) {
-      expect(s).toContain("SniperPay");
+      expect(s).toContain("Maria Pay");
+      expect(s).not.toMatch(/SniperPay(?![A-Za-z])/);
       expect(s).not.toMatch(/abacate|stripe|mercado ?pago|asaas|woovi|pagseguro/i);
       expect(s).toMatch(/Nunca peça chave/);
     }
@@ -254,10 +255,10 @@ describe("Dona Maria Pix: SniperPay principal, AbacatePay e Stripe secundários"
   });
   it("prompt da persona usa SniperPay quando conectada", () => {
     const b = donaMariaPixBlock({ connected: ["sniperpay", "abacatepay"], sniperpay: true });
-    expect(b).toContain("Use SniperPay (Pix e boleto) para cobrar.");
+    expect(b).toContain("Use Maria Pay (Pix e boleto) para cobrar.");
     const off = donaMariaPixBlock({ connected: ["sniperpay", "abacatepay"], sniperpay: false });
     expect(off).toContain("Use AbacatePay (Pix) para cobrar.");
-    expect(off).not.toContain("SniperPay (Pix e boleto): ");
+    expect(off).not.toContain("Maria Pay (Pix e boleto): ");
   });
 });
 
@@ -276,3 +277,27 @@ describe("engine guard (motor só ganha linhas do SniperPay)", () => {
     expect(sniperpayAllow([...v])).toEqual([v[1]]);
   });
 });
+
+describe("nome público Maria Pay (decisão 2026-11-29 17:31)", () => {
+  const cfg = loadSniperPayConfig(ON_ALL);
+  const states = [
+    resolveSniperPayState({ cfg, userId: OTHER, prompt: BR_SHOP, hasKey: true, testKey: true }),
+    resolveSniperPayState({ cfg, userId: OTHER, prompt: BR_SHOP, hasKey: false }),
+  ];
+  it("tudo que o Dev lê diz Maria Pay, nunca SniperPay", () => {
+    const texts: string[] = [];
+    for (const st of states) {
+      texts.push(sniperpayPromptBlock(st, cfg), sniperpayChatBlock(st, cfg));
+      for (const s of sniperpaySteps(st)) texts.push(s.title, s.detail);
+      for (const r of applySniperPayToRequirements([], st, cfg)) texts.push(r.label, r.description, r.reason);
+    }
+    texts.push(withSniperPayHint(BR_SHOP, cfg, OTHER));
+    for (const f of buildSniperPayFiles({ baseUrl: SNIPERPAY_DEFAULT_BASE_URL })) texts.push(f.reason);
+    for (const t of texts) expect(t).not.toMatch(/SniperPay(?![A-Za-z])/);
+    expect(texts.join(" ")).toContain("Maria Pay");
+  });
+  it("Dona Maria Pix usa o nome público", () => {
+    expect(donaMariaPixBlock({ connected: ["sniperpay"], sniperpay: true })).toContain("Use Maria Pay (Pix e boleto) para cobrar.");
+  });
+});
+

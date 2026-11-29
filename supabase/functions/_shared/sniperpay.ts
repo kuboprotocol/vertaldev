@@ -1,12 +1,12 @@
-// Conector nativo "SniperPay" (Pix e boleto) para apps brasileiros feitos no Vertal Dev
+// Conector nativo "Maria Pay" (Pix e boleto) para apps brasileiros feitos no Vertal Dev
 // (Vertal Chat, Vibe Code e VERTAL Code AI) e para a Dona Maria Pix.
 //
-// A SniperPay expõe em /v2 a MESMA API v2 do conector AbacatePay (mesmos caminhos, corpos,
+// A Maria Pay expõe em /v2 a MESMA API v2 do conector AbacatePay (mesmos caminhos, corpos,
 // respostas e webhook: secret na URL e no header, assinatura HMAC-SHA256 base64). Por isso o
 // conector reaproveita o código do AbacatePay e só troca a base URL e a chave.
 //
 // Regras (pedido do Laércio, 2026-11-29):
-//  - Cada Dev usa a PRÓPRIA chave SniperPay, guardada cifrada (Conectores → SniperPay, campo
+//  - Cada Dev usa a PRÓPRIA chave Maria Pay, guardada cifrada (Conectores → Maria Pay, campo
 //    mascarado → api_credentials + espelho no Cofre kubo_secrets). Nunca no chat, nunca no código.
 //  - Sem chave: o app fica com o conector "pendente" e o cartão explica como obter a chave.
 //    Nunca gerar chave falsa, nunca usar a chave da plataforma em app de cliente.
@@ -22,7 +22,8 @@
 type Env = Record<string, string | undefined>;
 
 export const SNIPERPAY_SLUG = "sniperpay";
-export const SNIPERPAY_LABEL = "SniperPay";
+/** Nome PÚBLICO (decisão do Laércio, 2026-11-29 17:31): "Maria Pay". API, rotas, base URL e variáveis seguem "sniperpay" por dentro. */
+export const SNIPERPAY_LABEL = "Maria Pay";
 export const SNIPERPAY_DEFAULT_BASE_URL = "https://sniperpay-api-production.up.railway.app";
 export const SNIPERPAY_DOCS_URL = `${SNIPERPAY_DEFAULT_BASE_URL}/docs`;
 /** Rotas compatíveis com a API v2 do conector AbacatePay. */
@@ -151,13 +152,13 @@ export function sniperpayKeyProblem(check: SniperPayKeyCheck): string | null {
     case "ok":
       return null;
     case "empty":
-      return "Cole a chave SniperPay.";
+      return "Cole a chave Maria Pay.";
     case "publishable":
       return "Essa é uma chave pública. Use a chave secreta (começa com sp_test_ ou sp_live_).";
     case "wrong_provider":
-      return "Essa chave não é da SniperPay. A chave SniperPay começa com sp_test_ ou sp_live_.";
+      return "Essa chave não é da Maria Pay. A chave Maria Pay começa com sp_test_ ou sp_live_.";
     default:
-      return "Formato não reconhecido. A chave SniperPay começa com sp_test_ (teste) ou sp_live_ (produção).";
+      return "Formato não reconhecido. A chave Maria Pay começa com sp_test_ (teste) ou sp_live_ (produção).";
   }
 }
 
@@ -173,8 +174,8 @@ export function sniperpayPriceLine(cfg: Pick<SniperPayConfig, "pixFeeCents" | "b
 
 /** Como o Dev consegue a chave hoje (sem autoatendimento ainda). Sem prometer prazo. */
 export const SNIPERPAY_HOW_TO_GET_KEY =
-  "Cada Dev usa a própria chave SniperPay. Por enquanto a chave é liberada pela equipe Vertal (o cadastro automático ainda não está pronto): peça pelo suporte do Vertal Dev. " +
-  "Quando receber, abra Conectores → SniperPay e cole no campo mascarado: ela fica cifrada no Cofre, nunca no chat nem no código. Comece com a chave de teste (sp_test_), que não movimenta dinheiro; para cobrar de verdade, cole depois a chave de produção (sp_live_) no mesmo campo.";
+  "Cada Dev usa a própria chave Maria Pay. Por enquanto a chave é liberada pela equipe Vertal (o cadastro automático ainda não está pronto): peça pelo suporte do Vertal Dev. " +
+  "Quando receber, abra Conectores → Maria Pay e cole no campo mascarado: ela fica cifrada no Cofre, nunca no chat nem no código. Comece com a chave de teste (sp_test_), que não movimenta dinheiro; para cobrar de verdade, cole depois a chave de produção (sp_live_) no mesmo campo.";
 
 // ---------------------------------------------------------------------------
 // Detecção: app para o mercado brasileiro que recebe pagamento?
@@ -277,14 +278,14 @@ export function sniperpayPromptBlock(state: SniperPayState, cfg: Pick<SniperPayC
     "- `createBoleto({ amount, dueDate, description?, customer: { name, taxId, email?, address? } })` → { id, barCode, url, status } (CPF/CNPJ do pagador obrigatório).",
     "- `checkPayment(id)` → { id, status } e `waitForPayment(id, { onTick? })` → espera \"PAID\" (consulta a cada 5 s, até 15 min).",
     "- `createCheckout({ items: [{ id, quantity }], methods?: [\"PIX\",\"BOLETO\"], returnUrl?, completionUrl? })` → { id, url } (página de pagamento pronta).",
-    "- `SniperPayError` com `status` (503 = conector pendente: mostre \"Pagamentos ainda não configurados\" de forma amiga; 429 = tente de novo).",
+    "- `MariaPayError` com `status` (503 = conector pendente: mostre \"Pagamentos ainda não configurados\" de forma amiga; 429 = tente de novo).",
     "Tela de Pix: mostre o QR (img com brCodeBase64), o copia e cola com botão Copiar e \"Aguardando pagamento…\" até PAID; depois \"Pagamento confirmado\". Quando a resposta vier com devMode=true, mostre o selo \"Modo teste\" (nenhum dinheiro real). O preço vem do servidor/catálogo do app, nunca de um campo editável pelo comprador.",
   ].join("\n");
   if (state.mode === "active") {
     return [
       `\n\nPagamentos neste app (Brasil): o conector nativo "${SNIPERPAY_LABEL}" está ATIVO para Pix e boleto (chave do Dev guardada cifrada no Cofre, nada para configurar).`,
       helper,
-      state.testMode ? "A chave atual é de TESTE: diga em 1 frase que nenhum dinheiro real é cobrado até o Dev colar a chave de produção no mesmo campo de Conectores → SniperPay (nenhum código muda)." : "",
+      state.testMode ? "A chave atual é de TESTE: diga em 1 frase que nenhum dinheiro real é cobrado até o Dev colar a chave de produção no mesmo campo de Conectores → Maria Pay (nenhum código muda)." : "",
       NO_VENDORS,
     ].filter(Boolean).join("\n");
   }
@@ -342,7 +343,7 @@ const OTHER_PAYMENT_SECRET = /^(?:VITE_)?(STRIPE|MERCADOPAGO|MP|ABACATEPAY|ASAAS
 
 /**
  * Com o conector em jogo: tira os pedidos de chave de outros meios de pagamento (o Dev não pediu
- * nenhum, senão o estado seria "off") e põe "SniperPay" como conector (conectado ou pendente).
+ * nenhum, senão o estado seria "off") e põe "Maria Pay" como conector (conectado ou pendente).
  */
 export function applySniperPayToRequirements<T extends RequirementLike>(reqs: T[], state: SniperPayState, cfg: Pick<SniperPayConfig, "pixFeeCents" | "boletoFeeCents">): T[] {
   if (state.mode === "off") return reqs;
@@ -355,13 +356,12 @@ export function applySniperPayToRequirements<T extends RequirementLike>(reqs: T[
     slug: SNIPERPAY_SLUG,
     label: `${SNIPERPAY_LABEL} (Pix e boleto)${state.mode === "active" && state.testMode ? " · Modo teste" : ""}`,
     kind: "connector",
-    description: `Recebe por Pix e boleto com a sua chave SniperPay, guardada cifrada no Cofre. ${sniperpayPriceLine(cfg)}`,
+    description: `Recebe por Pix e boleto com a sua chave Maria Pay, guardada cifrada no Cofre. ${sniperpayPriceLine(cfg)}`,
     reason: state.mode === "active" ? "O app recebe pagamentos no Brasil." : `O app recebe pagamentos no Brasil. ${SNIPERPAY_HOW_TO_GET_KEY}`,
     secrets: [],
     builtin: false,
     status: state.mode === "active" ? "connected" : "needed",
     connectPath: `/connectors/${SNIPERPAY_SLUG}/setup`,
-    siteUrl: SNIPERPAY_DOCS_URL,
     linkSource: "catalog",
   } as T);
   return out;
@@ -377,7 +377,7 @@ export function sniperpaySteps(state: SniperPayState): SniperPayStep[] {
       kind: "connector",
       status: "success",
       title: `${SNIPERPAY_LABEL} ligado: Pix e boleto neste app${state.testMode ? " (Modo teste)" : ""}`,
-      detail: `${SNIPERPAY_PATHS.client} cobra pela função do app; a sua chave fica no Cofre, nunca no navegador.${state.testMode ? " Chave de teste: nenhum dinheiro real. Para cobrar de verdade, cole a chave de produção (sp_live_) em Conectores → SniperPay; nenhum código muda." : ""}`,
+      detail: `${SNIPERPAY_PATHS.client} cobra pela função do app; a sua chave fica no Cofre, nunca no navegador.${state.testMode ? " Chave de teste: nenhum dinheiro real. Para cobrar de verdade, cole a chave de produção (sp_live_) em Conectores → Maria Pay; nenhum código muda." : ""}`,
     }];
   }
   if (state.mode === "pending") {
@@ -417,10 +417,10 @@ export async function verifySniperPaySignature(rawBody: string, signature: strin
 
 // ---------------------------------------------------------------------------
 // Dona Maria Pix: o banco só aceita 'abacatepay' | 'stripe' (CHECK da migração 20261129130000).
-// Sem migração nova: o pedido SniperPay é gravado com provider 'abacatepay' (mesmo protocolo v2)
-// e provider_ref "sniperpay:<id>"; a loja que escolhe SniperPay guarda payment_provider = null
-// (= padrão, que é a SniperPay quando a flag está ligada). Migração que deixa isso explícito:
-// docs/SNIPERPAY-CONECTOR.md (proposta, não aplicada).
+// Sem migração nova: o pedido Maria Pay é gravado com provider 'abacatepay' (mesmo protocolo v2)
+// e provider_ref "sniperpay:<id>"; a loja que escolhe Maria Pay guarda payment_provider = null
+// (= padrão, que é a Maria Pay quando a flag está ligada). Migração que deixa isso explícito:
+// docs/MARIA-PAY-CONECTOR.md (proposta, não aplicada).
 // ---------------------------------------------------------------------------
 
 export const SNIPERPAY_REF_PREFIX = "sniperpay:";
@@ -440,7 +440,7 @@ export function fromDbOrder(row: { provider: string; provider_ref: string | null
   return { provider: row.provider, ref };
 }
 
-/** Escolha da loja → valor da coluna payment_provider (SniperPay = null = padrão). */
+/** Escolha da loja → valor da coluna payment_provider (Maria Pay = null = padrão). */
 export function toDbStoreProvider(provider: string | null | undefined): "abacatepay" | "stripe" | null {
   return provider === "abacatepay" || provider === "stripe" ? provider : null;
 }
@@ -462,7 +462,7 @@ export interface GeneratedFile {
 
 export function buildSniperPayFiles(input: { baseUrl: string }): GeneratedFile[] {
   const base = JSON.stringify(input.baseUrl.replace(/\/+$/, ""));
-  const client = `// SniperPay — Pix e boleto deste app (gerado pelo conector SniperPay do Vertal; não edite).
+  const client = `// Maria Pay — Pix e boleto deste app (gerado pelo conector Maria Pay do Vertal; não edite).
 // O navegador fala só com a função do PRÓPRIO app (${SNIPERPAY_PATHS.server}); a chave fica no servidor.
 // Valores sempre em centavos (R$ 19,90 = 1990). devMode=true nas respostas = Modo teste (nenhum dinheiro real).
 
@@ -471,10 +471,10 @@ const FN: string =
   env.VITE_SNIPERPAY_PROXY_URL ||
   (env.VITE_SUPABASE_URL ? \`\${env.VITE_SUPABASE_URL.replace(/\\/+$/, "")}/functions/v1/sniperpay\` : "/functions/v1/sniperpay");
 
-export class SniperPayError extends Error {
+export class MariaPayError extends Error {
   constructor(message: string, readonly status: number) {
     super(message);
-    this.name = "SniperPayError";
+    this.name = "MariaPayError";
   }
 }
 
@@ -503,10 +503,13 @@ async function call<T>(route: string, init: { method?: "GET" | "POST"; body?: un
       : res.status === 429
         ? "Muitas tentativas agora. Tente de novo em instantes."
         : (typeof out.error === "string" && out.error) || \`Falha no pagamento (\${res.status}).\`;
-    throw new SniperPayError(message, res.status);
+    throw new MariaPayError(message, res.status);
   }
   return out.data;
 }
+
+/** Nome antigo (apps gerados antes do renome). */
+export const SniperPayError = MariaPayError;
 
 export interface PixCharge {
   id: string;
@@ -561,7 +564,7 @@ export function createCheckout(input: { items: Array<{ id: string; quantity: num
   return call("/checkouts/create", { body, signal });
 }
 `;
-  const server = `// SniperPay — função de servidor deste app (gerada pelo conector SniperPay do Vertal; não edite).
+  const server = `// Maria Pay — função de servidor deste app (gerada pelo conector Maria Pay do Vertal; não edite).
 // A chave vem do ambiente do SERVIDOR (${SNIPERPAY_SECRET_API_KEY}, entregue pelo Cofre do Vertal) e nunca vai
 // para o navegador. sp_test_ = Modo teste, sp_live_ = produção: trocar é só trocar a chave no Cofre.
 // Só as rotas que um app precisa passam; reembolso e gestão da conta ficam fora.
@@ -617,7 +620,7 @@ Deno.serve(async (req) => {
   }
 
   const key = Deno.env.get("${SNIPERPAY_SECRET_API_KEY}") ?? "";
-  if (!key) return json(503, { data: null, error: "Pagamentos ainda não configurados (conector SniperPay pendente)." });
+  if (!key) return json(503, { data: null, error: "Pagamentos ainda não configurados (conector Maria Pay pendente)." });
   const method = ALLOWED[route];
   if (!method || method !== req.method) return json(404, { data: null, error: "Rota não encontrada." });
   const base = (Deno.env.get("${SNIPERPAY_SECRET_BASE_URL}") || DEFAULT_BASE).replace(/\\/+$/, "").replace(/\\/v2$/, "");
@@ -630,8 +633,8 @@ Deno.serve(async (req) => {
 });
 `;
   return [
-    { path: SNIPERPAY_PATHS.client, content: client, reason: "SniperPay: Pix e boleto do app pela função do próprio app, sem chave no navegador" },
-    { path: SNIPERPAY_PATHS.server, content: server, reason: "SniperPay: função de servidor (chave só no ambiente do servidor, rotas limitadas, webhook verificado)" },
+    { path: SNIPERPAY_PATHS.client, content: client, reason: "Maria Pay: Pix e boleto do app pela função do próprio app, sem chave no navegador" },
+    { path: SNIPERPAY_PATHS.server, content: server, reason: "Maria Pay: função de servidor (chave só no ambiente do servidor, rotas limitadas, webhook verificado)" },
   ];
 }
 
