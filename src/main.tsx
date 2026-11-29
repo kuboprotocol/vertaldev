@@ -24,6 +24,8 @@ installRuntimeReporter();
 addBreadcrumb("boot", "app", { at: new Date().toISOString() });
 redirectNativeToMobileClient();
 installServiceWorkerAutoReload();
+// Anti-clone canary (docs/VERTAL-ANTICLONE.md): decoy keys only when VITE_VERTAL_CANARY=true; off = not in the build.
+if (import.meta.env.VITE_VERTAL_CANARY === "true") void import("./lib/anticlone/runtimeConfig");
 
 try {
   assertFrontendEnv();
