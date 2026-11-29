@@ -184,7 +184,7 @@ describe("github export_project op", () => {
 });
 
 describe("prompt: identical without the flag", () => {
-  const base = { secretNames: [], today: "2026-11-29", github: true, memoryEnabled: true, persona: true } as const;
+  const base = { secretNames: [] as string[], today: "2026-11-29", github: true, memoryEnabled: true, persona: true };
   it("no autoContinue → no export tool, no rule; with it → both", () => {
     const off = buildAgentSystemPrompt({ ...base });
     expect(off).not.toContain("export_project");
