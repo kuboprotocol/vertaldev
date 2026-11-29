@@ -1,4 +1,5 @@
-import { sniperpayConnector, useSniperPayAccess, withSniperPayConnector } from '@/lib/sniperpay/config'
+import { sniperpayConnector, withSniperPayConnector } from '@/lib/sniperpay/config'
+import { useSniperPayAccess } from '@/lib/sniperpay/access'
 import { useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'

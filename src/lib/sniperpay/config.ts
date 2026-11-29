@@ -1,10 +1,9 @@
-// Conector nativo SniperPay (Pix e boleto) no front: cartão em Conectores e acesso.
+// Conector nativo SniperPay (Pix e boleto) no front: cartão em Conectores (módulo puro, sem '@/':
+// o vite.config importa o catálogo). O acesso (fetch/hook) fica em ./access.ts.
 // Quem decide é o SERVIDOR (VERTAL_SNIPERPAY_ENABLED + VERTAL_SNIPERPAY_USER_IDS no VERTAL_GPU_CONFIG),
 // pela rota POST /functions/v1/dona-maria-pix/sniperpay-access. Falha fechada: carregando/erro = sem cartão.
 // A chave é do PRÓPRIO Dev, colada no campo mascarado de /connectors/sniperpay/setup (cifrada; espelho no Cofre).
-import { useEffect, useState } from 'react'
 import { QrCode } from 'lucide-react'
-import { supabase } from '@/integrations/supabase/client'
 import type { ConnectorConfig } from '../connectorsConfig'
 import {
   SNIPERPAY_DEFAULT_FEES,
@@ -47,45 +46,6 @@ export const sniperpayConnector: ConnectorConfig = {
 }
 
 export type SniperPayAccess = { state: 'checking' | 'enabled' | 'disabled'; connected?: boolean; testMode?: boolean }
-
-let cached: Promise<SniperPayAccess> | null = null
-export function resetSniperPayAccessCache(): void {
-  cached = null
-}
-
-export async function fetchSniperPayAccess(fetchImpl: typeof fetch = fetch): Promise<SniperPayAccess> {
-  const { data } = await supabase.auth.getSession()
-  const token = data.session?.access_token
-  if (!token) return { state: 'disabled' }
-  if (!cached) {
-    const base = String(import.meta.env.VITE_SUPABASE_URL ?? '').replace(/\/+$/, '')
-    cached = fetchImpl(`${base}/functions/v1/dona-maria-pix/sniperpay-access`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: '{}',
-    })
-      .then(async (r) => {
-        const j = (r.ok ? await r.json().catch(() => ({})) : {}) as { enabled?: unknown; connected?: unknown; test_mode?: unknown }
-        return j.enabled === true
-          ? { state: 'enabled' as const, connected: j.connected === true, ...(typeof j.test_mode === 'boolean' ? { testMode: j.test_mode } : {}) }
-          : { state: 'disabled' as const }
-      })
-      .catch(() => ({ state: 'disabled' as const }))
-    cached.then((a) => { if (a.state !== 'enabled') cached = null })
-  }
-  return cached
-}
-
-export function useSniperPayAccess(override?: SniperPayAccess): SniperPayAccess {
-  const [s, setS] = useState<SniperPayAccess>(override ?? { state: 'checking' })
-  useEffect(() => {
-    if (override) return
-    let alive = true
-    fetchSniperPayAccess().then((a) => alive && setS(a)).catch(() => alive && setS({ state: 'disabled' }))
-    return () => { alive = false }
-  }, [override])
-  return s
-}
 
 /** Catálogo /connectors: o cartão SniperPay entra (fixado no topo) só com o servidor liberando. */
 export function withSniperPayConnector<T extends { slug: string }>(list: T[], card: T, access: SniperPayAccess): T[] {
