@@ -1,0 +1,31 @@
+# Regression tests for bug fixes (vertaldev)
+
+Rule: **every bug fix in this repo ships with a test that reproduces the bug.** The test fails on the code
+before the fix and passes after it, so the same bug cannot come back silently.
+
+## How
+
+1. Reproduce the bug in a test first (red), then fix the code (green).
+2. Use the runner the code already uses:
+   - Frontend, shared modules and scripts: **Vitest** (`npm test`, files in `src/test/` or next to the code as
+     `*.test.ts(x)`). Edge-function logic should live in pure modules under `supabase/functions/_shared/` so
+     Vitest can import it (see `src/test/vertal-hallmark-design.test.ts` for the pattern).
+   - Edge functions that need Deno APIs: **Deno test** (`deno test` next to the function).
+   - User flows across pages: **Playwright** (`e2e/`), only when a unit test cannot reproduce it.
+3. Name the test after the bug ("does not charge twice when the request is retried"), not after the fix.
+4. Keep the test small: the smallest input that showed the bug.
+
+## When a test is not practical
+
+Some bugs only show up in production integrations (a third-party API, a device, a payment provider). Then the
+PR description says why there is no automated test and gives the exact manual check, and the logic that *can*
+be isolated still gets a unit test.
+
+## Checklist
+
+The PR template (`.github/pull_request_template.md`) has a checkbox "bug fix includes a regression test". The
+`Regression test note` workflow (`.github/workflows/regression-test-note.yml`) leaves a **non-blocking** notice
+on PRs whose title starts with `fix` but change no test file. It never fails and is not a required check.
+
+The same rule is given to the Vibe Code / Vertal Chat agents for users' apps (see `docs/VERTAL-KARPATHY-RULES.md`,
+rule 5), behind `VERTAL_KARPATHY_RULES_ENABLED`.

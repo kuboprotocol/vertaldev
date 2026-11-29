@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildDesignPrompt, resolveDesignConfig } from "../_shared/designIntelligence.ts";
 import { vertalHallmarkDesignApply } from "../_shared/vertalHallmarkDesign.ts"; // VERTAL_HALLMARK_DESIGN: guia de design anti-clichê de IA (flag desligada por padrão)
+import { vertalKarpathyRulesApply } from "../_shared/vertalKarpathyRules.ts"; // VERTAL_KARPATHY_RULES: coding rules for the agent (flag off by default)
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -219,6 +220,7 @@ serve(async (req) => {
 
     const fullMessages = [{ role: "system", content: systemPrompt }, ...messages];
     vertalHallmarkDesignApply(Deno.env.toObject(), data.user.id, fullMessages); // VERTAL_HALLMARK_DESIGN: guia compacto como mensagem separada (flag off → nada muda)
+    vertalKarpathyRulesApply(Deno.env.toObject(), data.user.id, fullMessages); // VERTAL_KARPATHY_RULES: compact rules as a separate message (flag off → nothing changes)
     const failures: string[] = [];
     
     // SHIP mode always routes to heavy providers first
