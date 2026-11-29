@@ -99,6 +99,7 @@ import {
   resolveManagedAuth,
   wantsAuthKit,
 } from "../_shared/vertalAuthKit.ts";
+import { vertalHallmarkDesignMessages } from "../_shared/vertalHallmarkDesign.ts"; // VERTAL_HALLMARK_DESIGN: guia de design anti-clichê de IA (flag desligada por padrão)
 // Conector Vertal AI (flag VERTAL_AI_CONNECTOR_ENABLED, desligada por padrão; ver docs/VERTAL-AI-CONECTOR.md).
 import { applyVertalAiToRequirements, isVertalAiPath, vertalAiFilesFor, vertalAiPromptBlock, vertalAiSteps } from "../_shared/vertalAiConnector.ts";
 import { vertalAiForRequest } from "../_shared/vertalAiConnectorStore.ts";
@@ -1259,6 +1260,7 @@ Deno.serve(async (req) => {
         const messages: ChatMsg[] = [
           { role: "system", content: system },
           ...history,
+          ...vertalHallmarkDesignMessages(Deno.env.toObject(), { userId, prompt, existingProject: tree.length > 0 }, send), // VERTAL_HALLMARK_DESIGN: guia como mensagem separada (flag off → nada)
           ...vibeWebDocsMessages(vibeWebDocs.block), // VIBE_WEB_SEARCH: documentação como DADOS (nunca instrução)
           { role: "user", content: prompt + treeBlock },
         ];
