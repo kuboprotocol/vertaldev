@@ -37,6 +37,7 @@ export function summarizeGithubResult(op: GithubOp, data: Record<string, unknown
     case 'create_issue': return `Issue #${String(data.number ?? '?')} aberta em ${op.repo}: ${String(data.html_url ?? '')}`;
     case 'create_branch': return `Branch ${op.branch} criada em ${op.repo} a partir de ${String(data.from ?? op.from ?? '?')}: ${String(data.html_url ?? '')}`;
     case 'create_pr': return `PR #${String(data.number ?? '?')}${data.draft ? ' (rascunho)' : ''} aberto em ${op.repo} (${op.head} → ${String(data.base ?? op.base ?? '?')}): ${String(data.html_url ?? '')}`;
+    case 'export_project': return `${String(data.files ?? '?')} arquivo(s) do app enviados para ${String(data.full_name ?? op.repo ?? op.name)}${data.created ? ` (repositório novo, ${data.private ? 'privado' : 'público'})` : ''}, branch ${String(data.branch ?? '?')}: ${String(data.html_url ?? '')}`;
   }
 }
 
