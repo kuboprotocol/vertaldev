@@ -221,6 +221,7 @@ export function PageHeader({
   actions,
   align = 'left',
   id = 'page-title',
+  width = 'default',
 }: {
   /** @deprecated not rendered */
   eyebrow?: ReactNode
@@ -229,7 +230,10 @@ export function PageHeader({
   actions?: ReactNode
   align?: 'center' | 'left'
   id?: string
+  /** Match the width of the page body below the header. */
+  width?: 'default' | 'wide' | 'text'
 }) {
+  const inner = width === 'wide' ? space.containerWide : width === 'text' ? space.containerText : space.container
   return (
     <header
       className={cn(
@@ -237,7 +241,7 @@ export function PageHeader({
         align === 'center' ? 'text-center' : 'text-left',
       )}
     >
-      <div className={cn(align === 'center' ? 'mx-auto max-w-3xl' : space.container)}>
+      <div className={cn(align === 'center' ? 'mx-auto max-w-3xl' : inner)}>
         <h1 id={id} className={cn(type.display, 'max-w-[20ch] text-foreground', align === 'center' && 'mx-auto')}>
           {title}
         </h1>

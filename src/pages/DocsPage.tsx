@@ -413,7 +413,7 @@ testimonials and a waitlist form.`}</Pre>
     content: (
       <>
         {!AGENT_COMMANDS_LIVE && (
-          <p className="mb-3 inline-block rounded-full border border-amber-500/40 px-3 py-0.5 text-sm text-amber-300">
+          <p className="mb-3 inline-block rounded border border-amber-500/40 px-2.5 py-0.5 text-sm text-amber-300">
             Coming soon — rolling out to early accounts first
           </p>
         )}
@@ -1049,7 +1049,7 @@ export default function DocsPage() {
               aria-label="Search the docs"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="h-10 rounded-full border-white/[0.08] bg-card/50 pl-9"
+              className="h-10 rounded-md border-border bg-card pl-9"
             />
           </div>
           <nav className="space-y-6">
@@ -1096,9 +1096,7 @@ export default function DocsPage() {
           transition={{ duration: 0.2 }}
           className="min-w-0 max-w-3xl"
         >
-          <p className="mb-3 text-sm font-medium text-primary">
-            {current.group}
-          </p>
+          {/* Hallmark: no eyebrow above the heading; the group name stays in the sidebar. */}
           {current.content}
 
           <div className="mt-16 flex items-center justify-between border-t border-white/[0.06] pt-6 text-[15px]">

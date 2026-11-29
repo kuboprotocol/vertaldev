@@ -270,12 +270,13 @@ export default function PricingPage() {
   return (
     <SitePage>
       <PageHeader
+        width="wide"
         title="Simple plans, paid in credits."
         actions={
           <div
             role="group"
             aria-label="Billing period"
-            className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-card/50 p-1"
+            className="inline-flex items-center gap-1 rounded-lg border border-border bg-card p-1"
           >
             {(['monthly', 'annual', 'lifetime'] as Period[]).map((p) => {
               const active = period === p
@@ -287,7 +288,7 @@ export default function PricingPage() {
                   aria-pressed={active}
                   onClick={() => setPeriod(p)}
                   className={cn(
-                    'rounded-full px-5 py-2 text-[13px] font-medium transition-colors',
+                    'rounded-md px-4 py-2 text-[13px] font-medium transition-colors',
                     focusRing,
                     active ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
                   )}
@@ -303,13 +304,13 @@ export default function PricingPage() {
         Start for free. Upgrade when you need more credits. Every plan can be canceled at any time.
       </PageHeader>
       {period === 'annual' && (
-        <p className="-mt-6 mb-6 text-center text-[13px] text-emerald-400">Pay once a year and save 20%.</p>
+        <p className="mx-auto mt-6 max-w-6xl px-6 text-[13px] text-emerald-400">Pay once a year and save 20%.</p>
       )}
       {period === 'lifetime' && (
-        <p className="-mt-6 mb-6 text-center text-[13px] text-primary">One payment. No renewals.</p>
+        <p className="mx-auto mt-6 max-w-6xl px-6 text-[13px] text-primary">One payment. No renewals.</p>
       )}
 
-      <div className="-mt-4 mb-8 flex flex-col items-center gap-2 px-6 text-center text-[13px]">
+      <div className="mx-auto mb-8 mt-6 flex max-w-6xl flex-col items-start gap-2 px-6 text-[13px]">
         {currency === 'brl' ? (
           <>
             <p className="text-emerald-400">{BRL_COPY.brlHeadline}</p>
