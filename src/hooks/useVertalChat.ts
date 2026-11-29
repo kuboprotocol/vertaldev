@@ -45,6 +45,11 @@ import {
   groupActionsForExecution,
   isRetryableFailure,
 } from '@/lib/chatAgent/orchestrator';
+// Vertal Chat · Arquivos (flag VERTAL_CHAT_FILES_*): anexos nas mensagens, nota para o agente e o que o chat cria guardado.
+import { chatFilesHistoryNote, decodeUserFiles, encodeUserFiles, type ChatFileRef } from '../../supabase/functions/_shared/chatFiles/prompt';
+import { bindAttachments, hasAttachments, takeAttachments, waitAttachments } from '@/lib/chatFiles/composerStore';
+import { autosaveChatArtifacts } from '@/lib/chatFiles/autosave';
+import { setChatFilesConversation } from '@/components/vertal-chat/files/events';
 
 export interface ChatStep {
   label: string;
@@ -61,6 +66,8 @@ export interface VertalMessage {
   pending?: boolean;
   /** O chat guardou ou esqueceu algo da memória neste turno (aviso discreto, não vai para o histórico). */
   memory?: { saved: number; forgotten: number };
+  /** Arquivos anexados pelo usuário (Vertal Chat · Arquivos). */
+  files?: ChatFileRef[];
 }
 
 export interface PendingApproval extends ApiApprovalRequest {
@@ -206,6 +213,11 @@ export function useVertalChat(options: {
   /** Fila de aprovações: com ações em paralelo, uma pergunta por vez na tela. */
   const approvalQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 
+  // Arquivos novos entram na conversa aberta.
+  useEffect(() => {
+    setChatFilesConversation(conversationId);
+  }, [conversationId]);
+
   const refreshConversations = useCallback(async () => {
     if (!user?.id) return;
     try {
@@ -238,8 +250,9 @@ export function useVertalChat(options: {
       allowedHostsRef.current = new Set();
       setMessages(
         rows.map((row) => {
-          const { text, extras } = decodeMessage(row.content);
-          return { id: row.id, role: row.role, text, extras };
+          const { text: raw, extras } = decodeMessage(row.content);
+          const { text, files } = row.role === 'user' ? decodeUserFiles(raw) : { text: raw, files: [] as ChatFileRef[] };
+          return { id: row.id, role: row.role, text, extras, ...(files.length ? { files } : {}) };
         }),
       );
     } catch {
@@ -359,7 +372,13 @@ export function useVertalChat(options: {
       if (signal.aborted) throw new TurnStopped();
     };
 
-    const userMessage: VertalMessage = { id: crypto.randomUUID(), role: 'user', text, extras: EMPTY_EXTRAS };
+    // Anexos do compositor: espera terminarem de ser lidos (o botão mostra que o chat está trabalhando).
+    let files: ChatFileRef[] = [];
+    if (hasAttachments()) {
+      await waitAttachments();
+      files = takeAttachments();
+    }
+    const userMessage: VertalMessage = { id: crypto.randomUUID(), role: 'user', text, extras: EMPTY_EXTRAS, ...(files.length ? { files } : {}) };
     const draftId = crypto.randomUUID();
     const draft: VertalMessage = { id: draftId, role: 'assistant', text: '', extras: { artifacts: [], panels: [], errors: [] }, steps: [], pending: true };
     const before = messagesRef.current;
@@ -386,6 +405,8 @@ export function useVertalChat(options: {
         ...(memory.saved || memory.forgotten ? { memory: { ...memory } } : {}),
       }));
       if (convId) await conversationService.addMessage(convId, 'assistant', encodeMessage(finalText, extras));
+      // O que o chat criou fica guardado e pesquisável (só com Arquivos liberado; falha não afeta a conversa).
+      if (convId && made.length) void autosaveChatArtifacts(user.id, convId, [...made]);
       void refreshConversations();
       void refetchCredits();
     };
@@ -397,10 +418,16 @@ export function useVertalChat(options: {
         setConversationId(conv.id);
         conversationRef.current = conv.id;
       }
-      await conversationService.addMessage(convId, 'user', text);
+      await conversationService.addMessage(convId, 'user', encodeUserFiles(text, files));
+      if (files.length) void bindAttachments(files, convId);
       checkStop();
 
-      const history = [...before, userMessage].map((m) => ({ role: m.role, content: historyContent(m.text, m.extras) }));
+      const history = [...before, userMessage].map((m) => ({
+        role: m.role,
+        content: m.files?.length
+          ? `${historyContent(m.text, m.extras)}\n${chatFilesHistoryNote(m.files, { withExcerpt: m === userMessage })}`
+          : historyContent(m.text, m.extras),
+      }));
       let calls = 0;
       const conversationForAgent = convId;
 

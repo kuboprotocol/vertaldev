@@ -46,6 +46,8 @@ import { VertalWalletEntryButton } from '@/components/vertal-wallet/VertalWallet
 // Preset do chat (marca, textos e contexto do agente): a mesma tela vira outro produto sem duplicar código (ex.: Dona Maria Pix).
 import type { VertalChatPreset } from './chatPreset';
 import { isVertalTraderCommand as isVertalWalletTraderCommand, useVertalWalletAccess, vertalTraderHrefFromChat as vertalWalletTraderHref } from '@/lib/vertalWallet/client'; // VERTAL Code AI · ação wallet
+import { ChatFilesBar, ChatFilesMenuItems } from './files/ChatFilesComposer'; // CHAT_FILES: + → Enviar arquivos (flag VERTAL_CHAT_FILES_*)
+import { ChatFilesUserMessage } from './files/ChatFilesUserMessage'; // CHAT_FILES
 
 const SIDEBAR_KEY = 'vertal-chat-sidebar';
 const CHAT_ONLY_KEY = 'vertal-chat-only';
@@ -789,6 +791,7 @@ function MessageRow({
   onOpenPanel: (key: PanelKey) => void;
   onOpenMemory?: () => void;
 }) {
+  if (message.role === 'user' && message.files?.length) return <ChatFilesUserMessage text={message.text} files={message.files} />; // CHAT_FILES
   if (message.role === 'user') {
     return (
       <div className="flex justify-end">
@@ -886,6 +889,7 @@ function Composer({
   const [menuOpen, setMenuOpen] = useState(false);
   return (
     <div className="rounded-3xl border border-border/70 bg-card shadow-[0_8px_30px_-12px_rgba(0,0,0,0.6)] transition focus-within:border-primary/50">
+      <ChatFilesBar value={value} onChange={onChange} />{/* CHAT_FILES */}
       <textarea
         ref={inputRef}
         value={value}
@@ -913,6 +917,7 @@ function Composer({
             </button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-64 p-1.5">
+            <ChatFilesMenuItems onDone={() => setMenuOpen(false)} />{/* CHAT_FILES */}
             <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Pedir ao chat</p>
             <ul>
               {starters.map((s) => (
