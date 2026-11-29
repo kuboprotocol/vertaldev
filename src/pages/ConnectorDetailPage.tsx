@@ -1,4 +1,6 @@
 import { connectorSetupPath } from '@/lib/connectorSetupPath'
+import { connectorConnectAction } from '@/lib/connectorConnectAction'
+import { supabase } from '@/integrations/supabase/client'
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -727,9 +729,21 @@ export default function ConnectorDetailPage() {
     }
   }
 
-  // Fallback state for non-GitHub connectors
-  const [fakeConnected, setFakeConnected] = useState(false)
-  const [fakeConnecting, setFakeConnecting] = useState(false)
+  // Non-GitHub connectors: real status from the saved (encrypted) key, read via api_credentials_safe.
+  // Before, a fake 2 s "connect" showed "connected" that vanished on reload.
+  const [savedCredential, setSavedCredential] = useState<{ masked_hint: string | null } | null>(null)
+  const credentialSlug = connector && connector.slug !== 'github' ? connector.slug : null
+  useEffect(() => {
+    if (!user || !credentialSlug) { setSavedCredential(null); return }
+    let cancelled = false
+    supabase
+      .from('api_credentials_safe')
+      .select('masked_hint')
+      .eq('connector_slug', credentialSlug)
+      .maybeSingle()
+      .then(({ data }) => { if (!cancelled) setSavedCredential(data ?? null) })
+    return () => { cancelled = true }
+  }, [user, credentialSlug])
 
   if (!connector) {
     return (
@@ -744,49 +758,52 @@ export default function ConnectorDetailPage() {
 
   const isGitHub = connector.slug === 'github'
   const isStripe = connector.slug === 'stripe'
-  const isConnected = isGitHub ? github.isConnected : fakeConnected
-  const connecting = isGitHub ? github.connecting : fakeConnecting
+  const isConnected = isGitHub ? github.isConnected : savedCredential !== null
+  const connecting = isGitHub ? github.connecting : false
 
   const handleConnect = async () => {
-    if (connector.status === 'coming_soon') {
-      toast.info(`${connector.name} is coming soon.`)
-      return
-    }
-    if (isGitHub) {
-      github.connect()
-    } else if (connector.fluxosApp) {
-      // Apps do Vertal Fluxos conectam de verdade no painel de setup (login do provedor ou chave).
-      navigate(connectorSetupPath(connector))
-    } else if (isStripe) {
-      navigate('/connect')
-    } else {
-      setFakeConnecting(true)
-      await new Promise(r => setTimeout(r, 2000))
-      setFakeConnected(true)
-      setFakeConnecting(false)
-      toast.success(`${connector.name} is connected`)
-      logConnectorEvent({
-        connectorSlug: connector.slug,
-        eventType: 'connected',
-        message: `${connector.name} connected (simulated)`,
-        status: 'success',
-      })
+    switch (connectorConnectAction(connector)) {
+      case 'coming_soon':
+        toast.info(`${connector.name} is coming soon.`)
+        return
+      case 'github':
+        github.connect()
+        return
+      case 'setup':
+        // Key-based and Vertal Fluxos apps connect for real on the setup page (provider sign-in or key).
+        navigate(connectorSetupPath(connector))
+        return
+      case 'stripe':
+        navigate('/connect')
+        return
+      default:
+        toast.info(`${connector.name} can't be connected from here yet.`)
     }
   }
 
-  const handleDisconnect = () => {
+  const handleDisconnect = async () => {
     if (isGitHub) {
       github.disconnect()
-    } else {
-      setFakeConnected(false)
-      toast.info(`${connector.name} is disconnected.`)
-      logConnectorEvent({
-        connectorSlug: connector.slug,
-        eventType: 'disconnected',
-        message: `${connector.name} disconnected`,
-        status: 'info',
-      })
+      return
     }
+    if (!user) return
+    const { error } = await supabase
+      .from('api_credentials')
+      .delete()
+      .eq('user_id', user.id)
+      .eq('connector_slug', connector.slug)
+    if (error) {
+      toast.error(`We could not disconnect ${connector.name}`)
+      return
+    }
+    setSavedCredential(null)
+    toast.info(`${connector.name} is disconnected.`)
+    logConnectorEvent({
+      connectorSlug: connector.slug,
+      eventType: 'disconnected',
+      message: `${connector.name} disconnected`,
+      status: 'info',
+    })
   }
 
   const copyToClipboard = (text: string) => {
