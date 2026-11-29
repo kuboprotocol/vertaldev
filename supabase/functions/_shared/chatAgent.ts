@@ -42,6 +42,7 @@ function emailList(v: unknown): string {
   return parts.length && parts.every((x) => EMAIL_RE.test(x)) ? parts.join(", ") : "";
 }
 import { parseGithubOp, type GithubOp } from "./githubOps.ts";
+import { AUTO_CONTINUE_GITHUB_EXPORT_TOOL, AUTO_CONTINUE_RULES, autoContinueGithubFit } from "./vertalChatAutoContinue.ts"; // AUTO_CONTINUE: nunca "diga continue" (flag VERTAL_CHAT_AUTOCONTINUE_*)
 import { YOUTUBE_LIMITS, youtubeVideoId } from "./youtubeCore.ts";
 import { AUTOMATISCH_SECRETS, parseAutomatischOp, type AutomatischOp } from "./automatischCore.ts";
 import { HUGINN_SECRETS, parseHuginnOp, type HuginnOp } from "./huginnCore.ts";
@@ -339,6 +340,7 @@ export interface AgentPromptContext {
   voiceClone?: { create: number; speak: number; sing: number };
   /** Atitude Vertal (flag VERTAL_PERSONA_ENABLED, ligada por padrão): soma a camada de personalidade após a PERSONA. */
   persona?: boolean;
+  /** AUTO_CONTINUE (VERTAL_CHAT_AUTOCONTINUE_* + allowlist): regra "nunca peça continue", github export_project e, em pedido de GitHub, a ferramenta github não sai pelo orçamento. Ausente = prompt igual ao de antes. */ autoContinue?: { githubFirst?: boolean };
 }
 
 // ─── Personalidade e regras de conversa ──────────────────────────────────
@@ -480,6 +482,7 @@ export function buildAgentSystemPrompt(ctx: AgentPromptContext): string {
 
 function buildBudgetedPrompt(ctx: AgentPromptContext): string {
   const full = buildPrompt(ctx);
+  if (ctx.github && ctx.autoContinue?.githubFirst && full.length > AGENT_PROMPT_BUDGET) { const autoContinueFit = autoContinueGithubFit(ctx, buildPrompt, AGENT_PROMPT_BUDGET); if (autoContinueFit) return autoContinueFit; } // AUTO_CONTINUE: pedido de GitHub mantém a ferramenta github
   if (full.length <= AGENT_PROMPT_BUDGET || (!ctx.github && !ctx.media && !ctx.automatisch && !ctx.huginn && !ctx.fluxosApps?.length)) return full;
   // Prioridade ao cortar: automatisch/huginn (pedido explícito) > github (Vibe Code) > youtube (mídia).
   if (ctx.media) {
@@ -538,6 +541,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     formOn ? BROWSER_FORM_TOOL : "",
     ctx.navigator ? NAVIGATOR_TOOL : "",
     ctx.github ? GITHUB_TOOL : "",
+    ctx.github && ctx.autoContinue ? AUTO_CONTINUE_GITHUB_EXPORT_TOOL : "",
     ctx.media ? YOUTUBE_TOOL : "",
     ctx.automatisch ? AUTOMATISCH_TOOL : "",
     ctx.huginn ? HUGINN_TOOL : "",
@@ -597,6 +601,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.donaMariaPix ? `${ctx.donaMariaPix}\n` : "",
     ctx.scheduler ? `${SCHEDULER_RULES}\n` : "",
     ctx.voiceClone ? `${VOICE_CLONE_RULES}\n` : "",
+    ctx.autoContinue ? `${AUTO_CONTINUE_RULES}\n` : "",
     ctx.memoryEnabled === false ? MEMORY_OFF : ctx.memoryEnabled === null ? MEMORY_UNAVAILABLE : MEMORY_RULES,
     ctx.localNow
       ? `Agora, para o usuário: ${ctx.localNow}${ctx.timezone ? ` (fuso ${ctx.timezone})` : ""}.`
