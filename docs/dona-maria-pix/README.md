@@ -33,7 +33,14 @@ Pensado para quem lê e escreve pouco, tem dislexia ou deficiência cognitiva, o
 
 ## Migração
 
-`docs/dona-maria-pix/proposed-migration-20261129050000_dona_maria_pix.sql` (tabelas `dona_maria_pix_stores` e `dona_maria_pix_orders`, RLS do dono). Fica em `docs/` de propósito: arquivo em `supabase/migrations` mesclado na main roda em produção. Para aplicar, copie para `supabase/migrations/`. Sem ela, a página funciona (escolha do conector fica no aparelho), mas a loja não tem id e a cobrança não roda.
+`supabase/migrations/20261129130000_dona_maria_pix.sql` (tabelas `dona_maria_pix_stores` e `dona_maria_pix_orders`, RLS do dono). Só aditiva. Aplicada pela integração GitHub do Supabase no merge (OK do Laércio, 2026-11-29).
+
+## Quem vê (liga/desliga)
+
+- Servidor: `DONA_MARIA_PIX_ENABLED` e `DONA_MARIA_PIX_USER_IDS` dentro do segredo JSON `VERTAL_GPU_CONFIG` (ou segredo avulso, que vence). Lista vazia = só a conta do Laércio; `"*"` = todos.
+- Front: `VITE_DONA_MARIA_PIX=true` no build só põe o código. A subpágina, o cartão do Painel Criativo e o conector AbacatePay em /connectors aparecem só se `POST /functions/v1/dona-maria-pix/access` responder `allowed: true` (falha fechada). A AbacatePay não entra no catálogo público/SEO.
+- Cobrança: `checkout`, `status` e `webhook` respondem 404 se o dono da loja não estiver liberado.
+- Desligar: `DONA_MARIA_PIX_ENABLED=false` no `VERTAL_GPU_CONFIG` (sem deploy).
 
 ## O que falta
 

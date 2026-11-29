@@ -1,7 +1,8 @@
 // Dona Maria Pix (Painel Criativo → /creative/dona-maria-pix): lógica pura, sem imports,
 // usada pelo creative-router (prompt do agente), pela função dona-maria-pix (cobrança) e
 // pelos testes do Vitest. Tudo desligado por padrão: DONA_MARIA_PIX_ENABLED=true liga no
-// servidor e DONA_MARIA_PIX_USER_IDS (opcional, vírgulas) limita a uma lista de contas.
+// servidor e DONA_MARIA_PIX_USER_IDS (vírgulas; vazia = só o Laércio, "*" = todos) diz quem usa.
+// As duas podem ficar dentro do segredo JSON VERTAL_GPU_CONFIG (lido por donaMariaPixEnvFrom).
 //
 // Regras de dinheiro: valores SEMPRE em centavos (inteiros). O preço vem do catálogo salvo
 // no banco, nunca do navegador do comprador. Chaves de pagamento ficam cifradas em
@@ -31,12 +32,49 @@ function on(v: string | undefined | null): boolean {
   return s === "true" || s === "1" || s === "on";
 }
 
-/** Flag do servidor + lista opcional de contas. Sem flag: nada muda. */
-export function donaMariaPixAllowed(env: Record<string, string | undefined>, userId?: string | null): boolean {
+/** Conta do Laércio (dono do Vertal Dev): a única liberada quando a lista estiver vazia. */
+export const DONA_MARIA_PIX_DEFAULT_USER_IDS = ["5441b397-7be8-44fc-87e8-8057fdb79a0e"] as const;
+
+/**
+ * Traz DONA_MARIA_PIX_* de dentro do segredo JSON VERTAL_GPU_CONFIG (o projeto está no limite
+ * de 100 segredos avulsos). O segredo avulso, se existir, vence.
+ */
+export function donaMariaPixEnvFrom(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  const out: Record<string, string | undefined> = { ...env };
+  const raw = String(env.VERTAL_GPU_CONFIG ?? "").trim();
+  if (!raw) return out;
+  let cfg: unknown;
+  try {
+    cfg = JSON.parse(raw);
+  } catch {
+    return out;
+  }
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return out;
+  for (const [k, v] of Object.entries(cfg as Record<string, unknown>)) {
+    if (!/^DONA_MARIA_PIX_[A-Z_]+$/.test(k) || String(out[k] ?? "").trim()) continue;
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") out[k] = String(v);
+    else if (Array.isArray(v)) out[k] = v.filter((x) => typeof x === "string").join(",");
+  }
+  return out;
+}
+
+/** Só a flag do servidor (avulsa ou dentro do VERTAL_GPU_CONFIG). */
+export function donaMariaPixServerOn(env: Record<string, string | undefined>): boolean {
+  return on(donaMariaPixEnvFrom(env).DONA_MARIA_PIX_ENABLED);
+}
+
+/**
+ * Flag do servidor + lista de contas (DONA_MARIA_PIX_USER_IDS, vírgulas).
+ * Lista vazia = só a conta do Laércio (falha fechada); "*" = todos (decisão dele, não é o padrão).
+ */
+export function donaMariaPixAllowed(envIn: Record<string, string | undefined>, userId?: string | null): boolean {
+  const env = donaMariaPixEnvFrom(envIn);
   if (!on(env.DONA_MARIA_PIX_ENABLED)) return false;
+  if (!userId) return false;
   const list = String(env.DONA_MARIA_PIX_USER_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  if (list.length === 0) return true;
-  return !!userId && list.includes(userId);
+  if (list.includes("*")) return true;
+  const allowed: readonly string[] = list.length ? list : DONA_MARIA_PIX_DEFAULT_USER_IDS;
+  return allowed.includes(userId);
 }
 
 export function isPaymentProvider(v: unknown): v is DonaMariaPaymentProvider {

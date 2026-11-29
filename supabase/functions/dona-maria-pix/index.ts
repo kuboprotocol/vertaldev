@@ -11,7 +11,10 @@
 //        → { status }  (consulta o provedor e grava PAID/EXPIRED)
 //   POST /dona-maria-pix/webhook?store=<id>&webhookSecret=<segredo>  (AbacatePay, transparent.*)
 //
-// Desligada por padrão: sem DONA_MARIA_PIX_ENABLED=true responde 404 em tudo.
+//   POST /dona-maria-pix/access    (token da pessoa) → { allowed }  (a tela só abre com true)
+//
+// Desligada por padrão: sem DONA_MARIA_PIX_ENABLED=true (avulso ou no VERTAL_GPU_CONFIG) responde 404 em tudo.
+// Liga só para DONA_MARIA_PIX_USER_IDS (vazia = só o Laércio; "*" = todos); loja de outra conta = 404.
 // Precisa da migração proposta em docs/dona-maria-pix/ (tabelas dona_maria_pix_*).
 // verify_jwt = false (o comprador não tem conta); o preço vem SEMPRE do catálogo salvo.
 // ============================================================
@@ -23,6 +26,8 @@ import { enforceRateLimit } from "../_shared/creative.ts";
 import {
   abacatePixRequest,
   computeOrder,
+  donaMariaPixAllowed,
+  donaMariaPixServerOn,
   isPaymentProvider,
   isTestKey,
   mapAbacateStatus,
@@ -47,8 +52,21 @@ function json(status: number, body: unknown) {
 }
 
 function enabled(): boolean {
-  const v = String(Deno.env.get("DONA_MARIA_PIX_ENABLED") ?? "").trim().toLowerCase();
-  return v === "true" || v === "1" || v === "on";
+  return donaMariaPixServerOn(Deno.env.toObject());
+}
+
+/** A loja só cobra se o DONO dela estiver liberado (DONA_MARIA_PIX_USER_IDS; vazia = só o Laércio). */
+function ownerAllowed(store: Row | null): boolean {
+  return !!store && donaMariaPixAllowed(Deno.env.toObject(), store.user_id);
+}
+
+/** POST /dona-maria-pix/access (com o token da pessoa): { allowed }. A tela só aparece com allowed=true. */
+async function access(req: Request): Promise<Response> {
+  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!token) return json(200, { allowed: false });
+  const { data } = await admin().auth.getUser(token).catch(() => ({ data: null }));
+  const uid = data?.user?.id ?? null;
+  return json(200, { allowed: donaMariaPixAllowed(Deno.env.toObject(), uid) });
 }
 
 function admin() {
@@ -94,7 +112,7 @@ function returnUrl(store: Row, req: Request, query: string): string {
 async function checkout(req: Request, body: Row): Promise<Response> {
   const db = admin();
   const store = await loadStore(db, body.store_id);
-  if (!store) return json(404, { error: "store_not_found" });
+  if (!store || !ownerAllowed(store)) return json(404, { error: "store_not_found" });
   const provider = store.payment_provider;
   if (!isPaymentProvider(provider)) return json(409, { error: "payments_not_connected" });
 
@@ -174,7 +192,7 @@ async function setStatus(db: ReturnType<typeof admin>, orderId: string, status: 
 async function status(body: Row): Promise<Response> {
   const db = admin();
   const store = await loadStore(db, body.store_id);
-  if (!store || typeof body.order_id !== "string" || !UUID.test(body.order_id)) return json(404, { error: "order_not_found" });
+  if (!store || !ownerAllowed(store) || typeof body.order_id !== "string" || !UUID.test(body.order_id)) return json(404, { error: "order_not_found" });
   const { data: order } = await db
     .from("dona_maria_pix_orders")
     .select("id, provider, provider_ref, status")
@@ -210,7 +228,7 @@ async function webhook(req: Request, url: URL): Promise<Response> {
   const store = await loadStore(db, url.searchParams.get("store"));
   const secret = url.searchParams.get("webhookSecret") ?? req.headers.get("x-webhook-secret") ?? "";
   // Sem segredo cadastrado para a loja, nada é processado (nunca confia só no corpo).
-  if (!store?.webhook_secret_sha256 || !secret || !safeEqual(await sha256Hex(secret), store.webhook_secret_sha256)) {
+  if (!ownerAllowed(store) || !store?.webhook_secret_sha256 || !secret || !safeEqual(await sha256Hex(secret), store.webhook_secret_sha256)) {
     return json(401, { error: "unauthorized" });
   }
   const evt = parseAbacateWebhook(await req.json().catch(() => null));
@@ -236,6 +254,7 @@ Deno.serve(async (req) => {
   const route = url.pathname.replace(/\/+$/, "").split("/").pop();
   try {
     if (route === "webhook") return await webhook(req, url);
+    if (route === "access") return await access(req);
     const body = (await req.json().catch(() => ({}))) as Row;
     if (route === "checkout") return await checkout(req, body);
     if (route === "status") return await status(body);

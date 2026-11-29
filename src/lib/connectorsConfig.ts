@@ -632,11 +632,12 @@ export const connectors: ConnectorConfig[] = [
   ...fluxosConnectors,
   ...mobileStudioCatalog(),
   ...metamaskCatalog(),
-  ...donaMariaPixCatalog(),
 ]
+// AbacatePay (Dona Maria Pix) NÃO entra na lista pública (catálogo, SEO, vitrine): só aparece no
+// /connectors para quem o servidor libera (withDonaMariaPixConnectors). A página direta de setup acha pelo slug.
 
 export function getConnectorBySlug(slug: string): ConnectorConfig | undefined {
-  return connectors.find(c => c.slug === slug)
+  return connectors.find(c => c.slug === slug) ?? donaMariaPixCatalog().find(c => c.slug === slug)
 }
 
 export function getConnectorsByCategory(category: string): ConnectorConfig[] {

@@ -17,6 +17,7 @@ import {
   type DonaMariaPaymentProvider,
 } from '@/lib/donaMariaPix/config'
 import { DM_UI, dmLang, type DmTexts } from '@/lib/donaMariaPix/i18n'
+import { useDonaMariaPixAccess } from '@/lib/donaMariaPix/access'
 
 const PAYMENT_META: Record<DonaMariaPaymentProvider, { name: string; sub: string; icon: typeof QrCode }> = {
   abacatepay: { name: 'AbacatePay', sub: 'Pix', icon: QrCode },
@@ -26,6 +27,14 @@ const PAYMENT_META: Record<DonaMariaPaymentProvider, { name: string; sub: string
 export default function DonaMariaPixPage() {
   // Flag desligada: a subpágina não existe (volta para o Painel Criativo).
   if (!isDonaMariaPixEnabled()) return <Navigate to="/creative" replace />
+  return <DonaMariaPixGate />
+}
+
+/** Só abre para a conta que o servidor libera (DONA_MARIA_PIX_USER_IDS); os demais voltam para /creative. */
+export function DonaMariaPixGate({ accessOverride }: { accessOverride?: boolean } = {}) {
+  const access = useDonaMariaPixAccess(accessOverride)
+  if (access === 'checking') return <div data-testid="dona-maria-pix-checking" className="flex h-full min-h-[40vh] items-center justify-center text-sm text-muted-foreground">…</div>
+  if (access !== 'allowed') return <Navigate to="/creative" replace />
   return <DonaMariaPixChat />
 }
 
