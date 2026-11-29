@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Regression: case SunKAI (29/11). "Integre a SunKAI ao GitHub" → the chat answered
 // "Ainda não executei isso … Diga **continue** que eu faço agora." twice and nothing ran.
 // Covers the auto-continue module, the server turn step, the github export_project op, the prompt and
