@@ -192,7 +192,7 @@ export function xmlToText(xml: string): string {
 export function rtfToText(rtf: string): string {
   let s = String(rtf ?? "");
   // Grupos que não são texto (fontes, cores, estilos, imagens): remove com contagem de chaves.
-  const drop = /^\{\\\*?\\(fonttbl|colortbl|stylesheet|info|pict|themedata|colorschememapping|latentstyles|datastore|xmlnstbl|listtable|listoverridetable|rsidtbl|generator)\b/;
+  const drop = /^\{(\\\*)?\\(fonttbl|colortbl|stylesheet|info|pict|themedata|colorschememapping|latentstyles|datastore|xmlnstbl|listtable|listoverridetable|rsidtbl|generator)\b/;
   let out = "";
   for (let i = 0; i < s.length; i++) {
     if (s[i] === "{" && drop.test(s.slice(i, i + 40))) {

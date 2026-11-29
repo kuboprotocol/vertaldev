@@ -107,7 +107,7 @@ const STATUS_NOTE: Record<string, string> = {
   blocked: "bloqueado por segurança",
 };
 
-const clean = (s: string) => String(s ?? "").replace(/["[\]\r\n]+/g, " ").trim();
+const clean = (s: string) => String(s ?? "").replace(/["[\]\r\n]+/g, " ").replace(/\s+/g, " ").trim();
 
 /**
  * Nota que o agente vê no histórico, por anexo: id para usar em files read/search, tipo e situação.
