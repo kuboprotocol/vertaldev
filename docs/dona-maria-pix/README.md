@@ -1,0 +1,35 @@
+# Dona Maria Pix no Vertal Dev
+
+Subpágina do Painel Criativo (`/creative/dona-maria-pix`) para quem não entende de tecnologia montar a própria loja com cobrança Pix, conversando. É o **mesmo Vertal Chat** (componentes, ferramentas, painéis, comandos e o botão do Vertal Code AI no topo), com outra marca, textos simples e um contexto extra para o agente. Nada de chat duplicado.
+
+Exemplo pronto (projeto independente do Hack Brasil, só link, nenhum código copiado): https://dona-maria-pix.up.railway.app
+
+## Como funciona
+
+1. **Conectores de pagamento, lado a lado:** AbacatePay (Pix transparente, API v2) e Stripe (Checkout). A pessoa escolhe qual usar e pode trocar. Cada pessoa conecta a **própria** chave pelo fluxo de conectores que já existe (`/connectors/<slug>/setup` → função `connector-credentials-save`, cifrada com AES-256-GCM em `api_credentials`). O teste da chave AbacatePay usa `GET https://api.abacatepay.com/v2/stores/get`.
+2. **Publicação:** só o que o Vertal já tem: botão Publicar do Dev Code (Cloudflare, conta da plataforma) e o conector Vertal.app. **Railway não tem conector no Vertal Dev**, então não aparece.
+3. **Chat com a persona:** a página manda ao agente `persona: "dona_maria_pix"`, o conector escolhido e o id da loja (nunca chave). No servidor (`creative-router`), com a flag ligada, entra um bloco de prompt que guia: o que você vende → produtos e preços → cobrança → cria o app (ferramenta `app`) → publica. O agente lê **quais** conectores a pessoa tem (só nomes, de `api_credentials`).
+4. **Catálogo:** o agente põe no fim do prompt do app uma linha `CATALOGO_JSON: {...}`. Antes de construir, a página salva esse catálogo na loja da pessoa. O preço cobrado sai **sempre** desse catálogo salvo, nunca do navegador do comprador.
+5. **Cobrança:** o app publicado não guarda chave. Ele chama a função `dona-maria-pix`:
+   - `POST /functions/v1/dona-maria-pix/checkout` `{ store_id, items:[{id,qty}] }` → AbacatePay: `brCode` + `brCodeBase64` (QR); Stripe: `url` do Checkout.
+   - `POST /functions/v1/dona-maria-pix/status` `{ store_id, order_id }` → consulta o provedor (`/transparents/check` ou a sessão da Stripe) e grava `PAID`.
+   - `POST /functions/v1/dona-maria-pix/webhook?store=<id>&webhookSecret=<segredo>` → eventos `transparent.*` da AbacatePay (só com o sha256 do segredo cadastrado na loja).
+
+## Flags (todas desligadas por padrão)
+
+| Onde | Variável | Efeito |
+|---|---|---|
+| Front (build) | `VITE_DONA_MARIA_PIX=true` | Rota `/creative/dona-maria-pix`, cartão no Painel Criativo e conector AbacatePay no hub. Desligada: a rota volta para `/creative`. |
+| Supabase (secrets) | `DONA_MARIA_PIX_ENABLED=true` | Bloco da persona no `creative-router` e a função `dona-maria-pix`. Desligada: prompt igual ao de antes e a função responde 404. |
+| Supabase (secrets) | `DONA_MARIA_PIX_USER_IDS=uuid,uuid` | Opcional: limita o bloco da persona a essas contas. |
+
+## Migração
+
+`docs/dona-maria-pix/proposed-migration-20261129050000_dona_maria_pix.sql` (tabelas `dona_maria_pix_stores` e `dona_maria_pix_orders`, RLS do dono). Fica em `docs/` de propósito: arquivo em `supabase/migrations` mesclado na main roda em produção. Para aplicar, copie para `supabase/migrations/`. Sem ela, a página funciona (escolha do conector fica no aparelho), mas a loja não tem id e a cobrança não roda.
+
+## O que falta
+
+- Tela simples para cadastrar o segredo do webhook da AbacatePay (hoje a confirmação vem pelo `/status`, que já basta).
+- Webhook da Stripe (hoje a confirmação é pela consulta da sessão no `/status`).
+- Conversas da Dona Maria Pix aparecem no mesmo histórico do Vertal Chat.
+- O motor do Vibe Code / Vertal Code AI não foi alterado: ele recebe o pedido completo (catálogo, store_id e as rotas de cobrança) pelo prompt que o chat manda na ferramenta `app`.

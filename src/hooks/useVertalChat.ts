@@ -116,6 +116,8 @@ interface AgentCallOptions {
   plan?: ChatPlanState;
   /** Cancela a chamada quando o usuário para o turno. */
   signal?: AbortSignal;
+  /** Contexto extra de um preset do chat (ex.: Dona Maria Pix: persona e conector escolhido). Nunca leva chaves. */
+  extraContext?: Record<string, unknown>;
 }
 
 async function callAgent(
@@ -134,6 +136,7 @@ async function callAgent(
         ...(options.final ? { final: true } : {}),
         ...(options.plan ? { plan: options.plan } : {}),
         context: {
+          ...(options.extraContext ?? {}),
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           connections: loadConnections(),
           ...(options.conversationId ? { conversation_id: options.conversationId } : {}),
@@ -161,6 +164,10 @@ export function useVertalChat(options: {
   onOpenPanel: (panel: PanelKey, extra?: { designId?: string }) => void;
   onArtifact: (artifact: Artifact) => void;
   onChatOnly: (chatOnly: boolean) => void;
+  /** Preset do chat (ex.: Dona Maria Pix): contexto extra enviado ao agente em cada rodada. */
+  agentContext?: () => Record<string, unknown> | undefined;
+  /** Preset do chat: roda antes de cada ação do agente (ex.: salvar o catálogo da loja). Falhas não derrubam a ação. */
+  beforeAction?: (action: AgentAction) => Promise<void> | void;
 }) {
   const { user } = useAuth();
   const { subscription, canEdit, editsRemaining, incrementEdit, refetch: refetchCredits } = useSubscription();
@@ -414,6 +421,11 @@ export function useVertalChat(options: {
       const runOne = async (action: AgentAction): Promise<ActionOutcome> => {
         checkStop();
         const step = pushStep(actionLabel(action));
+        try {
+          await optionsRef.current.beforeAction?.(action);
+        } catch {
+          // Gancho do preset é secundário: a ação segue.
+        }
         const outcome = await guard(runAction(action, {
           userId: user.id,
           artifacts: [...known, ...made],
@@ -467,7 +479,7 @@ export function useVertalChat(options: {
           const turn = await guard(callAgent(
             round === 0 ? history : [...history, { role: 'assistant' as const, content: replies.join('\n\n') || '(executando ferramentas)' }],
             round === 0 ? [] : toolResults,
-            { conversationId: conversationForAgent, final: round > 0 && last, plan: opts.plan, signal },
+            { conversationId: conversationForAgent, final: round > 0 && last, plan: opts.plan, signal, extraContext: optionsRef.current.agentContext?.() },
           ));
           if (turn.memory) {
             memory.saved += turn.memory.saved;
