@@ -34,6 +34,8 @@ import { makeEngine as makeFluxosEngine } from "../_shared/fluxosApps.ts";
 import { handleVoiceApi } from "./voice.ts";
 import { handleVideoApi } from "./video.ts";
 import { CompatError, completionResponse, completionSse, errorBody, modelsList, parseChatRequest, requestIdFrom } from "../_shared/vertalCodeAi/openaiCompat.ts";
+// Anti-clone canary (VERTAL_CANARY_ENABLED, off by default): see docs/VERTAL-ANTICLONE.md.
+import { anticloneTrap } from "../_shared/anticlone/edge.ts";
 
 const env = (k: string) => Deno.env.get(k) ?? undefined;
 const envObj = () => Deno.env.toObject();
@@ -86,6 +88,9 @@ async function liveFreeIds(): Promise<string[] | null> {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  // Anti-clone canary: off = null right away (nothing changes). On + decoy key = same 401 as an unknown key, logged.
+  const trap = await anticloneTrap(req, "vertal-ai-api", () => json(401, errorBody("Chave de API inválida.", "invalid_api_key", "authentication_error")));
+  if (trap) return trap;
   if (!/^(1|true|yes|on|sim)$/i.test((benvObj().VERTAL_AI_API_ENABLED ?? "").trim())) return json(404, errorBody("A API VERTAL ainda não está disponível.", "api_disabled"));
   const path = new URL(req.url).pathname.replace(/\/+$/, "");
   const admin: any = createClient(env("SUPABASE_URL")!, env("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
