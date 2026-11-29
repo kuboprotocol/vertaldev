@@ -1,6 +1,5 @@
--- Dona Maria Pix (Painel Criativo → /creative/dona-maria-pix). PROPOSTA: NÃO aplicada.
--- Fica em docs/ de propósito: um arquivo em supabase/migrations mesclado na main RODA em produção
--- (integração GitHub do Supabase). Para aplicar, copie para supabase/migrations/20261129050000_dona_maria_pix.sql.
+-- Dona Maria Pix (Painel Criativo → /creative/dona-maria-pix). Aplicada com o OK do Laércio (2026-11-29, "Liga").
+-- Só ADITIVA: duas tabelas novas (dona_maria_pix_stores/orders) com RLS; nenhuma tabela existente é alterada.
 -- Lojas criadas pela persona Dona Maria Pix e os pedidos cobrados pelo conector escolhido
 -- (AbacatePay ou Stripe). As chaves NÃO ficam aqui: continuam cifradas em api_credentials.
 -- Só o dono lê/escreve a própria loja; pedidos são gravados pela função dona-maria-pix

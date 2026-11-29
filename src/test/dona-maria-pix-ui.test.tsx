@@ -54,8 +54,8 @@ describe('Cartão no Painel Criativo', () => {
     const { container } = render(<MemoryRouter><DonaMariaPixPromo env={{}} /></MemoryRouter>)
     expect(container).toBeEmptyDOMElement()
   })
-  it('aparece com a flag ligada', () => {
-    render(<MemoryRouter><DonaMariaPixPromo env={{ VITE_DONA_MARIA_PIX: 'true' }} /></MemoryRouter>)
+  it('aparece com a flag ligada e a conta liberada pelo servidor', () => {
+    render(<MemoryRouter><DonaMariaPixPromo env={{ VITE_DONA_MARIA_PIX: 'true' }} accessOverride /></MemoryRouter>)
     expect(screen.getByTestId('dona-maria-pix-promo')).toHaveTextContent('Dona Maria Pix')
   })
 })

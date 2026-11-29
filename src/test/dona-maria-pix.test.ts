@@ -37,9 +37,9 @@ describe('flags (desligadas por padrão)', () => {
     expect(isDonaMariaPixEnabled({ VITE_DONA_MARIA_PIX: 'true' })).toBe(true)
     expect(isDonaMariaPixEnabled({ VITE_DONA_MARIA_PIX: 'ON' })).toBe(true)
   })
-  it('servidor: DONA_MARIA_PIX_ENABLED + lista opcional de contas', () => {
+  it('servidor: DONA_MARIA_PIX_ENABLED + lista de contas (vazia = só o Laércio)', () => {
     expect(donaMariaPixAllowed({}, 'u1')).toBe(false)
-    expect(donaMariaPixAllowed({ DONA_MARIA_PIX_ENABLED: 'true' }, 'u1')).toBe(true)
+    expect(donaMariaPixAllowed({ DONA_MARIA_PIX_ENABLED: 'true' }, 'u1')).toBe(false)
     expect(donaMariaPixAllowed({ DONA_MARIA_PIX_ENABLED: 'true', DONA_MARIA_PIX_USER_IDS: 'a, b' }, 'b')).toBe(true)
     expect(donaMariaPixAllowed({ DONA_MARIA_PIX_ENABLED: 'true', DONA_MARIA_PIX_USER_IDS: 'a,b' }, 'c')).toBe(false)
     expect(donaMariaPixAllowed({ DONA_MARIA_PIX_ENABLED: 'true', DONA_MARIA_PIX_USER_IDS: 'a' }, null)).toBe(false)

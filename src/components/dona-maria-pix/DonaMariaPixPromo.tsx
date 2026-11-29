@@ -1,12 +1,16 @@
-// Cartão "Dona Maria Pix" no Painel Criativo. Não renderiza nada com VITE_DONA_MARIA_PIX desligado (padrão).
+// Cartão "Dona Maria Pix" no Painel Criativo. Só aparece com VITE_DONA_MARIA_PIX ligado E o servidor liberando a conta.
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, QrCode } from 'lucide-react'
 import { DONA_MARIA_ROUTE, isDonaMariaPixEnabled } from '@/lib/donaMariaPix/config'
 import { DM_UI, dmLang } from '@/lib/donaMariaPix/i18n'
+import { useDonaMariaPixAccess } from '@/lib/donaMariaPix/access'
 
-export function DonaMariaPixPromo({ env }: { env?: Record<string, unknown> } = {}) {
+export function DonaMariaPixPromo({ env, accessOverride }: { env?: Record<string, unknown>; accessOverride?: boolean } = {}) {
   const navigate = useNavigate()
-  if (!isDonaMariaPixEnabled(env)) return null
+  const buildOn = isDonaMariaPixEnabled(env)
+  // Build ligado não basta: o servidor tem de liberar esta conta (DONA_MARIA_PIX_USER_IDS).
+  const access = useDonaMariaPixAccess(buildOn ? accessOverride : false)
+  if (!buildOn || access !== 'allowed') return null
   const t = DM_UI[dmLang(typeof navigator !== 'undefined' ? navigator.language : 'pt')]
   return (
     <button

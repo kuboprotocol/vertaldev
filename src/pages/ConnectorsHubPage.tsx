@@ -19,6 +19,8 @@ import { useVertalCrmAccess } from '@/lib/vertalCrm/client'
 import { VERTAL_CRM_CONNECTOR } from '@/lib/vertalCrm/connector'
 import { useVertalWalletAccess } from '@/lib/vertalWallet/client'
 import { filterMetaMaskByAccess } from '@/lib/vertalWallet/config'
+import { useDonaMariaPixAccess, withDonaMariaPixConnectors } from '@/lib/donaMariaPix/access'
+import { donaMariaPixCatalog } from '@/lib/donaMariaPix/config'
 import { useVertalPageTitle, vertalConnectorsTitle } from '@/lib/vertalCrm/pageTitle'
 
 type Availability = 'all' | 'available' | 'coming_soon'
@@ -45,9 +47,15 @@ export default function ConnectorsHubPage() {
   const vertalCrmAccess = useVertalCrmAccess()
   // MetaMask: card only for users the server allows (VERTAL_METAMASK_USER_IDS); loading/error = hidden.
   const metamaskAccess = useVertalWalletAccess()
+  // Dona Maria Pix: cartão AbacatePay só para quem o servidor libera (DONA_MARIA_PIX_USER_IDS).
+  const donaMariaAccess = useDonaMariaPixAccess()
   const allConnectors = useMemo(
-    () => filterMetaMaskByAccess(vertalCrmAccess === 'allowed' ? [CRM_CONNECTOR, ...connectors] : connectors, metamaskAccess),
-    [vertalCrmAccess, metamaskAccess],
+    () => withDonaMariaPixConnectors(
+      filterMetaMaskByAccess(vertalCrmAccess === 'allowed' ? [CRM_CONNECTOR, ...connectors] : connectors, metamaskAccess),
+      donaMariaPixCatalog().map(localizeConnector),
+      donaMariaAccess,
+    ),
+    [vertalCrmAccess, metamaskAccess, donaMariaAccess],
   )
   // Vertal CRM: título da aba "Conectores" (só para quem tem o CRM liberado; os demais ficam como estão).
   useVertalPageTitle(vertalCrmAccess === 'allowed' ? vertalConnectorsTitle() : null)
