@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Download, Pause, Power, PowerOff, Smartphone, Wifi } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,6 +38,22 @@ export interface NodeSummary {
 
 type Step = "idle" | "consent" | "saving" | "done";
 
+/**
+ * Fase do card com o SDK embutido. Uma mensagem transitória (ex.: "Accepted. Sharing starts in a
+ * moment.") vale só para a fase em que foi escrita e some na próxima mudança de fase.
+ */
+export type NodePhase = "web" | "unknown" | "off" | "paused" | "starting" | "on";
+export function nodePhase(hasBridge: boolean, s: EmbeddedNodeState | null): NodePhase {
+  if (!hasBridge) return "web";
+  if (!s) return "unknown";
+  if (s.optedIn !== true) return "off";
+  if (s.paused === true) return "paused";
+  return s.running === true ? "on" : "starting";
+}
+
+/** Releituras de status() depois de ATIVAR / Pausar / Desativar (o serviço sobe/para com atraso). */
+export const STATUS_REFRESH_MS = [1500, 5000] as const;
+
 function envUrl(v: unknown): string | null {
   return typeof v === "string" && /^https:\/\//.test(v.trim()) ? v.trim() : null;
 }
@@ -76,23 +92,66 @@ export default function VertalNodeCard({
 }) {
   const [summary, setSummary] = useState<NodeSummary | null>(null);
   const [step, setStep] = useState<Step>("idle");
-  const [notice, setNotice] = useState<string | null>(null);
   const device = useMemo(() => platform ?? detectNodePlatform(), [platform]);
   const bridge = useMemo(() => (embedded === undefined ? getEmbeddedNodeBridge() : embedded), [embedded]);
-  const [local, setLocal] = useState<EmbeddedNodeState | null>(null);
+  const [local, setLocalState] = useState<EmbeddedNodeState | null>(null);
+  // Último estado pedido (antes do render), para carimbar a fase de cada mensagem no momento em que é escrita.
+  const localRef = useRef<EmbeddedNodeState | null>(null);
+  const setLocal = useCallback((s: EmbeddedNodeState | null) => {
+    localRef.current = s;
+    setLocalState(s);
+  }, []);
+  const [noticeState, setNoticeState] = useState<{ text: string; phase: NodePhase } | null>(null);
+  const setNotice = useCallback(
+    (text: string | null) =>
+      setNoticeState(text ? { text, phase: nodePhase(!!bridge, localRef.current) } : null),
+    [bridge],
+  );
+  const phase = nodePhase(!!bridge, local);
+  const notice = noticeState && noticeState.phase === phase ? noticeState.text : null;
+  useEffect(() => {
+    // Mudou a fase (ex.: "starting" -> "on"): a mensagem antiga não volta se a fase oscilar.
+    setNoticeState((prev) => (prev && prev.phase !== phase ? null : prev));
+  }, [phase]);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
+  // O estado devolvido por activate()/pause()/optOut() pode chegar antes do serviço do SDK subir ou
+  // parar (visto no emulador: optOut() -> running:true; activate() -> running:false). Por isso o card
+  // relê status() logo depois de cada ação (1,5 s e 5 s) e quando o app volta para a frente.
+  const alive = useRef(true);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const readStatus = useCallback(() => {
     if (!bridge) return;
-    let alive = true;
     bridge
       .status()
-      .then((s) => alive && setLocal(s))
+      .then((s) => {
+        if (alive.current) setLocal(s);
+      })
       .catch(() => {});
-    return () => {
-      alive = false;
+  }, [bridge, setLocal]);
+  const scheduleRefresh = useCallback(() => {
+    timers.current.forEach(clearTimeout);
+    timers.current = STATUS_REFRESH_MS.map((ms) => setTimeout(readStatus, ms));
+  }, [readStatus]);
+
+  useEffect(() => {
+    alive.current = true;
+    if (!bridge) return;
+    readStatus();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") readStatus();
     };
-  }, [bridge]);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      alive.current = false;
+      timers.current.forEach(clearTimeout);
+      timers.current = [];
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [bridge, readStatus]);
+
+  /** Ligado de verdade: aceito, serviço rodando e não pausado. */
+  const isOn = local?.optedIn === true && local.running === true && local.paused !== true;
 
   const refresh = useCallback(async () => {
     try {
@@ -137,6 +196,7 @@ export default function VertalNodeCard({
     try {
       const r = await bridge.activate();
       setLocal(r);
+      scheduleRefresh();
       if (r.diagnostic?.startsWith("auth_rejected")) {
         return `Sharing couldn't start: the partner rejected this app's key (${r.diagnostic.slice("auth_rejected:".length) || "unknown"}). It's a setup issue on our side, not your device.`;
       }
@@ -146,7 +206,7 @@ export default function VertalNodeCard({
           : "Sharing couldn't start on this device.";
       }
       if (!r.accepted) return "You didn't accept the partner's terms, so nothing was turned on.";
-      return r.running
+      return r.running && !r.paused
         ? `Vertal Node is on. ${bridge.kind === "electron" ? "A tray icon" : "A notification"} shows while it's sharing; pause or turn it off here any time.`
         : "Accepted. Sharing starts in a moment.";
     } catch {
@@ -154,7 +214,7 @@ export default function VertalNodeCard({
     } finally {
       setBusy(false);
     }
-  }, [bridge]);
+  }, [bridge, scheduleRefresh, setLocal]);
 
   const pauseEmbedded = useCallback(async () => {
     if (!bridge) return;
@@ -166,8 +226,9 @@ export default function VertalNodeCard({
       /* status segue o anterior */
     } finally {
       setBusy(false);
+      scheduleRefresh();
     }
-  }, [bridge]);
+  }, [bridge, scheduleRefresh, setLocal, setNotice]);
 
   /** Desativar: opt-out no SDK e revogação gravada em vertal_node_consents (LGPD). */
   const optOutEmbedded = useCallback(async () => {
@@ -186,8 +247,9 @@ export default function VertalNodeCard({
       setNotice("Turned off on this device.");
     } finally {
       setBusy(false);
+      scheduleRefresh();
     }
-  }, [bridge, device]);
+  }, [bridge, device, scheduleRefresh, setLocal, setNotice]);
 
   const confirm = useCallback(async () => {
     setStep("saving");
@@ -216,7 +278,7 @@ export default function VertalNodeCard({
     const msg = bridge ? await runEmbedded() : launch();
     setStep("done");
     setNotice(saved ? msg : `${msg ?? ""} (We couldn't save your choice right now; the app will ask again.)`.trim());
-  }, [bridge, device, launch, runEmbedded]);
+  }, [bridge, device, launch, runEmbedded, setNotice]);
 
   return (
     <Card className="rounded-2xl border-white/[0.06] bg-card/50" data-testid="vertal-node-card">
@@ -311,7 +373,7 @@ export default function VertalNodeCard({
                 ? "h-14 w-full bg-gradient-to-r from-violet-600 to-fuchsia-500 text-lg font-bold tracking-wide text-white shadow-lg shadow-primary/30 hover:from-violet-500 hover:to-fuchsia-400"
                 : "w-full"
             }
-            disabled={busy || step === "saving" || (!!bridge && local?.running === true)}
+            disabled={busy || step === "saving" || (!!bridge && isOn)}
             onClick={async () => {
               if (bridge) {
                 // App com o SDK embutido: um toque. Grava o aceite (LGPD) e abre a tela de
@@ -330,8 +392,8 @@ export default function VertalNodeCard({
           >
             <Power className="mr-2 h-4 w-4" />
             {bridge
-              ? local?.running
-                ? "ACTIVE ✓ Sharing on this device"
+              ? isOn
+                ? "ACTIVE ✓"
                 : busy || step === "saving"
                   ? "Activating…"
                   : "ACTIVATE"
@@ -340,14 +402,19 @@ export default function VertalNodeCard({
                 : "Accept & activate"}
           </Button>
         )}
-        {bridge && !local?.running && (
+        {bridge && isOn && (
+          <p className="text-center text-xs text-muted-foreground" data-testid="vertal-node-active-hint">
+            Sharing on this device
+          </p>
+        )}
+        {bridge && !isOn && (
           <p className="text-xs text-muted-foreground" data-testid="vertal-node-embedded-hint">
             Tap Activate, then tick the box and tap Accept on the partner screen that opens. Nothing turns on before that.
           </p>
         )}
         {bridge && local?.optedIn && step !== "consent" && (
           <div className="flex flex-col gap-2 sm:flex-row" data-testid="vertal-node-embedded-controls">
-            <Button variant="outline" className="flex-1" onClick={pauseEmbedded} disabled={busy || !local.running} data-testid="vertal-node-pause">
+            <Button variant="outline" className="flex-1" onClick={pauseEmbedded} disabled={busy || !isOn} data-testid="vertal-node-pause">
               <Pause className="mr-2 h-4 w-4" />
               Pause
             </Button>
