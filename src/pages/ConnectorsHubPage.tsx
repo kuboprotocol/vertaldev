@@ -1,3 +1,5 @@
+import { sniperpayConnector, withSniperPayConnector } from '@/lib/sniperpay/config'
+import { useSniperPayAccess } from '@/lib/sniperpay/access'
 import { useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -49,13 +51,19 @@ export default function ConnectorsHubPage() {
   const metamaskAccess = useVertalWalletAccess()
   // Dona Maria Pix: cartão AbacatePay só para quem o servidor libera (DONA_MARIA_PIX_USER_IDS).
   const donaMariaAccess = useDonaMariaPixAccess()
+  // SniperPay (Pix e boleto): cartão fixado no topo só para quem o servidor libera (VERTAL_SNIPERPAY_*).
+  const sniperpayAccess = useSniperPayAccess()
   const allConnectors = useMemo(
-    () => withDonaMariaPixConnectors(
-      filterMetaMaskByAccess(vertalCrmAccess === 'allowed' ? [CRM_CONNECTOR, ...connectors] : connectors, metamaskAccess),
-      donaMariaPixCatalog().map(localizeConnector),
-      donaMariaAccess,
+    () => withSniperPayConnector(
+      withDonaMariaPixConnectors(
+        filterMetaMaskByAccess(vertalCrmAccess === 'allowed' ? [CRM_CONNECTOR, ...connectors] : connectors, metamaskAccess),
+        donaMariaPixCatalog().map(localizeConnector),
+        donaMariaAccess,
+      ),
+      localizeConnector(sniperpayConnector),
+      sniperpayAccess,
     ),
-    [vertalCrmAccess, metamaskAccess, donaMariaAccess],
+    [vertalCrmAccess, metamaskAccess, donaMariaAccess, sniperpayAccess],
   )
   // Vertal CRM: título da aba "Conectores" (só para quem tem o CRM liberado; os demais ficam como estão).
   useVertalPageTitle(vertalCrmAccess === 'allowed' ? vertalConnectorsTitle() : null)

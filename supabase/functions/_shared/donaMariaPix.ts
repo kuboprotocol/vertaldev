@@ -7,8 +7,14 @@
 // Regras de dinheiro: valores SEMPRE em centavos (inteiros). O preço vem do catálogo salvo
 // no banco, nunca do navegador do comprador. Chaves de pagamento ficam cifradas em
 // api_credentials (mesmo cofre dos conectores) e só são lidas no servidor.
+//
+// SniperPay (2026-11-29, pedido do Laércio): conector PRINCIPAL quando VERTAL_SNIPERPAY_ENABLED
+// está ligado para a conta; AbacatePay e Stripe viram secundários opcionais. A SniperPay fala a
+// mesma API v2 do AbacatePay, então reaproveita abacatePixRequest/mapAbacateStatus/parseAbacateWebhook.
+import { checkSniperPayKey, isSniperPayTestKey } from "./sniperpay.ts";
 
-export const DONA_MARIA_PAYMENT_PROVIDERS = ["abacatepay", "stripe"] as const;
+/** Ordem = preferência: SniperPay (principal, só com a flag), depois AbacatePay e Stripe (secundários). */
+export const DONA_MARIA_PAYMENT_PROVIDERS = ["sniperpay", "abacatepay", "stripe"] as const;
 export type DonaMariaPaymentProvider = (typeof DONA_MARIA_PAYMENT_PROVIDERS)[number];
 
 /** Onde publicar a loja: só caminhos que o Vertal já tem (Railway não tem conector no Vertal Dev). */
@@ -92,6 +98,8 @@ export function checkPaymentKey(provider: DonaMariaPaymentProvider, raw: string)
   const key = String(raw ?? "").trim();
   if (!key) return "empty";
   if (/^pk_/.test(key)) return "publishable";
+  if (provider === "sniperpay") return checkSniperPayKey(key);
+  if (/^sp_(test|live)_/.test(key)) return "wrong_provider";
   if (provider === "abacatepay") {
     if (/^(sk|rk)_(test|live)_/.test(key)) return "wrong_provider";
     return /^abc_[A-Za-z0-9_]{8,}$/.test(key) ? "ok" : "unknown_format";
@@ -103,18 +111,21 @@ export function checkPaymentKey(provider: DonaMariaPaymentProvider, raw: string)
 /** Chave de teste (sandbox): o app mostra o selo "Modo Teste". */
 export function isTestKey(provider: DonaMariaPaymentProvider, key: string): boolean {
   const k = String(key ?? "").trim();
+  if (provider === "sniperpay") return isSniperPayTestKey(k);
   return provider === "abacatepay" ? /^abc_dev_/.test(k) : /^(sk|rk)_test_/.test(k);
 }
 
 /**
- * Qual conector usar: o que a pessoa escolheu, se estiver conectado; senão o único conectado;
- * com os dois conectados e nenhuma escolha, AbacatePay (Pix nativo no Brasil). Nenhum = null.
+ * Qual conector usar: o que a pessoa escolheu, se estiver conectado; senão o primeiro conectado
+ * na ordem SniperPay → AbacatePay → Stripe. `opts.sniperpay === false` (flag desligada) tira a
+ * SniperPay da conta. Nenhum = null.
  */
 export function choosePaymentProvider(
   connected: readonly string[],
   preferred?: string | null,
+  opts: { sniperpay?: boolean } = {},
 ): DonaMariaPaymentProvider | null {
-  const have = DONA_MARIA_PAYMENT_PROVIDERS.filter((p) => connected.includes(p));
+  const have = DONA_MARIA_PAYMENT_PROVIDERS.filter((p) => connected.includes(p) && (p !== "sniperpay" || opts.sniperpay !== false));
   if (preferred && isPaymentProvider(preferred) && have.includes(preferred)) return preferred;
   return have[0] ?? null;
 }
@@ -614,7 +625,7 @@ export function donaMariaUnderstoodLine(text: unknown): string {
 
 // ─── Prompt do agente (Vertal Chat com a persona Dona Maria Pix) ──────────
 
-const PROVIDER_LABEL: Record<DonaMariaPaymentProvider, string> = { abacatepay: "AbacatePay (Pix)", stripe: "Stripe" };
+const PROVIDER_LABEL: Record<DonaMariaPaymentProvider, string> = { sniperpay: "SniperPay (Pix e boleto)", abacatepay: "AbacatePay (Pix)", stripe: "Stripe" };
 const PUBLISH_LABEL: Record<DonaMariaPublishTarget, string> = { "vertal-app": "Vertal.app", cloudflare: "Cloudflare" };
 
 /**
@@ -629,10 +640,12 @@ export function donaMariaPixBlock(input: {
   storeId?: string | null;
   /** Última mensagem da pessoa, como ela escreveu. Vira a linha interna "Entendi assim" (sem IA). */
   lastUserText?: string | null;
+  /** SniperPay ligada para a conta (VERTAL_SNIPERPAY_ENABLED). Ausente = decide pelo que está conectado. */
+  sniperpay?: boolean;
 }): string {
   const storeId = input.storeId && UUID.test(input.storeId) ? input.storeId : "STORE_ID";
-  const provider = choosePaymentProvider(input.connected, input.preferred);
-  const payments = DONA_MARIA_PAYMENT_PROVIDERS.map((p) => `${PROVIDER_LABEL[p]}: ${input.connected.includes(p) ? "conectado" : "não conectado"}`).join("; ");
+  const provider = choosePaymentProvider(input.connected, input.preferred, { sniperpay: input.sniperpay });
+  const payments = DONA_MARIA_PAYMENT_PROVIDERS.filter((p) => p !== "sniperpay" || input.sniperpay !== false).map((p) => `${PROVIDER_LABEL[p]}: ${input.connected.includes(p) ? "conectado" : "não conectado"}`).join("; ");
   const publish = DONA_MARIA_PUBLISH_TARGETS.map((p) => `${PUBLISH_LABEL[p]}: ${input.connected.includes(p) ? "conectado" : "não conectado"}`).join("; ");
   const checkout = input.checkoutUrl ? input.checkoutUrl.replace(/[\s"'<>]/g, "") : "";
   return [
@@ -644,14 +657,14 @@ export function donaMariaPixBlock(input: {
     "3) Cobrança: use o conector escolhido. Nunca peça chave, senha ou código no chat. Se nenhum estiver conectado, explique em 1 frase e mande tocar em \"Receber pagamentos\" no topo da tela (ou abra {\"tool\":\"open_panel\",\"panel\":\"connectors\"}).",
     "4) Crie a loja com UMA ação {\"tool\":\"app\",\"prompt\":\"...\"} — prompt completo: página única, celular primeiro, catálogo com foto/nome/preço, carrinho, botão \"Pagar com Pix\", tela do QR Code com copia e cola e aviso \"pagamento confirmado\".",
     checkout
-      ? `   O app NUNCA guarda chave: o botão de pagar faz POST ${checkout}/checkout com {"store_id":"<id da loja>","items":[{"id":"<id do produto>","qty":1}]} e mostra o brCode/QR (AbacatePay) ou abre a url (Stripe). Depois consulta POST ${checkout}/status com {"store_id","order_id"} a cada 5 s até "PAID".`
+      ? `   O app NUNCA guarda chave: o botão de pagar faz POST ${checkout}/checkout com {"store_id":"<id da loja>","items":[{"id":"<id do produto>","qty":1}]} e mostra o brCode/QR (Pix: SniperPay ou AbacatePay) ou abre a url (Stripe). Depois consulta POST ${checkout}/status com {"store_id","order_id"} a cada 5 s até "PAID".`
       : "   O app NUNCA guarda chave: a cobrança é feita no servidor do Vertal (função dona-maria-pix), que lê a chave cifrada da pessoa.",
     `   store_id desta pessoa: ${storeId}. No FIM do prompt do app, inclua UMA linha exatamente assim (a página salva o catálogo com ela; o preço cobrado vem dela): ${CATALOG_MARKER} {"loja":"Nome da loja","produtos":[{"id":"bolo-de-cenoura","nome":"Bolo de cenoura","preco_centavos":2500}]}`,
     "   Valores sempre em centavos no código. Ids de produto em minúsculas com hífen (ex.: bolo-de-cenoura).",
     "5) Publique pelo caminho que o Vertal já tem (botão Publicar do Dev Code: Cloudflare ou Vertal.app) e entregue o link em 1 frase.",
     `Conectores da pessoa (só nomes): ${payments}. Publicação: ${publish}.`,
     provider ? `Use ${PROVIDER_LABEL[provider]} para cobrar.` : "Ainda não há conector de pagamento: monte a loja e deixe o botão de pagar avisando \"pagamentos em breve\" até a pessoa conectar.",
-    "Se a pessoa estiver em Modo Teste, diga que é um teste e que nenhum dinheiro real é cobrado.",
+    "Se a pessoa estiver em Modo Teste (chave de teste ou resposta com test_mode/devMode=true), diga que é um teste e que nenhum dinheiro real é cobrado; na loja, mostre o selo \"Modo teste\".",
     DONA_MARIA_PLAIN_LANGUAGE,
     input.lastUserText ? donaMariaUnderstoodLine(input.lastUserText) : "",
   ].filter(Boolean).join("\n");

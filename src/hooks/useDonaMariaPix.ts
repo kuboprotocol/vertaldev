@@ -11,6 +11,9 @@ import {
   type DonaMariaPaymentProvider,
   type DonaMariaProduct,
 } from '@/lib/donaMariaPix/config'
+// SniperPay: principal quando o servidor libera (VERTAL_SNIPERPAY_*); loja que escolhe SniperPay guarda null (= padrão).
+import { useSniperPayAccess } from '@/lib/sniperpay/access'
+import { toDbStoreProvider } from '../../supabase/functions/_shared/sniperpay'
 
 const STORES = 'dona_maria_pix_stores' as never
 const PREF_KEY = 'dona-maria-pix-provider'
@@ -26,6 +29,7 @@ export interface DmConnectorState {
 
 /** Chave de teste pela dica mascarada (só a Stripe dá para saber pelos 4 primeiros caracteres). */
 export function isTestHint(slug: string, hint?: string | null): boolean {
+  if (slug === 'sniperpay') return !!hint && /^sp_t/.test(hint)
   return slug === 'stripe' && !!hint && /^(sk|rk)_t/.test(hint)
 }
 
@@ -40,6 +44,7 @@ function readPref(): DonaMariaPaymentProvider | null {
 
 export function useDonaMariaPix() {
   const { user } = useAuth()
+  const sniperpayOn = useSniperPayAccess().state === 'enabled'
   const [connectors, setConnectors] = useState<DmConnectorState[]>(DM_CONNECTOR_SLUGS.map((slug) => ({ slug, connected: false })))
   const [preferred, setPreferred] = useState<DonaMariaPaymentProvider | null>(() => readPref())
   const [storeId, setStoreId] = useState<string | null>(null)
@@ -83,7 +88,7 @@ export function useDonaMariaPix() {
 
   const connectedSlugs = connectors.filter((c) => c.connected).map((c) => c.slug)
   /** Conector que a loja vai usar agora (escolha da pessoa se estiver conectado). */
-  const provider = choosePaymentProvider(connectedSlugs, preferred)
+  const provider = choosePaymentProvider(connectedSlugs, preferred, { sniperpay: sniperpayOn })
 
   const choose = useCallback(async (p: DonaMariaPaymentProvider) => {
     setPreferred(p)
@@ -92,7 +97,7 @@ export function useDonaMariaPix() {
     } catch {
       // aparelho sem armazenamento: vale só nesta visita
     }
-    if (storeId) await supabase.from(STORES).update({ payment_provider: p } as never).eq('id', storeId)
+    if (storeId) await supabase.from(STORES).update({ payment_provider: toDbStoreProvider(p) } as never).eq('id', storeId)
   }, [storeId])
 
   /** Salva o catálogo que o agente mandou no prompt do app (o preço cobrado vem daqui). */
@@ -103,11 +108,11 @@ export function useDonaMariaPix() {
       .update({
         products: catalog.products,
         ...(catalog.storeName ? { name: catalog.storeName } : {}),
-        ...(provider ? { payment_provider: provider } : {}),
+        ...(provider ? { payment_provider: toDbStoreProvider(provider) } : {}),
       } as never)
       .eq('id', storeId)
     return !error
   }, [storeId, provider])
 
-  return { connectors, connectedSlugs, preferred, provider, storeId, loading, reload: load, choose, saveCatalog }
+  return { connectors, connectedSlugs, preferred, provider, storeId, loading, reload: load, choose, saveCatalog, sniperpayOn }
 }

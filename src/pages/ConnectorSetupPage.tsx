@@ -342,6 +342,11 @@ export default function ConnectorSetupPage() {
                 <p className="text-muted-foreground text-xs">
                   {existing.masked_hint ?? '••••'} · updated {new Date(existing.updated_at).toLocaleDateString()}
                 </p>
+                {slug === 'sniperpay' && /^sp_t/.test(existing.masked_hint ?? '') && (
+                  <p data-testid="sniperpay-test-mode" className="mt-1 inline-block rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                    Test mode: no real money. To go live, paste your sp_live_ key here (no code changes).
+                  </p>
+                )}
               </div>
               <Button
                 variant="outline"

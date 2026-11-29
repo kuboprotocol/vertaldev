@@ -106,6 +106,8 @@ import { applyVertalAiToRequirements, isVertalAiPath, vertalAiFilesFor, vertalAi
 import { vertalAiForRequest } from "../_shared/vertalAiConnectorStore.ts";
 import { vertalAiAwarenessFor } from "../_shared/vertalAiChatStore.ts"; // Vertal AI: conectores do Dev (só nomes/status)
 import { sanitizeVertalAiReply, vertalAiFixEnvNames } from "../_shared/vertalAiChat.ts"; // Vertal AI: nunca pedir chave/env à mão
+import { applySniperPayToRequirements, isSniperPayPath, loadSniperPayConfig, sniperpayFilesFor, sniperpayPromptBlock, sniperpaySteps } from "../_shared/sniperpay.ts"; // SNIPERPAY: conector nativo Pix/boleto p/ apps brasileiros (flag VERTAL_SNIPERPAY_ENABLED)
+import { sniperpayForRequest } from "../_shared/sniperpayStore.ts"; // SNIPERPAY: chave do Dev (api_credentials + espelho no Cofre)
 import { vibeWebDocsForRequest } from "../_shared/vibeWebDocsStore.ts"; // VIBE_WEB_SEARCH: docs na web antes de gerar (flag desligada por padrão)
 import { vibeWebDocsMessages } from "../_shared/vibeWebDocs.ts"; // VIBE_WEB_SEARCH: docs entram como DADOS, em mensagem separada
 import { VIBE_FINAL_NUDGE, autoContinueAllowed, loadAutoContinueConfig } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: 1 volta extra para entregar em vez de parar no limite de leituras (flag + allowlist)
@@ -1219,6 +1221,8 @@ Deno.serve(async (req) => {
         const vertalAi = await vertalAiForRequest(admin, Deno.env.toObject(), { userId, projectId, prompt, request: body.vertalAi }).catch(() => ({ state: { mode: "off" as const } })); // Vertal AI
         for (const st of vertalAiSteps(vertalAi.state, vertalAi).filter((x) => x.status !== "success" || x.vertalAi.created)) send(st);
         const vertalAiAwareness = await vertalAiAwarenessFor(admin, Deno.env.toObject(), userId, projectId, connected).catch(() => ""); // Vertal AI: flag off → "" sem banco
+        const sniperpay = await sniperpayForRequest(admin, Deno.env.toObject(), { userId, prompt, tree }).catch(() => ({ cfg: loadSniperPayConfig({}), state: { mode: "off" as const } })); // SNIPERPAY: flag off → off, sem banco
+        for (const st of sniperpaySteps(sniperpay.state)) send(st); // SNIPERPAY: ligado / pendente (como obter a chave)
         const vibeWebDocs = await vibeWebDocsForRequest(Deno.env.toObject(), { userId, prompt, send }).catch(() => ({ block: "", sources: [] })); // VIBE_WEB_SEARCH: flag off → vazio, sem rede
         const vibePatchEdit = vibePatchEditFor(Deno.env.toObject(), { userId, prompt }); // VIBE_PATCH_EDIT: flag off → { enabled: false } e nada muda
 
@@ -1229,6 +1233,7 @@ Deno.serve(async (req) => {
           (authKit.enabled ? formatAuthKitForPrompt(authKit.options) : authOffer ? AUTH_KIT_OFFER_PROMPT : "") +
           vertalAiPromptBlock(vertalAi.state) +
           vertalAiAwareness +
+          sniperpayPromptBlock(sniperpay.state, sniperpay.cfg) + // SNIPERPAY: off → ""
           (design.enabled ? buildDesignPrompt(design.surface, { target: "react" }) : "") +
           formatMemoriesForPrompt(memories) +
           formatConnectorsForPrompt(connected) +
@@ -1588,6 +1593,8 @@ Deno.serve(async (req) => {
         // Conector Vertal AI ativo: helper e proxy determinísticos (o agente não escreve esses paths). Off/oferta: nada.
         if (vertalAi.state.mode === "active") for (const path of [...proposed.keys()]) if (isVertalAiPath(path)) proposed.delete(path);
         for (const f of vertalAiFilesFor(vertalAi.state)) proposed.set(f.path, { content: f.content, reason: f.reason }); // Vertal AI
+        if (sniperpay.state.mode !== "off") for (const path of [...proposed.keys()]) if (isSniperPayPath(path)) proposed.delete(path); // SNIPERPAY: o agente não reescreve o helper
+        for (const f of sniperpayFilesFor(sniperpay.state, sniperpay.cfg)) proposed.set(f.path, { content: f.content, reason: f.reason }); // SNIPERPAY
         if (vertalAi.state.mode !== "off") for (const [p, f] of proposed) if (!isVertalAiPath(p)) proposed.set(p, { ...f, content: vertalAiFixEnvNames(f.content) }); // Vertal AI: VERTAL_API_KEY → VERTAL_AI_API_KEY
         for (const st of vertalAiSteps(vertalAi.state).filter((x) => x.status === "success" && !x.vertalAi.created)) send(st);
 
@@ -1696,6 +1703,7 @@ Deno.serve(async (req) => {
         );
         // Conector Vertal AI: tira chaves de outros provedores de IA e mostra "Vertal AI" conectada. Off: nada.
         if (vertalAi.state.mode !== "off") requirements.splice(0, requirements.length, ...applyVertalAiToRequirements(requirements, vertalAi.state, prompt));
+        if (sniperpay.state.mode !== "off") requirements.splice(0, requirements.length, ...applySniperPayToRequirements(requirements, sniperpay.state, sniperpay.cfg)); // SNIPERPAY: tira outros meios de pagamento, mostra SniperPay ligado/pendente
         let pendingForReply: Parameters<typeof composeAgentReply>[0]["pendingRequirements"] = [];
         if (requirements.length) {
           const scoped = (q: any) => (projectId ? q.eq("project_id", projectId) : q.is("project_id", null));

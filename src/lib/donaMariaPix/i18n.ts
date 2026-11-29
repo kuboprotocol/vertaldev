@@ -23,6 +23,9 @@ export interface DmTexts {
   publishTitle: string
   publishHint: string
   demo: string
+  /** SniperPay principal / outros opcionais. */
+  main: string
+  optional: string
   promoTitle: string
   promoText: string
   starters: Array<{ label: string; text: string }>
@@ -44,6 +47,8 @@ const pt: DmTexts = {
   publishTitle: 'Publicar a loja',
   publishHint: 'A loja vai para a internet pelo botão Publicar do Vertal.',
   demo: 'Ver exemplo pronto',
+  main: 'principal',
+  optional: 'opcional',
   promoTitle: 'Dona Maria Pix',
   promoText: 'Monte sua loja com Pix conversando. Sem saber programar.',
   starters: [
@@ -75,6 +80,8 @@ const en: DmTexts = {
   publishTitle: 'Publish the store',
   publishHint: 'The store goes online through the Vertal Publish button.',
   demo: 'See a finished example',
+  main: 'main',
+  optional: 'optional',
   promoTitle: 'Dona Maria Pix',
   promoText: 'Build your store with Pix just by chatting. No coding needed.',
   starters: [
@@ -106,6 +113,8 @@ const es: DmTexts = {
   publishTitle: 'Publicar la tienda',
   publishHint: 'La tienda sale a internet con el botón Publicar de Vertal.',
   demo: 'Ver un ejemplo listo',
+  main: 'principal',
+  optional: 'opcional',
   promoTitle: 'Dona Maria Pix',
   promoText: 'Arma tu tienda con Pix conversando. Sin saber programar.',
   starters: [

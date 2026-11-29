@@ -305,6 +305,8 @@ export interface AgentPromptContext {
   connections?: UserConnection[];
   /** Dona Maria Pix (subpágina do Painel Criativo, flag DONA_MARIA_PIX_ENABLED): bloco da persona e dos conectores. */
   donaMariaPix?: string;
+  /** SniperPay (flag VERTAL_SNIPERPAY_ENABLED): conversa de app brasileiro com pagamento → conector nativo SniperPay. */
+  sniperpay?: string;
   /** Memória ligada? (o usuário pode desligar no painel Memória). null = indisponível agora. */
   memoryEnabled?: boolean | null;
   /** Memórias relevantes, já formatadas (DADOS). */
@@ -604,6 +606,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.vertalAi ? `${VERTAL_AI_RULES}\n` : "",
     ctx.vertalAiConnectors ? `${ctx.vertalAiConnectors}\n` : "",
     ctx.donaMariaPix ? `${ctx.donaMariaPix}\n` : "",
+    ctx.sniperpay ? `${ctx.sniperpay}\n` : "", // SNIPERPAY
     ctx.scheduler ? `${SCHEDULER_RULES}\n` : "",
     ctx.voiceClone ? `${VOICE_CLONE_RULES}\n` : "",
     ctx.chatFiles ? `${CHAT_FILES_RULES}\n` : "", // CHAT_FILES

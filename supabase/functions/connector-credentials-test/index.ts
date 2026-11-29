@@ -3,6 +3,7 @@ import { corsHeaders, sanitizeError } from '../_shared/cors.ts'
 import { z } from 'npm:zod@3'
 import { connectorEnvProblem } from '../_shared/connectorEnv.ts'
 import { parseEncKey } from '../_shared/encKey.ts'
+import { loadSniperPayConfig, sniperpayUrl } from '../_shared/sniperpay.ts'
 
 const BodySchema = z.object({
   connector_slug: z.string().min(1).max(64).regex(/^[a-z0-9_-]+$/),
@@ -81,6 +82,14 @@ async function testConnector(slug: string, apiKey: string): Promise<TestResult> 
       headers['Authorization'] = `Bearer ${apiKey}`
       parse = (j) => j?.data?.name ? `${j.data.name}${apiKey.startsWith('abc_dev_') ? ' (Modo Teste)' : ''}` : j?.data?.id
       break
+    case 'sniperpay': {
+      // API v2 (compatível): GET /v2/transparents/list com a chave do Dev. sp_test_ = Modo teste.
+      url = `${sniperpayUrl(loadSniperPayConfig(Deno.env.toObject()), '/transparents/list')}?limit=1`
+      headers['Authorization'] = `Bearer ${apiKey}`
+      const mode = apiKey.startsWith('sp_test_') ? 'Modo teste (nenhum dinheiro real)' : apiKey.startsWith('sp_live_') ? 'Produção' : 'chave'
+      parse = () => `SniperPay · ${mode}`
+      break
+    }
     case 'figma':
       url = 'https://api.figma.com/v1/me'
       headers['X-Figma-Token'] = apiKey
