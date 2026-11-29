@@ -28,6 +28,7 @@ import {
 import type { BrowserFormFieldView, BrowserFormStage } from './artifacts';
 import { getNavigatorState, runNavigatorTask, startNavigator, stopNavigator } from '@/lib/navigator/store';
 import { eventsForTask, formatCents } from '@/lib/navigator/navigatorCore';
+import { chatFilesActionLabel, runChatFilesAction } from '@/lib/chatFiles/agentTool'; // CHAT_FILES: ferramenta files (list/search/read)
 import { navigatorStepLines } from '@/lib/navigator/describe';
 import { maskSecretLike } from '../../../supabase/functions/_shared/secretMask';
 import { callGithubOp, describeGithubOp, isGithubWrite } from '@/lib/github/client';
@@ -1489,6 +1490,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
         return await runWebRead(action);
       case 'memory':
         return await runMemory(action);
+      case 'files': return await runChatFilesAction(action, { conversationId: ctx.chatConversationId }); // CHAT_FILES
       case 'world_time':
         return await runWorldTime(action);
       case 'plan':
@@ -1666,6 +1668,7 @@ export function actionLabel(action: AgentAction): string {
       }
     }
     case 'memory': return action.op === 'forget' ? 'Esquecendo da memória' : 'Consultando a memória';
+    case 'files': return chatFilesActionLabel(action); // CHAT_FILES
     case 'plan': return 'Montando o plano';
     case 'world_time': return 'Consultando o horário no mundo';
     case 'alarm': return 'Ajustando alarmes';
