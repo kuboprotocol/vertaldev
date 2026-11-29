@@ -195,12 +195,14 @@ export async function handleChatFilesOp(user: { id: string }, raw: unknown, deps
         }
         const v = verdictFor(name, h.head);
         if (!v.ok) {
+          const reason = (v as { reason: string }).reason;
           await store.remove([path]);
-          log(`[chat-files] bloqueado ${v.reason} ext=${t.ext} kind=${v.kind}`);
-          return [422, { error: "blocked", reason: v.reason }];
+          log(`[chat-files] bloqueado ${reason} ext=${t.ext} kind=${v.kind}`);
+          return [422, { error: "blocked", reason }];
         }
-        openable = v.openable;
-        note = v.note;
+        const okv = v as { openable: boolean; note?: string };
+        openable = okv.openable;
+        note = okv.note;
         meta.sniff = v.kind;
         if (source === "upload") {
           const used = await store.usedBytes(user.id);
