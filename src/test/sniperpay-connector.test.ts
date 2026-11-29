@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Conector nativo SniperPay (Pix e boleto) — flag VERTAL_SNIPERPAY_ENABLED.
 // Cobre: configuração/allowlist, formato da chave e modo teste x produção, detecção de app brasileiro,
 // estado por pedido (off/pending/active), prompts sem fornecedores, requisitos, arquivos do app,
