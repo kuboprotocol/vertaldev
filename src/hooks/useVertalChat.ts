@@ -106,6 +106,8 @@ interface AgentResponse {
   memory?: { saved: number; forgotten: number };
   /** Conector Vertal AI (flag no servidor): app com IA sem conector → cartão "Ativar Vertal AI" no chat. */
   vertal_ai_offer?: { video?: boolean };
+  /** Auto-continue (flag no servidor): no fim de um ciclo o agente devolve as próximas ações e o chat segue sozinho, até "max" ciclos extras. */
+  auto_continue?: { max?: number };
 }
 
 interface AgentCallOptions {
@@ -134,6 +136,8 @@ async function callAgent(
       agent: {
         ...(results.length ? { tool_results: results } : {}),
         ...(options.final ? { final: true } : {}),
+        // Este cliente sabe continuar sozinho; o servidor só usa isso com a flag ligada para a conta.
+        auto_continue: true,
         ...(options.plan ? { plan: options.plan } : {}),
         context: {
           ...(options.extraContext ?? {}),
@@ -472,9 +476,12 @@ export function useVertalChat(options: {
         let toolResults: ToolResult[] = [];
         let planAction: ChatPlanAction | undefined;
         let repairs = 0;
-        for (let round = 0; round <= MAX_TOOL_ROUNDS && calls < MAX_AGENT_CALLS; round++) {
+        // Auto-continue: cada ciclo extra ganha um novo orçamento de rodadas/chamadas (o teto vem do servidor).
+        let segment = 0;
+        let callsCap = MAX_AGENT_CALLS;
+        for (let round = 0; round <= MAX_TOOL_ROUNDS && calls < callsCap; round++) {
           checkStop();
-          const last = round === MAX_TOOL_ROUNDS || calls >= MAX_AGENT_CALLS - 1;
+          const last = round === MAX_TOOL_ROUNDS || calls >= callsCap - 1;
           calls++;
           const turn = await guard(callAgent(
             round === 0 ? history : [...history, { role: 'assistant' as const, content: replies.join('\n\n') || '(executando ferramentas)' }],
@@ -497,7 +504,16 @@ export function useVertalChat(options: {
             break;
           }
           const actions = turn.actions.filter((a) => a.tool !== 'plan');
-          if (actions.length === 0 || last) break;
+          if (actions.length === 0) break;
+          if (last) {
+            // Ciclo no limite com trabalho pendente: segue sozinho (nunca pede "continue"), até o teto do servidor.
+            const max = Math.min(Math.max(Number(turn.auto_continue?.max ?? 0), 0), 5);
+            if (opts.plan || round === 0 || segment >= max) break;
+            segment++;
+            callsCap = calls + MAX_AGENT_CALLS;
+            round = 0;
+            finishStep(pushStep(`Continuando sozinho (${segment}/${max})`), 'done');
+          }
 
           // Leituras independentes rodam juntas; o resto, uma por vez e na ordem pedida.
           const outcomes: ActionOutcome[] = [];

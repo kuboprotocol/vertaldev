@@ -137,6 +137,7 @@ export function checkEngine(base = 'origin/main') {
   }
   vertalKarpathyRulesAllow(violations); // VERTAL_KARPATHY_RULES: its own new lines in its closed list (see above)
   vibePatchEditAllow(violations); // VIBE_PATCH_EDIT: its own new lines in its closed list (see below)
+  autoContinueAllow(violations); // AUTO_CONTINUE: its own new lines in its closed list (see below)
   return { mergeBase, changed, violations };
 }
 
@@ -171,6 +172,22 @@ export function vibePatchEditAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
     if (m && VIBE_PATCH_EDIT_FLAGGED.includes(m[1]) && VIBE_PATCH_EDIT_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Vertal Chat / Vibe Code auto-continue (VERTAL_CHAT_AUTOCONTINUE_*, on only for the allowlist; see
+ * docs/VERTAL-CHAT-AUTOCONTINUE.md). Same rule: only NEW lines in the engine, and every new line in these
+ * files must be the feature's own (AUTO_CONTINUE_LINE). Closed list; covered by
+ * src/test/vertal-chat-autocontinue.test.ts ("engine guard").
+ */
+export const AUTO_CONTINUE_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts', 'supabase/functions/creative-router/index.ts', 'supabase/functions/_shared/chatAgent.ts'];
+export const AUTO_CONTINUE_LINE = /AUTO_CONTINUE|autoContinue|AutoContinue|auto_continue/;
+export function autoContinueAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && AUTO_CONTINUE_FLAGGED.includes(m[1]) && AUTO_CONTINUE_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }

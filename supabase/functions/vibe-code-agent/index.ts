@@ -108,6 +108,7 @@ import { vertalAiAwarenessFor } from "../_shared/vertalAiChatStore.ts"; // Verta
 import { sanitizeVertalAiReply, vertalAiFixEnvNames } from "../_shared/vertalAiChat.ts"; // Vertal AI: nunca pedir chave/env à mão
 import { vibeWebDocsForRequest } from "../_shared/vibeWebDocsStore.ts"; // VIBE_WEB_SEARCH: docs na web antes de gerar (flag desligada por padrão)
 import { vibeWebDocsMessages } from "../_shared/vibeWebDocs.ts"; // VIBE_WEB_SEARCH: docs entram como DADOS, em mensagem separada
+import { VIBE_FINAL_NUDGE, autoContinueAllowed, loadAutoContinueConfig } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: 1 volta extra para entregar em vez de parar no limite de leituras (flag + allowlist)
 import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibePatchEditMessages, vibePatchEditObservations, vibePatchEditRepairHint, vibePatchEditSeed } from "../_shared/vibePatchEdit.ts"; // VIBE_PATCH_EDIT: edição por trechos de arquivo grande (flag desligada por padrão)
 
 /**
@@ -1297,6 +1298,7 @@ Deno.serve(async (req) => {
           return tierRoutes.get(t)!;
         };
 
+        const autoContinueVibeExtra = autoContinueAllowed(loadAutoContinueConfig(Deno.env.toObject()), userId); let autoContinueVibeUsed = false; // AUTO_CONTINUE (desligado = igual a antes)
         for (let turn = 1; turn <= MAX_TURNS; turn++) {
           abortIfRequested();
           send({ kind: "thinking", status: "running", title: turn === 1 ? "Analisando o pedido" : `Raciocinando (volta ${turn})` });
@@ -1506,6 +1508,7 @@ Deno.serve(async (req) => {
             const parts = [observations.length ? formatObservations(observations) : "", ...chatAnswers].filter(Boolean);
             messages.push({ role: "user", content: parts.join("\n\n") });
             if (vibePatchEdit.enabled) vibePatchEditObservations(vibePatchEdit, messages, observations, chatAnswers); // VIBE_PATCH_EDIT: leitura inteira de arquivo grande (sem corte em 12k)
+            if (autoContinueVibeExtra && turn >= MAX_TURNS && !autoContinueVibeUsed && !parsed.final) { autoContinueVibeUsed = true; turn--; const autoContinueLast = messages[messages.length - 1]; if (autoContinueLast && typeof autoContinueLast.content === "string") autoContinueLast.content += `\n\n${VIBE_FINAL_NUDGE}`; } // AUTO_CONTINUE: 1 volta extra para entregar
             continue;
           }
 

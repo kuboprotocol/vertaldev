@@ -100,6 +100,8 @@ import { schedulerAllowed, wantsScheduler } from "../_shared/chatScheduler.ts";
 // Clonador de voz: só com VERTAL_OWN_VOICE_ENABLED + conta na lista (padrão: só o Laércio); senão nada muda.
 import { voiceCloneAllowed, voiceCloneCosts, voiceEnvFrom, wantsVoiceClone } from "../_shared/voiceClone.ts";
 import { vertalPersonaEnabled, withVertalPersona } from "../_shared/vertalPersona.ts";
+import { autoContinueAllowed, cleanHistoryForModel, loadAutoContinueConfig, pendingUserRequest, wantsGithubLink } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: nunca "diga continue" (flag VERTAL_CHAT_AUTOCONTINUE_*)
+import { autoContinueTurn, formatToolResultsAutoContinue } from "../_shared/vertalChatAutoContinueTurn.ts"; // AUTO_CONTINUE
 // Dona Maria Pix (subpágina do Painel Criativo; DONA_MARIA_PIX_ENABLED, padrão desligado).
 import { DONA_MARIA_PAYMENT_PROVIDERS, DONA_MARIA_PERSONA, DONA_MARIA_PUBLISH_TARGETS, donaMariaPixAllowed, donaMariaPixBlock } from "../_shared/donaMariaPix.ts";
 
@@ -631,6 +633,7 @@ const AgentInput = z.object({
   // Quem chamou: ausente/"vertal_chat" = o próprio chat; "vibe_code" = pergunta delegada
   // pelo Vibe Code (só leitura/pesquisa/imagem, sem vibe_code: profundidade 1).
   origin: z.string().max(20).optional(),
+  auto_continue: z.boolean().optional(), // AUTO_CONTINUE: o cliente sabe abrir um novo ciclo de ferramentas sozinho
 });
 
 /** Data e hora no fuso do usuário, por extenso. Fuso inválido cai para UTC. */
@@ -670,6 +673,8 @@ async function handleAgentChat(
   const origin = parseChatOrigin(agent.data.origin);
   if (!origin) return fail(400, "invalid_origin");
   const delegated = origin === "vibe_code";
+  const autoContinueCfg = loadAutoContinueConfig(Deno.env.toObject()); // AUTO_CONTINUE
+  const autoContinueOn = !delegated && autoContinueAllowed(autoContinueCfg, user.id); // AUTO_CONTINUE (fora da allowlist nada muda)
   if (delegatedResultsViolateDepth(agent.data.tool_results ?? [], origin) || (delegated && agent.data.plan)) {
     return fail(400, "delegation_depth_exceeded");
   }
@@ -703,6 +708,7 @@ async function handleAgentChat(
     plan: agent.data.plan,
   });
 
+  if (autoContinueOn) brain.window = cleanHistoryForModel(brain.window); // AUTO_CONTINUE: "diga continue"/artefato falso viram nota; "continue" aponta o pedido pendente
   const now = localNow(agent.data.context?.timezone);
   // Ferramenta de formulários só quando a conversa fala disso (e nunca em pedido delegado pelo Vibe Code).
   const browserFormOn = !delegated && wantsBrowserForm([...all.slice(-8), ...results.slice(-6)]);
@@ -777,6 +783,7 @@ async function handleAgentChat(
     fluxosApps,
     // Atitude Vertal: ligada para todos por padrão; VERTAL_PERSONA_ENABLED=off desliga na hora.
     persona: vertalPersonaEnabled(Deno.env.get("VERTAL_PERSONA_ENABLED")),
+    ...(autoContinueOn ? { autoContinue: { githubFirst: wantsGithubLink(pendingUserRequest(all.filter((m) => m.role === "user").map((m) => m.content))) } } : {}), // AUTO_CONTINUE
     // Só com a flag ligada para este usuário E a conversa falando de agendar/lembrar/gatilho; senão o prompt é o mesmo de antes.
     ...(!delegated && schedulerAllowed((k) => Deno.env.get(k), user.id) && wantsScheduler([...all.slice(-6), ...results.slice(-4)])
       ? { scheduler: true }
@@ -784,9 +791,11 @@ async function handleAgentChat(
     ...(voiceCloneOn ? { voiceClone: voiceCloneCosts(voiceEnv) } : {}),
   }) + (delegated ? DELEGATED_CHAT_PROMPT : "");
   const final = agent.data.final === true || brain.planPhase === "final";
+  const autoContinueSegmentEnd = autoContinueOn && agent.data.auto_continue === true && agent.data.final === true && !brain.planPhase; // AUTO_CONTINUE: fim de ciclo do cliente → próximas ações voltam e o cliente segue sozinho
   const convo = results.length
     ? [...brain.window, { role: "user" as const, content: formatToolResults(results, { final }) }]
     : brain.window;
+  if (autoContinueSegmentEnd && results.length) convo[convo.length - 1] = { role: "user" as const, content: formatToolResultsAutoContinue(results) }; // AUTO_CONTINUE
 
   // Orquestrador v2: flash por padrão; "pro" na síntese do plano e na 1ª rodada de pedido complexo.
   const lastUserText = [...all].reverse().find((m) => m.role === "user")?.content ?? "";
@@ -880,7 +889,9 @@ async function handleAgentChat(
       turn = { reply: plain || fallbackReplyFromResults(results), actions: [] };
     }
     // Última rodada ou fase final do plano: sem novas ações. Durante um plano, sem plano dentro de plano.
+    if (autoContinueOn) turn = await autoContinueTurn({ turn, allowNewActions: !final || autoContinueSegmentEnd, rawContent: gw.content, userTexts: all.filter((m) => m.role === "user").map((m) => m.content), assistantTexts: all.filter((m) => m.role === "assistant").map((m) => m.content), reask: async (extra) => (await runGateway({ messages: [{ role: "system", content: system }, ...convo, ...extra], kind: "chat", tier: "flash", json: true, temperature: 0.2, maxTokens: ORCHESTRATOR_LIMITS.maxTokens.flash, contextChars: 78_000, noCache: true })).content, log: (m) => console.warn(`[creative-router] ${m}`) }); // AUTO_CONTINUE
     let actions = final ? [] : turn.actions;
+    if (autoContinueSegmentEnd) actions = turn.actions; // AUTO_CONTINUE: as próximas ações voltam ao cliente (novo ciclo)
     // Pedido de formulário de site: api_request/web_read na página do usuário vira browser_form (inspect).
     if (browserFormOn && actions.length) {
       const reroute = rerouteFormActions(actions, {
@@ -901,8 +912,10 @@ async function handleAgentChat(
       }
     }
     // Vertal AI no chat: app com IA vira Vibe Code com o conector, sem painel de segredos e sem artefato escrito como texto.
+    const autoContinueKeep = autoContinueSegmentEnd ? actions : null; // AUTO_CONTINUE: o "final" do Vertal AI zeraria as ações do novo ciclo
     const vertalAiOut = vertalAiChat ? applyVertalAiChat({ actions: final ? [] : actions, reply: turn.reply, ctx: vertalAiChat.ctx }) : null;
     if (vertalAiOut) { actions = vertalAiOut.actions as typeof actions; turn = { ...turn, reply: vertalAiOut.reply }; if (vertalAiOut.rewrote) console.warn(`[creative-router] vertalAi mode=${vertalAiChat?.ctx.mode} ${vertalAiOut.rewrote} ação(ões) ajustada(s)`); }
+    if (autoContinueKeep?.length && vertalAiChat) actions = applyVertalAiChat({ actions: autoContinueKeep, reply: "", ctx: vertalAiChat.ctx }).actions as typeof actions; // AUTO_CONTINUE
     // Projeto atual da conversa: vibe_code sem projectId leva o do último app criado aqui (caso SunkAI).
     if (actions.length) {
       const chatProject = attachChatProject(actions, lastChatAppProjectId(all.filter((m) => m.role === "assistant").map((m) => m.content)));
@@ -930,6 +943,7 @@ async function handleAgentChat(
       ...(after.memory ? { memory: after.memory } : {}),
       ...(after.reviewed ? { reviewed: true } : {}),
       ...(delegated ? { origin, refused: originFilter.refused } : {}),
+      ...(autoContinueOn && agent.data.auto_continue === true ? { auto_continue: { max: autoContinueCfg.maxSegments } } : {}), // AUTO_CONTINUE
     });
   } catch (err) {
     if (err instanceof GatewayError) return fail(503, "ai_unavailable");
