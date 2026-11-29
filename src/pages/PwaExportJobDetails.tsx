@@ -162,7 +162,7 @@ export default function PwaExportJobDetails() {
                 </div>
 
                 <div>
-                  <div className="text-xs font-semibold mb-2 text-muted-foreground uppercase tracking-wide">Filters used</div>
+                  <div className="text-xs font-medium mb-2 text-muted-foreground">Filters used</div>
                   <pre className="bg-muted/40 rounded-lg p-4 text-xs overflow-auto max-h-80">
                     {JSON.stringify(job.filters ?? {}, null, 2)}
                   </pre>
@@ -202,7 +202,7 @@ export default function PwaExportJobDetails() {
 function Info({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <div>
-      <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
       <div className={`text-sm break-all ${mono ? "font-mono" : ""}`}>{value}</div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { siteRoot } from '@/components/site/siteUi'
 import AppShell, { AppTopBar, PanelHeader } from '@/components/site/AppShell'
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -153,7 +154,7 @@ export default function ProfilePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className={`min-h-screen flex items-center justify-center bg-background ${siteRoot}`}>
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     )
@@ -188,7 +189,7 @@ export default function ProfilePage() {
                 aria-label="Change profile photo"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
-                className="absolute inset-0 flex items-center justify-center rounded-full bg-foreground/60 opacity-0 group-hover:opacity-100 transition-all duration-300 cursor-pointer"
+                className="absolute inset-0 flex items-center justify-center rounded-full bg-foreground/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 cursor-pointer"
               >
                 {uploading ? (
                   <Loader2 className="h-6 w-6 animate-spin text-background" />

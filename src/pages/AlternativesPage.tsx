@@ -58,7 +58,7 @@ function AlternativesIndex() {
         if (!items.length) return null
         return (
           <section key={cat} className="mb-10">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-4">
+            <h2 className="text-sm font-medium text-muted-foreground mb-4">
               {CATEGORY_LABEL[cat]}
             </h2>
             <div className="grid gap-3 sm:grid-cols-2">

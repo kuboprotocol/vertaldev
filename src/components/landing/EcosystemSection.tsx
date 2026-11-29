@@ -5,7 +5,7 @@
  */
 import { ECOSYSTEM, type EcosystemProductId } from '@/lib/ecosystem'
 import { ecosystemLink } from '@/components/ecosystem/EcosystemDialogs'
-import { MoreLink, Reveal, Section, SectionHeading } from './landingUi'
+import { MoreLink, Section, SectionHeading } from './landingUi'
 
 const COPY: Record<EcosystemProductId, { role: string; text: string }> = {
   'vertal-dev': {
@@ -24,23 +24,20 @@ const COPY: Record<EcosystemProductId, { role: string; text: string }> = {
 
 export default function EcosystemSection() {
   return (
-    <Section labelledBy="ecosystem-title" className="border-t border-white/[0.06]">
-      <SectionHeading id="ecosystem-title" eyebrow="Ecosystem" title="Create, run, and publish.">
+    <Section labelledBy="ecosystem-title" width="wide" className="border-t border-border">
+      <SectionHeading id="ecosystem-title" title="Create, run, and publish.">
         Three products from the same team that work together. You can also connect all three to your AI agent
         with MCP.
       </SectionHeading>
 
-      <ul className="mt-16 grid gap-6 md:mt-20 md:grid-cols-3">
-        {ECOSYSTEM.map((p, i) => {
+      <ul className="hm-panels mt-12 grid-cols-1 md:mt-16 md:grid-cols-3">
+        {ECOSYSTEM.map((p) => {
           const copy = COPY[p.id]
           const isHere = p.id === 'vertal-dev'
           return (
-            <Reveal as="li" key={p.id} delay={i * 0.08} className="flex flex-col rounded-3xl bg-card/60 p-8">
-              <p className="flex items-center gap-2 text-sm font-medium text-foreground/70">
-                <span aria-hidden className="h-2 w-2 rounded-full" style={{ backgroundColor: p.color }} />
-                {copy.role}
-              </p>
-              <h3 className="mt-1 text-2xl font-semibold tracking-[-0.01em] text-foreground" translate="no">
+            <li key={p.id} className="flex flex-col p-7">
+              <p className="text-sm font-medium text-muted-foreground">{copy.role}</p>
+              <h3 className="mt-1 text-2xl font-medium text-foreground" translate="no">
                 {p.name}
               </h3>
               <p className="mt-3 flex-1 text-[17px] leading-relaxed text-muted-foreground">{copy.text}</p>
@@ -53,14 +50,14 @@ export default function EcosystemSection() {
                   </MoreLink>
                 )}
               </div>
-            </Reveal>
+            </li>
           )
         })}
       </ul>
 
-      <Reveal className="mt-12 text-center">
+      <div className="mt-10">
         <MoreLink to="/ecossistema">Learn more about the ecosystem</MoreLink>
-      </Reveal>
+      </div>
     </Section>
   )
 }

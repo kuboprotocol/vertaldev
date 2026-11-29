@@ -1,7 +1,7 @@
 /**
  * Frame for logged-in panels (dashboard, projects, settings, credits,
  * connectors). Same visual language as the public site, denser spacing:
- * translucent top bar with a back link, a title block and a content column.
+ * solid top bar with a back link, a title block and a content column.
  *
  * It only draws the frame. Data loading, auth and actions stay in each page.
  */
@@ -35,7 +35,7 @@ export function AppTopBar({
             {back.label}
           </Link>
         )}
-        {title && <div className="min-w-0 flex-1 truncate text-[15px] font-semibold">{title}</div>}
+        {title && <div className="min-w-0 flex-1 truncate text-[15px] font-medium">{title}</div>}
         {!title && <div className="flex-1" />}
         {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
       </div>
@@ -60,7 +60,7 @@ export function PanelHeader({
       <div className="flex min-w-0 items-start gap-3">
         {icon && <div className="mt-1 shrink-0 text-primary">{icon}</div>}
         <div className="min-w-0">
-          <h1 className="text-3xl font-semibold leading-tight tracking-[-0.02em] md:text-4xl">{title}</h1>
+          <h1 className="text-3xl font-medium leading-tight tracking-[-0.03em] md:text-4xl">{title}</h1>
           {description && <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-muted-foreground">{description}</p>}
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { siteRoot } from '@/components/site/siteUi'
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -113,7 +114,7 @@ export default function AdminBuildsPage() {
   );
 
   return (
-    <div className="min-h-screen bg-background px-4 py-8 md:px-8">
+    <div className={`min-h-screen bg-background px-4 py-8 md:px-8 ${siteRoot}`}>
       <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-7xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">

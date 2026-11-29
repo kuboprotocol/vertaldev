@@ -343,11 +343,11 @@ testimonials and a waitlist form.`}</Pre>
         </P>
         {integrationGroups().map((g) => (
           <div key={g.id} className="mb-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">{g.label}</p>
+            <p className="text-xs font-medium text-muted-foreground mb-2">{g.label}</p>
             <p className="text-sm leading-relaxed">
               {g.items.map((i, idx) => (
                 <span key={i.slug}>
-                  {idx > 0 ? ' · ' : ''}
+                  {idx > 0 ? ', ' : ''}
                   <Link to={integrationPath(i)} className="text-primary hover:underline">
                     {i.name}
                   </Link>
@@ -398,7 +398,7 @@ testimonials and a waitlist form.`}</Pre>
               <UL>
                 <li><a className="text-primary hover:underline" href={FREE_CRM_DOCS_PATH} hrefLang="pt-BR">Full documentation (Portuguese)</a></li>
                 <li><a className="text-primary hover:underline" href={FREE_CRM_EN_DOCS_PATH}>Full documentation (English, 20+ languages)</a></li>
-                <li><a className="text-primary hover:underline" href={FREE_CRM_EN_LANDING_PATH}>Free CRM</a> · <a className="text-primary hover:underline" href={FREE_CRM_LANDING_PATH} hrefLang="pt-BR" lang="pt-BR">CRM grátis (Português)</a></li>
+                <li><a className="text-primary hover:underline" href={FREE_CRM_EN_LANDING_PATH}>Free CRM</a>, <a className="text-primary hover:underline" href={FREE_CRM_LANDING_PATH} hrefLang="pt-BR" lang="pt-BR">CRM grátis (Português)</a></li>
               </UL>
             </>
           ),
@@ -413,7 +413,7 @@ testimonials and a waitlist form.`}</Pre>
     content: (
       <>
         {!AGENT_COMMANDS_LIVE && (
-          <p className="mb-3 inline-block rounded-full border border-amber-500/40 px-3 py-0.5 text-sm text-amber-300">
+          <p className="mb-3 inline-block rounded border border-amber-500/40 px-2.5 py-0.5 text-sm text-amber-300">
             Coming soon — rolling out to early accounts first
           </p>
         )}
@@ -432,7 +432,7 @@ testimonials and a waitlist form.`}</Pre>
           <li><Code>/connect [name]</Code> — turns on a connector (<Code>vertal-ai</Code>, <Code>spotify</Code>, <Code>github</Code>…) or opens the list</li>
           <li><Code>/keys [VARIABLE]</Code> — saves an API key in your vault with a masked card, or opens the vault</li>
           <li><Code>/memory</Code> and <Code>/forget &lt;text | all&gt;</Code> — see and delete what the agent remembers</li>
-          <li><Code>/credits</Code> — your credit balance · <Code>/web &lt;topic&gt;</Code> — web search with sources (Vertal Chat)</li>
+          <li><Code>/credits</Code> — your credit balance; <Code>/web &lt;topic&gt;</Code> — web search with sources (Vertal Chat)</li>
         </UL>
         <H3>Guided connectors and API keys</H3>
         <P>
@@ -457,8 +457,8 @@ testimonials and a waitlist form.`}</Pre>
         </P>
         <P>
           Full guide:{' '}
-          <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS.en}>English</a> ·{' '}
-          <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS['pt-BR']} hrefLang="pt-BR" lang="pt-BR">Português</a> ·{' '}
+          <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS.en}>English</a>,{' '}
+          <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS['pt-BR']} hrefLang="pt-BR" lang="pt-BR">Português</a>,{' '}
           <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS.es} hrefLang="es" lang="es">Español</a>
         </P>
       </>
@@ -698,16 +698,16 @@ testimonials and a waitlist form.`}</Pre>
         </P>
         <UL>
           <li>
-            <strong>Free</strong>: US$ 0 · 5 credits on signup · no pop-up ads.
+            <strong>Free</strong>: US$ 0, 5 credits on signup, no pop-up ads.
           </li>
           <li>
-            <strong>Starter</strong>: US$ 4.99/mo · 5 credits/day · no pop-up ads.
+            <strong>Starter</strong>: US$ 4.99/mo, 5 credits/day, no pop-up ads.
           </li>
           <li>
-            <strong>Pro</strong>: US$ 19.99/mo · 5 credits/day · no pop-up ads · email support.
+            <strong>Pro</strong>: US$ 19.99/mo, 5 credits/day, no pop-up ads, email support.
           </li>
           <li>
-            <strong>Premium 1</strong>: US$ 49.99/mo · 5 credits/day · no pop-up ads · email support.
+            <strong>Premium 1</strong>: US$ 49.99/mo, 5 credits/day, no pop-up ads, email support.
           </li>
         </UL>
         <Callout type="info">
@@ -1049,7 +1049,7 @@ export default function DocsPage() {
               aria-label="Search the docs"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="h-10 rounded-full border-white/[0.08] bg-card/50 pl-9"
+              className="h-10 rounded-md border-border bg-card pl-9"
             />
           </div>
           <nav className="space-y-6">
@@ -1096,9 +1096,7 @@ export default function DocsPage() {
           transition={{ duration: 0.2 }}
           className="min-w-0 max-w-3xl"
         >
-          <p className="mb-3 text-sm font-medium text-primary">
-            {current.group}
-          </p>
+          {/* Hallmark: no eyebrow above the heading; the group name stays in the sidebar. */}
           {current.content}
 
           <div className="mt-16 flex items-center justify-between border-t border-white/[0.06] pt-6 text-[15px]">

@@ -599,18 +599,18 @@ export default function OrchestratorPage() {
                   </div>
                   
                   <div className="p-4 rounded-lg bg-muted/30 border border-border space-y-3">
-                    <h4 className="text-xs font-semibold flex items-center gap-2 uppercase tracking-wider">
+                    <h4 className="text-xs font-medium flex items-center gap-2">
                       <AlertTriangle className="h-3 w-3 text-amber-500" /> Current metrics
                     </h4>
                     <div className="grid grid-cols-2 gap-4">
                       <div className="bg-background p-3 rounded border">
-                        <p className="text-[10px] text-muted-foreground uppercase">p95 latency</p>
+                        <p className="text-xs text-muted-foreground">p95 latency</p>
                         <p className={`text-2xl font-bold font-mono ${metrics?.latency_p95 && metrics.latency_p95 > latencyThreshold ? 'text-destructive' : 'text-emerald-500'}`}>
                           {metrics?.latency_p95 ? `${metrics.latency_p95}ms` : 'N/A'}
                         </p>
                       </div>
                       <div className="bg-background p-3 rounded border">
-                        <p className="text-[10px] text-muted-foreground uppercase">Query time</p>
+                        <p className="text-xs text-muted-foreground">Query time</p>
                         <p className="text-2xl font-bold font-mono text-primary">
                           {metrics?.query_time_ms ? `${metrics.query_time_ms}ms` : 'N/A'}
                         </p>
@@ -826,7 +826,7 @@ export default function OrchestratorPage() {
                   {Object.entries(groupedByCategory).map(([cat, items]) => (
                     <div key={cat} className="space-y-3">
                       <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-semibold uppercase text-muted-foreground tracking-wider">{cat}</h3>
+                        <h3 className="text-sm font-medium text-muted-foreground">{cat}</h3>
                         {disabledCategories.includes(cat) && <Badge variant="destructive">Off</Badge>}
                       </div>
                       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">

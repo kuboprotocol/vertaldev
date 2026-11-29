@@ -85,7 +85,6 @@ print(data)`,
   return (
     <SitePage>
       <PageHeader
-        eyebrow="Docs"
         title="MCP API"
         actions={
           <Button asChild className="rounded-full">

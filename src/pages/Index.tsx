@@ -5,7 +5,8 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import LandingSkeleton from "@/components/landing/LandingSkeleton";
 import LandingNav from "@/components/landing/LandingNav";
 import LandingFooter from "@/components/landing/LandingFooter";
-import { LANDING_FONT, Reveal, Section, SectionHeading, primaryButton } from "@/components/landing/landingUi";
+import { LANDING_FONT, Section, primaryButton } from "@/components/landing/landingUi";
+import { siteRoot, type as siteType } from "@/components/site/siteUi";
 
 const HeroSection = lazy(() => import("@/components/landing/HeroSection"));
 const HowItWorksSection = lazy(() => import("@/components/landing/HowItWorksSection"));
@@ -45,14 +46,11 @@ const Index = () => {
 
   return (
     <MotionConfig reducedMotion="user">
-      {/* Headings inherit the system font (the app default for h1-h6 is Orbitron). */}
-      <div
-        className="min-h-screen bg-background text-foreground antialiased [&_:is(h1,h2,h3,h4,h5,h6)]:[font-family:inherit]"
-        style={LANDING_FONT}
-      >
+      {/* Hallmark Console theme: siteRoot carries the scoped tokens and the Host Grotesk face. */}
+      <div className={`min-h-screen ${siteRoot}`} style={LANDING_FONT}>
         <a
           href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground"
         >
           Skip to content
         </a>
@@ -70,15 +68,18 @@ const Index = () => {
             <SafeSection name="FAQSection"><FAQSection /></SafeSection>
 
             <ErrorBoundary resourceName="CTA" fallback={<SectionFallback />}>
-              <Section labelledBy="cta-title" className="border-t border-white/[0.06]">
-                <SectionHeading id="cta-title" title="Start with your idea.">
-                  Create a free account and build your first app today.
-                </SectionHeading>
-                <Reveal className="mt-10 flex justify-center">
-                  <Link to="/builder" className={primaryButton}>
+              <Section labelledBy="cta-title" width="wide" className="border-t border-border bg-[var(--color-paper-3)]">
+                <div className="flex flex-col gap-8 md:flex-row md:items-end md:justify-between">
+                  <div className="max-w-xl">
+                    <h2 id="cta-title" className={`${siteType.title} text-foreground`}>
+                      Start with your idea.
+                    </h2>
+                    <p className={`mt-5 ${siteType.lead}`}>Create a free account and build your first app today.</p>
+                  </div>
+                  <Link to="/builder" className={`${primaryButton} shrink-0 self-start md:self-auto`}>
                     Start building for free
                   </Link>
-                </Reveal>
+                </div>
               </Section>
             </ErrorBoundary>
           </main>

@@ -1,5 +1,4 @@
 import { useId, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
 import { Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Section, SectionHeading, focusRing } from './landingUi'
@@ -36,10 +35,11 @@ export default function FAQSection() {
   const baseId = useId()
 
   return (
-    <Section labelledBy="faq-title" className="border-t border-white/[0.06]">
+    <Section labelledBy="faq-title" width="wide" className="border-t border-border">
+      <div className="grid gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14">
       <SectionHeading id="faq-title" title="Questions and answers" />
 
-      <ul className="mx-auto mt-14 max-w-2xl divide-y divide-white/[0.08] border-y border-white/[0.08]">
+      <ul className="divide-y divide-border border-y border-border">
         {faqs.map((faq, index) => {
           const isOpen = open === index
           const panelId = `${baseId}-panel-${index}`
@@ -54,7 +54,7 @@ export default function FAQSection() {
                   aria-controls={panelId}
                   onClick={() => setOpen(isOpen ? null : index)}
                   className={cn(
-                    'flex w-full items-center justify-between gap-6 rounded-sm py-5 text-left text-[17px] font-medium text-foreground',
+                    'flex w-full items-center justify-between gap-6 rounded-sm py-5 text-left text-[17px] font-medium text-foreground transition-colors hover:text-primary',
                     focusRing,
                   )}
                 >
@@ -68,26 +68,15 @@ export default function FAQSection() {
                   />
                 </button>
               </h3>
-              <AnimatePresence initial={false}>
-                {isOpen && (
-                  <motion.div
-                    id={panelId}
-                    role="region"
-                    aria-labelledby={buttonId}
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.2 }}
-                    className="overflow-hidden"
-                  >
-                    <p className="pb-6 pr-10 text-[17px] leading-relaxed text-muted-foreground">{faq.a}</p>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              {/* No height animation (Hallmark floor 2): the answer simply appears. */}
+              <div id={panelId} role="region" aria-labelledby={buttonId} hidden={!isOpen}>
+                <p className="pb-6 pr-10 text-[17px] leading-relaxed text-muted-foreground">{faq.a}</p>
+              </div>
             </li>
           )
         })}
       </ul>
+      </div>
     </Section>
   )
 }

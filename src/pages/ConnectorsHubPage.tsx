@@ -207,7 +207,7 @@ export default function ConnectorsHubPage() {
                   key={opt.id}
                   onClick={() => updateParam('avail', opt.id, 'all')}
                   className={cn(
-                    'px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
+                    'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors',
                     availability === opt.id
                       ? 'bg-primary text-primary-foreground'
                       : 'bg-secondary text-secondary-foreground hover:bg-accent'
@@ -225,7 +225,7 @@ export default function ConnectorsHubPage() {
                 key={cat.id}
                 onClick={() => updateParam('cat', cat.id, 'all')}
                 className={cn(
-                  'px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
+                  'px-3 py-1.5 rounded-lg text-xs font-medium transition-colors',
                   activeCategory === cat.id
                     ? 'bg-primary text-primary-foreground'
                     : 'bg-secondary text-secondary-foreground hover:bg-accent'

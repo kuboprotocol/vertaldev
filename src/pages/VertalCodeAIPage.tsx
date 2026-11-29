@@ -15,7 +15,7 @@ import { fetchTeamStatus, type TeamStatus } from '@/lib/vertalCodeAi/team';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
-import { SITE_FONT, siteRoot, surface } from '@/components/site/siteUi';
+import { SITE_FONT, siteRootApp, surface } from '@/components/site/siteUi';
 import {
   errorText,
   functionUrl,
@@ -326,7 +326,7 @@ function VertalCodeAIScreen() {
   };
 
   return (
-    <div className={cn('flex h-[100dvh] flex-col', siteRoot)} style={SITE_FONT}>
+    <div className={cn('flex h-[100dvh] flex-col', siteRootApp)} style={SITE_FONT}>
       <header className={cn('flex h-14 shrink-0 items-center gap-2 border-b px-3', surface.bar)}>
         <button type="button" onClick={() => navigate(-1)} aria-label="Back" className="rounded-lg p-2 text-muted-foreground hover:bg-secondary">
           <ArrowLeft className="h-5 w-5" />

@@ -270,13 +270,13 @@ export default function PricingPage() {
   return (
     <SitePage>
       <PageHeader
-        eyebrow="Pricing"
+        width="wide"
         title="Simple plans, paid in credits."
         actions={
           <div
             role="group"
             aria-label="Billing period"
-            className="inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-card/50 p-1"
+            className="inline-flex items-center gap-1 rounded-lg border border-border bg-card p-1"
           >
             {(['monthly', 'annual', 'lifetime'] as Period[]).map((p) => {
               const active = period === p
@@ -288,7 +288,7 @@ export default function PricingPage() {
                   aria-pressed={active}
                   onClick={() => setPeriod(p)}
                   className={cn(
-                    'rounded-full px-5 py-2 text-[13px] font-medium transition-colors',
+                    'rounded-md px-4 py-2 text-[13px] font-medium transition-colors',
                     focusRing,
                     active ? 'bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
                   )}
@@ -304,13 +304,13 @@ export default function PricingPage() {
         Start for free. Upgrade when you need more credits. Every plan can be canceled at any time.
       </PageHeader>
       {period === 'annual' && (
-        <p className="-mt-6 mb-6 text-center text-[13px] text-emerald-400">Pay once a year and save 20%.</p>
+        <p className="mx-auto mt-6 max-w-[75rem] px-6 text-[13px] text-emerald-400">Pay once a year and save 20%.</p>
       )}
       {period === 'lifetime' && (
-        <p className="-mt-6 mb-6 text-center text-[13px] text-primary">One payment. No renewals.</p>
+        <p className="mx-auto mt-6 max-w-[75rem] px-6 text-[13px] text-primary">One payment. No renewals.</p>
       )}
 
-      <div className="-mt-4 mb-8 flex flex-col items-center gap-2 px-6 text-center text-[13px]">
+      <div className="px-6"><div className="mx-auto mb-8 mt-6 flex max-w-6xl flex-col items-start gap-2 text-[13px]">
         {currency === 'brl' ? (
           <>
             <p className="text-emerald-400">{BRL_COPY.brlHeadline}</p>
@@ -326,7 +326,7 @@ export default function PricingPage() {
             </button>
           </>
         )}
-      </div>
+      </div></div>
 
       {/* Plans for sale */}
       <section aria-labelledby="plans-title" className="px-6 pb-20">
@@ -353,11 +353,11 @@ export default function PricingPage() {
 
       {/* Credit top-ups */}
       <section aria-labelledby="topup-title" className="border-t border-white/[0.06] px-6 py-20 md:py-28">
-        <div className="mx-auto max-w-5xl">
+        <div className="mx-auto max-w-6xl">
           <SectionHeading id="topup-title" title="Need more credits?">
             Buy a top-up at any time. Credits are used for AI generations, publishing and premium actions.
           </SectionHeading>
-          <div className="mx-auto mt-12 grid max-w-4xl grid-cols-1 gap-5 sm:grid-cols-3">
+          <div className="mt-12 grid max-w-4xl grid-cols-1 gap-5 sm:grid-cols-3">
             {[
               { credits: 50, label: 'Small' },
               { credits: 150, label: 'Medium' },
@@ -399,14 +399,14 @@ export default function PricingPage() {
             ))}
           </div>
           {!user && (
-            <p className="mt-6 text-center text-[13px] text-muted-foreground">Log in to buy a top-up.</p>
+            <p className="mt-6 text-[13px] text-muted-foreground">Log in to buy a top-up.</p>
           )}
         </div>
       </section>
 
       {/* Comparison */}
       <section aria-labelledby="compare-title" className="border-t border-white/[0.06] px-6 py-20 md:py-28">
-        <div className="mx-auto max-w-5xl">
+        <div className="mx-auto max-w-6xl">
           <SectionHeading id="compare-title" title="Compare plans" />
           <Reveal className={cn(surface.card, 'mt-12 overflow-x-auto p-0')}>
             <table className="w-full text-[15px]">
@@ -451,9 +451,9 @@ export default function PricingPage() {
 
       {/* FAQ */}
       <section aria-labelledby="pricing-faq-title" className="border-t border-white/[0.06] px-6 py-20 md:py-28">
-        <div className="mx-auto max-w-3xl">
+        <div className="mx-auto max-w-6xl">
           <SectionHeading id="pricing-faq-title" title="Questions about pricing" />
-          <Accordion type="single" collapsible className="mt-10 w-full">
+          <Accordion type="single" collapsible className="mt-10 w-full max-w-3xl">
             {[
               {
                 q: `What are credits in ${APP_NAME}?`,
@@ -483,7 +483,7 @@ export default function PricingPage() {
             ))}
           </Accordion>
 
-          <p className="mt-12 text-center text-[15px] text-muted-foreground">
+          <p className="mt-12 text-[15px] text-muted-foreground">
             Still have a question?{' '}
             <button
               type="button"

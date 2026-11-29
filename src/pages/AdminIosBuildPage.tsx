@@ -1,3 +1,4 @@
+import { siteRoot } from '@/components/site/siteUi'
 import { APP_NAME } from '@/config/brand'
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
@@ -219,7 +220,7 @@ export default function AdminIosBuildPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background px-4 py-8 md:px-8">
+    <div className={`min-h-screen bg-background px-4 py-8 md:px-8 ${siteRoot}`}>
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}

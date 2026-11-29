@@ -167,7 +167,7 @@ function MineTab({ domains, loading, onChange }: { domains: Domain[]; loading: b
                 <div className="flex items-start justify-between">
                   <div>
                     <CardTitle className="text-lg break-all">{d.domain_name}</CardTitle>
-                    <CardDescription className="text-xs mt-1 uppercase tracking-wide">{d.source} · .{d.tld}</CardDescription>
+                    <CardDescription className="text-xs mt-1">{d.source} · .{d.tld}</CardDescription>
                   </div>
                   <StatusBadge status={d.status} />
                 </div>
@@ -586,7 +586,7 @@ function TransferTab({ transfers, onTransferred }: { transfers: Transfer[]; onTr
                 </div>
 
                 <div>
-                  <div className="text-xs font-semibold uppercase text-muted-foreground mb-1.5 flex items-center gap-1.5"><Mail className="w-3 h-3" /> Email history</div>
+                  <div className="text-xs font-medium text-muted-foreground mb-1.5 flex items-center gap-1.5"><Mail className="w-3 h-3" /> Email history</div>
                   <div className="max-h-32 overflow-y-auto rounded border border-border/40 bg-background/40 text-xs divide-y divide-border/30">
                     {modalLoading && <div className="p-2 text-muted-foreground">Loading...</div>}
                     {!modalLoading && modalEmails.length === 0 && <div className="p-2 text-muted-foreground">No emails recorded yet.</div>}
@@ -600,7 +600,7 @@ function TransferTab({ transfers, onTransferred }: { transfers: Transfer[]; onTr
                 </div>
 
                 <div>
-                  <div className="text-xs font-semibold uppercase text-muted-foreground mb-1.5 flex items-center gap-1.5"><Terminal className="w-3 h-3" /> Audit log</div>
+                  <div className="text-xs font-medium text-muted-foreground mb-1.5 flex items-center gap-1.5"><Terminal className="w-3 h-3" /> Audit log</div>
                   <div className="max-h-40 overflow-y-auto rounded border border-border/40 bg-background/40 text-xs divide-y divide-border/30">
                     {modalLoading && <div className="p-2 text-muted-foreground">Loading...</div>}
                     {!modalLoading && modalEvents.length === 0 && <div className="p-2 text-muted-foreground">No events recorded.</div>}

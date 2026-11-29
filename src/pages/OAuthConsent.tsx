@@ -1,3 +1,4 @@
+import { siteRoot } from '@/components/site/siteUi'
 import { APP_NAME } from '@/config/brand'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -85,7 +86,7 @@ export default function OAuthConsent() {
   const clientName = details?.client?.name ?? 'this app'
 
   return (
-    <main className="min-h-screen bg-background flex items-center justify-center p-4">
+    <main className={`min-h-screen bg-background flex items-center justify-center p-4 ${siteRoot}`}>
       <div className="glass glass-border rounded-3xl p-8 w-full max-w-md text-center">
         <div className="h-14 w-14 rounded-2xl gradient-primary flex items-center justify-center mx-auto mb-5">
           <ShieldCheck className="h-7 w-7 text-primary-foreground" />
