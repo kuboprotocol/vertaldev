@@ -140,3 +140,15 @@ SOFTWARE.
   - Tokens do tema **Console** (`skills/hallmark/references/themes/console.md`) e as regras do "Floor"
     (`skills/hallmark/SKILL.md`, `references/gates.md`) → `src/styles/hallmark-site.css`,
     `src/components/site/siteUi.tsx` (redesign do site vertal.dev, ver `docs/VERTAL-HALLMARK-SITE.md`)
+
+## Karpathy-Inspired Coding Guidelines (Vertal Karpathy Rules)
+
+- Project: andrej-karpathy-skills by forrestchang — https://github.com/forrestchang/andrej-karpathy-skills
+  (now served from https://github.com/multica-ai/andrej-karpathy-skills), derived from Andrej Karpathy's
+  observations on LLM coding pitfalls
+- Reference version: commit `2c606141936f1eeef17fa3043a72095b4765b9c2` (April 2026), `CLAUDE.md`
+- License: MIT (stated in the project's README; the repository ships no separate LICENSE file)
+- What was adapted (condensed and rewritten, the file itself is not copied): the four principles (Think Before
+  Coding, Simplicity First, Surgical Changes, Goal-Driven Execution) → `supabase/functions/_shared/vertalKarpathyRules.ts`,
+  the coding-rules guide for Vibe Code / Vertal Chat behind `VERTAL_KARPATHY_RULES_ENABLED`
+  (see `docs/VERTAL-KARPATHY-RULES.md`)

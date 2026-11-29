@@ -135,7 +135,26 @@ export function checkEngine(base = 'origin/main') {
       else if (l.startsWith('+') && l.slice(1).trim() && !((connector && VERTAL_AI_LINE.test(l)) || (vibeWeb && VIBE_WEB_LINE.test(l)) || (hallmark && VERTAL_HALLMARK_DESIGN_LINE.test(l)) || (FLAGGED.includes(f) && VCA_LINE.test(l)))) violations.push(`${f}: linha nova fora do ${connector || vibeWeb || hallmark ? 'conector Vertal AI / busca na web do Vibe Code / design Hallmark' : 'VERTAL Code AI'}: ${l.slice(1).trim().slice(0, 120)}`);
     }
   }
+  vertalKarpathyRulesAllow(violations); // VERTAL_KARPATHY_RULES: its own new lines in its closed list (see above)
   return { mergeBase, changed, violations };
+}
+
+/**
+ * Vertal Karpathy Rules (VERTAL_KARPATHY_RULES_ENABLED, off by default; see docs/VERTAL-KARPATHY-RULES.md).
+ * Same rule: only NEW lines in the engine, and every new line in these files must be the rules' own
+ * (VERTAL_KARPATHY_RULES_LINE). Closed list; covered by src/test/vertal-karpathy-rules.test.ts ("engine guard").
+ * Applied by vertalKarpathyRulesAllow() at the end of checkEngine above (added lines only, so no existing line of
+ * this guard changes): it only drops "new line" violations of these files whose text is a rules line;
+ * removed/changed lines and any other file still fail.
+ */
+export const VERTAL_KARPATHY_RULES_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts', 'supabase/functions/generate-code/index.ts'];
+export const VERTAL_KARPATHY_RULES_LINE = /vertalKarpathyRules|VertalKarpathyRules|VERTAL_KARPATHY_RULES/;
+export function vertalKarpathyRulesAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VERTAL_KARPATHY_RULES_FLAGGED.includes(m[1]) && VERTAL_KARPATHY_RULES_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

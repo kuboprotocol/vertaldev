@@ -1,0 +1,39 @@
+name: Regression test note
+
+# Non-blocking reminder (docs/REGRESSION-TESTS.md): a PR whose title starts with "fix" should change at least
+# one test file. Only leaves a notice annotation; always succeeds; not a required check.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  note:
+    name: Regression test note (non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    continue-on-error: true
+    steps:
+      - name: Check for a test file in bug-fix PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if ! printf '%s' "$TITLE" | grep -Eiq '^(fix|bugfix|hotfix)([(:!]| )'; then
+            echo "Not a bug-fix title; nothing to check."
+            exit 0
+          fi
+          files="$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' 2>/dev/null || true)"
+          if printf '%s\n' "$files" | grep -Eq '(\.test\.|\.spec\.|_test\.ts$|(^|/)e2e/|(^|/)__tests__/|(^|/)src/test/)'; then
+            echo "Bug-fix PR changes a test file."
+          else
+            echo "::notice title=Regression test::This looks like a bug fix but no test file changed. Add a test that reproduces the bug, or explain in the PR why not (docs/REGRESSION-TESTS.md)."
+          fi
+          exit 0
