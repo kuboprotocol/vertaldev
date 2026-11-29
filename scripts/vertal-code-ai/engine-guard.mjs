@@ -136,6 +136,7 @@ export function checkEngine(base = 'origin/main') {
     }
   }
   vertalKarpathyRulesAllow(violations); // VERTAL_KARPATHY_RULES: its own new lines in its closed list (see above)
+  vibePatchEditAllow(violations); // VIBE_PATCH_EDIT: its own new lines in its closed list (see below)
   return { mergeBase, changed, violations };
 }
 
@@ -153,6 +154,23 @@ export function vertalKarpathyRulesAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
     if (m && VERTAL_KARPATHY_RULES_FLAGGED.includes(m[1]) && VERTAL_KARPATHY_RULES_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Vibe Code · edição por trechos (VERTAL_VIBE_PATCH_EDIT_ENABLED, desligada por padrão; ver docs/VIBE-CODE-EDICAO-POR-TRECHOS.md).
+ * Mesma regra: só linhas NOVAS no motor, e toda linha nova nestes arquivos tem que ser do modo (VIBE_PATCH_EDIT_LINE).
+ * Lista fechada; coberta por src/test/vibe-patch-edit.test.ts ("engine guard"). Aplicada por vibePatchEditAllow() no fim
+ * de checkEngine (só linhas adicionadas): remove apenas violações de "linha nova" destes arquivos cujo texto é do modo;
+ * linhas existentes removidas/alteradas e qualquer outro arquivo continuam falhando.
+ */
+export const VIBE_PATCH_EDIT_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
+export const VIBE_PATCH_EDIT_LINE = /vibePatchEdit|VibePatchEdit|VIBE_PATCH_EDIT/;
+export function vibePatchEditAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VIBE_PATCH_EDIT_FLAGGED.includes(m[1]) && VIBE_PATCH_EDIT_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }
