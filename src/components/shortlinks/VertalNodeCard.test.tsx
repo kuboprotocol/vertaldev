@@ -292,7 +292,28 @@ describe('VertalNodeCard dentro do app nativo (SDK embutido)', () => {
     expect(await screen.findByTestId('vertal-node-notice')).toHaveTextContent(/starts in a moment/)
     await waitFor(() => expect(screen.getByTestId('vertal-node-accept')).toHaveTextContent('ACTIVE ✓'), { timeout: 4000 })
     expect(screen.getByTestId('vertal-node-accept')).toBeDisabled()
+    // A mensagem transitória some quando o card vira ACTIVE ✓; o texto do botão é curto (cabe na tela)
+    // e "Sharing on this device" fica como subtexto abaixo.
+    expect(screen.queryByTestId('vertal-node-notice')).toBeNull()
+    expect(screen.getByTestId('vertal-node-accept').textContent?.trim()).toBe('ACTIVE ✓')
+    expect(screen.getByTestId('vertal-node-active-hint')).toHaveTextContent('Sharing on this device')
     expect(embedded.status.mock.calls.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('mensagem transitória vale só para a fase em que foi escrita (Pause -> ATIVAR limpa "Paused")', async () => {
+    mockConsent()
+    const embedded = bridgeMock({ available: true, optedIn: true, running: true, paused: false, accepted: true })
+    embedded.status.mockResolvedValue({ available: true, optedIn: true, running: true, paused: false })
+    render(<VertalNodeCard platform="android" embedded={embedded} />)
+    await waitFor(() => expect(screen.getByTestId('vertal-node-accept')).toHaveTextContent('ACTIVE ✓'))
+    embedded.status.mockResolvedValue({ available: true, optedIn: true, running: false, paused: true })
+    fireEvent.click(screen.getByTestId('vertal-node-pause'))
+    expect(await screen.findByTestId('vertal-node-notice')).toHaveTextContent(/Paused/)
+    expect(screen.queryByTestId('vertal-node-active-hint')).toBeNull()
+    embedded.status.mockResolvedValue({ available: true, optedIn: true, running: true, paused: false })
+    document.dispatchEvent(new Event('visibilitychange'))
+    await waitFor(() => expect(screen.getByTestId('vertal-node-accept')).toHaveTextContent('ACTIVE ✓'))
+    expect(screen.queryByTestId('vertal-node-notice')).toBeNull()
   })
 
   it('volta para a frente (visibilitychange): relê status()', async () => {

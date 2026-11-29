@@ -38,6 +38,19 @@ export interface NodeSummary {
 
 type Step = "idle" | "consent" | "saving" | "done";
 
+/**
+ * Fase do card com o SDK embutido. Uma mensagem transitória (ex.: "Accepted. Sharing starts in a
+ * moment.") vale só para a fase em que foi escrita e some na próxima mudança de fase.
+ */
+export type NodePhase = "web" | "unknown" | "off" | "paused" | "starting" | "on";
+export function nodePhase(hasBridge: boolean, s: EmbeddedNodeState | null): NodePhase {
+  if (!hasBridge) return "web";
+  if (!s) return "unknown";
+  if (s.optedIn !== true) return "off";
+  if (s.paused === true) return "paused";
+  return s.running === true ? "on" : "starting";
+}
+
 /** Releituras de status() depois de ATIVAR / Pausar / Desativar (o serviço sobe/para com atraso). */
 export const STATUS_REFRESH_MS = [1500, 5000] as const;
 
@@ -79,10 +92,27 @@ export default function VertalNodeCard({
 }) {
   const [summary, setSummary] = useState<NodeSummary | null>(null);
   const [step, setStep] = useState<Step>("idle");
-  const [notice, setNotice] = useState<string | null>(null);
   const device = useMemo(() => platform ?? detectNodePlatform(), [platform]);
   const bridge = useMemo(() => (embedded === undefined ? getEmbeddedNodeBridge() : embedded), [embedded]);
-  const [local, setLocal] = useState<EmbeddedNodeState | null>(null);
+  const [local, setLocalState] = useState<EmbeddedNodeState | null>(null);
+  // Último estado pedido (antes do render), para carimbar a fase de cada mensagem no momento em que é escrita.
+  const localRef = useRef<EmbeddedNodeState | null>(null);
+  const setLocal = useCallback((s: EmbeddedNodeState | null) => {
+    localRef.current = s;
+    setLocalState(s);
+  }, []);
+  const [noticeState, setNoticeState] = useState<{ text: string; phase: NodePhase } | null>(null);
+  const setNotice = useCallback(
+    (text: string | null) =>
+      setNoticeState(text ? { text, phase: nodePhase(!!bridge, localRef.current) } : null),
+    [bridge],
+  );
+  const phase = nodePhase(!!bridge, local);
+  const notice = noticeState && noticeState.phase === phase ? noticeState.text : null;
+  useEffect(() => {
+    // Mudou a fase (ex.: "starting" -> "on"): a mensagem antiga não volta se a fase oscilar.
+    setNoticeState((prev) => (prev && prev.phase !== phase ? null : prev));
+  }, [phase]);
   const [busy, setBusy] = useState(false);
 
   // O estado devolvido por activate()/pause()/optOut() pode chegar antes do serviço do SDK subir ou
@@ -98,7 +128,7 @@ export default function VertalNodeCard({
         if (alive.current) setLocal(s);
       })
       .catch(() => {});
-  }, [bridge]);
+  }, [bridge, setLocal]);
   const scheduleRefresh = useCallback(() => {
     timers.current.forEach(clearTimeout);
     timers.current = STATUS_REFRESH_MS.map((ms) => setTimeout(readStatus, ms));
@@ -184,7 +214,7 @@ export default function VertalNodeCard({
     } finally {
       setBusy(false);
     }
-  }, [bridge, scheduleRefresh]);
+  }, [bridge, scheduleRefresh, setLocal]);
 
   const pauseEmbedded = useCallback(async () => {
     if (!bridge) return;
@@ -198,7 +228,7 @@ export default function VertalNodeCard({
       setBusy(false);
       scheduleRefresh();
     }
-  }, [bridge, scheduleRefresh]);
+  }, [bridge, scheduleRefresh, setLocal, setNotice]);
 
   /** Desativar: opt-out no SDK e revogação gravada em vertal_node_consents (LGPD). */
   const optOutEmbedded = useCallback(async () => {
@@ -219,7 +249,7 @@ export default function VertalNodeCard({
       setBusy(false);
       scheduleRefresh();
     }
-  }, [bridge, device, scheduleRefresh]);
+  }, [bridge, device, scheduleRefresh, setLocal, setNotice]);
 
   const confirm = useCallback(async () => {
     setStep("saving");
@@ -248,7 +278,7 @@ export default function VertalNodeCard({
     const msg = bridge ? await runEmbedded() : launch();
     setStep("done");
     setNotice(saved ? msg : `${msg ?? ""} (We couldn't save your choice right now; the app will ask again.)`.trim());
-  }, [bridge, device, launch, runEmbedded]);
+  }, [bridge, device, launch, runEmbedded, setNotice]);
 
   return (
     <Card className="rounded-2xl border-white/[0.06] bg-card/50" data-testid="vertal-node-card">
@@ -363,7 +393,7 @@ export default function VertalNodeCard({
             <Power className="mr-2 h-4 w-4" />
             {bridge
               ? isOn
-                ? "ACTIVE ✓ Sharing on this device"
+                ? "ACTIVE ✓"
                 : busy || step === "saving"
                   ? "Activating…"
                   : "ACTIVATE"
@@ -371,6 +401,11 @@ export default function VertalNodeCard({
                 ? "Open Vertal Node"
                 : "Accept & activate"}
           </Button>
+        )}
+        {bridge && isOn && (
+          <p className="text-center text-xs text-muted-foreground" data-testid="vertal-node-active-hint">
+            Sharing on this device
+          </p>
         )}
         {bridge && !isOn && (
           <p className="text-xs text-muted-foreground" data-testid="vertal-node-embedded-hint">
