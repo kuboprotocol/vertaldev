@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders, sanitizeError } from '../_shared/cors.ts'
 import { z } from 'npm:zod@3'
+import { connectorEnvProblem } from '../_shared/connectorEnv.ts'
 import { encryptSecret } from '../_shared/connectorCrypto.ts'
 
 const BodySchema = z.object({
@@ -13,31 +14,23 @@ function maskHint(value: string): string {
   return `${value.slice(0, 4)}••••${value.slice(-4)}`
 }
 
-function validateEnv(): void {
-  const requiredKeys = ['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'CONNECTOR_ENC_KEY']
-  const missing: string[] = []
-  for (const key of requiredKeys) {
-    if (!Deno.env.get(key)) missing.push(key)
-  }
-  if (missing.length > 0) {
-    throw new Error(`FATAL: Missing environment variables: ${missing.join(', ')}`)
-  }
+// Sem validação no boot: um throw aqui derrubava o worker (WORKER_ERROR) até no OPTIONS.
+// A checagem roda por requisição, depois do preflight (ver _shared/connectorEnv.ts).
+const FN_NAME = 'connector-credentials-save'
 
-  const encKey = Deno.env.get('CONNECTOR_ENC_KEY')!
-  try {
-    const bytes = atob(encKey)
-    if (bytes.length !== 32) {
-      throw new Error('CONNECTOR_ENC_KEY must be exactly 32 bytes (base64-encoded)')
-    }
-  } catch (e) {
-    throw new Error(`FATAL: Invalid CONNECTOR_ENC_KEY: ${e instanceof Error ? e.message : 'Invalid base64'}`)
-  }
+function envErrorResponse(): Response | null {
+  const problem = connectorEnvProblem((k) => Deno.env.get(k))
+  if (!problem) return null
+  console.error(`[${FN_NAME}] config error: ${problem}`)
+  return new Response(JSON.stringify({ error: 'Connector service is not configured. Please try again later.' }), {
+    status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
 }
-
-validateEnv()
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+  const envError = envErrorResponse()
+  if (envError) return envError
 
   try {
     const authHeader = req.headers.get('Authorization')

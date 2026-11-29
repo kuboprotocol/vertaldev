@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { connectorSetupPath } from '@/lib/connectorSetupPath'
+import { connectorConnectAction } from '@/lib/connectorConnectAction'
 import { getConnectorBySlug } from '@/lib/connectorsConfig'
 
 describe('conectar app do Vertal Fluxos pela página do conector', () => {
@@ -10,10 +11,11 @@ describe('conectar app do Vertal Fluxos pela página do conector', () => {
     expect(connectorSetupPath(x)).toBe('/connectors/fluxos-twitter/setup')
   })
   it('a página do conector não simula conexão para apps do Vertal Fluxos', () => {
+    // Desde 2026-11-29 não existe mais conexão simulada em nenhum conector (connectorConnectAction).
     const src = readFileSync('src/pages/ConnectorDetailPage.tsx', 'utf8')
-    const fluxosBranch = src.indexOf('connector.fluxosApp')
-    const fake = src.indexOf('setFakeConnecting(true)')
-    expect(fluxosBranch).toBeGreaterThan(0)
-    expect(fluxosBranch).toBeLessThan(fake)
+    expect(src).toContain('connectorConnectAction(connector)')
+    expect(src).not.toContain('setFakeConnecting(true)')
+    const x = getConnectorBySlug('fluxos-twitter')!
+    expect(connectorConnectAction(x)).toBe('setup')
   })
 })

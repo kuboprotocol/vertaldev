@@ -1,33 +1,25 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders, sanitizeError } from '../_shared/cors.ts'
 import { z } from 'npm:zod@3'
+import { connectorEnvProblem } from '../_shared/connectorEnv.ts'
+import { parseEncKey } from '../_shared/encKey.ts'
 
 const BodySchema = z.object({
   connector_slug: z.string().min(1).max(64).regex(/^[a-z0-9_-]+$/),
 })
 
-function validateEnv(): void {
-  const requiredKeys = ['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'CONNECTOR_ENC_KEY']
-  const missing: string[] = []
-  for (const key of requiredKeys) {
-    if (!Deno.env.get(key)) missing.push(key)
-  }
-  if (missing.length > 0) {
-    throw new Error(`FATAL: Missing environment variables: ${missing.join(', ')}`)
-  }
+// Sem validação no boot: um throw aqui derrubava o worker (WORKER_ERROR) até no OPTIONS.
+// A checagem roda por requisição, depois do preflight (ver _shared/connectorEnv.ts).
+const FN_NAME = 'connector-credentials-test'
 
-  const encKey = Deno.env.get('CONNECTOR_ENC_KEY')!
-  try {
-    const bytes = atob(encKey)
-    if (bytes.length !== 32) {
-      throw new Error('CONNECTOR_ENC_KEY must be exactly 32 bytes (base64-encoded)')
-    }
-  } catch (e) {
-    throw new Error(`FATAL: Invalid CONNECTOR_ENC_KEY: ${e instanceof Error ? e.message : 'Invalid base64'}`)
-  }
+function envErrorResponse(): Response | null {
+  const problem = connectorEnvProblem((k) => Deno.env.get(k))
+  if (!problem) return null
+  console.error(`[${FN_NAME}] config error: ${problem}`)
+  return new Response(JSON.stringify({ error: 'Connector service is not configured. Please try again later.' }), {
+    status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
 }
-
-validateEnv()
 
 function fromB64(s: string) {
   const bin = atob(s)
@@ -39,8 +31,9 @@ function fromB64(s: string) {
 async function importKey() {
   const raw = Deno.env.get('CONNECTOR_ENC_KEY')
   if (!raw) throw new Error('CONNECTOR_ENC_KEY not configured')
-  const keyBytes = fromB64(raw)
-  if (keyBytes.length !== 32) throw new Error('CONNECTOR_ENC_KEY must be 32 bytes (base64)')
+  // base64, base64url ou hex de 32 bytes, igual a connectorCrypto (ver _shared/encKey.ts)
+  const keyBytes = parseEncKey(raw)
+  if (!keyBytes) throw new Error('CONNECTOR_ENC_KEY must be 32 bytes (base64 or hex)')
   return crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['decrypt'])
 }
 
@@ -173,6 +166,8 @@ async function testConnector(slug: string, apiKey: string): Promise<TestResult> 
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+  const envError = envErrorResponse()
+  if (envError) return envError
 
   try {
     const authHeader = req.headers.get('Authorization')
