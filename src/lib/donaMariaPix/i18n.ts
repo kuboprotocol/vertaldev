@@ -31,7 +31,7 @@ export interface DmTexts {
 
 const pt: DmTexts = {
   greeting: (name) => (name ? `Oi, ${name}! Eu sou a Dona Maria Pix.` : 'Oi! Eu sou a Dona Maria Pix.') + ' O que você vende?',
-  placeholder: 'Conte o que você vende: bolo, marmita, roupa, artesanato…',
+  placeholder: 'Escreva do seu jeito. Ex.: vendo bolo, quero loja de roupa…',
   disclaimer: 'A Dona Maria Pix pode errar. Confira os preços antes de publicar. Cada criação usa os créditos da ferramenta.',
   payTitle: 'Receber pagamentos',
   payHint: 'Escolha por onde o dinheiro entra. Você pode trocar quando quiser.',
@@ -62,7 +62,7 @@ const pt: DmTexts = {
 
 const en: DmTexts = {
   greeting: (name) => (name ? `Hi, ${name}! I'm Dona Maria Pix.` : "Hi! I'm Dona Maria Pix.") + ' What do you sell?',
-  placeholder: 'Tell me what you sell: cakes, lunch boxes, clothes, crafts…',
+  placeholder: 'Write it your way. E.g.: I sell cakes, I want a clothing store…',
   disclaimer: 'Dona Maria Pix can make mistakes. Check the prices before you publish. Each creation uses the tool credits.',
   payTitle: 'Get paid',
   payHint: 'Choose where the money comes in. You can change it any time.',
@@ -93,7 +93,7 @@ const en: DmTexts = {
 
 const es: DmTexts = {
   greeting: (name) => (name ? `¡Hola, ${name}! Soy Dona Maria Pix.` : '¡Hola! Soy Dona Maria Pix.') + ' ¿Qué vendes?',
-  placeholder: 'Cuéntame qué vendes: tortas, viandas, ropa, artesanías…',
+  placeholder: 'Escríbelo a tu manera. Ej.: vendo tortas, quiero tienda de ropa…',
   disclaimer: 'Dona Maria Pix puede equivocarse. Revisa los precios antes de publicar. Cada creación usa los créditos de la herramienta.',
   payTitle: 'Recibir pagos',
   payHint: 'Elige por dónde entra el dinero. Puedes cambiarlo cuando quieras.',

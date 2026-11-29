@@ -748,6 +748,8 @@ async function handleAgentChat(
       preferred: agent.data.context?.payment_provider,
       storeId: agent.data.context?.store_id,
       checkoutUrl: `${Deno.env.get("SUPABASE_URL") ?? ""}/functions/v1/dona-maria-pix`,
+      // Linguagem simples: leitura "Entendi assim" da última mensagem (sem IA, sem custo). O original fica na conversa.
+      lastUserText: [...all].reverse().find((m) => m.role === "user")?.content,
     });
   }
   const system = buildAgentSystemPrompt({

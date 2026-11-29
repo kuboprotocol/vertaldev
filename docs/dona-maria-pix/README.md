@@ -15,6 +15,14 @@ Exemplo pronto (projeto independente do Hack Brasil, só link, nenhum código co
    - `POST /functions/v1/dona-maria-pix/status` `{ store_id, order_id }` → consulta o provedor (`/transparents/check` ou a sessão da Stripe) e grava `PAID`.
    - `POST /functions/v1/dona-maria-pix/webhook?store=<id>&webhookSecret=<segredo>` → eventos `transparent.*` da AbacatePay (só com o sha256 do segredo cadastrado na loja).
 
+## Linguagem simples e acessibilidade
+
+Pensado para quem lê e escreve pouco, tem dislexia ou deficiência cognitiva, ou dita por áudio.
+
+- **Regras no prompt** (`DONA_MARIA_PLAIN_LANGUAGE` em `supabase/functions/_shared/donaMariaPix.ts`, entram sempre que a persona está ativa): entender erro de escrita, falta de acento, escrita "do jeito que fala", abreviação e gíria sem nunca corrigir nem comentar; responder com frases curtas, palavras comuns, um passo por vez, até 3 linhas; na dúvida, dizer o que entendeu e fazer UMA pergunta de sim ou não (ou duas opções); oferecer opções numeradas; confirmar antes de qualquer coisa com dinheiro; ir mais devagar quando a pessoa parece perdida ou irritada; tom adulto, nunca infantil; sem frases de robô.
+- **"Entendi assim" (sem IA, sem custo):** `understandDonaMaria()` reescreve a última mensagem ("qero vende bolu no pix" → "quero vender bolo no pix"), acha a intenção (vender, loja, Pix, preço, publicar, sim/não, ajuda), produtos, preços em centavos e sinal de frustração. O `creative-router` põe uma linha interna no prompt (marcada como DADOS, com limite de tamanho); o texto original continua na conversa. Confiança baixa → o agente confirma com uma pergunta de sim ou não. Nenhuma chamada extra de modelo e nenhum segredo novo.
+- **Testes:** `src/test/dona-maria-pix-plain-language.test.ts` (mensagens mal escritas → leitura e intenção esperadas; regras presentes no prompt).
+
 ## Flags (todas desligadas por padrão)
 
 | Onde | Variável | Efeito |
