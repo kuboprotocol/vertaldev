@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { motion } from 'framer-motion'
 import { ArrowRight, Check, Code2, ExternalLink, Layers, Plug, Rocket, ShieldCheck, Sparkles, Terminal, Globe2, MonitorPlay } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -92,8 +91,7 @@ function ProductCard({
 }) {
   const isCurrent = product.id === CURRENT
   return (
-    <motion.div
-      variants={{ hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0 } }}
+    <div
       data-testid={`ecosystem-card-${product.id}`}
       className={cn(surface.card, 'relative flex flex-col gap-4 p-6', isCurrent && 'border-primary/40')}
     >
@@ -105,12 +103,10 @@ function ProductCard({
           <ProductLogo product={product} className="h-6 w-6" />
         </div>
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-medium" style={{ color: product.color }}>
-            {product.role}
-          </p>
-          <h3 className="text-xl font-semibold tracking-[-0.01em] text-foreground">
+          <h3 className="text-xl font-medium tracking-[-0.01em] text-foreground">
             <span translate="no">{product.name}</span>
           </h3>
+          <p className="text-[13px] font-medium text-muted-foreground">{product.role}</p>
         </div>
         {isCurrent && (
           <Badge variant="secondary" className="shrink-0 rounded-full font-medium">
@@ -140,7 +136,7 @@ function ProductCard({
       ) : (
         <EcosystemActions product={product} onEmbed={onEmbed} onMcp={onMcp} />
       )}
-    </motion.div>
+    </div>
   )
 }
 
@@ -176,7 +172,7 @@ export default function EcosystemShowcase({ compact = false, asPage = false }: {
       data-testid="ecosystem-showcase"
     >
       {asPage ? (
-        <PageHeader title="Build, run and publish with the Vertal ecosystem.">
+        <PageHeader width="wide" title="Build, run and publish with the Vertal ecosystem.">
           {intro}
         </PageHeader>
       ) : (
@@ -188,29 +184,22 @@ export default function EcosystemShowcase({ compact = false, asPage = false }: {
       )}
 
       <div className="mx-auto max-w-6xl space-y-20 px-6 pb-24">
-        <div className="flex flex-wrap items-center justify-center gap-2 text-[13px] font-medium">
+        {/* The cycle, in order (Hallmark: no middle-dot strings, no arrows glued to text). */}
+        <ol className="flex flex-wrap gap-x-8 gap-y-2 pt-12 text-[15px]">
           {ECOSYSTEM.map((p, i) => (
-            <span key={p.id} className="flex items-center gap-2">
-              <span className="rounded-full border border-white/[0.08] bg-card/50 px-4 py-1.5">
-                <span style={{ color: p.color }}>{p.role}</span>
-                <span className="text-muted-foreground"> · {p.name}</span>
-              </span>
-              {i < ECOSYSTEM.length - 1 && <ArrowRight className="h-4 w-4 text-muted-foreground" aria-hidden />}
-            </span>
+            <li key={p.id} className="flex items-baseline gap-2">
+              <span className="hm-measured text-sm text-muted-foreground">{i + 1}</span>
+              <span className="font-medium text-foreground">{p.role}</span>
+              <span className="text-muted-foreground" translate="no">{p.name}</span>
+            </li>
           ))}
-        </div>
+        </ol>
 
-        <motion.div
-          className="grid gap-5 md:grid-cols-3"
-          initial="hidden"
-          whileInView="show"
-          viewport={{ once: true }}
-          variants={{ hidden: {}, show: { transition: { staggerChildren: 0.08 } } }}
-        >
+        <div className="grid gap-5 md:grid-cols-3">
           {ECOSYSTEM.map(p => (
             <ProductCard key={p.id} product={p} onEmbed={openEmbed} onMcp={openMcp} />
           ))}
-        </motion.div>
+        </div>
 
         {!compact && (
           <>
@@ -228,11 +217,11 @@ export default function EcosystemShowcase({ compact = false, asPage = false }: {
             </div>
 
             <div className="space-y-6">
-              <Reveal className="text-center">
-                <h3 className="text-2xl font-semibold tracking-[-0.015em] text-foreground md:text-4xl">
+              <Reveal>
+                <h3 className="text-2xl font-medium tracking-[-0.03em] text-foreground md:text-4xl">
                   Why one ecosystem and not many vendors?
                 </h3>
-                <p className="mx-auto mt-3 max-w-2xl text-[17px] text-muted-foreground">
+                <p className="mt-3 max-w-2xl text-[17px] text-muted-foreground">
                   One vendor per step means three accounts, three invoices and integrations that you keep running yourself.
                 </p>
               </Reveal>
@@ -261,7 +250,7 @@ export default function EcosystemShowcase({ compact = false, asPage = false }: {
                   </tbody>
                 </table>
               </Reveal>
-              <p className="text-center text-[15px] text-muted-foreground">
+              <p className="text-[15px] text-muted-foreground">
                 Want a detailed comparison?{' '}
                 <Link to="/alternativas" className={cn('rounded-sm text-primary underline-offset-4 hover:underline', focusRing)}>
                   See Vertal compared with Lovable, Bolt, Replit, Vercel and others
@@ -271,14 +260,16 @@ export default function EcosystemShowcase({ compact = false, asPage = false }: {
           </>
         )}
 
-        <Reveal className={cn(surface.card, 'p-8 text-center md:p-12')}>
-          <h3 className="text-2xl font-semibold tracking-[-0.015em] text-foreground md:text-4xl">
+        <Reveal className={cn(surface.card, 'flex flex-col gap-6 p-8 md:flex-row md:items-end md:justify-between md:p-12')}>
+          <div>
+          <h3 className="text-2xl font-medium tracking-[-0.03em] text-foreground md:text-4xl">
             One agent. Three products.
           </h3>
-          <p className="mx-auto mt-3 max-w-xl text-[17px] text-muted-foreground">
+          <p className="mt-3 max-w-xl text-[17px] text-muted-foreground">
             Paste one MCP config and your agent can build apps, run code in a sandbox and deploy.
           </p>
-          <Button size="lg" onClick={() => openMcp(allMcp)} className="mt-8 gap-2 rounded-full px-8">
+          </div>
+          <Button size="lg" onClick={() => openMcp(allMcp)} className="shrink-0 gap-2 rounded-md px-6">
             <Plug className="h-4 w-4" aria-hidden />
             Connect all three with MCP
           </Button>

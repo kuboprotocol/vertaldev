@@ -5,7 +5,7 @@
  * three steps, hairline panels, Host Grotesk for reading, a mono face only for
  * measured values, and the Vertal amber as the one signal.
  *
- * Visual rules (Hallmark floor, see docs/VERTAL-HALLMARK-DESIGN.md)
+ * Visual rules (Hallmark floor, see docs/VERTAL-HALLMARK-SITE.md)
  * - Colours and fonts come from tokens in src/styles/hallmark-site.css, scoped to
  *   the .vtl-hm root class. The Builder / Vibe Code screens never get that class.
  * - Heads: Host Grotesk 500, tight, sentence case. Body 16-17px.

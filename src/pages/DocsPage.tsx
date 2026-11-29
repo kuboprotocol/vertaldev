@@ -347,7 +347,7 @@ testimonials and a waitlist form.`}</Pre>
             <p className="text-sm leading-relaxed">
               {g.items.map((i, idx) => (
                 <span key={i.slug}>
-                  {idx > 0 ? ' · ' : ''}
+                  {idx > 0 ? ', ' : ''}
                   <Link to={integrationPath(i)} className="text-primary hover:underline">
                     {i.name}
                   </Link>
@@ -398,7 +398,7 @@ testimonials and a waitlist form.`}</Pre>
               <UL>
                 <li><a className="text-primary hover:underline" href={FREE_CRM_DOCS_PATH} hrefLang="pt-BR">Full documentation (Portuguese)</a></li>
                 <li><a className="text-primary hover:underline" href={FREE_CRM_EN_DOCS_PATH}>Full documentation (English, 20+ languages)</a></li>
-                <li><a className="text-primary hover:underline" href={FREE_CRM_EN_LANDING_PATH}>Free CRM</a> · <a className="text-primary hover:underline" href={FREE_CRM_LANDING_PATH} hrefLang="pt-BR" lang="pt-BR">CRM grátis (Português)</a></li>
+                <li><a className="text-primary hover:underline" href={FREE_CRM_EN_LANDING_PATH}>Free CRM</a>, <a className="text-primary hover:underline" href={FREE_CRM_LANDING_PATH} hrefLang="pt-BR" lang="pt-BR">CRM grátis (Português)</a></li>
               </UL>
             </>
           ),
@@ -432,7 +432,7 @@ testimonials and a waitlist form.`}</Pre>
           <li><Code>/connect [name]</Code> — turns on a connector (<Code>vertal-ai</Code>, <Code>spotify</Code>, <Code>github</Code>…) or opens the list</li>
           <li><Code>/keys [VARIABLE]</Code> — saves an API key in your vault with a masked card, or opens the vault</li>
           <li><Code>/memory</Code> and <Code>/forget &lt;text | all&gt;</Code> — see and delete what the agent remembers</li>
-          <li><Code>/credits</Code> — your credit balance · <Code>/web &lt;topic&gt;</Code> — web search with sources (Vertal Chat)</li>
+          <li><Code>/credits</Code> — your credit balance; <Code>/web &lt;topic&gt;</Code> — web search with sources (Vertal Chat)</li>
         </UL>
         <H3>Guided connectors and API keys</H3>
         <P>
@@ -457,8 +457,8 @@ testimonials and a waitlist form.`}</Pre>
         </P>
         <P>
           Full guide:{' '}
-          <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS.en}>English</a> ·{' '}
-          <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS['pt-BR']} hrefLang="pt-BR" lang="pt-BR">Português</a> ·{' '}
+          <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS.en}>English</a>,{' '}
+          <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS['pt-BR']} hrefLang="pt-BR" lang="pt-BR">Português</a>,{' '}
           <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS.es} hrefLang="es" lang="es">Español</a>
         </P>
       </>
@@ -698,16 +698,16 @@ testimonials and a waitlist form.`}</Pre>
         </P>
         <UL>
           <li>
-            <strong>Free</strong>: US$ 0 · 5 credits on signup · no pop-up ads.
+            <strong>Free</strong>: US$ 0, 5 credits on signup, no pop-up ads.
           </li>
           <li>
-            <strong>Starter</strong>: US$ 4.99/mo · 5 credits/day · no pop-up ads.
+            <strong>Starter</strong>: US$ 4.99/mo, 5 credits/day, no pop-up ads.
           </li>
           <li>
-            <strong>Pro</strong>: US$ 19.99/mo · 5 credits/day · no pop-up ads · email support.
+            <strong>Pro</strong>: US$ 19.99/mo, 5 credits/day, no pop-up ads, email support.
           </li>
           <li>
-            <strong>Premium 1</strong>: US$ 49.99/mo · 5 credits/day · no pop-up ads · email support.
+            <strong>Premium 1</strong>: US$ 49.99/mo, 5 credits/day, no pop-up ads, email support.
           </li>
         </UL>
         <Callout type="info">
