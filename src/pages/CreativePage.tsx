@@ -30,7 +30,7 @@ const VertalNotebook = React.lazy(() => import("@/components/notebook/VertalNote
 // O Clock (relógio, alarmes, cronômetro, timer) carrega quando a aba é aberta.
 const VertalClock = React.lazy(() => import("@/components/clock/VertalClock"));
 import { CreativeDesign } from "@/components/CreativeDesign";
-import { AppTopBar, SITE_FONT, siteRoot, surface } from "@/components/site";
+import { AppTopBar, SITE_FONT, siteRootApp, surface } from "@/components/site";
 
 type ToolKey = "dashboard" | "chat" | "downloader" | "clips" | "avatar" | "shorts" | "music" | "ebook" | "emo" | "video_studio" | "unified_history" | "sheet" | "design" | "office" | "notebook" | "clock";
 
@@ -932,7 +932,7 @@ export default function CreativePage() {
   }
 
   return (
-    <div className={`min-h-screen ${siteRoot}`} style={SITE_FONT}>
+    <div className={`min-h-screen ${siteRootApp}`} style={SITE_FONT}>
       <AppTopBar
         back={{ to: "/dashboard", label: "Dashboard" }}
         title={<span className="inline-flex items-center gap-2"><Sparkles className="h-4 w-4 text-primary" aria-hidden />Vertal Creative Economy</span>}

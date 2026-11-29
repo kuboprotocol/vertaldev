@@ -62,6 +62,15 @@
   --ring: 43 80% 55%;
   --radius: 10px;
 
+  /* Read by the surface helpers in src/components/site/siteUi.tsx (they fall back outside the scope). */
+  --hm-hair: var(--color-rule);
+  --hm-hair-hover: var(--color-rule-2);
+  --hm-card: var(--color-paper-2);
+  --hm-radius-card: var(--radius-card);
+  --hm-radius-panel: var(--radius-card);
+  --hm-bar: var(--color-paper);
+  --hm-bar-filter: none;
+
   background-color: var(--color-paper);
   color: var(--color-ink);
   font-family: var(--font-body);

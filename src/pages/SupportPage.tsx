@@ -196,7 +196,7 @@ export default function SupportPage() {
 
   return (
     <SitePage>
-      <PageHeader eyebrow="Support" title="How can we help?">
+      <PageHeader title="How can we help?">
         Find answers to common questions, or send a ticket to our team.
       </PageHeader>
 

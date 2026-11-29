@@ -270,7 +270,6 @@ export default function PricingPage() {
   return (
     <SitePage>
       <PageHeader
-        eyebrow="Pricing"
         title="Simple plans, paid in credits."
         actions={
           <div

@@ -188,7 +188,7 @@ export default function ProfilePage() {
                 aria-label="Change profile photo"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
-                className="absolute inset-0 flex items-center justify-center rounded-full bg-foreground/60 opacity-0 group-hover:opacity-100 transition-all duration-300 cursor-pointer"
+                className="absolute inset-0 flex items-center justify-center rounded-full bg-foreground/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 cursor-pointer"
               >
                 {uploading ? (
                   <Loader2 className="h-6 w-6 animate-spin text-background" />

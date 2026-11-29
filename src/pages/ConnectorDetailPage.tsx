@@ -986,7 +986,7 @@ export default function ConnectorDetailPage() {
               {/* Progress bar (TTL visualization) */}
               <div
                 className={cn(
-                  'absolute bottom-0 left-0 h-0.5 transition-all duration-200 ease-linear',
+                  'absolute bottom-0 left-0 h-0.5',
                   isUrgent ? 'bg-destructive' : 'bg-primary'
                 )}
                 style={{ width: `${progressPct}%` }}

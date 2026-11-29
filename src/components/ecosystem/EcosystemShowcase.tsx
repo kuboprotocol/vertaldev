@@ -176,12 +176,12 @@ export default function EcosystemShowcase({ compact = false, asPage = false }: {
       data-testid="ecosystem-showcase"
     >
       {asPage ? (
-        <PageHeader eyebrow="Vertal ecosystem" title="Build, run and publish. All connected.">
+        <PageHeader title="Build, run and publish with the Vertal ecosystem.">
           {intro}
         </PageHeader>
       ) : (
         <div className="px-6 pt-24">
-          <SectionHeading id="ecosystem-title" eyebrow="Vertal ecosystem" title="Build, run and publish. All connected.">
+          <SectionHeading id="ecosystem-title" title="Build, run and publish with the Vertal ecosystem.">
             {intro}
           </SectionHeading>
         </div>

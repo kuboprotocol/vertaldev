@@ -268,10 +268,10 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
     )
   }
 
-  const inputClasses = "h-12 pl-11 rounded-xl bg-white/[0.04] border-white/[0.08] text-[15px] text-foreground placeholder:text-muted-foreground focus-visible:ring-primary/30 focus-visible:border-primary/50 transition-all duration-200"
+  const inputClasses = "h-12 pl-11 rounded-xl bg-white/[0.04] border-white/[0.08] text-[15px] text-foreground placeholder:text-muted-foreground focus-visible:ring-primary/30 focus-visible:border-primary/50 transition-colors duration-200"
 
   return (
-    <div ref={ref} style={SITE_FONT} className="min-h-screen bg-background antialiased [&_:is(h1,h2,h3,h4,h5,h6)]:[font-family:inherit] flex items-center justify-center p-4 relative overflow-hidden">
+    <div ref={ref} style={SITE_FONT} className="vtl-hm min-h-screen bg-background antialiased flex items-center justify-center p-4 relative overflow-hidden">
 
       <AnimatePresence mode="wait">
         {forgotPassword ? (
@@ -442,7 +442,7 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
               <div className="flex items-center bg-white/[0.05] rounded-full p-1 mb-6">
                 <button
                   onClick={() => setIsLogin(true)}
-                  className={`flex-1 py-2 text-[13px] font-medium rounded-full transition-all duration-200 ${
+                  className={`flex-1 py-2 text-[13px] font-medium rounded-full transition-colors duration-200 ${
                     isLogin ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
@@ -450,7 +450,7 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
                 </button>
                 <button
                   onClick={() => setIsLogin(false)}
-                  className={`flex-1 py-2 text-[13px] font-medium rounded-full transition-all duration-200 ${
+                  className={`flex-1 py-2 text-[13px] font-medium rounded-full transition-colors duration-200 ${
                     !isLogin ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >

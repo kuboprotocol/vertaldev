@@ -343,7 +343,7 @@ testimonials and a waitlist form.`}</Pre>
         </P>
         {integrationGroups().map((g) => (
           <div key={g.id} className="mb-4">
-            <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">{g.label}</p>
+            <p className="text-xs font-medium text-muted-foreground mb-2">{g.label}</p>
             <p className="text-sm leading-relaxed">
               {g.items.map((i, idx) => (
                 <span key={i.slug}>

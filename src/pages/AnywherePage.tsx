@@ -97,17 +97,17 @@ function PlatformCard({ platform, highlighted }: { platform: PlatformSpec; highl
             <p className="text-xs text-muted-foreground">{platform.client}</p>
           </div>
         </div>
-        <Badge variant="outline" className={cn("text-[10px] uppercase", STATUS_STYLES[platform.status])}>
+        <Badge variant="outline" className={cn("text-xs", STATUS_STYLES[platform.status])}>
           {platform.status}
         </Badge>
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <Badge variant="outline" className="gap-1 text-[10px] uppercase">
+        <Badge variant="outline" className="gap-1 text-xs">
           {platform.execution === "cloud" ? <Cloud className="h-3 w-3" /> : <Cpu className="h-3 w-3" />}
           {platform.execution === "cloud" ? "Remote execution" : "Local execution"}
         </Badge>
-        <Badge variant="outline" className="gap-1 text-[10px] uppercase">
+        <Badge variant="outline" className="gap-1 text-xs">
           <Coins className="h-3 w-3" /> {billing.label}
         </Badge>
       </div>
@@ -280,7 +280,7 @@ export default function AnywherePage() {
         <section className="mt-20 overflow-x-auto">
           <table className="w-full min-w-[640px] border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-border/60 text-[10px] uppercase text-muted-foreground">
+              <tr className="border-b border-border/60 text-xs text-muted-foreground">
                 <th className="py-3 pr-4">Platform</th>
                 <th className="py-3 pr-4">Execution</th>
                 <th className="py-3 pr-4">Billing</th>

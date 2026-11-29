@@ -27,7 +27,7 @@ export function AppTopBar({
           <Link
             to={back.to}
             className={cn(
-              'inline-flex items-center gap-0.5 rounded-md py-1 pr-2 text-[15px] text-foreground/85 hover:text-primary',
+              'inline-flex items-center gap-0.5 rounded-md py-1 pr-2 text-[15px] text-primary hover:underline underline-offset-4',
               focusRing,
             )}
           >

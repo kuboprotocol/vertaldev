@@ -37,7 +37,7 @@ export default function ConnectorEcosystemPage() {
       <div className="mx-auto max-w-6xl space-y-6 px-4 py-8">
         <div className="grid gap-6 rounded-3xl border border-border bg-card p-6 md:grid-cols-[1.2fr_1fr] md:p-8">
           <div className="space-y-4">
-            <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: product.color }}>
+            <p className="text-xs font-medium" style={{ color: product.color }}>
               {product.role} with {product.name}
             </p>
             <h2 className="font-display text-3xl font-bold">{product.tagline}</h2>

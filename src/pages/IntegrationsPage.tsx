@@ -49,7 +49,7 @@ function IntegrationsIndex() {
       </header>
       {integrationGroups().map((g) => (
         <section key={g.id} className="mb-10">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground mb-4">{g.label}</h2>
+          <h2 className="text-sm font-medium text-muted-foreground mb-4">{g.label}</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             {g.items.map((i) => (
               <Link

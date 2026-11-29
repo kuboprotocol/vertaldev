@@ -33,7 +33,9 @@ import '@/styles/hallmark-site.css'
 
 /** Body face of the design system (Host Grotesk, from the Hallmark Console theme). */
 export const SITE_FONT: CSSProperties = {
-  fontFamily: 'var(--font-body)',
+  // Outside the .vtl-hm scope (core app screens) the old system stack applies.
+  fontFamily:
+    'var(--font-body, -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif)',
 }
 
 /**
@@ -41,6 +43,14 @@ export const SITE_FONT: CSSProperties = {
  * Hallmark tokens (scoped, so the app outside the site keeps its own look).
  */
 export const siteRoot = 'vtl-hm bg-background text-foreground antialiased'
+
+/**
+ * Root classes for core product screens that use the site helpers but keep
+ * their own look (Vertal Chat creative panel, VERTAL Code AI). No Hallmark
+ * tokens: the redesign does not touch the core builder/chat UI.
+ */
+export const siteRootApp =
+  'bg-background text-foreground antialiased [&_:is(h1,h2,h3,h4,h5,h6)]:[font-family:inherit]'
 
 /** Type scale. Use these class strings instead of ad-hoc sizes. */
 export const type = {
@@ -80,19 +90,27 @@ export const radius = {
   control: 'rounded-md',
 } as const
 
+/*
+ * Surfaces read Hallmark variables set by .vtl-hm (src/styles/hallmark-site.css).
+ * Outside that scope (core screens using siteRootApp) each falls back to the
+ * pre-Hallmark value, so those screens look exactly as before.
+ */
+const HAIR = 'border-[color:var(--hm-hair,rgb(255_255_255/0.06))]'
+const CARD_BG = 'bg-[color:var(--hm-card,hsl(var(--card)/0.5))]'
+const CARD_RADIUS = 'rounded-[var(--hm-radius-card,1rem)]'
+
 /** Surfaces. */
 export const surface = {
   /** Hairline used for borders and dividers. */
-  hairline: 'border-border',
+  hairline: HAIR,
   /** Default card: one step up from the ground, a 1px rule. */
-  card: 'rounded-[10px] border border-border bg-card',
+  card: `${CARD_RADIUS} border ${HAIR} ${CARD_BG}`,
   /** Card that reacts to hover (links). */
-  cardInteractive:
-    'rounded-[10px] border border-border bg-card transition-colors hover:border-foreground/30',
+  cardInteractive: `${CARD_RADIUS} border ${HAIR} ${CARD_BG} transition-colors hover:border-[color:var(--hm-hair-hover,rgb(255_255_255/0.14))] hover:bg-card/70`,
   /** Panel surface inside the logged-in app. */
-  panel: 'rounded-[10px] border border-border bg-card',
-  /** Solid bar (nav, toolbars). */
-  bar: 'border-border bg-background',
+  panel: `rounded-[var(--hm-radius-panel,0.75rem)] border ${HAIR} ${CARD_BG}`,
+  /** Top bar (nav, toolbars): solid inside the Hallmark scope, translucent outside it. */
+  bar: `${HAIR} bg-[color:var(--hm-bar,hsl(var(--background)/0.7))] [backdrop-filter:var(--hm-bar-filter,blur(24px)_saturate(1.5))]`,
 } as const
 
 /** Visible keyboard focus for every interactive element (appears at once). */

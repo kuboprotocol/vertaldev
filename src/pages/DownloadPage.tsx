@@ -85,8 +85,8 @@ export default function DownloadPage() {
 
   return (
     <SitePage>
-      <PageHeader eyebrow="Vertal Local Agent" title={`Run ${APP_NAME} on your computer.`}>
-        Run code on your own machine, inside the editor you already use, while you keep working in {APP_NAME}.
+      <PageHeader title={`Run ${APP_NAME} on your computer.`}>
+        With the <span translate="no">Vertal Local Agent</span>, run code on your own machine, inside the editor you already use, while you keep working in {APP_NAME}.
       </PageHeader>
 
       <div className="mx-auto max-w-5xl px-6 pb-24">
