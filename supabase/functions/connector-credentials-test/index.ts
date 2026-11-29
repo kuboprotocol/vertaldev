@@ -87,7 +87,7 @@ async function testConnector(slug: string, apiKey: string): Promise<TestResult> 
       url = `${sniperpayUrl(loadSniperPayConfig(Deno.env.toObject()), '/transparents/list')}?limit=1`
       headers['Authorization'] = `Bearer ${apiKey}`
       const mode = apiKey.startsWith('sp_test_') ? 'Modo teste (nenhum dinheiro real)' : apiKey.startsWith('sp_live_') ? 'Produção' : 'chave'
-      parse = () => `SniperPay · ${mode}`
+      parse = () => `Maria Pay · ${mode}`
       break
     }
     case 'figma':

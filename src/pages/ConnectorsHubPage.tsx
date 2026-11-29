@@ -51,7 +51,7 @@ export default function ConnectorsHubPage() {
   const metamaskAccess = useVertalWalletAccess()
   // Dona Maria Pix: cartão AbacatePay só para quem o servidor libera (DONA_MARIA_PIX_USER_IDS).
   const donaMariaAccess = useDonaMariaPixAccess()
-  // SniperPay (Pix e boleto): cartão fixado no topo só para quem o servidor libera (VERTAL_SNIPERPAY_*).
+  // Maria Pay (Pix e boleto): cartão fixado no topo só para quem o servidor libera (VERTAL_SNIPERPAY_*).
   const sniperpayAccess = useSniperPayAccess()
   const allConnectors = useMemo(
     () => withSniperPayConnector(

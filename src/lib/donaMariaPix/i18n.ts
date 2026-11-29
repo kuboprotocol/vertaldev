@@ -23,7 +23,7 @@ export interface DmTexts {
   publishTitle: string
   publishHint: string
   demo: string
-  /** SniperPay principal / outros opcionais. */
+  /** Maria Pay principal / outros opcionais. */
   main: string
   optional: string
   promoTitle: string

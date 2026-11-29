@@ -7,7 +7,7 @@ import { mobileStudioCatalog } from './mobileStudio/connectors'
 import { metamaskCatalog } from './vertalWallet/config'
 // AbacatePay (Pix transparente, API v2) para a Dona Maria Pix (flag VITE_DONA_MARIA_PIX, padrão desligado).
 import { donaMariaPixCatalog } from './donaMariaPix/config'
-// SniperPay (Pix e boleto, padrão para apps brasileiros; servidor decide quem vê: VERTAL_SNIPERPAY_ENABLED).
+// Maria Pay (Pix e boleto, padrão para apps brasileiros; servidor decide quem vê: VERTAL_SNIPERPAY_ENABLED).
 import { sniperpayConnector } from './sniperpay/config'
 
 export interface ConnectorSetupStep {

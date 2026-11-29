@@ -12,12 +12,12 @@
 //   POST /dona-maria-pix/webhook?store=<id>&webhookSecret=<segredo>  (AbacatePay, transparent.*)
 //
 //   POST /dona-maria-pix/access    (token da pessoa) → { allowed, sniperpay }  (a tela só abre com true)
-//   POST /dona-maria-pix/sniperpay-access (token) → { enabled, connected?, test_mode? } (cartão SniperPay em
+//   POST /dona-maria-pix/sniperpay-access (token) → { enabled, connected?, test_mode? } (cartão Maria Pay em
 //        Conectores; responde mesmo com a Dona Maria Pix desligada: o conector vale para todo app brasileiro)
 //
-// SniperPay (VERTAL_SNIPERPAY_ENABLED): conector principal, mesma API v2 do AbacatePay em outra base URL.
-// Sem migração nova: pedido SniperPay = provider 'abacatepay' + provider_ref "sniperpay:<id>" e loja
-// com payment_provider null (= padrão). Ver _shared/sniperpay.ts e docs/SNIPERPAY-CONECTOR.md.
+// Maria Pay (VERTAL_SNIPERPAY_ENABLED): conector principal, mesma API v2 do AbacatePay em outra base URL.
+// Sem migração nova: pedido Maria Pay = provider 'abacatepay' + provider_ref "sniperpay:<id>" e loja
+// com payment_provider null (= padrão). Ver _shared/sniperpay.ts e docs/MARIA-PAY-CONECTOR.md.
 //
 // Desligada por padrão: sem DONA_MARIA_PIX_ENABLED=true (avulso ou no VERTAL_GPU_CONFIG) responde 404 em tudo.
 // Liga só para DONA_MARIA_PIX_USER_IDS (vazia = só o Laércio; "*" = todos); loja de outra conta = 404.
@@ -81,7 +81,7 @@ function sniperpayOn(userId: string | null | undefined): boolean {
   return sniperpayAllowed(loadSniperPayConfig(Deno.env.toObject()), userId);
 }
 
-/** POST /dona-maria-pix/sniperpay-access: o cartão SniperPay em Conectores aparece só com enabled=true. */
+/** POST /dona-maria-pix/sniperpay-access: o cartão Maria Pay em Conectores aparece só com enabled=true. */
 async function sniperpayAccess(req: Request): Promise<Response> {
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
   if (!token) return json(200, { enabled: false });
@@ -94,7 +94,7 @@ async function sniperpayAccess(req: Request): Promise<Response> {
   return json(200, { enabled: true, connected: !!cred, ...(mode ? { test_mode: mode === "test" } : {}) });
 }
 
-/** Provedor da loja: escolha gravada; null = padrão (SniperPay com a flag, senão o primeiro conectado). */
+/** Provedor da loja: escolha gravada; null = padrão (Maria Pay com a flag, senão o primeiro conectado). */
 async function storeProvider(db: ReturnType<typeof admin>, store: Row): Promise<DonaMariaPaymentProvider | null> {
   const sp = sniperpayOn(store.user_id);
   if (isPaymentProvider(store.payment_provider) && (store.payment_provider !== "sniperpay" || sp)) return store.payment_provider;
@@ -275,9 +275,9 @@ async function webhook(req: Request, url: URL): Promise<Response> {
   try { body = JSON.parse(raw); } catch { body = null; }
   const evt = parseAbacateWebhook(body);
   if (!evt) return json(200, { ignored: true });
-  // SniperPay (?provider=sniperpay): o corpo vem assinado em X-Webhook-Signature; sem assinatura válida, recusa.
+  // Maria Pay (?provider=sniperpay): o corpo vem assinado em X-Webhook-Signature; sem assinatura válida, recusa.
   if (url.searchParams.get("provider") === "sniperpay" && !(await verifySniperPaySignature(raw, req.headers.get("x-webhook-signature")))) return json(401, { error: "unauthorized" });
-  // O pedido precisa ser desta loja e desta cobrança (AbacatePay: id; SniperPay: "sniperpay:<id>").
+  // O pedido precisa ser desta loja e desta cobrança (AbacatePay: id; Maria Pay: "sniperpay:<id>").
   const { data: order } = await db
     .from("dona_maria_pix_orders")
     .select("id, status")

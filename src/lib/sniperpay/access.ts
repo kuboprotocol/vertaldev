@@ -1,4 +1,4 @@
-// SniperPay: quem vê o cartão (servidor decide: POST /functions/v1/dona-maria-pix/sniperpay-access).
+// Maria Pay: quem vê o cartão (servidor decide: POST /functions/v1/dona-maria-pix/sniperpay-access).
 // Falha fechada: carregando/erro = sem cartão.
 import { useEffect, useState } from 'react'
 import { supabase } from '@/integrations/supabase/client'

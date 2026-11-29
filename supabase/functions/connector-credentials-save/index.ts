@@ -3,7 +3,7 @@ import { corsHeaders, sanitizeError } from '../_shared/cors.ts'
 import { z } from 'npm:zod@3'
 import { connectorEnvProblem } from '../_shared/connectorEnv.ts'
 import { encryptSecret } from '../_shared/connectorCrypto.ts'
-// SniperPay: formato da chave + espelho no Cofre (kubo_secrets), de onde o servidor do app gerado lê.
+// Maria Pay: formato da chave + espelho no Cofre (kubo_secrets), de onde o servidor do app gerado lê.
 import { SNIPERPAY_SLUG, checkSniperPayKey, loadSniperPayConfig, sniperpayAllowed, sniperpayKeyProblem } from '../_shared/sniperpay.ts'
 import { mirrorSniperPayKeyToVault } from '../_shared/sniperpayStore.ts'
 
@@ -66,11 +66,11 @@ Deno.serve(async (req) => {
     }
     const { connector_slug, api_key } = parsed.data
 
-    // SniperPay: só com a flag ligada para a conta; chave no formato sp_test_/sp_live_ (nunca a pública).
+    // Maria Pay: só com a flag ligada para a conta; chave no formato sp_test_/sp_live_ (nunca a pública).
     const sniperpayCfg = loadSniperPayConfig(Deno.env.toObject())
     if (connector_slug === SNIPERPAY_SLUG) {
       if (!sniperpayAllowed(sniperpayCfg, userId)) {
-        return new Response(JSON.stringify({ error: 'O conector SniperPay ainda não está disponível para esta conta.' }), {
+        return new Response(JSON.stringify({ error: 'O conector Maria Pay ainda não está disponível para esta conta.' }), {
           status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
         })
       }
@@ -131,7 +131,7 @@ Deno.serve(async (req) => {
       })
     }
 
-    // SniperPay: espelha no Cofre (SNIPERPAY_API_KEY/SNIPERPAY_BASE_URL) para o servidor do app gerado.
+    // Maria Pay: espelha no Cofre (SNIPERPAY_API_KEY/SNIPERPAY_BASE_URL) para o servidor do app gerado.
     // Trocar teste → produção é colar a chave nova aqui: o espelho é regravado, nenhum código muda.
     if (connector_slug === SNIPERPAY_SLUG) {
       try {

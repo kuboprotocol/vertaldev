@@ -20,8 +20,8 @@ import { DM_UI, dmLang, type DmTexts } from '@/lib/donaMariaPix/i18n'
 import { useDonaMariaPixAccess } from '@/lib/donaMariaPix/access'
 
 const PAYMENT_META: Record<DonaMariaPaymentProvider, { name: string; sub: string; icon: typeof QrCode }> = {
-  // SniperPay: principal (só com o servidor liberando); AbacatePay e Stripe: secundários opcionais.
-  sniperpay: { name: 'SniperPay', sub: 'Pix · boleto', icon: QrCode },
+  // Maria Pay: principal (só com o servidor liberando); AbacatePay e Stripe: secundários opcionais.
+  sniperpay: { name: 'Maria Pay', sub: 'Pix · boleto', icon: QrCode },
   abacatepay: { name: 'AbacatePay', sub: 'Pix', icon: QrCode },
   stripe: { name: 'Stripe', sub: 'Cartão · Pix', icon: CreditCard },
 }
@@ -81,7 +81,7 @@ export function PaymentStrip({
   connectors: DmConnectorState[]
   provider: DonaMariaPaymentProvider | null
   onChoose: (p: DonaMariaPaymentProvider) => void
-  /** SniperPay liberada para a conta: vira o cartão principal (largura toda) e os outros, opcionais. */
+  /** Maria Pay liberada para a conta: vira o cartão principal (largura toda) e os outros, opcionais. */
   sniperpay?: boolean
 }) {
   const navigate = useNavigate()
