@@ -11,7 +11,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { clearStoredReferralCode, getStoredReferralCode, storeReferralCode } from '@/lib/referral'
 import { crmBuildFlagOn, isCrmRedirect } from '@/lib/vertalCrm/redirect'
 import { authLang, authUi } from '@/lib/authI18n'
-import { SITE_FONT } from '@/components/site/siteUi'
+import { SITE_FONT, siteRoot } from '@/components/site/siteUi'
 
 // Google sign-in (Supabase Auth, provedor Google ligado; callback
 // https://sccizjlpwezsgaxkclot.supabase.co/auth/v1/callback no cliente OAuth).
@@ -262,7 +262,7 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
   // simples e estático até a navegação de fato acontecer.
   if (user && !wantsSignout) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+      <div className={`min-h-screen bg-background flex items-center justify-center p-4 ${siteRoot}`}>
         <Loader2 className="h-6 w-6 animate-spin text-primary" />
       </div>
     )

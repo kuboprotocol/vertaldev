@@ -17,7 +17,10 @@ Copyright (c) 2026 Hallmark contributors). Reference: commit `04977e1`, skill v2
   - **Furrow**: warm manila paper, Red Hat Display/Text, tangerine signal. Also light, same note.
 - **Scope**: every rule lives under the `.vtl-hm` class. `siteRoot` (from `src/components/site/`)
   adds it, so the home, the public pages, the panels (`AppShell`), the connector pages and the
-  auth/reset/404 pages get the theme. The **Builder / Vibe Code** screens never get it.
+  auth/reset/404 pages get the theme. Approved by the owner on 2026-11-28: the theme also
+  covers the OAuth consent screen, the admin panels and every loading state of the auth page and
+  the panels, so no screen flashes the old look. The **Builder / Vibe Code** screens never get it
+  (nor the shared `ProtectedRoute` spinner, which also sits in front of the Builder).
   `CreativePage` (Vertal Chat creative panel) and `VertalCodeAIPage` now use `siteRootApp`
   (the old root classes) and the surface helpers fall back to their old values outside the
   scope, so those two core screens keep their look.
@@ -46,8 +49,11 @@ Copyright (c) 2026 Hallmark contributors). Reference: commit `04977e1`, skill v2
 
 `src/test/site-hallmark.test.ts` guards the scope and the floor in the design-system files.
 
-## Words changed (before → after)
+## Words changed (before → after, accepted by the owner on 2026-11-28)
 
+- Home hero sentence (approved 2026-11-28): "Write your idea in plain words. Vertal Dev creates
+  the app, including the backend, and helps you publish it. You do not need to know how to code."
+  → "Write your idea in plain words. Vertal Dev builds the app and helps you publish it."
 - Home hero: the small "Vertal Dev" label above the headline was removed (the name is in the
   nav logo and in the next sentence).
 - Home section labels removed: "How it works", "Connectors", "Domains", "Ecosystem", "Pricing",

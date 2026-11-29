@@ -1,3 +1,4 @@
+import { siteRoot } from '@/components/site/siteUi'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowLeft, AlertCircle, Loader2, Wallet } from 'lucide-react'
@@ -110,7 +111,7 @@ export default function RewardsPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className={`min-h-screen flex items-center justify-center bg-background ${siteRoot}`}>
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
     )

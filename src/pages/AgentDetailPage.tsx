@@ -113,7 +113,7 @@ export default function AgentDetailPage() {
     } finally { setRunning(false); }
   }
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center"><Loader2 className="w-6 h-6 animate-spin" /></div>;
+  if (loading) return <div className={`min-h-screen flex items-center justify-center ${siteRoot}`}><Loader2 className="w-6 h-6 animate-spin" /></div>;
   if (!agent) return <Navigate to="/agents" replace />;
 
   const fields = EXTRA_FIELDS[agent.slug] ?? [];

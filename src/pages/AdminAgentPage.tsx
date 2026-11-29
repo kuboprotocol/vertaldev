@@ -1,3 +1,4 @@
+import { siteRoot } from '@/components/site/siteUi'
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -177,7 +178,7 @@ export default function AdminAgentPage() {
   }, [rows]);
 
   return (
-    <div className="min-h-screen bg-background px-4 py-8 md:px-8">
+    <div className={`min-h-screen bg-background px-4 py-8 md:px-8 ${siteRoot}`}>
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}

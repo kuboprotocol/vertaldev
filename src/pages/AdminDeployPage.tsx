@@ -1,3 +1,4 @@
+import { siteRoot } from '@/components/site/siteUi'
 import { useEffect, useMemo, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
@@ -150,13 +151,13 @@ export default function AdminDeployPage() {
     }
   }
 
-  if (authLoading) return <div className="min-h-screen flex items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
+  if (authLoading) return <div className={`min-h-screen flex items-center justify-center ${siteRoot}`}><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
   if (!user) return <Navigate to="/auth?redirect=/admin/deploy" replace />
   if (isAdmin === false) return <Navigate to="/dashboard" replace />
-  if (isAdmin === null) return <div className="min-h-screen flex items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
+  if (isAdmin === null) return <div className={`min-h-screen flex items-center justify-center ${siteRoot}`}><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className={`min-h-screen bg-background ${siteRoot}`}>
       <header className="border-b border-border glass">
         <div className="max-w-6xl mx-auto px-6 h-14 flex items-center gap-3">
           <Button variant="ghost" size="icon" onClick={() => navigate('/admin')}><ArrowLeft className="h-4 w-4" /></Button>

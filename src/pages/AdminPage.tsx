@@ -10,7 +10,7 @@ import AdminRewardsActivity from "@/components/admin/AdminRewardsActivity";
 import { Input } from "@/components/ui/input";
 import { Loader2, Shield, Users, Bot, FileText, ScrollText } from "lucide-react";
 import AppShell, { AppTopBar, PanelHeader } from "@/components/site/AppShell";
-import { Brand } from "@/components/site/siteUi";
+import { Brand, siteRoot } from "@/components/site/siteUi";
 
 
 
@@ -44,7 +44,7 @@ export default function AdminPage() {
     })();
   }, [isAdmin]);
 
-  if (loading || rolesLoading) return <div className="min-h-screen flex items-center justify-center"><Loader2 className="w-6 h-6 animate-spin" /></div>;
+  if (loading || rolesLoading) return <div className={`min-h-screen flex items-center justify-center ${siteRoot}`}><Loader2 className="w-6 h-6 animate-spin" /></div>;
   if (!user) return <Navigate to="/auth" replace />;
   if (!isAdmin) return <Navigate to="/dashboard" replace />;
 

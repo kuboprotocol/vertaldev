@@ -79,8 +79,7 @@ export default function HeroSection() {
           </h1>
 
           <p className="mt-6 max-w-[34rem] text-lg leading-relaxed text-foreground/80 md:text-xl md:leading-[1.5]">
-            Write your idea in plain words. <span translate="no">Vertal Dev</span> creates the app, including the backend,
-            and helps you publish it. You do not need to know how to code.
+            Write your idea in plain words. <span translate="no">Vertal Dev</span> builds the app and helps you publish it.
           </p>
 
           <div className="mt-8 hidden lg:block">

@@ -87,6 +87,40 @@ describe('Hallmark site theme (Console)', () => {
   }
 })
 
+/** Auth, reset password and the logged-in panels: every screen state (loading included) wears the theme. */
+const THEMED_SCREENS = [
+  'pages/AuthPage.tsx',
+  'pages/ResetPasswordPage.tsx',
+  'pages/OAuthConsent.tsx',
+  'pages/NotFound.tsx',
+  'pages/DashboardPage.tsx',
+  'pages/ProfilePage.tsx',
+  'pages/RewardsPage.tsx',
+  'pages/AgentDetailPage.tsx',
+  'pages/AdminPage.tsx',
+  'pages/AdminAgentPage.tsx',
+  'pages/AdminAnywherePage.tsx',
+  'pages/AdminBillingPage.tsx',
+  'pages/AdminBuildsPage.tsx',
+  'pages/AdminCloudPage.tsx',
+  'pages/AdminDeployPage.tsx',
+  'pages/AdminIosBuildPage.tsx',
+  'pages/AdminProjectsPage.tsx',
+  'pages/AdminSkillsPage.tsx',
+  'pages/AdminTeamsPage.tsx',
+  'pages/AdminUsersPage.tsx',
+]
+
+describe('Hallmark theme on auth and panels', () => {
+  for (const file of THEMED_SCREENS) {
+    it(`${file}: every full-screen root carries the theme`, () => {
+      const src = read(file)
+      const roots = [...src.matchAll(/className=(?:"|\{`)(min-h-screen[^"`]*)/g)].map((m) => m[1])
+      for (const cls of roots) expect(cls, `${file}: ${cls}`).toMatch(/vtl-hm|\$\{siteRoot\}/)
+    })
+  }
+})
+
 describe('Hallmark token block', () => {
   it('declares only theme-unique custom properties at :root', () => {
     const css = read('styles/hallmark-site.css').replace(/\/\*[\s\S]*?\*\//g, '')
