@@ -104,6 +104,7 @@ import { autoContinueAllowed, cleanHistoryForModel, loadAutoContinueConfig, pend
 import { autoContinueTurn, formatToolResultsAutoContinue } from "../_shared/vertalChatAutoContinueTurn.ts"; // AUTO_CONTINUE
 // Dona Maria Pix (subpágina do Painel Criativo; DONA_MARIA_PIX_ENABLED, padrão desligado).
 import { DONA_MARIA_PAYMENT_PROVIDERS, DONA_MARIA_PERSONA, DONA_MARIA_PUBLISH_TARGETS, donaMariaPixAllowed, donaMariaPixBlock } from "../_shared/donaMariaPix.ts";
+import { sniperpayChatBlockFor } from "../_shared/sniperpayStore.ts"; // SNIPERPAY: app brasileiro com pagamento → conector nativo (flag VERTAL_SNIPERPAY_ENABLED)
 import { chatFilesAllowedFor, handleChatFilesRequest } from "../_shared/chatFiles/server.ts"; // CHAT_FILES: arquivos do Vertal Chat (flag VERTAL_CHAT_FILES_*)
 import { wantsChatFiles } from "../_shared/chatFiles/prompt.ts"; // CHAT_FILES
 
@@ -751,6 +752,7 @@ async function handleAgentChat(
   const chatFilesOn = chatFilesOk && wantsChatFiles([...all.slice(-8), ...results.slice(-6)]); // CHAT_FILES
   // Dona Maria Pix: só com a flag do servidor E a conversa vindo da subpágina; senão o prompt é o mesmo.
   let donaMariaPix = "";
+  const sniperpayChat = delegated ? "" : await sniperpayChatBlockFor(supaAdmin(), Deno.env.toObject(), user.id, all.filter((m) => m.role === "user").map((m) => m.content)).catch(() => ""); // SNIPERPAY: flag off → "" sem banco
   if (!delegated && agent.data.context?.persona === DONA_MARIA_PERSONA && donaMariaPixAllowed(Deno.env.toObject(), user.id)) {
     const { data: creds } = await supaAdmin().from("api_credentials").select("connector_slug")
       .eq("user_id", user.id).in("connector_slug", [...DONA_MARIA_PAYMENT_PROVIDERS, ...DONA_MARIA_PUBLISH_TARGETS]);
@@ -770,6 +772,7 @@ async function handleAgentChat(
     timezone: now.timezone,
     connections: parseConnections(agent.data.context?.connections),
     ...(donaMariaPix ? { donaMariaPix } : {}),
+    ...(sniperpayChat ? { sniperpay: sniperpayChat } : {}), // SNIPERPAY
     memoryEnabled: brain.memoryEnabled,
     memories: brain.memories,
     recall: brain.recall,

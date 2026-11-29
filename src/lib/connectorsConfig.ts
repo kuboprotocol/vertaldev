@@ -7,6 +7,8 @@ import { mobileStudioCatalog } from './mobileStudio/connectors'
 import { metamaskCatalog } from './vertalWallet/config'
 // AbacatePay (Pix transparente, API v2) para a Dona Maria Pix (flag VITE_DONA_MARIA_PIX, padrão desligado).
 import { donaMariaPixCatalog } from './donaMariaPix/config'
+// SniperPay (Pix e boleto, padrão para apps brasileiros; servidor decide quem vê: VERTAL_SNIPERPAY_ENABLED).
+import { sniperpayConnector } from './sniperpay/config'
 
 export interface ConnectorSetupStep {
   title: string
@@ -637,7 +639,7 @@ export const connectors: ConnectorConfig[] = [
 // /connectors para quem o servidor libera (withDonaMariaPixConnectors). A página direta de setup acha pelo slug.
 
 export function getConnectorBySlug(slug: string): ConnectorConfig | undefined {
-  return connectors.find(c => c.slug === slug) ?? donaMariaPixCatalog().find(c => c.slug === slug)
+  return connectors.find(c => c.slug === slug) ?? donaMariaPixCatalog().find(c => c.slug === slug) ?? (slug === sniperpayConnector.slug ? sniperpayConnector : undefined)
 }
 
 export function getConnectorsByCategory(category: string): ConnectorConfig[] {

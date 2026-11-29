@@ -20,6 +20,8 @@ import { DM_UI, dmLang, type DmTexts } from '@/lib/donaMariaPix/i18n'
 import { useDonaMariaPixAccess } from '@/lib/donaMariaPix/access'
 
 const PAYMENT_META: Record<DonaMariaPaymentProvider, { name: string; sub: string; icon: typeof QrCode }> = {
+  // SniperPay: principal (só com o servidor liberando); AbacatePay e Stripe: secundários opcionais.
+  sniperpay: { name: 'SniperPay', sub: 'Pix · boleto', icon: QrCode },
   abacatepay: { name: 'AbacatePay', sub: 'Pix', icon: QrCode },
   stripe: { name: 'Stripe', sub: 'Cartão · Pix', icon: CreditCard },
 }
@@ -45,7 +47,7 @@ function DonaMariaPixChat() {
   const dmRef = useRef(dm)
   dmRef.current = dm
 
-  const strip = <PaymentStrip t={t} connectors={dm.connectors} provider={dm.provider} onChoose={(p) => void dm.choose(p)} />
+  const strip = <PaymentStrip t={t} connectors={dm.connectors} provider={dm.provider} onChoose={(p) => void dm.choose(p)} sniperpay={dm.sniperpayOn} />
 
   const preset = useMemo<VertalChatPreset>(() => ({
     name: 'Dona Maria Pix',
@@ -73,12 +75,14 @@ function DonaMariaPixChat() {
 }
 
 export function PaymentStrip({
-  t, connectors, provider, onChoose,
+  t, connectors, provider, onChoose, sniperpay = false,
 }: {
   t: DmTexts
   connectors: DmConnectorState[]
   provider: DonaMariaPaymentProvider | null
   onChoose: (p: DonaMariaPaymentProvider) => void
+  /** SniperPay liberada para a conta: vira o cartão principal (largura toda) e os outros, opcionais. */
+  sniperpay?: boolean
 }) {
   const navigate = useNavigate()
   const state = (slug: string) => connectors.find((c) => c.slug === slug)
@@ -89,8 +93,9 @@ export function PaymentStrip({
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-2">
         <p className="text-xs text-muted-foreground"><strong className="font-semibold text-foreground">{t.payTitle}.</strong> {t.payHint}</p>
         <div className="grid grid-cols-2 gap-2">
-          {(Object.keys(PAYMENT_META) as DonaMariaPaymentProvider[]).map((slug) => {
+          {(Object.keys(PAYMENT_META) as DonaMariaPaymentProvider[]).filter((slug) => slug !== 'sniperpay' || sniperpay).map((slug) => {
             const meta = PAYMENT_META[slug]
+            const main = sniperpay && slug === 'sniperpay'
             const s = state(slug)
             const inUse = provider === slug
             const Icon = meta.icon
@@ -100,12 +105,13 @@ export function PaymentStrip({
                 data-testid={`dmp-pay-${slug}`}
                 className={cn(
                   'flex items-center gap-2 rounded-2xl border px-3 py-2',
+                  main && 'col-span-2',
                   inUse ? 'border-primary/60 bg-primary/10' : 'border-border/60 bg-card/40',
                 )}
               >
                 <Icon className="h-5 w-5 shrink-0 text-primary" aria-hidden />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{meta.name} <span className="text-xs text-muted-foreground">· {meta.sub}</span></span>
+                  <span className="block truncate text-sm font-medium">{meta.name} <span className="text-xs text-muted-foreground">· {meta.sub}{sniperpay ? ` · ${main ? t.main : t.optional}` : ''}</span></span>
                   <span className="block truncate text-[11px] text-muted-foreground">
                     {s?.connected ? t.connected : t.notConnected}
                     {s?.connected && isTestHint(slug, s.hint) ? ` · ${t.testMode}` : ''}
