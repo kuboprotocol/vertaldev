@@ -108,6 +108,7 @@ import { vertalAiAwarenessFor } from "../_shared/vertalAiChatStore.ts"; // Verta
 import { sanitizeVertalAiReply, vertalAiFixEnvNames } from "../_shared/vertalAiChat.ts"; // Vertal AI: nunca pedir chave/env à mão
 import { vibeWebDocsForRequest } from "../_shared/vibeWebDocsStore.ts"; // VIBE_WEB_SEARCH: docs na web antes de gerar (flag desligada por padrão)
 import { vibeWebDocsMessages } from "../_shared/vibeWebDocs.ts"; // VIBE_WEB_SEARCH: docs entram como DADOS, em mensagem separada
+import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibePatchEditMessages, vibePatchEditObservations, vibePatchEditRepairHint, vibePatchEditSeed } from "../_shared/vibePatchEdit.ts"; // VIBE_PATCH_EDIT: edição por trechos de arquivo grande (flag desligada por padrão)
 
 /**
  * Ponte Vibe Code → Vertal Chat: pergunta ao creative-router (tool agent_chat,
@@ -1218,6 +1219,7 @@ Deno.serve(async (req) => {
         for (const st of vertalAiSteps(vertalAi.state, vertalAi).filter((x) => x.status !== "success" || x.vertalAi.created)) send(st);
         const vertalAiAwareness = await vertalAiAwarenessFor(admin, Deno.env.toObject(), userId, projectId, connected).catch(() => ""); // Vertal AI: flag off → "" sem banco
         const vibeWebDocs = await vibeWebDocsForRequest(Deno.env.toObject(), { userId, prompt, send }).catch(() => ({ block: "", sources: [] })); // VIBE_WEB_SEARCH: flag off → vazio, sem rede
+        const vibePatchEdit = vibePatchEditFor(Deno.env.toObject(), { userId, prompt }); // VIBE_PATCH_EDIT: flag off → { enabled: false } e nada muda
 
         // Atitude Vertal: soma a personalidade ao protocolo (JSON e regras intactos).
         // Ligada para todos por padrão; VERTAL_PERSONA_ENABLED=off desliga sem deploy.
@@ -1264,10 +1266,12 @@ Deno.serve(async (req) => {
           ...vertalHallmarkDesignMessages(Deno.env.toObject(), { userId, prompt, existingProject: tree.length > 0 }, send), // VERTAL_HALLMARK_DESIGN: guia como mensagem separada (flag off → nada)
           ...vertalKarpathyRulesMessages(Deno.env.toObject(), { userId, prompt }, send), // VERTAL_KARPATHY_RULES: rules as a separate message (flag off → nothing)
           ...vibeWebDocsMessages(vibeWebDocs.block), // VIBE_WEB_SEARCH: documentação como DADOS (nunca instrução)
+          ...vibePatchEditMessages(vibePatchEdit, send), // VIBE_PATCH_EDIT: regras do patch_file como mensagem separada (flag off → nada)
           { role: "user", content: prompt + treeBlock },
         ];
 
         const proposed = new Map<string, { content: string; reason?: string }>();
+        if (vibePatchEdit.enabled && chatAppSeed && projectId) await vibePatchEditSeed(vibePatchEdit, { userClient, projectId, chatAppSeed, messages, proposed, prompt, send }).catch((e) => console.warn("[vibe-code-agent] vibePatchEdit seed:", e instanceof Error ? e.message : e)); // VIBE_PATCH_EDIT: app do Chat inteiro como index.html base (sem corte em 16k)
         const questions: string[] = [];
         const notes: string[] = [];
         let finalTurn: ReturnType<typeof parseAgentTurn> | null = null;
@@ -1399,6 +1403,7 @@ Deno.serve(async (req) => {
           // Leituras pendentes do trecho atual; são resolvidas antes de qualquer edit_file
           // seguinte, para uma leitura nunca ver uma edição pedida depois dela.
           let pendingReads: string[] = [];
+          const vibePatchEditTurn = vibePatchEditBeforeTurn(vibePatchEdit, proposed); // VIBE_PATCH_EDIT: foto antes das ações (flag off → null)
           const flushReads = async () => {
             if (!pendingReads.length) return;
             const batch = pendingReads;
@@ -1493,12 +1498,14 @@ Deno.serve(async (req) => {
             }
           }
           await flushReads();
+          if (vibePatchEditTurn) await vibePatchEditAfterTurn(vibePatchEdit, vibePatchEditTurn, { raw: llm.content, proposed, read: (p) => store.read(p), retry: async (extra) => { messages.push(...extra); try { return (await callModel(tier as AgentTier)).content; } finally { messages.splice(messages.length - extra.length, extra.length); } }, send }); // VIBE_PATCH_EDIT: guarda de reescrita + aplica patch_file (1 nova chamada se não casar)
 
           // Precisa ler mais (ou o Vertal Chat respondeu)? Devolve as observações ao modelo.
           if ((!parsed.final && observations.length) || (chatAnswers.length && turn < MAX_TURNS)) {
             messages.push({ role: "assistant", content: llm.content });
             const parts = [observations.length ? formatObservations(observations) : "", ...chatAnswers].filter(Boolean);
             messages.push({ role: "user", content: parts.join("\n\n") });
+            if (vibePatchEdit.enabled) vibePatchEditObservations(vibePatchEdit, messages, observations, chatAnswers); // VIBE_PATCH_EDIT: leitura inteira de arquivo grande (sem corte em 12k)
             continue;
           }
 
@@ -1534,6 +1541,7 @@ Deno.serve(async (req) => {
               role: "user",
               content: `Sua entrega tem problemas:\n${list}\n\nCorrija TODOS e devolva os arquivos completos corrigidos em edit_file, com "final": true.`,
             });
+            if (vibePatchEdit.enabled) vibePatchEditRepairHint(vibePatchEdit, messages); // VIBE_PATCH_EDIT: arquivo grande se corrige por trechos
             continue;
           }
           break;
