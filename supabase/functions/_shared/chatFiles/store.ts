@@ -4,6 +4,7 @@ import type { ChatFileRow, ChatFilesStore } from "./handler.ts";
 import type { ChunkCandidate } from "./text.ts";
 
 // deno-lint-ignore no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Loose = any;
 
 export const CHAT_FILES_BUCKET = "chat-files";

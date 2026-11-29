@@ -5,7 +5,7 @@ import { FileUp, FolderOpen, Loader2, Paperclip, ShieldAlert, X } from 'lucide-r
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
-import { loadChatFilesConfig } from '@/lib/chatFiles/client';
+import { useChatFilesAccess } from './useChatFilesAccess';
 import { addFiles, getAttachments, removeAttachment, useAttachments, type Attachment } from '@/lib/chatFiles/composerStore';
 import { filesText, formatBytes } from '@/lib/chatFiles/i18n';
 import { chatFilesConversation, openChatFile, openChatFilesLibrary } from './events';
@@ -13,20 +13,6 @@ import { ChatFileIcon } from './ChatFileIcon';
 import { ChatFilesHost } from './ChatFilesHost';
 
 const PICK_EVENT = 'vertal-chat-files:pick';
-
-/** A conta pode usar os arquivos do chat? (consulta o servidor uma vez; cache de 10 min). */
-export function useChatFilesAccess(): boolean {
-  const { user } = useAuth();
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    void loadChatFilesConfig(user?.id).then((c) => alive && setOn(!!c.enabled));
-    return () => {
-      alive = false;
-    };
-  }, [user?.id]);
-  return on;
-}
 
 /** Itens do menu "+": Enviar arquivos e Meus arquivos. */
 export function ChatFilesMenuItems({ onDone }: { onDone?: () => void }) {

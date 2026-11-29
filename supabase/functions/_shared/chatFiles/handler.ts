@@ -89,12 +89,14 @@ const uuidOrNull = (v: unknown) => (UUID.test(str(v, 40)) ? str(v, 40).toLowerCa
 /** Nome seguro para mostrar/guardar (sem caminho, sem controle). */
 export function safeDisplayName(name: string): string {
   const base = String(name ?? "").split(/[\\/]/).pop() ?? "";
+  // eslint-disable-next-line no-control-regex
   const s = base.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, 200);
   return s || "arquivo";
 }
 
 /** O caminho no bucket pertence a este usuário? (<user_id>/…, sem "..") */
 export function ownsPath(userId: string, path: string): boolean {
+  // eslint-disable-next-line no-control-regex
   return typeof path === "string" && path.length < 600 && path.startsWith(`${userId}/`) && !path.split("/").some((s) => s === ".." || s === "" || s === ".") && !/[\u0000-\u001f\\]/.test(path);
 }
 

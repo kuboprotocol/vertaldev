@@ -26,7 +26,7 @@ export const READ = {
 export function cleanText(raw: string): string {
   return String(raw ?? "")
     .replace(/\r\n?/g, "\n")
-    .replace(/\u0000/g, "")
+    .split("\u0000").join("")
     .replace(/[ \t\f\v]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

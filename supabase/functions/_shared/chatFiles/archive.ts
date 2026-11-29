@@ -38,6 +38,7 @@ export interface ArchivePlan {
 /** Caminho perigoso: absoluto, com "..", com bytes de controle ou muito longo. */
 export function unsafeArchivePath(p: string): boolean {
   if (!p || p.length > 500) return true;
+  // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f]/.test(p)) return true;
   if (p.startsWith("/") || p.startsWith("\\") || /^[a-zA-Z]:[\\/]/.test(p)) return true;
   return p.split(/[\\/]/).some((seg) => seg === "..");
