@@ -1,3 +1,4 @@
+import { siteRoot } from '@/components/site/siteUi'
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
 import { Navigate } from "react-router-dom";
 import {
@@ -476,7 +477,7 @@ export default function AdminSkillsPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className={`min-h-screen flex items-center justify-center bg-background ${siteRoot}`}>
         <Loader2 className="w-6 h-6 animate-spin text-primary" />
       </div>
     );

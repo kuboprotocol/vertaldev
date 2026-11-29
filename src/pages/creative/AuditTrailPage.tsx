@@ -1095,7 +1095,7 @@ export default function CreativeAuditPage() {
                   <Badge>{selectedEntry.step}</Badge>
                 </div>
                 <div className="space-y-1 text-right">
-                  <p className="text-xs text-muted-foreground uppercase font-bold">Date and time</p>
+                  <p className="text-xs text-muted-foreground font-medium">Date and time</p>
                   <p className="text-sm">{new Date(selectedEntry.created_at).toLocaleString()}</p>
                 </div>
               </div>
@@ -1160,7 +1160,7 @@ export default function CreativeAuditPage() {
               
               {selectedEntry.params?.error && (
                 <div className="p-3 border border-destructive/50 bg-destructive/5 rounded-md">
-                  <p className="text-xs font-bold text-destructive uppercase mb-1 flex items-center gap-1">
+                  <p className="text-xs font-medium text-destructive mb-1 flex items-center gap-1">
                     <AlertCircle className="h-3 w-3" /> Cause found
                   </p>
                   <p className="text-sm text-destructive font-medium">

@@ -113,7 +113,7 @@ export default function AgentsHubPage() {
                   {agents.filter(a => a.category === cat).map(a => (
                     <Card
                       key={a.slug}
-                      className={`transition-all hover:border-primary/50 ${selected?.slug === a.slug ? "border-primary" : ""}`}
+                      className={`transition-colors hover:border-primary/50 ${selected?.slug === a.slug ? "border-primary" : ""}`}
                     >
                       <CardHeader>
                         <div className="flex items-start justify-between">

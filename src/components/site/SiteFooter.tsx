@@ -55,16 +55,16 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
   },
 ]
 
-const linkCls = cn('rounded-sm text-[13px] text-muted-foreground transition-colors hover:text-foreground', focusRing)
+const linkCls = cn('rounded-sm text-sm text-muted-foreground transition-colors hover:text-foreground', focusRing)
 
 export default function SiteFooter() {
   return (
-    <footer className="border-t border-white/[0.06] bg-card/30 px-6 pb-10 pt-14">
-      <div className="mx-auto max-w-5xl">
+    <footer className="border-t border-border bg-[var(--color-paper-3)] px-6 pb-10 pt-14">
+      <div className="mx-auto max-w-6xl">
         <nav aria-label="Footer" className="grid grid-cols-2 gap-8 md:grid-cols-4">
           {COLUMNS.map((col) => (
             <div key={col.title}>
-              <h2 className="text-[13px] font-semibold text-foreground">{col.title}</h2>
+              <h2 className="text-sm font-medium text-foreground">{col.title}</h2>
               <ul className="mt-3 space-y-2.5">
                 {col.links.map((l) => (
                   <li key={l.label}>
@@ -90,7 +90,7 @@ export default function SiteFooter() {
           ))}
         </nav>
 
-        <div className="mt-12 flex flex-col gap-4 border-t border-white/[0.06] pt-6 text-xs text-muted-foreground md:flex-row md:items-center md:justify-between">
+        <div className="mt-12 flex flex-col gap-4 border-t border-border pt-6 text-xs text-muted-foreground md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-3">
             <img src="/vertal-dev-logo.webp" alt="" width={480} height={446} className="h-6 w-auto" loading="lazy" />
             <p>

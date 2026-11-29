@@ -118,6 +118,7 @@ import { type CostClass, inAppChargeKey, inAppCredits, loadPricing, worstClass }
 // Cobrança v2 (custo real × markup, grátis, aviso de crédito baixo, extrato) — tudo desligado por padrão.
 import { billingFlags, billingV2For, expandBillingEnv, loadBilling, wholesaleBalanceGate } from "../_shared/vertalCodeAi/billing.ts";
 import { type BillingRuntime, chargeUsage, listNotices, markNoticeRead, usageStatement } from "../_shared/vertalCodeAi/billingRuntime.ts";
+import { anticloneTrap } from "../_shared/anticlone/edge.ts";
 
 // Cliente do Supabase e módulo TypeScript sem tipos gerados (mesmo padrão do vibe-code-agent).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -520,6 +521,9 @@ function vcaBillingRuntime(admin: Loose, userId: string): BillingRuntime | null 
 }
 
 Deno.serve(async (req) => {
+  // Anti-clone canary (VERTAL_CANARY_ENABLED, off by default; docs/VERTAL-ANTICLONE.md): off = null right away.
+  const trap = await anticloneTrap(req, "vertal-code-ai", () => json(401, { error: "invalid_token" }));
+  if (trap) return trap;
   // Vertal CRM: rota própria (?app=crm), com as próprias flags; com VERTAL_CRM_ENABLED desligado responde 404.
   if (new URL(req.url).searchParams.get("app") === "crm") return handleVertalCrmRequest(req);
   // MetaMask → Vertal Fluxos (só leitura, chave vfk1); desligado = 404.

@@ -204,7 +204,7 @@ const DashboardPage = forwardRef<HTMLDivElement, any>((props, ref) => {
           className="grid lg:grid-cols-[1fr_1fr_360px] gap-4 mb-8 mt-6">
           <div
             onClick={openCreativeEconomy}
-            className="rounded-2xl border border-white/[0.06] transition-colors hover:border-white/[0.14] p-6 cursor-pointer relative overflow-hidden group bg-gradient-to-br from-primary/10 via-background to-accent/10"
+            className="rounded-2xl border border-white/[0.06] transition-colors hover:border-white/[0.14] p-6 cursor-pointer relative overflow-hidden group bg-card"
           >
                         <div className="relative z-10 flex items-start justify-between h-full">
               <div className="flex-1">
@@ -224,7 +224,7 @@ const DashboardPage = forwardRef<HTMLDivElement, any>((props, ref) => {
                   ))}
                 </div>
               </div>
-              <Sparkles className="w-8 h-8 text-primary opacity-60 group-hover:opacity-100 group-hover:scale-110 transition-all" />
+              <Sparkles className="w-8 h-8 text-primary opacity-60 group-hover:opacity-100 group-hover:scale-110 transition-colors" />
             </div>
           </div>
           <div
@@ -244,7 +244,7 @@ const DashboardPage = forwardRef<HTMLDivElement, any>((props, ref) => {
                   Procedural worlds · NPCs with memory · ECS · WebGL/Three.js · Safe WGSL sandbox
                 </p>
               </div>
-              <Sparkles className="w-8 h-8 text-primary opacity-60 group-hover:opacity-100 group-hover:scale-110 transition-all" />
+              <Sparkles className="w-8 h-8 text-primary opacity-60 group-hover:opacity-100 group-hover:scale-110 transition-colors" />
             </div>
           </div>
           {user && <CreditLedger userId={user.id} />}
@@ -258,10 +258,8 @@ const DashboardPage = forwardRef<HTMLDivElement, any>((props, ref) => {
             tabIndex={0}
             aria-label="Open Vertal Notebook"
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('/creative/notebook') } }}
-            className="rounded-2xl border border-white/[0.06] transition-colors hover:border-white/[0.14] p-6 md:p-8 cursor-pointer relative overflow-hidden group border border-amber-300/20 bg-gradient-to-br from-orange-500/20 via-background to-violet-600/20"
+            className="rounded-2xl border border-white/[0.06] transition-colors hover:border-white/[0.14] p-6 md:p-8 cursor-pointer relative overflow-hidden group bg-card"
           >
-                        <div className="pointer-events-none absolute -top-24 -right-16 h-64 w-64 rounded-full bg-orange-500/25 blur-3xl transition-opacity group-hover:opacity-80" />
-            <div className="pointer-events-none absolute -bottom-28 left-1/3 h-56 w-56 rounded-full bg-violet-600/25 blur-3xl" />
             <div className="relative z-10 grid gap-6 md:grid-cols-[1fr_minmax(240px,320px)] md:items-center">
               <div>
                 <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -281,13 +279,13 @@ const DashboardPage = forwardRef<HTMLDivElement, any>((props, ref) => {
                     <span key={t} className="text-[10px] px-2 py-0.5 rounded-md bg-amber-400/10 text-amber-100 border border-amber-300/20 font-mono">{t}</span>
                   ))}
                 </div>
-                <Button className="rounded-xl gap-2 bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 text-white hover:opacity-90 font-semibold shadow-lg shadow-orange-500/30">
+                <Button className="rounded-md gap-2 bg-primary text-primary-foreground hover:bg-primary/90 font-medium">
                   <Sparkles className="w-4 h-4" /> Create a free notebook
                 </Button>
               </div>
               {/* Product preview: question, answer with sources and podcast */}
               <div aria-hidden className="rounded-2xl border border-white/10 bg-black/40 p-4 backdrop-blur-md shadow-2xl transition-transform duration-500 group-hover:-translate-y-1 group-hover:rotate-[-1deg]">
-                <div className="ml-auto mb-3 w-fit max-w-[85%] rounded-2xl rounded-br-md bg-gradient-to-br from-amber-400 to-orange-500 px-3 py-1.5 text-xs font-medium text-slate-950">
+                <div className="ml-auto mb-3 w-fit max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground">
                   Summarize the whitepaper in 3 points
                 </div>
                 <div className="rounded-2xl rounded-bl-md border border-white/10 bg-white/5 px-3 py-2 text-[11px] leading-relaxed text-slate-200">
@@ -322,7 +320,7 @@ const DashboardPage = forwardRef<HTMLDivElement, any>((props, ref) => {
             role="link"
             tabIndex={0}
             onKeyDown={(e) => { if (e.key === 'Enter') navigate('/creative/design') }}
-            className="rounded-2xl border border-white/[0.06] transition-colors hover:border-white/[0.14] p-6 md:p-8 cursor-pointer relative overflow-hidden group bg-gradient-to-r from-amber-400/15 via-background to-rose-500/15"
+            className="rounded-2xl border border-white/[0.06] transition-colors hover:border-white/[0.14] p-6 md:p-8 cursor-pointer relative overflow-hidden group bg-card"
           >
                         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div className="flex-1">
@@ -338,7 +336,7 @@ const DashboardPage = forwardRef<HTMLDivElement, any>((props, ref) => {
                   Posts, stories, banners and posters with agency-style art direction. Simple costs 1 credit, Premium costs 2 credits.
                 </p>
               </div>
-              <Button className="rounded-xl gap-2 bg-gradient-to-r from-amber-400 to-rose-500 text-slate-900 hover:opacity-90 font-semibold">
+              <Button className="rounded-md gap-2 bg-primary text-primary-foreground hover:bg-primary/90 font-medium">
                 <Sparkles className="w-4 h-4" /> Create a design
               </Button>
             </div>
@@ -353,7 +351,7 @@ const DashboardPage = forwardRef<HTMLDivElement, any>((props, ref) => {
             tabIndex={0}
             aria-label="Open the free Vertal Office"
             onKeyDown={(e) => { if (e.key === 'Enter') navigate('/creative/office') }}
-            className="rounded-2xl border border-white/[0.06] transition-colors hover:border-white/[0.14] p-6 md:p-8 cursor-pointer relative overflow-hidden group bg-gradient-to-r from-violet-500/15 via-background to-fuchsia-500/15"
+            className="rounded-2xl border border-white/[0.06] transition-colors hover:border-white/[0.14] p-6 md:p-8 cursor-pointer relative overflow-hidden group bg-card"
           >
                         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div className="flex-1">
@@ -375,7 +373,7 @@ const DashboardPage = forwardRef<HTMLDivElement, any>((props, ref) => {
                   ))}
                 </div>
               </div>
-              <Button className="rounded-xl gap-2 bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white hover:opacity-90 font-semibold">
+              <Button className="rounded-md gap-2 bg-primary text-primary-foreground hover:bg-primary/90 font-medium">
                 <FileText className="w-4 h-4" /> Use it for free
               </Button>
             </div>
@@ -442,7 +440,7 @@ const DashboardPage = forwardRef<HTMLDivElement, any>((props, ref) => {
                     </div>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-all"
+                        <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-foreground transition-colors"
                           onClick={e => e.stopPropagation()}>
                           <MoreHorizontal className="h-4 w-4" />
                         </Button>

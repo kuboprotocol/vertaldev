@@ -2,12 +2,11 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowUp, Loader2 } from 'lucide-react'
-import { motion } from 'framer-motion'
 import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { useAuth } from '@/hooks/useAuth'
 import { cn } from '@/lib/utils'
-import { Brand, MoreLink, focusRing } from './landingUi'
+import { MoreLink, focusRing } from './landingUi'
 
 // Example ideas in plain language, with no technical terms (Web2 or Web3).
 // The orchestrator picks the stack. The visitor only describes the idea.
@@ -17,12 +16,6 @@ const suggestions = [
   'An online store with a points program',
   'A dashboard that shows sales in real time',
 ]
-
-const fadeUp = (delay: number) => ({
-  initial: { opacity: 0, y: 16 },
-  animate: { opacity: 1, y: 0 },
-  transition: { duration: 0.7, ease: [0.25, 0.1, 0.25, 1] as const, delay },
-})
 
 export default function HeroSection() {
   const [prompt, setPrompt] = useState('')
@@ -73,39 +66,30 @@ export default function HeroSection() {
   }
 
   return (
-    <section aria-labelledby="hero-title" className="relative overflow-hidden px-6 pb-24 pt-20 md:pb-32 md:pt-32">
-      {/* One soft light behind the headline. No patterns, no glow on text. */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute left-1/2 top-0 h-[520px] w-[900px] max-w-full -translate-x-1/2 rounded-full bg-primary/[0.06] blur-3xl"
-      />
+    <section aria-labelledby="hero-title" className="border-b border-border px-6 pb-16 pt-14 md:pb-24 md:pt-20">
+      {/* Hallmark Stage hero: the headline on the left, the prompt (the product doing its one job) on the right. */}
+      <div className="mx-auto grid max-w-6xl items-start gap-10 lg:grid-cols-[minmax(0,6fr)_minmax(0,6fr)] lg:gap-14">
+        <div className="min-w-0 lg:pt-6">
+          <h1
+            id="hero-title"
+            className="text-[40px] font-medium leading-[1.02] tracking-[-0.035em] text-foreground sm:text-6xl lg:text-[60px] xl:text-[66px]"
+          >
+            <span className="block">Describe your app.</span>
+            <span className="block">We build it with AI.</span>
+          </h1>
 
-      <div className="relative mx-auto max-w-3xl text-center">
-        <motion.p {...fadeUp(0)} className="text-[17px] font-medium text-primary md:text-xl">
-          <Brand>Vertal Dev</Brand>
-        </motion.p>
+          <p className="mt-6 max-w-[34rem] text-lg leading-relaxed text-foreground/80 md:text-xl md:leading-[1.5]">
+            Write your idea in plain words. <span translate="no">Vertal Dev</span> builds the app and helps you publish it.
+          </p>
 
-        <motion.h1
-          id="hero-title"
-          {...fadeUp(0.05)}
-          className="mt-3 text-[34px] font-semibold leading-[1.08] tracking-[-0.03em] text-foreground sm:text-6xl sm:leading-[1.05] md:text-7xl"
-        >
-          <span className="block">Describe your app.</span>
-          <span className="block">We build it with AI.</span>
-        </motion.h1>
-
-        <motion.p
-          {...fadeUp(0.12)}
-          className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground md:text-[21px] md:leading-[1.45]"
-        >
-          Write your idea in plain words. Vertal Dev creates the app, including the backend, and helps you
-          publish it. You do not need to know how to code.
-        </motion.p>
+          <div className="mt-8 hidden lg:block">
+            <MoreLink to="/pricing">See plans and pricing</MoreLink>
+          </div>
+        </div>
 
         {/* Prompt: the primary action of the page */}
-        <motion.form
-          {...fadeUp(0.2)}
-          className="mx-auto mt-12 max-w-2xl text-left"
+        <form
+          className="min-w-0 text-left"
           onSubmit={(e) => {
             e.preventDefault()
             if (!prompt.trim()) {
@@ -115,18 +99,18 @@ export default function HeroSection() {
             handleGenerate()
           }}
         >
-          <label htmlFor="hero-prompt" className="sr-only">
+          <label htmlFor="hero-prompt" className="mb-3 block text-sm font-medium text-muted-foreground">
             Describe the app you want to build
           </label>
-          <div className="relative rounded-[28px] border border-white/10 bg-card/80 shadow-[0_20px_60px_-30px_rgba(0,0,0,0.8)] transition-colors focus-within:border-primary/60">
+          <div className="hm-well relative transition-colors focus-within:border-primary">
             <textarea
               id="hero-prompt"
               ref={inputRef}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               placeholder="For example: a booking app for a hair salon, with online payment"
-              rows={3}
-              className="block min-h-[120px] w-full resize-none rounded-[28px] bg-transparent px-6 pb-16 pt-5 text-[17px] leading-relaxed text-foreground placeholder:text-muted-foreground/80 focus:outline-none"
+              rows={4}
+              className="block min-h-[168px] w-full resize-none rounded-[10px] bg-transparent px-5 pb-20 pt-5 text-[17px] leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault()
@@ -139,7 +123,7 @@ export default function HeroSection() {
                 type="submit"
                 disabled={generating}
                 className={cn(
-                  'inline-flex h-11 items-center gap-2 rounded-full bg-primary px-5 text-[15px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50',
+                  'inline-flex h-11 items-center gap-2 rounded-md bg-primary px-5 text-[15px] font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50',
                   focusRing,
                 )}
               >
@@ -153,15 +137,15 @@ export default function HeroSection() {
             </div>
           </div>
 
-          <p className="mt-6 text-center text-sm text-muted-foreground">Or start with an example:</p>
-          <ul className="mt-3 flex flex-wrap justify-center gap-2">
+          <p className="mt-6 text-sm text-muted-foreground">Or start with an example:</p>
+          <ul className="mt-3 flex flex-wrap gap-2">
             {suggestions.map((s) => (
               <li key={s}>
                 <button
                   type="button"
                   onClick={() => setPrompt(s)}
                   className={cn(
-                    'rounded-full border border-white/10 px-4 py-2 text-[13px] text-foreground/80 transition-colors hover:border-white/25 hover:text-foreground',
+                    'rounded-md border border-border bg-card px-3 py-2 text-left text-sm text-foreground/85 transition-colors hover:border-foreground/40 hover:text-foreground',
                     focusRing,
                   )}
                 >
@@ -170,11 +154,11 @@ export default function HeroSection() {
               </li>
             ))}
           </ul>
-        </motion.form>
+        </form>
 
-        <motion.div {...fadeUp(0.3)} className="mt-10">
+        <div className="lg:hidden">
           <MoreLink to="/pricing">See plans and pricing</MoreLink>
-        </motion.div>
+        </div>
       </div>
     </section>
   )

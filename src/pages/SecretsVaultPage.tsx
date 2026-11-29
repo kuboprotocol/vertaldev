@@ -251,7 +251,7 @@ export default function SecretsVaultPage() {
 
             {groups.map(([group, items]) => (
               <section key={group} className="grid gap-2">
-                <h2 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{group}</h2>
+                <h2 className="text-xs font-medium text-muted-foreground">{group}</h2>
                 <div className="grid gap-2">
                   {items.map((s) => {
                     const r = revealed[s.id]

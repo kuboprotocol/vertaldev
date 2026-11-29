@@ -130,3 +130,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Hallmark
+
+- Projeto: Hallmark (Together AI) — https://github.com/Nutlope/hallmark
+- Versão de referência: commit `04977e15f3dfd6ee4b74c887dac3eb52665d6c92` (novembro de 2026), skill v2.0.0
+- Licença: MIT — Copyright (c) 2026 Hallmark contributors
+- O que foi adaptado (sem copiar scripts nem imagens do projeto):
+  - Tokens do tema **Console** (`skills/hallmark/references/themes/console.md`) e as regras do "Floor"
+    (`skills/hallmark/SKILL.md`, `references/gates.md`) → `src/styles/hallmark-site.css`,
+    `src/components/site/siteUi.tsx` (redesign do site vertal.dev, ver `docs/VERTAL-HALLMARK-SITE.md`)

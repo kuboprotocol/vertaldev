@@ -87,7 +87,7 @@ export default function ConnectorWeb3HubPage() {
                         <p className="text-sm text-muted-foreground line-clamp-2">{p.description}</p>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between text-[10px] uppercase tracking-wider text-muted-foreground/60">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground/60">
                       <span>{p.supportedNetworks.length} networks</span>
                       <ExternalLink className="h-3.5 w-3.5 group-hover:text-primary transition-colors" aria-hidden="true" />
                     </div>
