@@ -237,6 +237,14 @@ export async function imageForVision(blob: Blob, maxSide = 1600): Promise<{ data
 
 // ─── Compactados ────────────────────────────────────────────────────────
 
+interface ZipStream {
+  on(ev: 'data', cb: (chunk: Uint8Array) => void): ZipStream;
+  on(ev: 'error', cb: (e: Error) => void): ZipStream;
+  on(ev: 'end', cb: () => void): ZipStream;
+  pause(): ZipStream;
+  resume(): ZipStream;
+}
+
 interface ZipObjInternal { _data?: { uncompressedSize?: number; compressedSize?: number } }
 
 /** Descompacta um arquivo do ZIP contando bytes DE VERDADE (o cabeçalho pode mentir). */
@@ -245,7 +253,8 @@ function inflateZipEntry(entry: JSZip.JSZipObject, budget: InflateBudget, maxEnt
     const parts: Uint8Array[] = [];
     let n = 0;
     let stopped = false;
-    const h = entry.internalStream('uint8array');
+    // internalStream existe no JSZip 3 (StreamHelper), mas não está nos tipos publicados.
+    const h = (entry as unknown as { internalStream(t: 'uint8array'): ZipStream }).internalStream('uint8array');
     h.on('data', (chunk: Uint8Array) => {
       if (stopped) return;
       n += chunk.length;

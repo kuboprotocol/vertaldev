@@ -26,6 +26,7 @@ import {
 } from "./browserForm.ts";
 import { NAVIGATOR_LIMITS, normalizeNavigatorUrl } from "./navigatorCore.ts";
 import { EMAIL_RULES, type EmailRoute } from "./emailRouting.ts";
+import { CHAT_FILES_RULES, CHAT_FILES_TOOL_PROMPT, parseChatFilesAction, type ChatFilesAction } from "./chatFiles/prompt.ts"; // CHAT_FILES: arquivos do usuário (flag VERTAL_CHAT_FILES_*)
 
 const GMAIL_THREAD_RE = /^[A-Za-z0-9_-]{6,64}$/;
 const GMAIL_ATTACHMENT_RE = /^[A-Za-z0-9_-]{6,1024}$/;
@@ -113,6 +114,7 @@ export const isVibeConversationId = (v: unknown): v is string => typeof v === "s
 
 export type AgentAction =
   | { tool: "image"; prompt: string }
+  | ChatFilesAction // CHAT_FILES: list/search/read nos arquivos guardados (flag VERTAL_CHAT_FILES_*)
   | { tool: "design"; prompt: string; format: (typeof DESIGN_FORMATS)[number]; tier: "simple" | "premium" }
   | { tool: "document" | "spreadsheet" | "slides" | "email"; prompt: string; source_artifact?: string }
   | ({ tool: "canvas" } & CanvasSpec)
@@ -232,6 +234,7 @@ export const AGENT_LIMITS = {
 /** Custo em créditos que o agente informa ao usuário antes de gastar. */
 export const TOOL_COSTS: Record<AgentToolName, string> = {
   image: "1 crédito",
+  files: "grátis", // CHAT_FILES
   design: "1 crédito (simple) ou 2 créditos (premium, 2 variações)",
   document: "1 crédito",
   spreadsheet: "1 crédito",
@@ -340,6 +343,7 @@ export interface AgentPromptContext {
   voiceClone?: { create: number; speak: number; sing: number };
   /** Atitude Vertal (flag VERTAL_PERSONA_ENABLED, ligada por padrão): soma a camada de personalidade após a PERSONA. */
   persona?: boolean;
+  chatFiles?: boolean; // CHAT_FILES: ferramenta files + regras, só com a flag ligada para a conta E a conversa falando de arquivos. Ausente = prompt igual ao de antes.
   /** AUTO_CONTINUE (VERTAL_CHAT_AUTOCONTINUE_* + allowlist): regra "nunca peça continue", github export_project e, em pedido de GitHub, a ferramenta github não sai pelo orçamento. Ausente = prompt igual ao de antes. */ autoContinue?: { githubFirst?: boolean };
 }
 
@@ -548,6 +552,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.fluxosApps?.length ? fluxosTool(ctx.fluxosApps) : "",
     ctx.scheduler ? SCHEDULER_TOOL_PROMPT : "",
     ctx.voiceClone ? voiceCloneToolPrompt(ctx.voiceClone) : "",
+    ctx.chatFiles ? CHAT_FILES_TOOL_PROMPT : "", // CHAT_FILES
     `- {"tool":"api_request","method":"GET|POST|PUT|PATCH|DELETE","url":"https://...","headers":{},"body":"texto ou JSON em string","reason":"por que esta chamada"} → chama uma API externa quando nenhuma ferramenta acima resolve. O usuário aprova cada chamada. Para autenticar, escreva {{NOME_DO_SEGREDO}} no valor do cabeçalho, na query ou no corpo; o servidor troca pelo valor do cofre. Nunca peça para o usuário colar chaves no chat. Segredos disponíveis: ${secrets}. Se faltar um segredo, explique qual nome criar e use {"tool":"open_panel","panel":"secrets"}.`,
     `- {"tool":"open_panel","panel":"${PANELS.filter((p) => p !== "navigator").join("|")}"} → abre um painel dentro do chat para o usuário trabalhar à mão. Use quando o pedido precisa de arquivos do usuário (video_studio: fotos viram vídeo; clips: cortes de vídeo longo; avatar: avatar falante; emo: animar foto; notebook: conversar com PDFs e links; office/design/canvas: edição manual).`,
     `- {"tool":"weather","place":"bairro ou cidade"} → clima atual e previsão de 3 dias. Sem "place", usa a localização do aparelho do usuário (ele autoriza). Nunca invente o clima: use sempre esta ferramenta.`,
@@ -601,6 +606,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.donaMariaPix ? `${ctx.donaMariaPix}\n` : "",
     ctx.scheduler ? `${SCHEDULER_RULES}\n` : "",
     ctx.voiceClone ? `${VOICE_CLONE_RULES}\n` : "",
+    ctx.chatFiles ? `${CHAT_FILES_RULES}\n` : "", // CHAT_FILES
     ctx.autoContinue ? `${AUTO_CONTINUE_RULES}\n` : "",
     ctx.memoryEnabled === false ? MEMORY_OFF : ctx.memoryEnabled === null ? MEMORY_UNAVAILABLE : MEMORY_RULES,
     ctx.localNow
@@ -1122,6 +1128,7 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
       const location = str(a.location ?? a.place, 120);
       return location ? { tool: "news_weather", location } : { tool: "news_weather" };
     }
+    case "files": return parseChatFilesAction(a); // CHAT_FILES
     case "voice_clone":
       return parseVoiceCloneAction(a);
     case "voice_input":

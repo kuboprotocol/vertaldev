@@ -138,6 +138,7 @@ export function checkEngine(base = 'origin/main') {
   vertalKarpathyRulesAllow(violations); // VERTAL_KARPATHY_RULES: its own new lines in its closed list (see above)
   vibePatchEditAllow(violations); // VIBE_PATCH_EDIT: its own new lines in its closed list (see below)
   autoContinueAllow(violations); // AUTO_CONTINUE: its own new lines in its closed list (see below)
+  chatFilesAllow(violations, mergeBase); // CHAT_FILES: Vertal Chat · Arquivos, its own new lines in its closed list (see below)
   return { mergeBase, changed, violations };
 }
 
@@ -188,6 +189,42 @@ export function autoContinueAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
     if (m && AUTO_CONTINUE_FLAGGED.includes(m[1]) && AUTO_CONTINUE_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Vertal Chat · Arquivos (VERTAL_CHAT_FILES_*, on only for the allowlist; see docs/VERTAL-CHAT-ARQUIVOS.md).
+ * Same rule: only NEW lines in the engine, and every new line in these files must be the feature's own
+ * (CHAT_FILES_LINE). Closed list; covered by src/test/vertal-chat-files.test.ts ("engine guard").
+ * src/lib/chatAgent/runAction.ts is protected but in no other flagged list, so checkEngine reports it as
+ * "arquivo do motor alterado"; here that file is re-checked line by line with the same rule.
+ */
+export const CHAT_FILES_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/chatAgent.ts',
+  'src/lib/chatAgent/runAction.ts',
+  'src/components/vertal-chat/VertalChat.tsx',
+];
+export const CHAT_FILES_LINE = /CHAT_FILES|chatFiles|ChatFiles|chat_files/;
+export function chatFilesAllow(violations, mergeBase) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && CHAT_FILES_FLAGGED.includes(m[1]) && CHAT_FILES_LINE.test(m[2])) {
+      violations.splice(i, 1);
+      continue;
+    }
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && CHAT_FILES_FLAGGED.includes(whole[1]) && mergeBase) {
+      const f = whole[1];
+      const own = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) own.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !CHAT_FILES_LINE.test(l)) own.push(`${f}: linha nova fora do Vertal Chat · Arquivos: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...own);
+    }
   }
   return violations;
 }
