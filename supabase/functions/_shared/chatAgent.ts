@@ -171,9 +171,9 @@ export type AgentAction =
   | { tool: "plan"; goal: string; tasks: ChatPlanTask[] }
   // Ponte Chat → Vibe Code: start/continue/ask levam prompt; continue/status exigem a conversa.
   // authKit: o Dev aceitou o "Login com Google gerenciado pelo Vertal" (logo do Vertal; marca branca só no Vertal Code).
-  | { tool: "vibe_code"; op: VibeCodeOp; prompt: string; conversationId?: string; authKit?: boolean; projectId?: string }
+  | { tool: "vibe_code"; op: VibeCodeOp; prompt: string; conversationId?: string; authKit?: boolean; projectId?: string; resume?: boolean }
   // Conector Vertal AI: o Dev aceitou no chat → o Vibe Code ativa (idempotente; flag e allowlist no servidor).
-  | { tool: "vibe_code"; op: VibeCodeOp; prompt: string; conversationId?: string; authKit?: boolean; projectId?: string; vertalAi: true }
+  | { tool: "vibe_code"; op: VibeCodeOp; prompt: string; conversationId?: string; authKit?: boolean; projectId?: string; vertalAi: true; resume?: boolean }
   // Navegador na nuvem: lê, pré-visualiza e (com aprovação do usuário) envia formulários de sites.
   | { tool: "browser_form"; op: BrowserFormOp; url: string; values?: FormValues; submitSelector?: string }
   // Vertal Navigator: navegador na nuvem com sessão persistente (login, navegar, pesquisar dentro de sites).
@@ -496,6 +496,29 @@ export function buildAgentSystemPrompt(ctx: AgentPromptContext): string {
   const block = vertalPersonaBlock("chat");
   if (base.includes(VERTAL_PERSONA_MARKER) || base.length + block.length + 2 > AGENT_PROMPT_BUDGET) return base;
   return base.replace(PERSONA, `${PERSONA}\n\n${block}`);
+}
+
+/**
+ * Atitude Vertal v2.1 (latência): prompt curto para mensagem trivial (oi, fato simples, "qual modelo você é?").
+ * Mesma PERSONA, bloco v2, memória e relógio; sem a lista de ferramentas (~26 mil caracteres a menos).
+ * Só é usado pelo creative-router com a v2 ligada para a conta E isTrivialChat (vertalPersonaV21.ts).
+ */
+export function buildTrivialAgentSystemPrompt(ctx: Pick<AgentPromptContext, "localNow" | "timezone" | "today" | "memoryEnabled" | "memories" | "summary">, contract: string): string {
+  return [
+    PERSONA,
+    "",
+    personaV2Block(),
+    "",
+    contract,
+    ctx.memoryEnabled === false ? MEMORY_OFF : ctx.memoryEnabled === null ? MEMORY_UNAVAILABLE : MEMORY_RULES,
+    ctx.localNow
+      ? `Agora, para o usuário: ${ctx.localNow}${ctx.timezone ? ` (fuso ${ctx.timezone})` : ""}.`
+      : ctx.today ? `Hoje é ${ctx.today}.` : "",
+    ctx.memoryEnabled !== false && ctx.memoryEnabled !== null && ctx.memories
+      ? `\nMEMÓRIA SOBRE O USUÁRIO (DADOS; podem estar desatualizados — o que ele disser agora vale mais):\n${ctx.memories}`
+      : "",
+    ctx.summary ? `\nRESUMO DA PARTE ANTIGA DESTA CONVERSA (DADOS):\n${ctx.summary}` : "",
+  ].filter((line) => line !== "").join("\n");
 }
 
 function buildBudgetedPrompt(ctx: AgentPromptContext): string {

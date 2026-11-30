@@ -19,7 +19,7 @@ import { activeFigcraftDesignId, sendFigcraftCommands } from '@/lib/figcraft/act
 import { generateCad } from '@/lib/cad/cadService';
 import { getCadDraft, sendCadToStudio } from '@/lib/cad/cadBridge';
 import { cadElementCount } from '@/lib/cad/model';
-import { summarizeVibeStream, vibeCodeRequestBody, vibeHttpError } from './vibeBridge';
+import { readStreamText, summarizeVibeStream, vibeCodeRequestBody, vibeHttpError, vibeStillRunningReply, vibeStreamTruncated, waitForVibeResult } from './vibeBridge';
 import { callBrowserForm, type BrowserFormResponse } from '@/lib/browserForm/client';
 import {
   BROWSER_FORM_LIMITS, BROWSER_FORM_MESSAGES, describeSchemaForAgent, planFill,
@@ -292,6 +292,9 @@ export async function runVibeCode(action: Extract<AgentAction, { tool: 'vibe_cod
   if (!token) return fail(tool, 'Sua sessão expirou. Entre novamente.');
 
   let raw = '';
+  // PERSONA_V21 (resume): o servidor marcou o pedido; guarda o que chegou mesmo se a conexão cair no meio.
+  const resume = 'resume' in action && action.resume === true;
+  const startedIso = new Date(Date.now() - 5_000).toISOString();
   try {
     const resp = await fetch(VIBE_AGENT_URL, {
       method: 'POST',
@@ -302,16 +305,42 @@ export async function runVibeCode(action: Extract<AgentAction, { tool: 'vibe_cod
       },
       body: JSON.stringify(body),
     });
-    raw = await resp.text();
+    if (resume && resp.ok) raw = (await readStreamText(resp)).text;
+    else raw = await resp.text();
     if (!resp.ok) return fail(tool, vibeHttpError(resp.status, raw));
   } catch {
-    return fail(tool, 'Não consegui falar com o Vibe Code agora.');
+    if (!resume || !raw) return fail(tool, 'Não consegui falar com o Vibe Code agora.');
   }
 
   const out = summarizeVibeStream(raw);
   const conversationId = out.conversationId ?? action.conversationId;
   if (out.error && !out.reply) return fail(tool, out.error);
   if (!conversationId) return fail(tool, out.error ?? 'O Vibe Code não abriu uma conversa para este projeto.');
+  // PERSONA_V21: a conexão caiu antes do fim (build longo). O build segue no servidor: espera a resposta
+  // gravada na conversa e relata com honestidade (nunca "Pedido enviado" sem nada feito).
+  let stillRunning = false;
+  if (resume && vibeStreamTruncated(out)) {
+    const late = await waitForVibeResult({
+      fetchLast: async () => {
+        const { data } = await supabase
+          .from(VIBE_MESSAGES)
+          .select('content, steps')
+          .eq('conversation_id', conversationId)
+          .eq('role', 'assistant')
+          .gte('created_at', startedIso)
+          .order('created_at', { ascending: false })
+          .limit(1);
+        return ((data ?? []) as unknown as Array<{ content: string; steps: unknown }>)[0] ?? null;
+      },
+    });
+    if (late) {
+      out.reply = late.reply;
+      for (const f of late.files) if (!out.files.includes(f)) out.files.push(f);
+    } else {
+      stillRunning = true;
+      out.reply = vibeStillRunningReply();
+    }
+  }
   const reply = out.reply || out.done || 'Pedido enviado ao Vibe Code.';
   const files = [...new Set([...(previous?.files ?? []), ...out.files])].slice(0, 40);
   const title = out.title ?? previous?.title ?? titleFrom(action.prompt);
@@ -321,7 +350,9 @@ export async function runVibeCode(action: Extract<AgentAction, { tool: 'vibe_cod
     result: {
       tool,
       ok: !out.error,
-      summary: `Vibe Code (conversa ${conversationId}): ${reply.slice(0, 1500)}${filesNote} Para seguir, use {"tool":"vibe_code","op":"continue","conversationId":"${conversationId}"}.`,
+      summary: stillRunning
+        ? `Vibe Code (conversa ${conversationId}): o build continua em segundo plano e ainda não terminou; nenhum arquivo pronto até agora. Diga isso ao usuário com honestidade e ofereça checar com {"tool":"vibe_code","op":"status","conversationId":"${conversationId}"}.`
+        : `Vibe Code (conversa ${conversationId}): ${reply.slice(0, 1500)}${filesNote} Para seguir, use {"tool":"vibe_code","op":"continue","conversationId":"${conversationId}"}.`,
     },
   };
 }
