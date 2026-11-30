@@ -29,3 +29,12 @@ on PRs whose title starts with `fix` but change no test file. It never fails and
 
 The same rule is given to the Vibe Code / Vertal Chat agents for users' apps (see `docs/VERTAL-KARPATHY-RULES.md`,
 rule 5), behind `VERTAL_KARPATHY_RULES_ENABLED`.
+
+## Regressions log (examples)
+
+- Vibe Code fast build, live retest 2026-11-30: `App.tsx` imported `./components/AiPanel` but the file was never
+  generated (answer with `.jsx` / other case / no `src/` / `AiPanel/index.tsx` was discarded) →
+  `src/test/vibe-fast-build.test.ts` › "missing imports: AiPanel regression (live 30/11)" (one test per path shape,
+  second round, stub that compiles, case fix of the import, final check falls back).
+- Same retest: false "delimitador ']' sem par" on a valid `src/lib/ai.ts` (regex with backticks) →
+  "syntax verifier false positive (live 30/11, src/lib/ai.ts)", fixture `src/test/fixtures/vibe-fast-live-ai-ts.txt`.

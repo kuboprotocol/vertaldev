@@ -58,6 +58,32 @@ Ajustes:
   esses arquivos numa rodada paralela (até 8), seguindo o uso real no arquivo que importa; o log
   `[vibe-fast] ok` traz `dangling` (o que ainda ficou sem arquivo).
 
+### Re-teste 30/11 (3): `./components/AiPanel` sem arquivo
+
+Um build ao vivo terminou com `App.tsx` importando `./components/AiPanel`, mas o arquivo nunca foi gerado: a rodada
+de imports chamou o motor e a resposta foi descartada porque o caminho não batia exatamente. Agora:
+
+- **caminho "quase igual" é aceito** (`collectGroupFiles` / `sameImportTarget`): mesma coisa módulo extensão
+  (`.ts/.tsx/.js/.jsx`), caixa, prefixo `src/` e `pasta/index.*`. Gravado no caminho esperado (ou em
+  `<esperado>/index.tsx` quando veio como pasta, para os imports relativos do arquivo continuarem certos). Pedido de
+  1 arquivo que volta com 1 arquivo de mesma folha em outra pasta também é aceito;
+- **import com caixa diferente de um arquivo que já existe** (`aiPanel.tsx`): o import é corrigido no importador,
+  sem chamar o motor (`rewriteImportSpec`);
+- **até 2 rodadas** de imports (`FAST_IMPORT_ROUNDS`);
+- **ainda faltando: versão mínima que compila** (`fastStubFile`) com os exports que o importador usa (default,
+  nomeados, `type`, hooks), passo visível "Criada versão mínima…" e log `[vibe-fast] stub [...]`. Máximo
+  `FAST_MAX_STUBS` (6) no app;
+- **checagem final**: depois da auto-revisão, nenhum import local pode ficar sem arquivo; se ficar, o caminho
+  rápido devolve `fast_imports_unresolved` e o **caminho antigo** roda.
+
+### Falso positivo "delimitador ']' sem par" em `src/lib/ai.ts`
+
+Era o verificador: ele lia regex literal como código (`/[\[{]/`) e um ``` ` ``` dentro de regex
+(`/```(?:json)?…```/`) como início de template string. O caminho rápido usa agora `fastLint`: o mesmo lint, mas um
+aviso de delimitador só fica se `fastDelimiterProblem` (regex literal, `${…}` aninhado, apóstrofo em texto JSX)
+também achar o problema. Erros reais continuam pegos. O lint do loop antigo (`vibeAgentCore.ts`) não foi alterado
+(regra "não mexer no motor"); dá para trocar lá também com o OK do Laércio.
+
 ## Flags (dentro de `VERTAL_GPU_CONFIG`; o projeto está acima do limite de 100 secrets)
 
 | Chave | Valor | Efeito |
