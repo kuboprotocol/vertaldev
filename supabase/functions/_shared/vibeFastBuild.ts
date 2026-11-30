@@ -117,8 +117,11 @@ export interface FastPlan {
 }
 
 export const FAST_MAX_FILES = 14;
-export const FAST_CONTRACT_MAX = 2500;
-export const FAST_PLAN_MAX_TOKENS = 2000;
+export const FAST_CONTRACT_MAX = 2000;
+/** Plano: 2.000 cortava (teste ao vivo 30/11, 1ª rodada: 2.000/2.000 tokens → fallback de 5 min). */
+export const FAST_PLAN_MAX_TOKENS = 4000;
+/** Arquivos importados mas fora do plano: gerados numa rodada extra (máx.). */
+export const FAST_MAX_MISSING_IMPORTS = 8;
 /** Saída por grupo: bem abaixo do teto do motor sem raciocínio (8k), para nunca cortar. */
 export const FAST_GROUP_MAX_TOKENS = 8000;
 export const FAST_GROUP_BUDGET = 4; // soma de pesos por grupo (s=1, m=2, l=4)
@@ -219,7 +222,73 @@ export function fastGroupInstruction(plan: FastPlan, group: FastFile[]): string 
     plan.contract ? `Contrato compartilhado (siga à risca nomes, tipos, exports e props):\n${plan.contract}` : "",
     'Responda APENAS o JSON {"thought":"...","actions":[{"type":"edit_file","path":"...","reason":"...","content":"ARQUIVO COMPLETO"}],"final":true}',
     "com um edit_file para CADA arquivo acima, conteúdo final completo (sem \"...\", sem TODO), e nada além deles. Código enxuto: sem comentários longos.",
+    "Importe SÓ arquivos da lista acima (ou pacotes do package.json): nunca invente um componente ou módulo novo fora dela.",
   ].filter(Boolean).join("\n");
+}
+
+/** Plano cortado/ilegível: uma nova tentativa mais curta antes de cair no loop antigo. */
+export function fastPlanRetryInstruction(): string {
+  return `${VIBE_FAST_MARKER} O plano veio cortado. Refaça MAIS CURTO: no máximo 10 arquivos, "purpose" com até 100 caracteres, "contract" com até 1200 caracteres. Mesmo formato JSON.`;
+}
+
+/** Arquivo que algum arquivo gerado importa mas não veio no plano: gerar seguindo o uso real. */
+export function fastMissingImportInstruction(plan: FastPlan, file: FastFile, importer: { path: string; content: string }): string {
+  return [
+    `${VIBE_FAST_MARKER} ${importer.path} importa ${file.path}, que ainda não existe. Gere SÓ este arquivo, com exatamente os exports, props e tipos que ${importer.path} usa.`,
+    plan.contract ? `Contrato compartilhado:\n${plan.contract}` : "",
+    `Arquivos do app: ${plan.files.map((f) => f.path).join(", ")}.`,
+    `${importer.path} (DADOS):\n<<<FILE\n${importer.content.slice(0, 12_000)}\nFILE>>>`,
+    'Responda APENAS o JSON {"thought":"...","actions":[{"type":"edit_file","path":"' + file.path + '","reason":"importado por ' + importer.path + '","content":"ARQUIVO COMPLETO"}],"final":true}.',
+  ].filter(Boolean).join("\n");
+}
+
+const CODE_EXT = [".tsx", ".ts", ".jsx", ".js"];
+const ASSET_EXT = /\.(svg|png|jpe?g|gif|webp|ico|woff2?|ttf|mp3|mp4)$/i;
+
+function normalizePath(parts: string[]): string | null {
+  const out: string[] = [];
+  for (const p of parts) {
+    if (!p || p === ".") continue;
+    if (p === "..") {
+      if (!out.length) return null;
+      out.pop();
+    } else out.push(p);
+  }
+  return out.join("/");
+}
+
+/**
+ * Imports relativos (./, ../, @/ = src/) que não existem entre os arquivos gerados nem entre os que o Vertal gera.
+ * Teste ao vivo 30/11 (2ª rodada): App.tsx importava 4 componentes fora do plano → o projeto não compilava.
+ */
+export function unresolvedImports(
+  files: Map<string, { content: string }>,
+  isKnown: (path: string) => boolean,
+): Array<{ path: string; importedBy: string; spec: string }> {
+  const exists = (p: string) => files.has(p) || isKnown(p);
+  const out = new Map<string, { path: string; importedBy: string; spec: string }>();
+  const re = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["']([^"'\n]+)["']/g;
+  for (const [importer, f] of files) {
+    if (!/\.(tsx?|jsx?|mjs)$/.test(importer)) continue;
+    for (const m of f.content.matchAll(re)) {
+      const spec = m[1].split("?")[0];
+      let parts: string[];
+      if (spec.startsWith("@/")) parts = ["src", ...spec.slice(2).split("/")];
+      else if (spec.startsWith("./") || spec.startsWith("../")) parts = [...importer.split("/").slice(0, -1), ...spec.split("/")];
+      else continue; // pacote
+      const base = normalizePath(parts);
+      if (!base || ASSET_EXT.test(base)) continue;
+      const hasExt = /\.(tsx?|jsx?|css|json|mjs)$/.test(base);
+      const candidates = hasExt
+        ? [base, ...(/\.js$/.test(base) ? [base.replace(/\.js$/, ".ts"), base.replace(/\.js$/, ".tsx")] : [])]
+        : [...CODE_EXT.map((e) => base + e), ...CODE_EXT.map((e) => `${base}/index${e}`)];
+      if (candidates.some(exists)) continue;
+      const leaf = base.split("/").pop() ?? "";
+      const target = hasExt ? base : base + (/\.(tsx|jsx)$/.test(importer) && (/^[A-Z]/.test(leaf) || /\/components\//.test(base)) ? ".tsx" : ".ts");
+      if (!out.has(target)) out.set(target, { path: target, importedBy: importer, spec });
+    }
+  }
+  return [...out.values()];
 }
 
 export function fastRepairInstruction(path: string, problems: string[], content: string): string {
@@ -346,7 +415,19 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
     let t = now();
     const planRes = await call([{ role: "user", content: fastPlanInstruction(deps.excluded) }], FAST_PLAN_MAX_TOKENS);
     timing.plan = now() - t;
-    const plan = parseFastPlan(planRes.content, deps.isExcluded);
+    let planMaybe = parseFastPlan(planRes.content, deps.isExcluded);
+    if (!planMaybe) {
+      // Plano cortado/ilegível: UMA nova tentativa mais curta (antes caía direto no loop antigo de ~5 min).
+      t = now();
+      const again = await call([
+        { role: "user", content: fastPlanInstruction(deps.excluded) },
+        { role: "assistant", content: planRes.content.slice(0, 4000) },
+        { role: "user", content: fastPlanRetryInstruction() },
+      ], FAST_PLAN_MAX_TOKENS);
+      timing.planRetry = now() - t;
+      planMaybe = parseFastPlan(again.content, deps.isExcluded);
+    }
+    const plan = planMaybe;
     if (!plan || plan.question || !plan.files.length) throw new Error(plan?.question ? "fast_plan_question" : "fast_plan_unusable");
     deps.send({ kind: "thinking", status: "success", title: plan.thought || "Plano pronto", detail: fastStepDetail(timing.plan, plan.files.length) });
     deps.send({ kind: "plan", status: "success", title: plan.summary || plan.thought, detail: `${plan.files.length} arquivo(s), gerados em paralelo` });
@@ -388,6 +469,26 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
     const out = new Map<string, { content: string; reason?: string }>();
     for (const f of files) out.set(f.path, { content: f.content, reason: f.reason });
 
+    // Import para arquivo que não existe (fora do plano): gera esses arquivos numa rodada paralela, seguindo o uso real.
+    const dangling = unresolvedImports(out, (p) => deps.isExcluded(p) || deps.excluded.includes(p)).slice(0, FAST_MAX_MISSING_IMPORTS);
+    if (dangling.length) {
+      t = now();
+      deps.send({ kind: "thinking", status: "running", title: `Completando ${dangling.length} arquivo(s) importado(s)`, detail: dangling.map((d) => `${d.path} ← ${d.importedBy}`).join("\n") });
+      const extra = await mapWithConcurrency(dangling, deps.concurrency, async (d) => {
+        const file: FastFile = { path: d.path, purpose: `importado por ${d.importedBy}`, size: "m" };
+        try {
+          const r = await call([...base, { role: "user", content: fastMissingImportInstruction(plan, file, { path: d.importedBy, content: out.get(d.importedBy)?.content ?? "" }) }], FAST_GROUP_MAX_TOKENS);
+          return collectGroupFiles(parseAgentTurn(r.content).actions, [d.path]).files;
+        } catch (e) {
+          deps.log?.(`[vibe-fast] import fill failed: ${d.path}: ${e instanceof Error ? e.message : e}`);
+          return [];
+        }
+      });
+      for (const f of extra.flat()) out.set(f.path, { content: f.content, reason: f.reason });
+      timing.imports = now() - t;
+      deps.send({ kind: "thinking", status: "success", title: `Completado ${extra.flat().length}/${dangling.length} arquivo(s) importado(s)`, detail: fastStepDetail(timing.imports, extra.flat().length) });
+    }
+
     const problemsNow = () => {
       const pr: Record<string, string[]> = {};
       for (const [path, f] of out) {
@@ -424,7 +525,8 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
       if (l.length) reviewProblems[path] = l;
     }
     timing.total = now() - t0;
-    deps.log?.(`[vibe-fast] ok ${JSON.stringify({ ...timing, calls, planned: plan.files.length, delivered: out.size, repaired: failing.length })}`);
+    const stillDangling = unresolvedImports(out, (p) => deps.isExcluded(p) || deps.excluded.includes(p)).map((d) => d.path);
+    deps.log?.(`[vibe-fast] ok ${JSON.stringify({ ...timing, calls, planned: plan.files.length, delivered: out.size, repaired: failing.length, dangling: stillDangling })}`);
     return {
       ok: true,
       files: out,
