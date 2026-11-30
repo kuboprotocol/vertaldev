@@ -17,6 +17,8 @@ import {
   type NodePlatform,
 } from "@/lib/vertalNode";
 import { getEmbeddedNodeBridge, type EmbeddedNodeBridge, type EmbeddedNodeState } from "@/lib/vertalNodeEmbedded";
+import { installGuideEnabled } from "@/lib/vertalNodeInstallGuide";
+import VertalNodeInstallGuide from "@/components/shortlinks/VertalNodeInstallGuide";
 
 /** Resposta de `vertal-node-heartbeat?action=summary`. */
 export interface NodeSummary {
@@ -76,6 +78,7 @@ export default function VertalNodeCard({
   platform,
   openUrl = (url: string) => window.location.assign(url),
   embedded,
+  installGuide = installGuideEnabled(),
 }: {
   desktopUrl?: string | null;
   androidUrl?: string | null;
@@ -89,6 +92,8 @@ export default function VertalNodeCard({
    * VITE_VERTAL_NODE_EMBEDDED_SDK=true. null = sempre o fluxo do app separado.
    */
   embedded?: EmbeddedNodeBridge | null;
+  /** Guia "Como instalar no Android" abaixo do download. Padrão: VITE_VERTAL_NODE_INSTALL_GUIDE=true. */
+  installGuide?: boolean;
 }) {
   const [summary, setSummary] = useState<NodeSummary | null>(null);
   const [step, setStep] = useState<Step>("idle");
@@ -469,6 +474,8 @@ export default function VertalNodeCard({
             )}
           </div>
         )}
+
+        {!bridge && androidUrl && installGuide && device !== "ios" && <VertalNodeInstallGuide partner={partner} />}
 
         {partner ? (
           <p

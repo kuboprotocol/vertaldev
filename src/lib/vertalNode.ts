@@ -6,7 +6,7 @@
  * Atualize junto com uma nova pré-release, ou defina VITE_VERTAL_NODE_ANDROID_URL no build.
  */
 export const DEFAULT_VERTAL_NODE_ANDROID_URL =
-  "https://github.com/kuboprotocol/vertaldev/releases/download/vertal-node-android-test-3cbbeec/vertal-node-android-test-3cbbeec.apk";
+  "https://github.com/kuboprotocol/vertaldev/releases/download/vertal-node-android-test-765a6bb/vertal-node-android-test-765a6bb.apk";
 
 /** applicationId do app Android (native/node-sdks/android/app/build.gradle.kts). */
 export const VERTAL_NODE_ANDROID_PACKAGE = "dev.vertal.node";
