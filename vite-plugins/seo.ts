@@ -54,6 +54,7 @@ import { renderVertalNodeSeoPages, vertalNodeSeoUrls } from "./vertalNodeSeo";
 // "Comandos /, conectores guiados e memória que aprende" (en/pt-BR/es, HTML estático). Interruptor: VERTAL_AGENT_COMMANDS_SEO=false.
 import { agentCommandsLive, isAgentCommandsSeoEnabled } from "../src/config/agentCommandsDocs";
 import { agentDocsUrls, renderAgentDocsPages } from "./agentCommandsDocs";
+import { ADVERTISING_PRIVACY } from "../src/config/advertisingPrivacy";
 
 /** Rotas públicas indexáveis (sem login). */
 const PUBLIC_ROUTES = [
@@ -261,6 +262,23 @@ function renderDocsBody(origin: string): string {
 </main>`;
 }
 
+/**
+ * Conteúdo estático de /privacy (o React troca ao carregar): a seção de cookies
+ * e publicidade vem de src/config/advertisingPrivacy.ts, o mesmo texto da página.
+ */
+function renderPrivacyBody(): string {
+  const ads = ADVERTISING_PRIVACY;
+  return `<main style="${PAGE_STYLE}">
+<nav><a style="${LINK}" href="/">${esc(APP_NAME)}</a> › Privacy Policy</nav>
+<h1>Privacy Policy</h1>
+<p style="${MUTED}">${esc(ROUTE_SEO["/privacy"].description)}</p>
+<h2>${esc(ads.heading)}</h2>
+${ads.paragraphs.map((p) => `<p style="${MUTED}">${esc(p)}</p>`).join("\n")}
+<ul>${ads.links.map((l) => `<li><a style="${LINK}" href="${esc(l.href)}" rel="noopener noreferrer">${esc(l.label)}</a></li>`).join("")}</ul>
+<p><a style="${LINK}" href="/terms">Terms of Service</a> · <a style="${LINK}" href="/support">Support</a> · <a style="${LINK}" href="/docs">Docs</a></p>
+</main>`;
+}
+
 /** Troca o "Loading…" de dentro de #root pelo conteúdo estático da página. */
 function withBody(html: string, body: string): string {
   return html.replace(/<div id="root">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/, `<div id="root">${body}</div>`);
@@ -297,6 +315,7 @@ export function prerenderPages(html: string, origin: string = SITE_ORIGIN): Map<
     let html = applyHead(base, seo, `${origin}${path}`, extra.join("\n    "));
     if (path === "/alternativas") html = withBody(html, renderAlternativesIndexBody());
     if (path === "/docs") html = withBody(html, renderDocsBody(origin));
+    if (path === "/privacy") html = withBody(html, renderPrivacyBody());
     pages.set(`${path.slice(1)}.html`, html);
   }
 

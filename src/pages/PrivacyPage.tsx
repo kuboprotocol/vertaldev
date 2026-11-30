@@ -1,12 +1,13 @@
 import { APP_NAME } from '@/config/brand'
 import SitePage from '@/components/site/SitePage'
+import { ADVERTISING_PRIVACY } from '@/config/advertisingPrivacy'
 
 export default function PrivacyPage() {
   return (
     <SitePage>
       <article className="mx-auto max-w-3xl px-6 pb-24 pt-16 md:pt-24">
         <h1 className="text-4xl font-semibold tracking-[-0.025em] text-foreground md:text-5xl mb-3">Privacy Policy</h1>
-        <p className="text-[15px] text-muted-foreground mb-14">Last updated: March 9, 2026</p>
+        <p className="text-[15px] text-muted-foreground mb-14">Last updated: November 30, 2026</p>
 
         <div className="space-y-12 text-[17px] text-foreground/90 leading-relaxed">
           <section>
@@ -73,7 +74,7 @@ export default function PrivacyPage() {
             <h2 className="text-2xl font-semibold tracking-[-0.01em] text-foreground mb-4">6. Data Sharing</h2>
             <p className="text-muted-foreground mb-3">We do not sell your personal data. We may share your information only in the following circumstances:</p>
             <ul className="list-disc pl-6 space-y-2 text-muted-foreground">
-              <li><strong>Service Providers:</strong> Third-party services that help us operate the Platform (hosting, AI processing, analytics).</li>
+              <li><strong>Service Providers:</strong> Third-party services that help us operate the Platform (hosting, AI processing, analytics, advertising).</li>
               <li><strong>Legal Requirements:</strong> When required by law, court order, or governmental authority.</li>
               <li><strong>Safety:</strong> To protect the rights, property, or safety of {APP_NAME}, our users, or the public.</li>
               <li><strong>Business Transfers:</strong> In connection with a merger, acquisition, or sale of assets.</li>
@@ -81,10 +82,21 @@ export default function PrivacyPage() {
           </section>
 
           <section>
-            <h2 className="text-2xl font-semibold tracking-[-0.01em] text-foreground mb-4">7. Cookies</h2>
-            <p className="text-muted-foreground">
-              We use essential cookies to maintain your session and preferences. We may also use analytics cookies to understand how users interact with the Platform. You can control cookie settings through your browser preferences, though disabling essential cookies may affect functionality.
-            </p>
+            <h2 className="text-2xl font-semibold tracking-[-0.01em] text-foreground mb-4">7. {ADVERTISING_PRIVACY.heading}</h2>
+            <div className="space-y-3 text-muted-foreground">
+              {ADVERTISING_PRIVACY.paragraphs.map((p) => (
+                <p key={p}>{p}</p>
+              ))}
+            </div>
+            <ul className="list-disc pl-6 mt-3 space-y-2 text-muted-foreground">
+              {ADVERTISING_PRIVACY.links.map((l) => (
+                <li key={l.href}>
+                  <a href={l.href} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                    {l.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
           </section>
 
           <section>
