@@ -3,14 +3,17 @@
 // The Entri client secret never leaves the server. The browser calls this
 // function with its Supabase session and gets back only { token }.
 //
-// Secrets (set with `supabase secrets set`, never in the repo):
-//   ENTRI_APPLICATION_ID  e.g. vertal_dev (production)
-//   ENTRI_CLIENT_SECRET   from the Entri dashboard
+// Credentials (never in the repo):
+//   ENTRI_APPLICATION_ID  optional env; defaults to "vertal_dev" (production)
+//   ENTRI_CLIENT_SECRET   optional env; when unset, read from Supabase Vault
+//                         (name 'entri_client_secret') through the service-role-only
+//                         RPC public.get_entri_client_secret(). See credentials.ts.
 //
 // Docs: https://developers.entri.com/getting-started (step 3)
 //       https://developers.entri.com/connect/configuration#enhancing-integration-security
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/cors.ts";
+import { resolveEntriCredentials } from "./credentials.ts";
 
 const ENTRI_TOKEN_URL = "https://api.goentri.com/token";
 
@@ -36,10 +39,23 @@ Deno.serve(async (req) => {
   const user = userRes?.user;
   if (userErr || !user) return json({ error: "unauthorized" }, 401);
 
-  // 2. Read the Entri credentials from server-side secrets.
-  const applicationId = (Deno.env.get("ENTRI_APPLICATION_ID") ?? "").trim();
-  const secret = (Deno.env.get("ENTRI_CLIENT_SECRET") ?? "").trim();
-  if (!applicationId || !secret) return json({ error: "entri_not_configured" }, 503);
+  // 2. Resolve the Entri credentials server-side (env first, then Supabase Vault).
+  const creds = await resolveEntriCredentials(
+    (name) => Deno.env.get(name),
+    async () => {
+      const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+      if (!serviceKey) return null;
+      const admin = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+      const { data, error } = await admin.rpc("get_entri_client_secret");
+      if (error) {
+        console.error("entri-token: vault read failed", error.code ?? "unknown");
+        return null;
+      }
+      return typeof data === "string" ? data : null;
+    },
+  );
+  if (!creds) return json({ error: "entri_not_configured" }, 503);
+  const { applicationId, secret } = creds;
 
   // 3. Ask Entri for a JWT, scoped to the Sell product and to this user.
   try {
