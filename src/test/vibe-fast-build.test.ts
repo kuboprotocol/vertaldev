@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Vibe Code rápido (VERTAL_VIBE_FAST) — regressões da medição ao vivo de 30/11/2026:
 // "cria um app de lista de tarefas com IA" pelo Vertal Chat levou 277,7 s (3 chamadas cortadas no teto de
 // 18.000 tokens pelo modelo de raciocínio) e entregou só configs + main.tsx, sem src/App.tsx.
