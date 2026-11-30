@@ -59,7 +59,11 @@
     "SPOTIFY_CLIENT_ID": "f190584b3d57481e8b17b7a4efc1dbfe",
     // Vertal Navigator: E2B self-hosted (docs/VERTAL_NAVIGATOR.md)
     "E2B_DOMAIN": "vertalrun.com",
-    "E2B_API_URL": "https://api.vertalrun.com"
+    "E2B_API_URL": "https://api.vertalrun.com",
+    // vertal.js (pixel do Vertal DePIN, worker/vertalPixel.ts): só carrega depois do "Aceitar" no banner de cookies.
+    "VERTAL_PIXEL_ENABLED": "true",
+    "VERTAL_JS_SRC": "https://vertal-depin-gateway-production.up.railway.app/sdk/v1/vertal.js",
+    "VERTAL_PIXEL_LEGAL_BASIS": "consent"
   },
   // Navegador na nuvem do Vertal Chat (/api/browser/*, worker/browserFormRoutes.ts):
   // Cloudflare Browser Run. Funciona no plano Workers Free com limites baixos
