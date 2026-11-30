@@ -2,6 +2,7 @@ import { APP_NAME } from '@/config/brand'
 import { useState, useEffect, forwardRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '@/integrations/supabase/client'
+import { vtrack, vtrackCustom } from '@/lib/vertalPixel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Loader2, Mail, Lock, User, ArrowRight, KeyRound, ShieldAlert, Github } from 'lucide-react'
@@ -212,6 +213,7 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
       if (isLogin) {
         const { error } = await supabase.auth.signInWithPassword({ email, password })
         if (error) throw error
+        vtrackCustom('Login')
         navigate(safeRedirect, { replace: true })
       } else {
         const { data, error } = await supabase.auth.signUp({
@@ -223,6 +225,8 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
           },
         })
         if (error) throw error
+        // Pixel do Vertal DePIN: só o nome do evento (sem e-mail, nome ou campos do formulário).
+        vtrack('CompleteRegistration')
         clearStoredReferralCode()
         toast.success(T.accountCreated)
 
