@@ -140,6 +140,7 @@ export function checkEngine(base = 'origin/main') {
   autoContinueAllow(violations); // AUTO_CONTINUE: its own new lines in its closed list (see below)
   chatFilesAllow(violations, mergeBase); // CHAT_FILES: Vertal Chat · Arquivos, its own new lines in its closed list (see below)
   sniperpayAllow(violations); // SNIPERPAY: conector nativo SniperPay, só as próprias linhas novas na lista fechada (ver abaixo)
+  vibeFastAllow(violations); // VIBE_FAST: Vibe Code rápido, só as próprias linhas novas na lista fechada (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -245,6 +246,21 @@ export function sniperpayAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
     if (m && SNIPERPAY_FLAGGED.includes(m[1]) && SNIPERPAY_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Vibe Code rápido (VERTAL_VIBE_FAST_ENABLED, desligado por padrão; ver docs/VIBE-CODE-VELOCIDADE.md).
+ * Mesma regra: só linhas NOVAS no motor, e toda linha nova tem que ser do modo (VIBE_FAST_LINE).
+ * Lista fechada; coberta por src/test/vibe-fast-build.test.ts ("engine guard").
+ */
+export const VIBE_FAST_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
+export const VIBE_FAST_LINE = /VIBE_FAST|vibeFast|VibeFast/;
+export function vibeFastAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VIBE_FAST_FLAGGED.includes(m[1]) && VIBE_FAST_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }

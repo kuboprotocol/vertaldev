@@ -434,6 +434,7 @@ describe("engine guard (vibe-code-agent)", () => {
       "const vertalAiAwareness = await vertalAiAwarenessFor(admin, Deno.env.toObject(), userId, projectId, connected).catch(() => \"\"); // Vertal AI: flag off → \"\" sem banco",
       "vertalAiPromptBlock(vertalAi.state) +",
       "vertalAiAwareness +",
+      "const vibeFastExcluded = [...vertalAiFilesFor(vertalAi.state), ...sniperpayFilesFor(sniperpay.state, sniperpay.cfg)].map((f) => f.path); // VIBE_FAST: o Vertal gera estes sozinho",
       "if (vertalAi.state.mode === \"active\") for (const path of [...proposed.keys()]) if (isVertalAiPath(path)) proposed.delete(path);",
       "for (const f of vertalAiFilesFor(vertalAi.state)) proposed.set(f.path, { content: f.content, reason: f.reason }); // Vertal AI",
       "if (vertalAi.state.mode !== \"off\") for (const [p, f] of proposed) if (!isVertalAiPath(p)) proposed.set(p, { ...f, content: vertalAiFixEnvNames(f.content) }); // Vertal AI: VERTAL_API_KEY → VERTAL_AI_API_KEY",
