@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   collectGroupFiles, FAST_GROUP_BUDGET, FAST_MAX_FILES, fastBuildUsable, fastGroupInstruction, fastPlanInstruction,
   fastRepairInstruction, fastStepDetail, groupFastFiles, isFastBuildCandidate, loadVibeFastConfig, parseFastPlan,
-  runVibeFastBuild, VIBE_FAST_MARKER, VIBE_FAST_OWNER_IDS, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep, type FastFile,
+  runVibeFastBuild, unresolvedImports, VIBE_FAST_MARKER, VIBE_FAST_OWNER_IDS, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep, type FastFile,
 } from '../../supabase/functions/_shared/vibeFastBuild';
 import { lintGeneratedFile } from '../../supabase/functions/_shared/vibeAgentCore';
 import { checkEngine, VIBE_FAST_FLAGGED, VIBE_FAST_LINE } from '../../scripts/vertal-code-ai/engine-guard.mjs';
@@ -169,7 +169,7 @@ describe('white label', () => {
 });
 
 // Motor falso: responde conforme a instrução (plano ou grupo), com atraso fixo, para medir paralelismo.
-function fakeEngine(opts: { cutOnce?: string; delayMs?: number; planRaw?: string; failGroups?: boolean } = {}) {
+function fakeEngine(opts: { cutOnce?: string; delayMs?: number; planRaw?: string; planRetryRaw?: string; failGroups?: boolean; appImports?: string[] } = {}) {
   const seen: string[] = [];
   let cut = opts.cutOnce;
   let inFlight = 0;
@@ -182,9 +182,15 @@ function fakeEngine(opts: { cutOnce?: string; delayMs?: number; planRaw?: string
     const last = extra[extra.length - 1].content;
     seen.push(last.split('\n')[0]);
     if (/só o plano/.test(last)) return { content: opts.planRaw ?? TODO_PLAN };
+    if (/O plano veio cortado/.test(last)) return { content: opts.planRetryRaw ?? opts.planRaw ?? TODO_PLAN };
+    const missing = /importa (\S+), que ainda não existe/.exec(last);
+    if (missing) return { content: JSON.stringify({ thought: 'ok', actions: [{ type: 'edit_file', path: missing[1], reason: 'importado', content: 'export default function X(){ return null; }\n' }], final: true }) };
     if (opts.failGroups) throw new Error('gateway down');
     const paths = [...last.matchAll(/^- ([^:\s]+):/gm)].map((m) => m[1]);
-    const actions = paths.map((p) => ({ type: 'edit_file', path: p, reason: 'novo', content: p.endsWith('.json') ? '{"name":"app"}\n' : `export const ok = ${JSON.stringify(p)};\n` }));
+    const body = (p: string) => p.endsWith('.json') ? '{"name":"app"}\n'
+      : p === 'src/App.tsx' && opts.appImports ? `${opts.appImports.map((m, i) => `import C${i} from '${m}';`).join('\n')}\nexport const ok = 1;\n`
+      : `export const ok = ${JSON.stringify(p)};\n`;
+    const actions = paths.map((p) => ({ type: 'edit_file', path: p, reason: 'novo', content: body(p) }));
     let raw = JSON.stringify({ thought: 'ok', actions, final: true });
     if (cut && paths.includes(cut)) {
       raw = raw.slice(0, raw.indexOf(`"path":"${cut}"`) + 40); // resposta cortada no meio do arquivo
@@ -241,6 +247,33 @@ describe('runVibeFastBuild (orchestration)', () => {
     const res = await runVibeFastBuild({ ...baseDeps(eng.call), lint });
     expect(res.ok && res.repaired).toBe(true);
     expect(eng.seen.filter((l) => /auto-revisão achou problemas em src\/App\.tsx/.test(l)).length).toBe(1);
+  });
+});
+
+describe('live retest 30/11 regressions', () => {
+  it('run 1: plan cut at its token cap gets ONE shorter retry instead of the 5-minute fallback', async () => {
+    const eng = fakeEngine({ planRaw: TODO_PLAN.slice(0, 600), planRetryRaw: TODO_PLAN });
+    const res = await runVibeFastBuild(baseDeps(eng.call));
+    expect(res.ok).toBe(true);
+    expect(eng.seen.filter((l) => /O plano veio cortado/.test(l)).length).toBe(1);
+  });
+  it('run 2: App.tsx importing components outside the plan gets those files generated (project compiles)', async () => {
+    const eng = fakeEngine({ appImports: ['./components/AiPrompt', './components/TaskList', './lib/vertalAi', './index.css', 'react'] });
+    const res = await runVibeFastBuild(baseDeps(eng.call));
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.files.has('src/components/AiPrompt.tsx')).toBe(true);
+    expect(res.files.has('src/lib/vertalAi.ts')).toBe(false); // gerado pelo conector, não pelo modelo
+    expect(unresolvedImports(res.files, (p) => p === 'src/lib/vertalAi.ts')).toEqual([]);
+  });
+  it('unresolvedImports: relative, @/ alias, index files, css; ignores packages and assets', () => {
+    const files = new Map([
+      ['src/App.tsx', { content: "import a from './components/A';\nimport b from '@/lib/b';\nimport c from './ui';\nimport './styles.css';\nimport logo from './logo.svg';\nimport x from 'react';\nconst L = () => import('./pages/Lazy');" }],
+      ['src/ui/index.tsx', { content: 'export default 1' }],
+      ['src/lib/b.ts', { content: 'export default 1' }],
+    ]);
+    const got = unresolvedImports(files, () => false).map((d) => d.path).sort();
+    expect(got).toEqual(['src/components/A.tsx', 'src/pages/Lazy.tsx', 'src/styles.css']);
   });
 });
 

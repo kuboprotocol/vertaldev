@@ -43,6 +43,21 @@ SniperPay, Login Vertal), diffs/preview/apply, pedidos em projeto existente (loo
 
 Busca na web do Vibe Code: segue atrás de `VERTAL_VIBE_WEB_SEARCH_ENABLED` (desligada), não entra no tempo.
 
+## Re-teste ao vivo com a flag (30/11, conta do Laércio) e ajustes (#374)
+
+| Rodada | Tempo | O que houve |
+|---|---|---|
+| 1 | ~306–322 s | o plano bateu no teto de 2.000 tokens (2.000/2.000) → plano cortado → caiu no loop antigo (3 chamadas cortadas de novo) |
+| 2 | **~37 s** | plano 9,6 s + 6 grupos em paralelo (2,9–11,0 s) + 2 correções (6,6–6,9 s); 16 arquivos, auditoria 100/100, sem nome de motor. Mas `src/App.tsx` importava 4 componentes fora do plano → não compilava |
+
+Ajustes:
+- plano com teto de 4.000 tokens e contrato até 2.000 caracteres; plano cortado ganha **uma** nova tentativa mais curta
+  (máx. 10 arquivos) antes de qualquer fallback;
+- prompt de cada grupo: "importe SÓ arquivos da lista";
+- depois dos grupos, `unresolvedImports` acha import relativo (`./`, `../`, `@/`) para arquivo que não existe e gera
+  esses arquivos numa rodada paralela (até 8), seguindo o uso real no arquivo que importa; o log
+  `[vibe-fast] ok` traz `dangling` (o que ainda ficou sem arquivo).
+
 ## Flags (dentro de `VERTAL_GPU_CONFIG`; o projeto está acima do limite de 100 secrets)
 
 | Chave | Valor | Efeito |
