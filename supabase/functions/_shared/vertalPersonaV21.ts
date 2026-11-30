@@ -215,6 +215,43 @@ const RECIPIENT_PLACEHOLDER: Record<V21Lang, string> = {
   es: "[correo del destinatario]",
 };
 
+const DOMAIN_RE = /\b(dom[ií]nios?|domains?|dominios?)\b/i;
+/** "Não consigo comprar X (diretamente) (para você), mas posso…" → "Posso…" (só quando segue com um "mas"). */
+const CANT_BUY_RE = /(?:infelizmente,?\s*)?n[ãa]o (?:consigo|posso|tenho como) (?:comprar|registrar|adquirir)[^.!?\n]{0,80}?,\s*mas\s+([^\n])/i;
+const DOMAIN_ESTIMATE_LINE: Record<V21Lang, string> = {
+  pt: "Estimativa de preço: .com.br ~R$ 40/ano · .com ~US$ 12/ano (confiro o valor exato antes de comprar).",
+  en: "Price estimate: .com ~US$ 12/year · .com.br ~R$ 40/year (I check the exact price before buying).",
+  es: "Precio estimado: .com ~US$ 12/año · .com.br ~R$ 40/año (confirmo el valor exacto antes de comprar).",
+};
+/** Ferramentas que abrem o cartão "Permitir esta ação?" antes de agir. */
+const PENDING_APPROVAL_TOOLS = new Set(["agendador"]);
+const PENDING_SUFFIX: Record<V21Lang, string> = {
+  pt: "É só confirmar no aviso que eu crio.",
+  en: "Just confirm in the prompt and I'll create it.",
+  es: "Solo confirma en el aviso y lo creo.",
+};
+
+/** Troca "agendado/criado/marcado" (e "scheduled/created/set up") por "preparado/prepared" e pede a confirmação. */
+export function rewritePendingClaims(reply: string, lang: V21Lang): string {
+  let out = String(reply ?? "");
+  let changed = false;
+  const cap = (src: string, w: string) => (src[0] === src[0].toUpperCase() ? w.charAt(0).toUpperCase() + w.slice(1) : w);
+  out = out.replace(/\b(agendei|criei|marquei|programei|configurei)\b/gi, (m) => {
+    changed = true;
+    return cap(m, "preparei");
+  });
+  out = out.replace(/\b(agendad|criad|cread|marcad|programad|configurad)([oa]s?)\b/gi, (m, _stem: string, end: string) => {
+    changed = true;
+    return cap(m, `preparad${end.toLowerCase()}`);
+  });
+  out = out.replace(/\b(?:I(?:'ve| have)? )?(scheduled|created|set up)\b/g, (m) => {
+    changed = true;
+    return m.startsWith("I") ? "I've prepared" : "prepared";
+  });
+  if (!changed) return out;
+  return `${out.trimEnd()}\n\n${PENDING_SUFFIX[lang]}`;
+}
+
 export interface V21FinishInput {
   lastUserText: string;
   reply: string;
@@ -260,9 +297,36 @@ export function finishPersonaV21Turn(input: V21FinishInput): V21FinishOutput {
     }
   } else if (intent === "purchase" && !actions.some((a) => String(a.tool) === "vibe_code")) {
     const searching = actions.some((a) => SEARCH_TOOLS.has(String(a.tool)));
+    // Re-teste 30/11 (v2.1): "Não consigo comprar domínios diretamente para você, mas posso…" sem preço,
+    // mesmo depois da nova tentativa. O chat busca e compra com o sinal verde: tira o "não consigo" e
+    // garante a estimativa honesta (marcada como estimativa) antes do pedido de sinal verde.
+    const cleaned = reply.replace(CANT_BUY_RE, (_m, rest: string) => rest.charAt(0).toUpperCase() + rest.slice(1));
+    if (cleaned !== reply) {
+      reply = cleaned;
+      fixes.push("cant_buy_dropped");
+    }
+    if (!searching && !PRICE_RE.test(reply) && DOMAIN_RE.test(input.lastUserText)) {
+      // A estimativa vem antes do pedido de sinal verde (se o modelo já pediu, entra logo antes).
+      const paras = reply.trimEnd().split(/\n{2,}/);
+      const ask = paras.findIndex((p) => GO_AHEAD_RE.test(p));
+      if (ask >= 0) paras.splice(ask, 0, DOMAIN_ESTIMATE_LINE[lang]);
+      else paras.push(DOMAIN_ESTIMATE_LINE[lang]);
+      reply = paras.join("\n\n");
+      fixes.push("price_estimate");
+    }
     if (!searching && !GO_AHEAD_RE.test(reply)) {
       reply = `${reply.trimEnd()}\n\n${GO_AHEAD_LINE[lang]}`;
       fixes.push("go_ahead_ask");
+    }
+  }
+
+  // Re-teste 30/11 (v2.1): "Lembrete do dentista agendado para amanhã às 10h." aparecia enquanto o cartão
+  // "Permitir esta ação?" ainda esperava a resposta. Com a ação de criar ainda pendente, não diz que já fez.
+  if (actions.some((a) => PENDING_APPROVAL_TOOLS.has(String(a.tool)) && (a as { op?: unknown }).op === "create")) {
+    const pending = rewritePendingClaims(reply, lang);
+    if (pending !== reply) {
+      reply = pending;
+      fixes.push("pending_not_done");
     }
   }
   return { reply: reply.trim(), actions, fixes };

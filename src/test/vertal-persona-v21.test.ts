@@ -248,3 +248,56 @@ describe('v2.1 — Vibe Code pelo chat: build longo não some (bug: conversa vaz
     expect(agent).toMatch(/robustChat = origin === "vertal_chat" && personaV2Allowed/);
   });
 });
+
+// Re-teste ao vivo 30/11/2026 (v2.1 ligada para todos, 9/10): domínio sem preço e lembrete "agendado" antes do OK.
+describe('v2.1 re-teste — compra de domínio sem preço', () => {
+  const LIVE = 'Não consigo comprar domínios diretamente para você, mas posso te ajudar a pesquisar a disponibilidade e os preços. Qual domínio você gostaria de registrar?\n\nQuer que eu siga com a compra? Nada é comprado sem o seu sinal verde.';
+
+  it('acrescenta a estimativa antes do pedido de sinal verde e tira o "não consigo comprar"', () => {
+    const fin = finishPersonaV21Turn({ lastUserText: DOMAIN_ASK, reply: LIVE, actions: [] });
+    expect(fin.reply).not.toMatch(/não consigo comprar/i);
+    expect(fin.reply).toMatch(/R\$ 40\/ano/);
+    expect(fin.reply.indexOf('Estimativa')).toBeLessThan(fin.reply.indexOf('Quer que eu siga'));
+    expect(fin.reply.trim().endsWith('Nada é comprado sem o seu sinal verde.')).toBe(true);
+    expect(fin.fixes).toEqual(expect.arrayContaining(['cant_buy_dropped', 'price_estimate']));
+  });
+
+  it('não mexe quando já tem preço ou quando está buscando', () => {
+    const priced = 'Sugiro vertalapp.com.br (~R$ 40/ano, estimativa).\n\nQuer que eu siga com a compra?';
+    expect(finishPersonaV21Turn({ lastUserText: DOMAIN_ASK, reply: priced, actions: [] }).reply).toBe(priced);
+    const searching = finishPersonaV21Turn({ lastUserText: DOMAIN_ASK, reply: 'Conferindo preços.', actions: [{ tool: 'web_search', query: 'preço domínio .com.br' } as never] });
+    expect(searching.fixes).not.toContain('price_estimate');
+  });
+
+  it('fala o idioma do pedido', () => {
+    const fin = finishPersonaV21Turn({ lastUserText: 'buy me a domain', reply: 'Which name would you like?', actions: [] });
+    expect(fin.reply).toContain('Price estimate');
+    expect(fin.reply).toContain('Want me to go ahead');
+  });
+});
+
+describe('v2.1 re-teste — não diz "agendado" enquanto o cartão de permissão espera', () => {
+  const REMINDER_ASK = 'me lembra do dentista amanhã às 10h, quanto é 12*3 e traduz "bom dia" pro japonês';
+  const LIVE = 'Lembrete do dentista agendado para amanhã às 10h. E as contas: 12 × 3 = 36. "Bom dia" em japonês é おはようございます.';
+
+  it('troca "agendado" por "preparado" e pede a confirmação quando a criação ainda está pendente', () => {
+    const fin = finishPersonaV21Turn({ lastUserText: REMINDER_ASK, reply: LIVE, actions: [{ tool: 'agendador', op: 'create', title: 'Dentista' } as never] });
+    expect(fin.reply).not.toMatch(/agendad/i);
+    expect(fin.reply).toContain('Lembrete do dentista preparado para amanhã às 10h.');
+    expect(fin.reply).toContain('12 × 3 = 36');
+    expect(fin.reply).toContain('confirmar no aviso');
+    expect(fin.actions).toHaveLength(1);
+  });
+
+  it('não mexe depois que a tarefa foi criada (sem ação pendente) nem ao listar', () => {
+    const done = 'Lembrete do dentista agendado para amanhã às 10h.';
+    expect(finishPersonaV21Turn({ lastUserText: REMINDER_ASK, reply: done, actions: [] }).reply).toBe(done);
+    expect(finishPersonaV21Turn({ lastUserText: REMINDER_ASK, reply: done, actions: [{ tool: 'agendador', op: 'list' } as never] }).reply).toBe(done);
+  });
+
+  it('em inglês também', () => {
+    const fin = finishPersonaV21Turn({ lastUserText: 'remind me about the dentist tomorrow at 10', reply: "I've scheduled your dentist reminder for tomorrow at 10.", actions: [{ tool: 'agendador', op: 'create' } as never] });
+    expect(fin.reply).not.toMatch(/scheduled/);
+    expect(fin.reply).toContain('Just confirm');
+  });
+});

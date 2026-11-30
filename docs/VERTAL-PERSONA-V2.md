@@ -75,3 +75,16 @@ Observação: `vibe-code-agent`, `creative-router` e `src/lib/chatAgent/runActio
 `scripts/vertal-code-ai/engine-guard.mjs` (guarda do VERTAL Code AI); este PR muda linhas desses arquivos
 de propósito (pedido do Laércio: consertar o handoff do Vibe Code), sempre atrás da flag. A guarda só roda
 em PRs do VERTAL Code AI.
+
+## v2.1 — ajustes do re-teste ao vivo (30/11/2026, flag para todos, 9/10)
+
+- **Compra de domínio sem preço** (o modelo seguia com "Não consigo comprar domínios diretamente…, mas posso…"
+  mesmo depois da nova tentativa): o acabamento (`finishPersonaV21Turn`) tira o "não consigo comprar …, mas" e,
+  quando o pedido fala de domínio e a resposta não tem preço nem busca, acrescenta a estimativa
+  (".com.br ~R$ 40/ano · .com ~US$ 12/ano", marcada como estimativa) antes do "Quer que eu siga com a compra?".
+- **"Agendado" antes do OK**: com uma ação `agendador` `create` ainda pendente (cartão "Permitir esta ação?"),
+  "agendado/criado/marcado" vira "preparado" e entra "É só confirmar no aviso que eu crio." (EN/ES também).
+- **Conversa do Vibe Code vinda do chat fora da lista**: a conversa criada pelo Vertal Chat não tem projeto;
+  com um projeto aberto, CONVERSAS filtrava só `project_id = projeto`. Agora a lista mostra as do projeto + as
+  sem projeto (`src/lib/vibeConversationScope.ts`), então dá para achar, abrir e apagar.
+- Testes: `src/test/vertal-persona-v21.test.ts` (blocos "re-teste") e `src/test/vibe-conversations-chat-handoff.test.ts`.
