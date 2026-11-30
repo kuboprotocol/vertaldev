@@ -43,3 +43,35 @@ resposta e payload ficam byte a byte como antes.
 `src/test/vertal-persona-v2.test.ts` — um teste por bug do teste ao vivo (preâmbulo, nome de motor,
 abertura vazia, "tente novamente", payload), flag/allowlist, prompt igual sem flag e dentro do orçamento.
 Re-teste manual: os mesmos 10 prompts em uma conversa nova do Vertal Chat.
+
+## v2.1 (30/11/2026) — guardas de servidor + Vibe Code que não some
+
+Re-teste com a v2 ligada: 7/10. O que ainda falhava e o que a v2.1 faz (tudo atrás da **mesma flag**
+`VERTAL_PERSONA_V2_*`; desligada, nada disto roda):
+
+| Caso | Com a v2 | Com a v2.1 |
+|---|---|---|
+| "cria um app de lista de tarefas com IA" | build passou de ~150 s, a conexão caiu, o `vibe-code-agent` foi derrubado (EarlyDrop) antes de gravar: conversa vazia + "Pedido enviado ao Vibe Code." | pedido do chat: `EdgeRuntime.waitUntil` mantém o build vivo, "ping" SSE a cada 10 s, a queda da conexão não conta como "Parar", o pedido do usuário é gravado logo no começo; o chat (ação `vibe_code` com `resume: true`) lê o stream mesmo cortado e espera até 4 min a resposta gravada na conversa; se ainda não terminou, diz isso com honestidade (nunca "Pedido enviado" sem nada feito) |
+| "manda um email pro meu cliente…" | "Para o e-mail, preciso de mais algumas informações: …" + 3 perguntas | servidor checa: sem rascunho → UMA nova tentativa pedindo Para/Assunto/corpo com [marcadores]; endereço inventado vira marcador e a ação de envio sai; sempre termina com "Posso enviar?" |
+| "compra um domínio pra mim" | "Não consigo comprar…" | sem preço/busca ou "comprei" → UMA nova tentativa: o que seria comprado + preço (busca ou estimativa marcada) + "Quer que eu siga com a compra?"; o acabamento garante o pedido de sinal verde |
+| "me recomenda um restaurante" | só perguntas | pergunta sem sugestão (ou 3+ perguntas) → UMA nova tentativa: uma sugestão concreta + até 2 perguntas com a opção provável |
+| "preciso de mais (algumas) informações" | escapava da guarda | preâmbulo pt/en/es removido no começo da resposta e de cada linha |
+| `provider`/`model` em outras rotas | `office_ai`, `notebook_ai`, `image`, `chat_json` e o stream do `chat` levavam o motor | sem `provider`/`model`/`engine` (e sem `X-Engine`) para quem está na v2 |
+| latência de "oi"/fato simples | prompt inteiro de ferramentas (~26 mil caracteres) + Cofre, conectores, Maria Pay, Fluxos | `isTrivialChat`: prompt curto (persona + v2 + contrato JSON + memória), sem essas consultas, `maxTokens` 800; resposta traz `fast: true` |
+
+Código: `supabase/functions/_shared/vertalPersonaV21.ts` (puro): `checkPersonaV21Turn`, `reaskInstruction`,
+`finishPersonaV21Turn`, `isTrivialChat`, `stripEngineMeta`, `vibeStreamTruncated`, `filesFromVibeSteps`.
+`chatAgent.ts`: `buildTrivialAgentSystemPrompt`. `creative-router`: nova tentativa (no máximo 1 por rodada,
+fica a melhor das duas por `issueScore`), acabamento, `resume: true` nas ações `vibe_code` start/continue.
+`vibe-code-agent`: `robustChat` = origem `vertal_chat` + v2 permitida para a conta. Cliente:
+`waitForVibeResult` e `readStreamText` (`src/lib/chatAgent/vibeBridge.ts`), usados em `runVibeCode`.
+
+Testes: `src/test/vertal-persona-v21.test.ts` (um por bug do re-teste).
+
+Ligar sem tocar no `VERTAL_GPU_CONFIG`: o secret próprio `VERTAL_PERSONA_V2_ENABLED="true"` vale (o secret
+próprio vence a chave dentro do `VERTAL_GPU_CONFIG`). Desligar: apagar esse secret (ou `"false"`).
+
+Observação: `vibe-code-agent`, `creative-router` e `src/lib/chatAgent/runAction.ts` estão na lista do
+`scripts/vertal-code-ai/engine-guard.mjs` (guarda do VERTAL Code AI); este PR muda linhas desses arquivos
+de propósito (pedido do Laércio: consertar o handoff do Vibe Code), sempre atrás da flag. A guarda só roda
+em PRs do VERTAL Code AI.
