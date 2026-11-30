@@ -122,6 +122,10 @@ export const FAST_CONTRACT_MAX = 2000;
 export const FAST_PLAN_MAX_TOKENS = 4000;
 /** Arquivos importados mas fora do plano: gerados numa rodada extra (máx.). */
 export const FAST_MAX_MISSING_IMPORTS = 8;
+/** Rodadas de "arquivos importados" (re-teste 30/11: 1 rodada deixou ./components/AiPanel sem arquivo). */
+export const FAST_IMPORT_ROUNDS = 2;
+/** Esqueletos mínimos no app todo: acima disso o build rápido não serve → caminho antigo. */
+export const FAST_MAX_STUBS = 6;
 /** Saída por grupo: bem abaixo do teto do motor sem raciocínio (8k), para nunca cortar. */
 export const FAST_GROUP_MAX_TOKENS = 8000;
 export const FAST_GROUP_BUDGET = 4; // soma de pesos por grupo (s=1, m=2, l=4)
@@ -291,6 +295,244 @@ export function unresolvedImports(
   return [...out.values()];
 }
 
+/**
+ * Chave para comparar caminhos "módulo de extensão": sem ./, sem src/, sem .ts/.tsx/.js/.jsx, sem /index, minúsculas.
+ * Re-teste ao vivo 30/11: App.tsx importava ./components/AiPanel; a rodada de imports chamou o motor, mas a resposta
+ * veio com outro caminho (AiPanel.jsx / components/aiPanel.tsx / src/components/AiPanel/index.tsx) e era descartada.
+ */
+export function importMatchKey(path: string): string {
+  return path
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^(?:\.\/)+/, "")
+    .replace(/^\/+/, "")
+    .replace(/^src\//i, "")
+    .replace(/\.(?:tsx?|jsx?|mjs)$/i, "")
+    .replace(/\/index$/i, "")
+    .toLowerCase();
+}
+
+/** O caminho devolvido pelo motor é o mesmo módulo que o esperado (extensão, caixa, src/, index)? */
+export function sameImportTarget(got: string, expected: string): boolean {
+  const a = importMatchKey(got);
+  return !!a && a === importMatchKey(expected);
+}
+
+/** Arquivo existente que já resolve o import "modulo caixa/src/index" (ex.: aiPanel.tsx para ./components/AiPanel). */
+export function findLooseMatch(files: Map<string, unknown>, target: string): string | null {
+  const key = importMatchKey(target);
+  for (const p of files.keys()) {
+    if (/\.(?:tsx?|jsx?|mjs)$/i.test(p) && importMatchKey(p) === key) return p;
+  }
+  return null;
+}
+
+/** Reescreve o especificador do import no importador para apontar para o arquivo que existe (mesmo estilo: relativo ou @/). */
+export function rewriteImportSpec(content: string, importer: string, spec: string, existing: string): string {
+  const noExt = existing.replace(/\.(?:tsx?|jsx?|mjs)$/i, "").replace(/\/index$/i, "");
+  let next: string;
+  if (spec.startsWith("@/")) next = "@/" + noExt.replace(/^src\//, "");
+  else {
+    const from = importer.split("/").slice(0, -1);
+    const to = noExt.split("/");
+    let i = 0;
+    while (i < from.length && i < to.length - 1 && from[i] === to[i]) i++;
+    const up = from.length - i;
+    next = (up ? "../".repeat(up) : "./") + to.slice(i).join("/");
+  }
+  const esc = spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return content.replace(new RegExp(`(["'])${esc}\\1`, "g"), (_m, q) => `${q}${next}${q}`);
+}
+
+/** O que o importador usa do módulo: default, nomes (com "type"), namespace. */
+export function importedBindings(content: string, spec: string): { default?: string; named: Array<{ name: string; typeOnly: boolean }>; namespace?: string } {
+  const out: { default?: string; named: Array<{ name: string; typeOnly: boolean }>; namespace?: string } = { named: [] };
+  const esc = spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`import\\s+(type\\s+)?([^;]*?)\\s+from\\s*["']${esc}["']`, "g");
+  for (const m of content.matchAll(re)) {
+    const allType = !!m[1];
+    let clause = m[2].trim();
+    const ns = /\*\s+as\s+([A-Za-z_$][\w$]*)/.exec(clause);
+    if (ns) out.namespace = ns[1];
+    const braces = /\{([\s\S]*)\}/.exec(clause);
+    if (braces) {
+      for (const part of braces[1].split(",")) {
+        const t = part.trim();
+        if (!t) continue;
+        const typeOnly = allType || /^type\s+/.test(t);
+        const name = t.replace(/^type\s+/, "").split(/\s+as\s+/)[0].trim();
+        if (/^[A-Za-z_$][\w$]*$/.test(name) && name !== "default" && !out.named.some((n) => n.name === name)) out.named.push({ name, typeOnly });
+      }
+      clause = clause.replace(braces[0], "");
+    }
+    const def = clause.replace(/\*\s+as\s+[A-Za-z_$][\w$]*/, "").replace(/,/g, " ").trim();
+    if (def && /^[A-Za-z_$][\w$]*$/.test(def) && !allType) out.default = def;
+  }
+  return out;
+}
+
+/**
+ * Último recurso (2 rodadas sem arquivo aceito): esqueleto mínimo que COMPILA, com os exports que o importador usa.
+ * Componente (Maiúscula em .tsx/.jsx) = <div> simples; hook/função = no-op; tipo = any. Sempre registrado no log.
+ */
+export function fastStubFile(path: string, importer: { path: string; content: string }, spec: string): string {
+  if (/\.css$/i.test(path)) return `/* ${path}: arquivo mínimo criado pelo Vertal (importado por ${importer.path}). */\n`;
+  if (/\.json$/i.test(path)) return "{}\n";
+  const b = importedBindings(importer.content, spec);
+  const jsx = /\.(?:tsx|jsx)$/i.test(path);
+  const ts = /\.tsx?$/i.test(path);
+  const anyT = ts ? ": any" : "";
+  const leaf = (path.split("/").pop() ?? "Componente").replace(/\.[^.]+$/, "").replace(/[^\w$]/g, "") || "Componente";
+  const lines: string[] = [`// ${path}: versão mínima criada pelo Vertal para o app compilar (importado por ${importer.path}). Peça para completar.`];
+  const isComponent = (n: string) => jsx && /^[A-Z]/.test(n);
+  const valueFor = (n: string) =>
+    isComponent(n)
+      ? `(props${anyT}) => <div data-vertal-stub="${n}">{props?.children ?? null}</div>`
+      : /^use[A-Z]/.test(n)
+        ? `(..._args${ts ? ": any[]" : ""})${ts ? ": any" : ""} => ({})`
+        : `(..._args${ts ? ": any[]" : ""})${ts ? ": any" : ""} => undefined`;
+  for (const n of b.named) {
+    if (ts) lines.push(`export type ${n.name} = any;`);
+    if (!n.typeOnly || !ts) lines.push(`export const ${n.name}${anyT} = ${valueFor(n.name)};`);
+  }
+  const defName = b.default ?? (b.named.length ? null : leaf);
+  if (defName) {
+    const comp = jsx && /^[A-Z]/.test(defName);
+    lines.push(comp
+      ? `export default function ${defName}(props${anyT}) {\n  return <div data-vertal-stub="${defName}">{props?.children ?? null}</div>;\n}`
+      : `const ${defName}${anyT} = ${valueFor(defName)};\nexport default ${defName};`);
+  }
+  return lines.join("\n") + "\n";
+}
+
+/**
+ * Verificador de delimitadores do caminho rápido. O antigo (vibeAgentCore) trata regex como código e um ` dentro
+ * de regex como template: src/lib/ai.ts com /```(?:json)?\s*([\s\S]*?)```/ e /[\[{]/ dava "delimitador ']' sem par"
+ * (falso positivo do re-teste 30/11). Aqui: regex literais, `${...}` aninhado e aspas soltas de texto JSX.
+ */
+export function fastDelimiterProblem(code: string): string | null {
+  const stack: string[] = [];
+  const pairs: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
+  const tplDepth: number[] = []; // profundidade da pilha em que cada ${ de template abriu
+  let lastSig = ""; // último caractere significativo (decide se "/" abre regex)
+  let lastWord = "";
+  const regexAfter = /[(,=:[!&|?{};+\-*%<>~^]/;
+  const kwBeforeRegex = /^(?:return|typeof|case|do|else|in|of|new|delete|void|throw|yield|await)$/;
+  const readTemplate = (start: number): number => {
+    // lê de start (logo após `) até ` de fechamento ou ${; devolve índice após o que parou
+    let j = start;
+    while (j < code.length) {
+      if (code[j] === "\\") { j += 2; continue; }
+      if (code[j] === "`") return j + 1;
+      if (code[j] === "$" && code[j + 1] === "{") {
+        stack.push("{");
+        tplDepth.push(stack.length);
+        return j + 2;
+      }
+      j++;
+    }
+    return j;
+  };
+  let i = 0;
+  while (i < code.length) {
+    const c = code[i];
+    const next = code[i + 1];
+    if (c === "/" && next === "/") {
+      const nl = code.indexOf("\n", i);
+      i = nl === -1 ? code.length : nl + 1;
+      continue;
+    }
+    if (c === "/" && next === "*") {
+      const close = code.indexOf("*/", i + 2);
+      i = close === -1 ? code.length : close + 2;
+      continue;
+    }
+    if (c === "/" && (lastSig === "" || regexAfter.test(lastSig) || kwBeforeRegex.test(lastWord))) {
+      // regex literal: até a / de fechamento fora de [classe], na mesma linha
+      let j = i + 1;
+      let inClass = false;
+      let ok = false;
+      while (j < code.length && code[j] !== "\n") {
+        const d = code[j];
+        if (d === "\\") { j += 2; continue; }
+        if (inClass) { if (d === "]") inClass = false; }
+        else if (d === "[") inClass = true;
+        else if (d === "/") { ok = true; break; }
+        j++;
+      }
+      if (ok) {
+        j++;
+        while (j < code.length && /[a-z]/i.test(code[j])) j++;
+        i = j;
+        lastSig = "a";
+        lastWord = "";
+        continue;
+      }
+    }
+    if (c === "`") {
+      i = readTemplate(i + 1);
+      lastSig = "a";
+      lastWord = "";
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      let j = i + 1;
+      let closed = false;
+      while (j < code.length) {
+        if (code[j] === "\\") { j += 2; continue; }
+        if (code[j] === c) { closed = true; break; }
+        if (code[j] === "\n") break;
+        j++;
+      }
+      if (closed) {
+        i = j + 1;
+        lastSig = "a";
+        lastWord = "";
+        continue;
+      }
+      // aspa sem fechar na linha = texto (ex.: <p>Don't …</p> em JSX), não string
+      i++;
+      continue;
+    }
+    if (c === "(" || c === "[" || c === "{") stack.push(c);
+    else if (c === ")" || c === "]" || c === "}") {
+      if (c === "}" && tplDepth.length && tplDepth[tplDepth.length - 1] === stack.length) {
+        stack.pop();
+        tplDepth.pop();
+        i = readTemplate(i + 1);
+        lastSig = "a";
+        lastWord = "";
+        continue;
+      }
+      if (stack.pop() !== pairs[c]) return `delimitador "${c}" sem par`;
+    }
+    if (/\s/.test(c)) { i++; continue; }
+    if (/[\w$]/.test(c)) {
+      let j = i;
+      while (j < code.length && /[\w$]/.test(code[j])) j++;
+      lastWord = code.slice(i, j);
+      lastSig = "a";
+      i = j;
+      continue;
+    }
+    lastSig = c;
+    lastWord = "";
+    i++;
+  }
+  return stack.length ? `${stack.length} delimitador(es) aberto(s) sem fechar` : null;
+}
+
+/**
+ * Lint do caminho rápido: o mesmo lint do Vibe Code, mas um aviso de delimitador só fica se o verificador
+ * do caminho rápido (regex/template/JSX) também achar o problema. O lint antigo continua intacto para o loop antigo.
+ */
+export function fastLint(base: (path: string, content: string) => string[], path: string, content: string): string[] {
+  const probs = base(path, content);
+  if (!probs.some((p) => /^sintaxe: .*delimitador/.test(p))) return probs;
+  const real = fastDelimiterProblem(content);
+  return probs.flatMap((p) => (/^sintaxe: .*delimitador/.test(p) ? (real ? [`sintaxe: ${real}`] : []) : [p]));
+}
+
 export function fastRepairInstruction(path: string, problems: string[], content: string): string {
   return [
     `${VIBE_FAST_MARKER} A auto-revisão achou problemas em ${path}:`,
@@ -307,11 +549,25 @@ export function collectGroupFiles(
 ): { files: Array<{ path: string; content: string; reason?: string }>; missing: string[] } {
   const want = new Set(expected);
   const got = new Map<string, { path: string; content: string; reason?: string }>();
+  const loose: Array<{ path: string; content: string; reason?: string }> = [];
   for (const a of actions ?? []) {
     if (a?.type !== "edit_file" || typeof a.content !== "string" || !a.path) continue;
     const p = a.path.replace(/^\.\//, "");
-    if (!want.has(p) || !a.content.trim()) continue;
+    if (!a.content.trim()) continue;
+    if (!want.has(p)) {
+      loose.push({ path: p, content: a.content, reason: a.reason });
+      continue;
+    }
     got.set(p, { path: p, content: a.content, reason: a.reason });
+  }
+  // Caminho "quase igual" (extensão .ts/.tsx/.js/.jsx, caixa, src/, index): aceito e gravado no caminho ESPERADO.
+  for (const l of loose) {
+    const target = expected.find((e) => !got.has(e) && sameImportTarget(l.path, e));
+    if (!target) continue;
+    // Veio como pasta/index.tsx: mantém a profundidade (os imports relativos do arquivo contam com ela).
+    const idx = /\/index(\.(?:tsx?|jsx?))$/i.exec(l.path);
+    const where = idx && !/\/index\.(?:tsx?|jsx?)$/i.test(target) ? target.replace(/\.(?:tsx?|jsx?|mjs)$/i, "") + "/index" + idx[1].toLowerCase() : target;
+    got.set(target, { path: where, content: l.content, reason: l.reason });
   }
   return { files: [...got.values()], missing: expected.filter((p) => !got.has(p)) };
 }
@@ -405,6 +661,7 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
   const t0 = now();
   const timing: Record<string, number> = {};
   let calls = 0;
+  const lint = (path: string, content: string) => fastLint(deps.lint, path, content);
   const call = (extra: ChatMsg[], max: number) => {
     calls++;
     return deps.call(extra, max);
@@ -469,30 +726,68 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
     const out = new Map<string, { content: string; reason?: string }>();
     for (const f of files) out.set(f.path, { content: f.content, reason: f.reason });
 
-    // Import para arquivo que não existe (fora do plano): gera esses arquivos numa rodada paralela, seguindo o uso real.
-    const dangling = unresolvedImports(out, (p) => deps.isExcluded(p) || deps.excluded.includes(p)).slice(0, FAST_MAX_MISSING_IMPORTS);
-    if (dangling.length) {
-      t = now();
-      deps.send({ kind: "thinking", status: "running", title: `Completando ${dangling.length} arquivo(s) importado(s)`, detail: dangling.map((d) => `${d.path} ← ${d.importedBy}`).join("\n") });
-      const extra = await mapWithConcurrency(dangling, deps.concurrency, async (d) => {
-        const file: FastFile = { path: d.path, purpose: `importado por ${d.importedBy}`, size: "m" };
-        try {
-          const r = await call([...base, { role: "user", content: fastMissingImportInstruction(plan, file, { path: d.importedBy, content: out.get(d.importedBy)?.content ?? "" }) }], FAST_GROUP_MAX_TOKENS);
-          return collectGroupFiles(parseAgentTurn(r.content).actions, [d.path]).files;
-        } catch (e) {
-          deps.log?.(`[vibe-fast] import fill failed: ${d.path}: ${e instanceof Error ? e.message : e}`);
-          return [];
+    // Import para arquivo que não existe (fora do plano): até FAST_IMPORT_ROUNDS rodadas paralelas, seguindo o uso real.
+    const known = (p: string) => deps.isExcluded(p) || deps.excluded.includes(p);
+    const stubbed: string[] = [];
+    const fillImports = async (label: string) => {
+      for (let round = 1; round <= FAST_IMPORT_ROUNDS; round++) {
+        let dangling = unresolvedImports(out, known);
+        // Caixa diferente de um arquivo que já existe (aiPanel.tsx p/ ./components/AiPanel): corrige o import, sem chamar o motor.
+        for (const d of dangling) {
+          const hit = findLooseMatch(out, d.path);
+          const imp = out.get(d.importedBy);
+          if (hit && imp) {
+            out.set(d.importedBy, { ...imp, content: rewriteImportSpec(imp.content, d.importedBy, d.spec, hit) });
+            deps.log?.(`[vibe-fast] import ${d.spec} em ${d.importedBy} → ${hit}`);
+          }
         }
-      });
-      for (const f of extra.flat()) out.set(f.path, { content: f.content, reason: f.reason });
-      timing.imports = now() - t;
-      deps.send({ kind: "thinking", status: "success", title: `Completado ${extra.flat().length}/${dangling.length} arquivo(s) importado(s)`, detail: fastStepDetail(timing.imports, extra.flat().length) });
-    }
+        dangling = unresolvedImports(out, known).slice(0, FAST_MAX_MISSING_IMPORTS);
+        if (!dangling.length) return;
+        t = now();
+        deps.send({ kind: "thinking", status: "running", title: `Completando ${dangling.length} arquivo(s) importado(s)`, detail: dangling.map((d) => `${d.path} ← ${d.importedBy}`).join("\n") });
+        const extra = await mapWithConcurrency(dangling, deps.concurrency, async (d) => {
+          const file: FastFile = { path: d.path, purpose: `importado por ${d.importedBy}`, size: "m" };
+          try {
+            const r = await call([...base, { role: "user", content: fastMissingImportInstruction(plan, file, { path: d.importedBy, content: out.get(d.importedBy)?.content ?? "" }) }], FAST_GROUP_MAX_TOKENS);
+            const turn = parseAgentTurn(r.content);
+            let got = collectGroupFiles(turn.actions, [d.path]).files;
+            if (!got.length) {
+              // Pediu UM arquivo e veio UM com nome de mesma folha (ex.: AiPanel.jsx em outra pasta): aceito no caminho esperado.
+              const edits = (turn.actions ?? []).filter((a) => a?.type === "edit_file" && typeof a.content === "string" && a.content.trim() && a.path);
+              const leaf = (p: string) => (importMatchKey(p).split("/").pop() ?? "");
+              if (edits.length === 1 && leaf(edits[0].path!) === leaf(d.path)) got = [{ path: d.path, content: edits[0].content!, reason: edits[0].reason }];
+              else deps.log?.(`[vibe-fast] import fill not accepted: ${d.path}; got ${JSON.stringify(edits.map((a) => a.path))}`);
+            }
+            return got;
+          } catch (e) {
+            deps.log?.(`[vibe-fast] import fill failed: ${d.path}: ${e instanceof Error ? e.message : e}`);
+            return [];
+          }
+        });
+        for (const f of extra.flat()) out.set(f.path, { content: f.content, reason: f.reason });
+        timing[`imports${label}${round}`] = now() - t;
+        timing.imports = (timing.imports ?? 0) + (now() - t);
+        deps.send({ kind: "thinking", status: "success", title: `Completado ${extra.flat().length}/${dangling.length} arquivo(s) importado(s)`, detail: fastStepDetail(now() - t, extra.flat().length) });
+      }
+      // Ainda faltando depois das rodadas: esqueleto mínimo que compila (registrado no log e num passo visível).
+      const left = unresolvedImports(out, known).slice(0, Math.max(0, FAST_MAX_STUBS - stubbed.length));
+      for (const d of left) {
+        const imp = out.get(d.importedBy);
+        if (!imp || out.has(d.path)) continue;
+        out.set(d.path, { content: fastStubFile(d.path, { path: d.importedBy, content: imp.content }, d.spec), reason: `versão mínima (importado por ${d.importedBy})` });
+        stubbed.push(d.path);
+      }
+      if (left.length) {
+        deps.log?.(`[vibe-fast] stub ${JSON.stringify(left.map((d) => `${d.path} <- ${d.importedBy}`))}`);
+        deps.send({ kind: "thinking", status: "success", title: `Criada versão mínima de ${left.length} arquivo(s) para o app compilar`, detail: left.map((d) => `${d.path} ← ${d.importedBy}`).join("\n") });
+      }
+    };
+    await fillImports("");
 
     const problemsNow = () => {
       const pr: Record<string, string[]> = {};
       for (const [path, f] of out) {
-        const l = deps.lint(path, f.content);
+        const l = lint(path, f.content);
         if (l.length) pr[path] = l;
       }
       if (deps.audit && out.size) {
@@ -519,14 +814,17 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
       });
       timing.repair = now() - t;
     }
+    if (unresolvedImports(out, known).length) await fillImports("AfterRepair");
+    // Checagem final: nenhum import local sem arquivo. Se sobrar algum, volta para o caminho antigo (nunca entrega app que não compila).
+    const stillDangling = unresolvedImports(out, known);
+    if (stillDangling.length) throw new Error(`fast_imports_unresolved ${stillDangling.map((d) => `${d.path}<-${d.importedBy}`).join(",")}`);
     const reviewProblems: Record<string, string[]> = {};
     for (const [path, f] of out) {
-      const l = deps.lint(path, f.content);
+      const l = lint(path, f.content);
       if (l.length) reviewProblems[path] = l;
     }
     timing.total = now() - t0;
-    const stillDangling = unresolvedImports(out, (p) => deps.isExcluded(p) || deps.excluded.includes(p)).map((d) => d.path);
-    deps.log?.(`[vibe-fast] ok ${JSON.stringify({ ...timing, calls, planned: plan.files.length, delivered: out.size, repaired: failing.length, dangling: stillDangling })}`);
+    deps.log?.(`[vibe-fast] ok ${JSON.stringify({ ...timing, calls, planned: plan.files.length, delivered: out.size, repaired: failing.length, stubbed, dangling: [] })}`);
     return {
       ok: true,
       files: out,

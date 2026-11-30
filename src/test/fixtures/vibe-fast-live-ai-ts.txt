@@ -1,0 +1,161 @@
+import { chat, VertalAiError } from './vertalAi';
+import type { DayPlanItem, Priority, Task } from '../types';
+
+const PRIORITIES: Priority[] = ['alta', 'media', 'baixa'];
+
+function extractJson(raw: string): unknown {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  const firstBrace = candidate.search(/[\[{]/);
+  if (firstBrace === -1) throw new Error('A IA não devolveu um JSON válido.');
+  const opener = candidate[firstBrace];
+  const closer = opener === '[' ? ']' : '}';
+  const lastClose = candidate.lastIndexOf(closer);
+  if (lastClose <= firstBrace) throw new Error('A IA não devolveu um JSON válido.');
+  const slice = candidate.slice(firstBrace, lastClose + 1);
+  try {
+    return JSON.parse(slice);
+  } catch {
+    throw new Error('A IA devolveu um JSON malformado. Tente novamente.');
+  }
+}
+
+function friendlyError(err: unknown): Error {
+  if (err instanceof VertalAiError) {
+    if (err.status === 402) return new Error('Créditos de IA esgotados. Tente novamente mais tarde.');
+    if (err.status === 429) return new Error('Muitas requisições. Aguarde alguns segundos e tente de novo.');
+    return new Error('A IA não respondeu agora. Tente novamente em instantes.');
+  }
+  if (err instanceof Error) return err;
+  return new Error('Não foi possível falar com a IA.');
+}
+
+function normalizePriority(value: unknown): Priority {
+  if (typeof value === 'string') {
+    const v = value.toLowerCase().trim();
+    if (v === 'alta' || v === 'high') return 'alta';
+    if (v === 'baixa' || v === 'low') return 'baixa';
+    if (v === 'media' || v === 'média' || v === 'medium') return 'media';
+  }
+  return 'media';
+}
+
+function normalizeDue(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const match = value.match(/^\d{4}-\d{2}-\d{2}$/);
+  return match ? value : null;
+}
+
+const SYSTEM = 'Você é um assistente de produtividade em português do Brasil. Responda SEMPRE com JSON puro, sem texto fora do JSON, sem markdown.';
+
+export async function planDay(tasks: Task[]): Promise<DayPlanItem[]> {
+  const pending = tasks.filter((t) => !t.done);
+  if (pending.length === 0) return [];
+
+  const list = pending.map((t) => ({
+    id: t.id,
+    titulo: t.title,
+    prioridade: t.priority,
+    prazo: t.due,
+  }));
+
+  const prompt = `Organize as tarefas pendentes em uma ordem sugerida para hoje, considerando prioridade e prazo (prazos mais próximos e prioridade alta primeiro).
+
+Tarefas (JSON):
+${JSON.stringify(list)}
+
+Responda com um array JSON no formato:
+[{"taskId":"<id da tarefa>","reason":"<justificativa curta em até 90 caracteres>"}]
+Inclua todas as tarefas, na ordem sugerida.`;
+
+  try {
+    const raw = await chat([
+      { role: 'system', content: SYSTEM },
+      { role: 'user', content: prompt },
+    ]);
+    const parsed = extractJson(raw);
+    if (!Array.isArray(parsed)) throw new Error('A IA não devolveu uma lista de tarefas.');
+    const validIds = new Set(pending.map((t) => t.id));
+    const result: DayPlanItem[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const taskId = typeof obj.taskId === 'string' ? obj.taskId : '';
+      if (!validIds.has(taskId)) continue;
+      const reason = typeof obj.reason === 'string' ? obj.reason.trim().slice(0, 140) : '';
+      result.push({ taskId, reason });
+    }
+    if (result.length === 0) throw new Error('A IA não retornou uma ordem válida. Tente novamente.');
+    return result;
+  } catch (err) {
+    throw friendlyError(err);
+  }
+}
+
+export async function breakIntoSubtasks(task: Task): Promise<string[]> {
+  const prompt = `Quebre a tarefa abaixo em 3 a 5 subtarefas acionáveis, curtas e específicas, em português do Brasil.
+
+Tarefa: ${task.title}
+Prioridade: ${task.priority}
+Prazo: ${task.due ?? 'sem prazo'}
+
+Responda com um array JSON de strings:
+["subtarefa 1","subtarefa 2","subtarefa 3"]`;
+
+  try {
+    const raw = await chat([
+      { role: 'system', content: SYSTEM },
+      { role: 'user', content: prompt },
+    ]);
+    const parsed = extractJson(raw);
+    if (!Array.isArray(parsed)) throw new Error('A IA não devolveu uma lista de subtarefas.');
+    const items = parsed
+      .map((v) => (typeof v === 'string' ? v.trim() : ''))
+      .filter((v) => v.length > 0)
+      .slice(0, 5);
+    if (items.length === 0) throw new Error('A IA não retornou subtarefas. Tente novamente.');
+    return items;
+  } catch (err) {
+    throw friendlyError(err);
+  }
+}
+
+export async function tasksFromPrompt(
+  prompt: string,
+): Promise<Array<{ title: string; priority: Priority; due: string | null }>> {
+  const today = new Date().toISOString().slice(0, 10);
+  const userPrompt = `Hoje é ${today}. A partir do pedido abaixo, crie tarefas estruturadas em português do Brasil.
+
+Pedido: ${prompt}
+
+Responda com um array JSON no formato:
+[{"title":"<título curto>","priority":"alta|media|baixa","due":"YYYY-MM-DD ou null"}]
+Crie entre 1 e 8 tarefas. Use null quando não houver prazo claro.`;
+
+  try {
+    const raw = await chat([
+      { role: 'system', content: SYSTEM },
+      { role: 'user', content: userPrompt },
+    ]);
+    const parsed = extractJson(raw);
+    if (!Array.isArray(parsed)) throw new Error('A IA não devolveu uma lista de tarefas.');
+    const result: Array<{ title: string; priority: Priority; due: string | null }> = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const obj = item as Record<string, unknown>;
+      const title = typeof obj.title === 'string' ? obj.title.trim() : '';
+      if (!title) continue;
+      const priority = normalizePriority(obj.priority);
+      const due = normalizeDue(obj.due);
+      result.push({ title: title.slice(0, 200), priority, due });
+      if (result.length >= 8) break;
+    }
+    if (result.length === 0) throw new Error('A IA não retornou tarefas. Tente descrever melhor o que você quer fazer.');
+    return result;
+  } catch (err) {
+    throw friendlyError(err);
+  }
+}
+
+export { PRIORITIES };
