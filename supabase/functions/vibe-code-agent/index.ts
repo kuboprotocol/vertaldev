@@ -90,6 +90,8 @@ import {
 import { type PlanActionName, PlanError, parsePlanRequest, READ_ONLY_PLAN_ACTIONS, runPlanAction } from "./plan.ts";
 import { type ChatDelegateResult, formatChatAnswerForAgent, type RouterCall, runChatDelegation } from "../_shared/chatDelegate.ts";
 import { vertalPersonaEnabled, withVertalPersona } from "../_shared/vertalPersona.ts";
+import { loadPersonaV2Config, personaV2Allowed } from "../_shared/vertalPersonaV2.ts"; // PERSONA_V21: handoff robusto do Vertal Chat
+import { VIBE_HEARTBEAT_MS } from "../_shared/vertalPersonaV21.ts"; // PERSONA_V21
 import {
   AUTH_KIT_OFFER_PROMPT,
   buildAuthKitFiles,
@@ -590,8 +592,30 @@ Deno.serve(async (req) => {
   }
 
   const encoder = new TextEncoder();
+  // PERSONA_V21: pedido do Vertal Chat com a v2 ligada para a conta. O build continua mesmo se a conexão cair
+  // (EdgeRuntime.waitUntil), manda um "ping" SSE a cada 10 s e grava o pedido do usuário logo no começo,
+  // para a conversa nunca ficar vazia. Fora disso: exatamente como antes.
+  const robustChat = origin === "vertal_chat" && personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), userId);
   const stream = new ReadableStream({
     async start(controller) {
+      let finishWork: () => void = () => {};
+      let heartbeat: ReturnType<typeof setInterval> | undefined;
+      let userRowSaved = false;
+      if (robustChat) {
+        const rt = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+        try {
+          rt?.waitUntil?.(new Promise<void>((resolve) => { finishWork = resolve; }));
+        } catch {
+          /* sem EdgeRuntime (teste local): segue normal */
+        }
+        heartbeat = setInterval(() => {
+          try {
+            controller.enqueue(encoder.encode(": ping\n\n"));
+          } catch {
+            /* cliente desconectou: o build segue e grava no fim */
+          }
+        }, VIBE_HEARTBEAT_MS);
+      }
       let seq = 0;
       const recorded: Array<Record<string, unknown>> = [];
       const send = (event: Record<string, unknown>) => {
@@ -1150,6 +1174,18 @@ Deno.serve(async (req) => {
 
         const conv = await resolveConversation(true, prompt);
         conversationId = conv?.id ?? null;
+        // PERSONA_V21: o pedido já fica na conversa (listada e com o que foi pedido) mesmo se o build demorar.
+        if (robustChat && conversationId) {
+          const { error: earlyErr } = await admin.from("vibe_messages").insert({
+            conversation_id: conversationId, user_id: userId, role: "user", content: prompt, steps: [], created_at: new Date().toISOString(),
+          });
+          if (!earlyErr) {
+            userRowSaved = true;
+            await admin.from("vibe_conversations")
+              .update({ message_count: (conv?.message_count ?? 0) + 1, last_message_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+              .eq("id", conversationId);
+          } else console.warn("[vibe-code-agent] early persist:", earlyErr.message);
+        }
         if (mode === "apply") await acquireWriterLock(conversationId, "manual");
         // Pedido delegado pelo Vertal Chat: abre/atualiza o handoff da conversa.
         const chatConversationId = typeof body.chatConversationId === "string" && UUID_RE.test(body.chatConversationId)
@@ -1292,7 +1328,8 @@ Deno.serve(async (req) => {
         let firstProblems: string[] = [];
         // "Parar" no chat aborta a requisição: conferido entre as voltas e antes de cobrar/commitar.
         const abortIfRequested = () => {
-          if (req.signal.aborted) throw new AbortedByUserError("aborted_by_user");
+          // PERSONA_V21: pelo Vertal Chat a queda da conexão (limite de ~150 s) não é "Parar": o build termina e grava.
+          if (req.signal.aborted && !robustChat) throw new AbortedByUserError("aborted_by_user");
         };
         // Rotas por tier: a do tier escolhido já está pronta; a do outro só se a volta precisar.
         const tierRoutes = new Map<AgentTier, Promise<{ routedProviders?: Provider[] }>>([
@@ -1818,7 +1855,7 @@ Deno.serve(async (req) => {
           try {
             const rows: any[] = [];
             const now = Date.now();
-            if (userPrompt) {
+            if (userPrompt && !userRowSaved) { // PERSONA_V21: já gravado no começo
               rows.push({
                 conversation_id: conversationId,
                 user_id: userId,
@@ -1860,6 +1897,8 @@ Deno.serve(async (req) => {
         } catch {
           /* já fechado */
         }
+        if (heartbeat) clearInterval(heartbeat); // PERSONA_V21
+        finishWork(); // PERSONA_V21: libera o waitUntil
       }
     },
   });

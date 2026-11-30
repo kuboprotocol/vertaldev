@@ -41,6 +41,7 @@ import {
   AGENT_LIMITS,
   API_METHODS,
   buildAgentSystemPrompt,
+  buildTrivialAgentSystemPrompt,
   formatToolResults,
   agentOutputNeedsRetry,
   parseAgentOutput,
@@ -101,6 +102,7 @@ import { schedulerAllowed, wantsScheduler } from "../_shared/chatScheduler.ts";
 import { voiceCloneAllowed, voiceCloneCosts, voiceEnvFrom, wantsVoiceClone } from "../_shared/voiceClone.ts";
 import { vertalPersonaEnabled, withVertalPersona } from "../_shared/vertalPersona.ts";
 import { guardPersonaV2Reply, loadPersonaV2Config, personaV2Allowed, stripEngineFields } from "../_shared/vertalPersonaV2.ts";
+import { checkPersonaV21Turn, detectLang, finishPersonaV21Turn, isTrivialChat, issueScore, reaskInstruction, stripEngineFromSseLine, stripEngineMeta, TRIVIAL_CHAT_CONTRACT } from "../_shared/vertalPersonaV21.ts"; // PERSONA_V21
 import { autoContinueAllowed, cleanHistoryForModel, loadAutoContinueConfig, pendingUserRequest, wantsGithubLink } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: nunca "diga continue" (flag VERTAL_CHAT_AUTOCONTINUE_*)
 import { autoContinueTurn, formatToolResultsAutoContinue } from "../_shared/vertalChatAutoContinueTurn.ts"; // AUTO_CONTINUE
 // Dona Maria Pix (subpágina do Painel Criativo; DONA_MARIA_PIX_ENABLED, padrão desligado).
@@ -221,19 +223,21 @@ Deno.serve(withRefundOnFailure(async (req) => {
       });
     }
 
+    // PERSONA_V21: com a v2 ligada para a conta, nenhuma rota devolve provider/model/engine do motor.
+    const whiteLabel = personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), user.id);
     // Route based on tool
     if (tool === "chat") {
-      return await handleChat(user.id, messages ?? [], model, temperature, max_tokens, cost);
+      return await handleChat(user.id, messages ?? [], model, temperature, max_tokens, cost, whiteLabel);
     } else if (tool === "image") {
-      return await handleImage(user.id, prompt ?? "", metadata, cost);
+      return await handleImage(user.id, prompt ?? "", metadata, cost, whiteLabel);
     } else if (tool === "office_ai") {
-      return await handleOfficeAi(office ?? {}, cost);
+      return await handleOfficeAi(office ?? {}, cost, whiteLabel);
     } else if (tool === "office_email") {
       return await handleOfficeEmail(user, office ?? {});
     } else if (tool === "notebook_ai") {
-      return await handleNotebookAi(notebookReq!, cost);
+      return await handleNotebookAi(notebookReq!, cost, whiteLabel);
     } else if (tool === "chat_json") {
-      return await handleChatJson(user, messages ?? [], temperature, max_tokens, cost === 0);
+      return await handleChatJson(user, messages ?? [], temperature, max_tokens, cost === 0, whiteLabel);
     } else if (tool === "agent_chat") {
       return await handleAgentChat(user, messages ?? [], agent ?? {}, cost);
     } else if (tool === "api_request") {
@@ -256,7 +260,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
   }
 }));
 
-async function handleChat(userId: string, messages: any[], requestedModel?: string, temperature?: number, max_tokens?: number, cost?: number) {
+async function handleChat(userId: string, messages: any[], requestedModel?: string, temperature?: number, max_tokens?: number, cost?: number, whiteLabel = false) {
   // Every chat model in the Creative panel goes through OpenRouter.
   const OPENROUTER_KEY = Deno.env.get("OPENROUTER_API_KEY");
   if (!OPENROUTER_KEY) {
@@ -296,6 +300,24 @@ async function handleChat(userId: string, messages: any[], requestedModel?: stri
       metadata: { engine: "openrouter", model },
     }).catch(console.error);
 
+    // PERSONA_V21: marca branca no stream (sem "model"/"provider" nos eventos e sem o cabeçalho X-Engine).
+    if (whiteLabel) {
+      const dec = new TextDecoder();
+      const enc = new TextEncoder();
+      let buf = "";
+      const clean = resp.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          buf += dec.decode(chunk, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() ?? "";
+          if (lines.length) controller.enqueue(enc.encode(lines.map(stripEngineFromSseLine).join("\n") + "\n"));
+        },
+        flush(controller) {
+          if (buf) controller.enqueue(enc.encode(stripEngineFromSseLine(buf)));
+        },
+      }));
+      return new Response(clean, { headers: { ...corsHeaders, "Content-Type": "text/event-stream" } });
+    }
     return new Response(resp.body, {
       headers: { ...corsHeaders, "Content-Type": "text/event-stream", "X-Engine": "openrouter" },
     });
@@ -314,7 +336,7 @@ async function handleChat(userId: string, messages: any[], requestedModel?: stri
  * uma mulher), o limite de 1 imagem/45 s por IP quebrava a imagem e o crédito era
  * cobrado mesmo assim. Falha → 502/503 e o withRefundOnFailure devolve o crédito.
  */
-async function handleImage(userId: string, prompt: string, metadata?: any, cost?: number) {
+async function handleImage(userId: string, prompt: string, metadata?: any, cost?: number, whiteLabel = false) {
   const gen = await generateChatImage({ prompt, apiKey: Deno.env.get("OPENROUTER_API_KEY") });
   if (!gen.ok) {
     console.warn("[creative-router] image failed:", { error: gen.error, detail: gen.detail, attempts: gen.attempts });
@@ -335,7 +357,7 @@ async function handleImage(userId: string, prompt: string, metadata?: any, cost?
     metadata: { engine: "openrouter", model: gen.model, attempts: gen.attempts, ...(source ? { source } : {}) },
   }).catch(console.error);
 
-  return jsonResponse(200, { ok: true, image_url: imageUrl, engine: "openrouter", model: gen.model });
+  return jsonResponse(200, stripEngineMeta({ ok: true, image_url: imageUrl, engine: "openrouter", model: gen.model }, whiteLabel)); // PERSONA_V21
 }
 
 /** Sobe a imagem gerada para `uploads/<user>/chat/`. Devolve a URL pública ou null. */
@@ -393,7 +415,7 @@ const OfficeAiInput = z.object({
 });
 
 /** Gera planilha, documento ou assunto+texto de e-mail. Cobrança já feita antes do despacho. */
-async function handleOfficeAi(raw: unknown, cost: number): Promise<Response> {
+async function handleOfficeAi(raw: unknown, cost: number, whiteLabel = false): Promise<Response> {
   const parsed = OfficeAiInput.safeParse(raw);
   if (!parsed.success) return jsonResponse(400, { error: "invalid_input" });
   const { action, prompt, source } = parsed.data;
@@ -407,9 +429,9 @@ async function handleOfficeAi(raw: unknown, cost: number): Promise<Response> {
       maxTokens: 4000,
     });
     const output = parseOfficeOutput(action, gw.content);
-    return jsonResponse(200, {
+    return jsonResponse(200, stripEngineMeta({
       action, output, provider: gw.provider, model: gw.model, creditsCharged: cost,
-    });
+    }, whiteLabel)); // PERSONA_V21
   } catch (err) {
     if (err instanceof OfficeAiOutputError) return jsonResponse(502, { error: "invalid_model_output" });
     if (err instanceof GatewayError) return jsonResponse(503, { error: "ai_unavailable" });
@@ -446,7 +468,7 @@ const NotebookAiInput = z.object({
 }).refine((v) => JSON.stringify(v.context).length <= L.contextMaxChars * 3, { message: "context_too_large" });
 
 /** Vertal Notebook: chat com fontes, transformações, guia, estudo e podcast. Cobrança já feita antes do despacho. */
-async function handleNotebookAi(req: NotebookAiRequest, cost: number): Promise<Response> {
+async function handleNotebookAi(req: NotebookAiRequest, cost: number, whiteLabel = false): Promise<Response> {
   try {
     const params = gatewayParams(req);
     const gw = await runGateway({
@@ -459,9 +481,9 @@ async function handleNotebookAi(req: NotebookAiRequest, cost: number): Promise<R
       contextChars: NOTEBOOK_GATEWAY_CONTEXT_CHARS,
     });
     const output = parseNotebookOutput(req, gw.content);
-    return jsonResponse(200, {
+    return jsonResponse(200, stripEngineMeta({
       action: req.action, output, provider: gw.provider, model: gw.model, creditsCharged: cost,
-    });
+    }, whiteLabel)); // PERSONA_V21
   } catch (err) {
     if (err instanceof NotebookAiOutputError) return jsonResponse(502, { error: "invalid_model_output" });
     if (err instanceof GatewayError) return jsonResponse(503, { error: "ai_unavailable" });
@@ -564,6 +586,7 @@ async function handleChatJson(
   temperature?: number,
   max_tokens?: number,
   freeSlot = false,
+  whiteLabel = false,
 ): Promise<Response> {
   const limit = await enforceRateLimit(user.id, "chat_json", { max: 30, windowSeconds: 60, userEmail: user.email ?? null });
   if (!limit.ok) {
@@ -608,7 +631,7 @@ async function handleChatJson(
     return jsonResponse(502, { error: `openrouter_http_${resp.status}` });
   }
   const data = await resp.json();
-  return jsonResponse(200, data);
+  return jsonResponse(200, stripEngineMeta(data, whiteLabel)); // PERSONA_V21
 }
 
 
@@ -694,11 +717,19 @@ async function handleAgentChat(
   if (all.length === 0 || (results.length === 0 && all[all.length - 1].role !== "user")) {
     return fail(400, "invalid_messages");
   }
+  // PERSONA_V21 (latência): mensagem trivial (oi, fato simples) vai com prompt curto e sem as consultas de
+  // ferramentas/conectores. Só com a v2 ligada para a conta; fora dela nada muda.
+  const trivialV21 = personaV2On && agent.data.context?.persona !== DONA_MARIA_PERSONA && isTrivialChat({
+    lastUserText: [...all].reverse().find((m) => m.role === "user")?.content ?? "",
+    firstRound: results.length === 0,
+    hasPlan: !!agent.data.plan,
+    delegated,
+  });
 
   // Só os NOMES dos segredos vão para o modelo; os valores ficam no cofre.
   let secretNames: string[] = [];
   try {
-    secretNames = (await listVisibleSecrets(supaAdmin(), user.id)).map((s) => s.env_key);
+    if (!trivialV21) secretNames = (await listVisibleSecrets(supaAdmin(), user.id)).map((s) => s.env_key); // PERSONA_V21: trivial não lista o Cofre
   } catch (e) {
     console.error("[creative-router] agent_chat secrets list failed:", sanitizeError(e));
   }
@@ -734,10 +765,10 @@ async function handleAgentChat(
   const vertalAiText = all.filter((m) => m.role === "user").slice(-6).map((m) => m.content).join("\n");
   const vertalAiOn = !delegated && connectorAllowed(loadConnectorConfig(Deno.env.toObject()), user.id) && /\b(app|aplicativo|site|sistema|plataforma|saas|ferramenta|gerador)\b/i.test(vertalAiText) && detectAiNeeds(vertalAiText).any;
   // Vertal AI (flag + allowlist; senão null sem tocar no banco): conectores do Dev no prompt e decisão da rodada (ativa/oferece/usa).
-  const vertalAiChat = delegated ? null : await loadVertalAiChat(supaAdmin(), Deno.env.toObject(), user.id, { userTexts: all.filter((m) => m.role === "user").map((m) => m.content), assistantTexts: [...all.filter((m) => m.role === "assistant").map((m) => m.content), ...results.map((r) => JSON.stringify(r))], secretNames, firstRound: results.length === 0 }).catch((e) => { console.warn("[creative-router] vertalAi snapshot falhou:", sanitizeError(e)); return null; });
+  const vertalAiChat = delegated || trivialV21 ? null : await loadVertalAiChat(supaAdmin(), Deno.env.toObject(), user.id, { userTexts: all.filter((m) => m.role === "user").map((m) => m.content), assistantTexts: [...all.filter((m) => m.role === "assistant").map((m) => m.content), ...results.map((r) => JSON.stringify(r))], secretNames, firstRound: results.length === 0 }).catch((e) => { console.warn("[creative-router] vertalAi snapshot falhou:", sanitizeError(e)); return null; });
   // Apps do Vertal Fluxos conectados pelo usuário: a ferramenta fluxos entra quando a conversa cita algum.
   let fluxosApps: Array<{ key: string; name: string }> = [];
-  if (!delegated) {
+  if (!delegated && !trivialV21) {
     const { data: fx } = await supaAdmin().from("fluxos_connections").select("app_key")
       .eq("user_id", user.id).eq("status", "connected");
     if (fx?.length) {
@@ -754,7 +785,7 @@ async function handleAgentChat(
   const chatFilesOn = chatFilesOk && wantsChatFiles([...all.slice(-8), ...results.slice(-6)]); // CHAT_FILES
   // Dona Maria Pix: só com a flag do servidor E a conversa vindo da subpágina; senão o prompt é o mesmo.
   let donaMariaPix = "";
-  const sniperpayChat = delegated ? "" : await sniperpayChatBlockFor(supaAdmin(), Deno.env.toObject(), user.id, all.filter((m) => m.role === "user").map((m) => m.content)).catch(() => ""); // SNIPERPAY: flag off → "" sem banco
+  const sniperpayChat = delegated || trivialV21 ? "" : await sniperpayChatBlockFor(supaAdmin(), Deno.env.toObject(), user.id, all.filter((m) => m.role === "user").map((m) => m.content)).catch(() => ""); // SNIPERPAY: flag off → "" sem banco
   if (!delegated && agent.data.context?.persona === DONA_MARIA_PERSONA && donaMariaPixAllowed(Deno.env.toObject(), user.id)) {
     const { data: creds } = await supaAdmin().from("api_credentials").select("connector_slug")
       .eq("user_id", user.id).in("connector_slug", [...DONA_MARIA_PAYMENT_PROVIDERS, ...DONA_MARIA_PUBLISH_TARGETS]);
@@ -767,7 +798,10 @@ async function handleAgentChat(
       lastUserText: [...all].reverse().find((m) => m.role === "user")?.content,
     });
   }
-  const system = buildAgentSystemPrompt({
+  const system = trivialV21 ? buildTrivialAgentSystemPrompt({ // PERSONA_V21: prompt curto (sem lista de ferramentas)
+    localNow: now.text, timezone: now.timezone, today: new Date().toISOString().slice(0, 10),
+    memoryEnabled: brain.memoryEnabled, memories: brain.memories, summary: brain.summary,
+  }, TRIVIAL_CHAT_CONTRACT) : buildAgentSystemPrompt({
     secretNames,
     today: new Date().toISOString().slice(0, 10),
     localNow: now.text,
@@ -823,7 +857,7 @@ async function handleAgentChat(
     tier,
     json: true,
     temperature: 0.4,
-    maxTokens: ORCHESTRATOR_LIMITS.maxTokens[tier],
+    maxTokens: trivialV21 ? Math.min(800, ORCHESTRATOR_LIMITS.maxTokens[tier]) : ORCHESTRATOR_LIMITS.maxTokens[tier], // PERSONA_V21
     contextChars: 78_000,
     noCache: true,
   });
@@ -900,6 +934,37 @@ async function handleAgentChat(
       console.warn(`[creative-router] agent_chat saída vazia após ferramentas: ${plain ? "resposta simples" : "resposta de contingência"}`);
       turn = { reply: plain || fallbackReplyFromResults(results), actions: [] };
     }
+    // PERSONA_V21: rascunho antes do envio, preço + sinal verde em compras, até 2 perguntas com sugestão.
+    // Uma nova tentativa por rodada, só quando a checagem acha um problema; fica a melhor das duas.
+    const knownV21 = personaV2On
+      ? [...all.filter((m) => m.role === "user").map((m) => m.content), ...results.map((r) => r.summary)].join("\n")
+      : "";
+    if (personaV2On && !trivialV21 && !brain.planPhase) {
+      const check = checkPersonaV21Turn({ lastUserText, reply: turn.reply, actions: turn.actions as never, knownText: knownV21 });
+      if (check.issues.length) {
+        try {
+          const again = await runGateway({
+            messages: [
+              { role: "system", content: system }, ...convo,
+              { role: "assistant", content: String(gw.content ?? "").slice(0, 6_000) },
+              { role: "user", content: reaskInstruction(check.issues, { allowActions: !final, lang: detectLang(lastUserText) }) },
+            ],
+            kind: "chat", tier: "flash", json: true, temperature: 0.3,
+            maxTokens: ORCHESTRATOR_LIMITS.maxTokens.flash, contextChars: 78_000, noCache: true,
+          });
+          const p2 = parseAgentOutput(again.content);
+          const check2 = checkPersonaV21Turn({ lastUserText, reply: p2.turn.reply, actions: p2.turn.actions as never, knownText: knownV21 });
+          const better = !agentOutputNeedsRetry(p2.status) && !!p2.turn.reply && issueScore(check2.issues) < issueScore(check.issues);
+          if (better) {
+            turn = p2.turn;
+            gw = again;
+          }
+          console.warn(`[creative-router] persona_v21 reask ${check.issues.join("+")} → ${check2.issues.join("+") || "ok"} (${better ? "usada" : "mantida a original"})`);
+        } catch (e) {
+          console.warn("[creative-router] persona_v21 reask falhou:", sanitizeError(e));
+        }
+      }
+    }
     // Última rodada ou fase final do plano: sem novas ações. Durante um plano, sem plano dentro de plano.
     if (autoContinueOn) turn = await autoContinueTurn({ turn, allowNewActions: !final || autoContinueSegmentEnd, rawContent: gw.content, userTexts: all.filter((m) => m.role === "user").map((m) => m.content), assistantTexts: all.filter((m) => m.role === "assistant").map((m) => m.content), reask: async (extra) => (await runGateway({ messages: [{ role: "system", content: system }, ...convo, ...extra], kind: "chat", tier: "flash", json: true, temperature: 0.2, maxTokens: ORCHESTRATOR_LIMITS.maxTokens.flash, contextChars: 78_000, noCache: true })).content, log: (m) => console.warn(`[creative-router] ${m}`) }); // AUTO_CONTINUE
     let actions = final ? [] : turn.actions;
@@ -941,6 +1006,10 @@ async function handleAgentChat(
     const originFilter = filterActionsForOrigin(actions, origin);
     actions = originFilter.actions;
     if (originFilter.refused.length) console.warn(`[creative-router] agent_chat origin=${origin} recusou: ${originFilter.refused.join(", ")}`);
+    // PERSONA_V21: Vibe Code pelo chat retoma o build que passou do tempo da conexão (o cliente acompanha a conversa).
+    if (personaV2On && actions.length) {
+      actions = actions.map((a) => (a.tool === "vibe_code" && (a.op === "start" || a.op === "continue") ? { ...a, resume: true } : a)) as typeof actions;
+    }
     // Memória (no mesmo JSON, sem chamada extra), revisão crítica da resposta final e resumo em segundo plano.
     const after = await saveChatBrain(brain, {
       userId: user.id,
@@ -951,6 +1020,12 @@ async function handleAgentChat(
     const finalReply = vertalAiOut ? applyVertalAiChat({ actions: [], reply: after.reply, ctx: vertalAiChat!.ctx }).reply : after.reply;
     const v2Guard = personaV2On ? guardPersonaV2Reply({ reply: finalReply, userTexts: all.filter((m) => m.role === "user").slice(-6).map((m) => m.content) }) : null; // PERSONA_V2
     if (v2Guard?.fixes.length) console.warn(`[creative-router] persona_v2 ajustou: ${v2Guard.fixes.join(", ")}`);
+    // PERSONA_V21: "Posso enviar?" no rascunho, sinal verde na compra, nunca envio para endereço inventado.
+    const v21Finish = v2Guard ? finishPersonaV21Turn({ lastUserText, reply: v2Guard.reply, actions: actions as never, knownText: knownV21 }) : null;
+    if (v21Finish) {
+      actions = v21Finish.actions as unknown as typeof actions;
+      if (v21Finish.fixes.length) console.warn(`[creative-router] persona_v21 acabamento: ${v21Finish.fixes.join(", ")}`);
+    }
     return jsonResponse(200, stripEngineFields({
       reply: after.reply, actions, provider: gw.provider, model: gw.model, creditsCharged: cost,
       tier: gw.tier, ...(route.tier === "pro" ? { escalated: route.reason } : {}), ...(retried ? { retried: true } : {}),
@@ -961,6 +1036,8 @@ async function handleAgentChat(
       ...(delegated ? { origin, refused: originFilter.refused } : {}),
       ...(autoContinueOn && agent.data.auto_continue === true ? { auto_continue: { max: autoContinueCfg.maxSegments } } : {}), // AUTO_CONTINUE
       ...(v2Guard ? { reply: v2Guard.reply } : {}), // PERSONA_V2: resposta final limpa (marca branca, sem enrolação, sem "tente novamente")
+      ...(v21Finish ? { reply: v21Finish.reply, actions } : {}), // PERSONA_V21
+      ...(trivialV21 ? { fast: true } : {}), // PERSONA_V21: prompt curto
     }, personaV2On)); // PERSONA_V2: sem provider/model do motor no payload
   } catch (err) {
     if (err instanceof GatewayError) return fail(503, "ai_unavailable");

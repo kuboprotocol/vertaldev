@@ -124,8 +124,35 @@ const FILLER_OPENERS = [
   /^(?:¡)?(?:buena|excelente) pregunta[!.,]*\s*/i,
 ];
 
-/** Preâmbulo "Para te recomendar X, preciso de algumas informações." (a pergunta que vem depois fica). */
-const NEED_INFO_PREAMBLE = /^(?:para|pra)\s+[^.!?\n]{0,80}?,?\s*(?:eu\s+)?preciso de (?:algumas|mais|umas)\s+informa[çc][õo]es[^.!?\n]*[.!:]\s*/i;
+/**
+ * Preâmbulo "Para te recomendar X, preciso de algumas informações." (a pergunta que vem depois fica).
+ * v2.1: também "Para o e-mail, preciso de mais algumas informações:", "Preciso de mais informações.",
+ * "Ok, preciso de mais alguns detalhes:", "I need a bit more information", "Necesito más información" — no
+ * começo da resposta ou no começo de qualquer linha.
+ */
+const NEED_INFO_PREAMBLE = /^(?:(?:para|pra|antes(?: de [^,.!?\n]{0,60})?|ok|certo|beleza|entendi)\s*[^.!?\n:]{0,80}?,\s*)?(?:eu\s+)?(?:vou\s+)?precis(?:o|aria|amos) de (?:mais\s+)?(?:algumas|alguns|umas|uns|poucas|pouc[oa]s)?\s*(?:mais\s+)?(?:informa[çc][õo]es|detalhes|dados|infos?)(?:\s+adicionais)?[^.!?\n:]*[.!:]\s*/i;
+const NEED_INFO_PREAMBLE_EN = /^(?:(?:to|before|ok|sure)\b[^.!?\n:]{0,80}?,\s*)?i(?:'ll| will)?\s+(?:just\s+)?need (?:a (?:bit|few|little)\s+)?(?:more\s+)?(?:information|info|details)(?:\s+first)?[^.!?\n:]*[.!:]\s*/i;
+const NEED_INFO_PREAMBLE_ES = /^(?:(?:para|antes)\b[^.!?\n:]{0,80}?,\s*)?necesito (?:un poco (?:de|m[áa]s de)\s+|algo (?:de|m[áa]s de)\s+|algunos\s+|algunas\s+)?(?:m[áa]s\s+)?(?:informaci[óo]n|detalles|datos)[^.!?\n:]*[.!:]\s*/i;
+const NEED_INFO_PREAMBLES = [NEED_INFO_PREAMBLE, NEED_INFO_PREAMBLE_EN, NEED_INFO_PREAMBLE_ES];
+
+/** Tira o preâmbulo do começo do texto e do começo de cada linha (a pergunta que vem depois fica). */
+export function stripNeedInfoPreamble(text: string): { text: string; changed: boolean } {
+  let changed = false;
+  const lines = text.split("\n").map((line) => {
+    const lead = line.match(/^\s*(?:[-*>]\s+)?/)?.[0] ?? "";
+    let body = line.slice(lead.length);
+    for (const re of NEED_INFO_PREAMBLES) {
+      const next = body.replace(re, "");
+      if (next !== body) {
+        body = next.replace(/^([¿¡"'(]*)(\p{L})/u, (_m, p: string, c: string) => p + c.toUpperCase());
+        changed = true;
+        break;
+      }
+    }
+    return lead + body;
+  });
+  return { text: changed ? lines.filter((l, i, a) => l.trim() || (i > 0 && a[i - 1].trim())).join("\n") : text, changed };
+}
 
 /** Frases que mandam o usuário tentar de novo (o agente tenta sozinho). */
 const TRY_AGAIN_SENTENCE = /[^.!?\n]*\b(?:tente novamente|tenta de novo|tente de novo|try again|inténtalo de nuevo|intenta de nuevo)\b[^.!?\n]*[.!?]?\s*/gi;
@@ -172,9 +199,9 @@ export function guardPersonaV2Reply(input: PersonaV2GuardInput): PersonaV2GuardO
       break;
     }
   }
-  const noPreamble = head.replace(NEED_INFO_PREAMBLE, "");
-  if (noPreamble !== head) {
-    head = noPreamble;
+  const noPreamble = stripNeedInfoPreamble(head);
+  if (noPreamble.changed && noPreamble.text.trim()) {
+    head = noPreamble.text.replace(/^\s+/, "");
     fixes.push("need_info_preamble");
   }
   if (head !== trimmedStart && head.length) head = head.charAt(0).toUpperCase() + head.slice(1);
