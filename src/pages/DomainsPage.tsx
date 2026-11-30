@@ -13,6 +13,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { toast } from "sonner";
 import AppShell, { AppTopBar, PanelHeader } from "@/components/site/AppShell";
 import { Brand } from "@/components/site/siteUi";
+import { entriLocale, normalizeDomainQuery, openEntriSell, type EntriSellSuccess } from "@/lib/entri";
 
 type Domain = {
   id: string; domain_name: string; tld: string; source: string;
@@ -20,7 +21,6 @@ type Domain = {
   project_id: string | null; credits_spent: number; created_at: string;
   nameservers: string[] | null;
 };
-type SearchResult = { domain: string; tld: string; available: boolean | null; price_credits: number; note?: string; reason?: string };
 type DnsRecord = { id: string; record_type: string; name: string; value: string; ttl: number; priority: number | null; ionos_record_id: string | null };
 type Transfer = {
   id: string; domain_name: string; status: string; status_message: string | null;
@@ -96,11 +96,11 @@ function OnboardingBanner() {
       <Card className="rounded-2xl border-white/[0.06] bg-card/50">
         <CardHeader>
           <CardTitle className="flex items-center gap-2"><Rocket className="w-5 h-5 text-primary" /> Welcome to Vertal Domains</CardTitle>
-          <CardDescription>Put your brand online and pay with Vertal credits.</CardDescription>
+          <CardDescription>Put your brand online in a few minutes.</CardDescription>
         </CardHeader>
         <CardContent className="grid md:grid-cols-3 gap-4">
-          <Step icon={<Search className="w-5 h-5" />} title="1. Search" body="Get name ideas from AI. Availability is checked with IONOS." />
-          <Step icon={<Zap className="w-5 h-5" />} title="2. Pay with credits" body="Credits are taken once per order. If something fails after payment, open a support ticket." />
+          <Step icon={<Search className="w-5 h-5" />} title="1. Search" body="Type a name and see what's available." />
+          <Step icon={<Zap className="w-5 h-5" />} title="2. Check out" body="Buy it right here. The domain is registered with GoDaddy." />
           <Step icon={<Shield className="w-5 h-5" />} title="3. SSL and DNS" body="Your domain gets an SSL certificate and a DNS editor." />
         </CardContent>
       </Card>
@@ -188,7 +188,7 @@ function MineTab({ domains, loading, onChange }: { domains: Domain[]; loading: b
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Remove {toDelete?.domain_name} from the dashboard?</AlertDialogTitle>
-            <AlertDialogDescription>This only removes it from the Vertal dashboard. The domain registration at IONOS is not cancelled.</AlertDialogDescription>
+            <AlertDialogDescription>This only removes it from the Vertal dashboard. The domain registration itself is not cancelled.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
@@ -202,91 +202,71 @@ function MineTab({ domains, loading, onChange }: { domains: Domain[]; loading: b
 
 function BuyTab({ onPurchased }: { onPurchased: () => void }) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchResult[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [buying, setBuying] = useState<string | null>(null);
-  const [confirmBuy, setConfirmBuy] = useState<SearchResult | null>(null);
+  const [opening, setOpening] = useState(false);
 
-  const search = async () => {
-    if (query.trim().length < 2) return;
-    setSearching(true); setResults([]);
-    const { data, error } = await supabase.functions.invoke("domain-search", { body: { query } });
-    setSearching(false);
-    if (error) { toast.error(error.message); return; }
-    setResults(data?.results ?? []);
-    if (!data?.has_ionos) toast.warning("IONOS is not set up. Availability may not be accurate.");
+  // Save what Entri sold so it shows under Mine right away. Registration
+  // finishes at the registrar in the background (usually a few minutes).
+  const recordPurchase = async (detail: EntriSellSuccess) => {
+    const { data: auth } = await supabase.auth.getUser();
+    const userId = auth?.user?.id;
+    const names = (detail.domain ?? "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
+    if (!userId || !names.length) return;
+    const rows = names.map((name) => ({
+      user_id: userId,
+      domain_name: name,
+      tld: tldOf(name),
+      source: "purchase" as const,
+      status: "pending",
+      credits_spent: 0,
+      metadata: { via: "entri", registrar: detail.provider ?? "godaddy", job_id: detail.jobId ?? null },
+    }));
+    const { error } = await supabase.from("kubo_domains").upsert(rows, { onConflict: "user_id,domain_name", ignoreDuplicates: true });
+    if (error) console.warn("[domains] could not save Entri purchase", error.message);
   };
 
-  const doBuy = async () => {
-    if (!confirmBuy) return;
-    const r = confirmBuy;
-    setConfirmBuy(null);
-    setBuying(r.domain);
-    const { data, error } = await supabase.functions.invoke("domain-purchase", { body: { domain: r.domain } });
-    setBuying(null);
-    if (error) { toast.error(error.message); return; }
-    if (data?.error) { toast.error(data.error); return; }
-    toast.success(`${r.domain} registered · balance: ${data?.balance_after ?? "?"}`);
-    onPurchased();
+  const openSell = async () => {
+    setOpening(true);
+    try {
+      await openEntriSell({
+        prefilledDomain: normalizeDomainQuery(query),
+        locale: entriLocale(),
+        onSuccess: async (detail) => {
+          await recordPurchase(detail);
+          toast.success(`${detail.domain} is yours. It can take a few minutes to go live.`);
+          onPurchased();
+        },
+      });
+    } catch (e) {
+      console.warn("[domains] Entri checkout did not open", e instanceof Error ? e.message : e);
+      toast.error("Domain checkout isn't available right now. Try again in a moment.");
+    } finally {
+      setOpening(false);
+    }
   };
 
   return (
-    <>
-      <Card className="bg-card/60 backdrop-blur border-border/40">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Search className="w-5 h-5 text-primary" /> Search for a domain</CardTitle>
-          <CardDescription>Name ideas from AI. Availability is checked with IONOS.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex gap-2">
-            <Input placeholder="mybrand or mybrand.com" value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && search()} className="bg-background/60" />
-            <Button onClick={search} disabled={searching} className="rounded-full">
-              {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Search
-            </Button>
-          </div>
-          <div className="grid gap-2">
-            {results.map((r) => (
-              <motion.div key={r.domain} initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} className="flex items-center justify-between p-3 rounded-xl bg-background/40 border border-white/[0.06] hover:border-primary/40 transition">
-                <div className="flex items-center gap-3 min-w-0">
-                  {r.available === true && <Check className="w-5 h-5 text-emerald-400 shrink-0" />}
-                  {r.available === false && <X className="w-5 h-5 text-red-400 shrink-0" />}
-                  {r.available === null && <span className="w-5 h-5 rounded-full bg-muted shrink-0" title={r.note ?? r.reason} />}
-                  <div className="min-w-0">
-                    <div className="font-mono text-sm truncate">{r.domain}</div>
-                    <div className="text-xs text-muted-foreground">.{r.tld} · {r.price_credits} credits</div>
-                  </div>
-                </div>
-                <Button size="sm" disabled={r.available === false || buying === r.domain} onClick={() => setConfirmBuy(r)} variant={r.available === true ? "default" : "secondary"}>
-                  {buying === r.domain ? <Loader2 className="w-4 h-4 animate-spin" /> : "Comprar"}
-                </Button>
-              </motion.div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-
-      <AlertDialog open={!!confirmBuy} onOpenChange={(o) => !o && setConfirmBuy(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Confirm registration</AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <div className="space-y-3">
-                <p>You are about to register:</p>
-                <div className="p-3 rounded-lg bg-muted/40 border border-border/40">
-                  <div className="font-mono text-lg text-foreground">{confirmBuy?.domain}</div>
-                  <div className="text-sm text-muted-foreground mt-1">.{confirmBuy?.tld} · <span className="text-primary font-semibold">{confirmBuy?.price_credits} credits</span></div>
-                </div>
-                <p className="text-xs">Credits are taken once for this order. If something fails after payment, open a support ticket for a refund.</p>
-              </div>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={doBuy} className="rounded-full">Confirm and pay</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+    <Card className="bg-card/60 backdrop-blur border-border/40">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><Search className="w-5 h-5 text-primary" /> Find your domain</CardTitle>
+        <CardDescription>Search, pick a name, and check out without leaving Vertal. Registered with GoDaddy.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex gap-2">
+          <Input
+            placeholder="mybrand or mybrand.com"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && !opening && openSell()}
+            className="bg-background/60"
+            aria-label="Domain name"
+          />
+          <Button onClick={openSell} disabled={opening} className="rounded-full">
+            {opening ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Search
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">You pay the registrar at checkout. Your new domain shows up under Mine.</p>
+      </CardContent>
+    </Card>
   );
 }
 
