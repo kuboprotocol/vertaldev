@@ -13,6 +13,8 @@ export interface PixelSettings {
   appId: string;
   gateway: string;
   serverToken: string;
+  /** VERTAL_PIXEL_LEGAL_BASIS=consent: evento só sai quando a escolha do usuário (cookie vertal_consent) era "granted". */
+  consentRequired?: boolean;
 }
 
 type EnvGet = (k: string) => string | undefined;
@@ -35,7 +37,8 @@ export function pixelSettings(get: EnvGet = denoEnv): PixelSettings {
   }
   const on = get("VERTAL_PIXEL_ENABLED") === "true" && !!(get("VERTAL_PIXEL_LEGAL_BASIS") || "").trim() && !!gateway &&
     /^[a-z0-9][a-z0-9._-]{1,63}$/.test(appId);
-  return { on, appId, gateway: on ? gateway : "", serverToken: on ? (get("VERTAL_PIXEL_SERVER_TOKEN") || "").trim() : "" };
+  return { on, appId, gateway: on ? gateway : "", serverToken: on ? (get("VERTAL_PIXEL_SERVER_TOKEN") || "").trim() : "",
+    consentRequired: (get("VERTAL_PIXEL_LEGAL_BASIS") || "").trim() === "consent" };
 }
 
 export async function externalId(userId: string, appId: string): Promise<string> {
@@ -51,6 +54,8 @@ export interface TrackInput {
   currency?: string | null;
   contentType?: "plan" | "credits";
   now?: number;
+  /** Escolha do usuário no banner quando abriu o checkout (metadata vertal_consent). */
+  consent?: boolean;
 }
 
 export async function serverPayload(name: ServerEvent, i: TrackInput, appId: string) {
@@ -79,6 +84,7 @@ export async function trackServer(
   s: PixelSettings = pixelSettings(),
 ): Promise<boolean> {
   if (!s.on || !s.serverToken || !i.userId || !i.eventId) return false;
+  if (s.consentRequired && i.consent !== true) return false;
   try {
     const r = await f(`${s.gateway}/v1/pixel/server`, {
       method: "POST",

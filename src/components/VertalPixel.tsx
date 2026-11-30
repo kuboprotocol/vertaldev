@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { hashedId, isCustomerAppPath, type VertalWindow } from '@/lib/vertalPixel';
+import { exposeConsentGlobal, mountConsentBanner, onConsentGranted } from '@/lib/vertal-consent';
+
+const PRIVACY_HREF = '/privacy';
 
 /**
  * vertal.js (pixel do Vertal DePIN) no site e no builder do Vertal Dev.
@@ -9,7 +12,8 @@ import { hashedId, isCustomerAppPath, type VertalWindow } from '@/lib/vertalPixe
  * Mesmo snippet do docs/VERTAL-JS.md (vertal-ai-grid): o script só baixa no consent.grant().
  * PageView a cada troca de rota, exceto nos apps dos clientes (/app/*, /embed).
  * Usuário logado: só sha256("vertal-dev:<user id>").
- * O Vertal Dev não tem banner de cookies; a base legal é a decisão do dono em VERTAL_PIXEL_LEGAL_BASIS.
+ * Banner de cookies: o vertal.js só baixa depois de "Aceitar" (vertal_consent=granted, 12 meses renovados a cada
+ * visita). "Recusar" vale só para esta sessão; sem resposta ou com GPC, nada carrega. Nunca nos apps dos clientes.
  */
 export function VertalPixel() {
   const { pathname } = useLocation();
@@ -29,6 +33,12 @@ export function VertalPixel() {
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null)) as { on?: boolean; src?: string; appId?: string } | null;
       if (!cfg?.on || !cfg.src || !cfg.appId) return;
+      exposeConsentGlobal(PRIVACY_HREF);
+      if (!isCustomerAppPath(window.location.pathname)) mountConsentBanner({ privacyHref: PRIVACY_HREF });
+      onConsentGranted(() => void start(cfg as { src: string; appId: string }));
+    })();
+    const start = async (cfg: { src: string; appId: string }) => {
+      if (ready.current) return;
       const src = cfg.src;
       const w = window as VertalWindow;
       if (!w.Vertal) {
@@ -71,7 +81,12 @@ export function VertalPixel() {
       ready.current = true;
       last.current = window.location.pathname;
       if (!isCustomerAppPath(last.current)) void V.track('PageView');
-    })();
+    };
+  }, [pathname]);
+
+  // Banner nunca aparece dentro dos apps dos clientes.
+  useEffect(() => {
+    if (isCustomerAppPath(pathname)) document.getElementById('vertal-consent')?.remove();
   }, [pathname]);
 
   // Id do usuário logado: só o hash.
