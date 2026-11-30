@@ -8,6 +8,8 @@
  * - The measurement pixel (vertal.js) may load ONLY after "Aceitar". "Recusar" or no answer = nothing loads.
  * - Global Privacy Control (navigator.globalPrivacyControl / Sec-GPC: 1) counts as "denied" and the
  *   banner is not shown.
+ * - Banner text follows the visitor's language (navigator.languages, then <html lang>): Portuguese, Spanish,
+ *   or plain English for anything else.
  * - Server events read the same cookie from the request (readConsentCookie) and are skipped unless granted.
  */
 export type Consent = "granted" | "denied";
@@ -117,6 +119,55 @@ font-family:inherit;font-size:13px;font-weight:500;line-height:1.2;transition:op
 @media (prefers-reduced-motion:reduce){.vtc{animation:none}}
 `;
 
+type Copy = { text: string; privacy: string; accept: string; decline: string; label: string };
+const COPY: Record<string, Copy> = {
+  pt: {
+    text: "Usamos um cookie de medição para entender como o site é usado. Ele só é ativado se você aceitar. ",
+    privacy: "Política de privacidade",
+    accept: "Aceitar",
+    decline: "Recusar",
+    label: "Cookies",
+  },
+  es: {
+    text: "Usamos una cookie de medición para entender cómo se usa el sitio. Solo se activa si aceptas. ",
+    privacy: "Política de privacidad",
+    accept: "Aceptar",
+    decline: "Rechazar",
+    label: "Cookies",
+  },
+  en: {
+    text: "We use a cookie to measure how this site is used. It only turns on if you accept. ",
+    privacy: "Privacy policy",
+    accept: "Accept",
+    decline: "Decline",
+    label: "Cookies",
+  },
+};
+
+/**
+ * Visitor's language: first supported entry of navigator.languages. The page's own lang is used only when the
+ * browser gives no language. Anything unsupported falls back to plain English.
+ */
+export function pickLang(langs?: readonly string[] | null, pageLang?: string | null): "pt" | "es" | "en" {
+  const own = (langs || []).filter(Boolean);
+  const all = own.length ? own : [pageLang || ""];
+  for (const l of all) {
+    const b = (l || "").toLowerCase().split(/[-_]/)[0];
+    if (b === "pt" || b === "es" || b === "en") return b;
+  }
+  return "en";
+}
+
+function visitorLang(): "pt" | "es" | "en" {
+  try {
+    const n = navigator as Navigator;
+    const langs = n.languages && n.languages.length ? n.languages : [n.language];
+    return pickLang(langs, document.documentElement.lang);
+  } catch {
+    return "en";
+  }
+}
+
 export interface BannerOptions {
   /** Link to the privacy policy. */
   privacyHref: string;
@@ -141,23 +192,25 @@ export function mountConsentBanner(o: BannerOptions): void {
   el.className = "vtc";
   el.setAttribute("role", "dialog");
   el.setAttribute("aria-live", "polite");
-  el.setAttribute("aria-label", "Cookies");
+  const t = COPY[visitorLang()];
+  el.setAttribute("lang", visitorLang());
+  el.setAttribute("aria-label", t.label);
   const p = document.createElement("p");
-  p.append("Usamos um cookie de medição para entender como o site é usado. Ele só é ativado se você aceitar. ");
+  p.append(t.text);
   const a = document.createElement("a");
   a.href = o.privacyHref;
-  a.textContent = "Política de privacidade";
+  a.textContent = t.privacy;
   p.append(a);
   const b = document.createElement("div");
   b.className = "vtc-b";
   const no = document.createElement("button");
   no.type = "button";
   no.className = "vtc-n";
-  no.textContent = "Recusar";
+  no.textContent = t.decline;
   const yes = document.createElement("button");
   yes.type = "button";
   yes.className = "vtc-y";
-  yes.textContent = "Aceitar";
+  yes.textContent = t.accept;
   const close = (c: Consent) => {
     setConsent(c);
     el.remove();
