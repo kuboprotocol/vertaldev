@@ -100,6 +100,7 @@ import { schedulerAllowed, wantsScheduler } from "../_shared/chatScheduler.ts";
 // Clonador de voz: só com VERTAL_OWN_VOICE_ENABLED + conta na lista (padrão: só o Laércio); senão nada muda.
 import { voiceCloneAllowed, voiceCloneCosts, voiceEnvFrom, wantsVoiceClone } from "../_shared/voiceClone.ts";
 import { vertalPersonaEnabled, withVertalPersona } from "../_shared/vertalPersona.ts";
+import { guardPersonaV2Reply, loadPersonaV2Config, personaV2Allowed, stripEngineFields } from "../_shared/vertalPersonaV2.ts";
 import { autoContinueAllowed, cleanHistoryForModel, loadAutoContinueConfig, pendingUserRequest, wantsGithubLink } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: nunca "diga continue" (flag VERTAL_CHAT_AUTOCONTINUE_*)
 import { autoContinueTurn, formatToolResultsAutoContinue } from "../_shared/vertalChatAutoContinueTurn.ts"; // AUTO_CONTINUE
 // Dona Maria Pix (subpágina do Painel Criativo; DONA_MARIA_PIX_ENABLED, padrão desligado).
@@ -679,6 +680,7 @@ async function handleAgentChat(
   const delegated = origin === "vibe_code";
   const autoContinueCfg = loadAutoContinueConfig(Deno.env.toObject()); // AUTO_CONTINUE
   const autoContinueOn = !delegated && autoContinueAllowed(autoContinueCfg, user.id); // AUTO_CONTINUE (fora da allowlist nada muda)
+  const personaV2On = !delegated && personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), user.id); // PERSONA_V2 (fora da allowlist nada muda)
   if (delegatedResultsViolateDepth(agent.data.tool_results ?? [], origin) || (delegated && agent.data.plan)) {
     return fail(400, "delegation_depth_exceeded");
   }
@@ -791,6 +793,7 @@ async function handleAgentChat(
     fluxosApps,
     // Atitude Vertal: ligada para todos por padrão; VERTAL_PERSONA_ENABLED=off desliga na hora.
     persona: vertalPersonaEnabled(Deno.env.get("VERTAL_PERSONA_ENABLED")),
+    ...(personaV2On ? { personaV2: true } : {}), // PERSONA_V2
     ...(autoContinueOn ? { autoContinue: { githubFirst: wantsGithubLink(pendingUserRequest(all.filter((m) => m.role === "user").map((m) => m.content))) } } : {}), // AUTO_CONTINUE
     // Só com a flag ligada para este usuário E a conversa falando de agendar/lembrar/gatilho; senão o prompt é o mesmo de antes.
     ...(!delegated && schedulerAllowed((k) => Deno.env.get(k), user.id) && wantsScheduler([...all.slice(-6), ...results.slice(-4)])
@@ -945,7 +948,10 @@ async function handleAgentChat(
       results,
       lastUserText,
     });
-    return jsonResponse(200, {
+    const finalReply = vertalAiOut ? applyVertalAiChat({ actions: [], reply: after.reply, ctx: vertalAiChat!.ctx }).reply : after.reply;
+    const v2Guard = personaV2On ? guardPersonaV2Reply({ reply: finalReply, userTexts: all.filter((m) => m.role === "user").slice(-6).map((m) => m.content) }) : null; // PERSONA_V2
+    if (v2Guard?.fixes.length) console.warn(`[creative-router] persona_v2 ajustou: ${v2Guard.fixes.join(", ")}`);
+    return jsonResponse(200, stripEngineFields({
       reply: after.reply, actions, provider: gw.provider, model: gw.model, creditsCharged: cost,
       tier: gw.tier, ...(route.tier === "pro" ? { escalated: route.reason } : {}), ...(retried ? { retried: true } : {}),
       ...(vertalAiOut ? { reply: applyVertalAiChat({ actions: [], reply: after.reply, ctx: vertalAiChat!.ctx }).reply } : {}),
@@ -954,7 +960,8 @@ async function handleAgentChat(
       ...(after.reviewed ? { reviewed: true } : {}),
       ...(delegated ? { origin, refused: originFilter.refused } : {}),
       ...(autoContinueOn && agent.data.auto_continue === true ? { auto_continue: { max: autoContinueCfg.maxSegments } } : {}), // AUTO_CONTINUE
-    });
+      ...(v2Guard ? { reply: v2Guard.reply } : {}), // PERSONA_V2: resposta final limpa (marca branca, sem enrolação, sem "tente novamente")
+    }, personaV2On)); // PERSONA_V2: sem provider/model do motor no payload
   } catch (err) {
     if (err instanceof GatewayError) return fail(503, "ai_unavailable");
     if (freeSlot) await releaseChatSlot(user.id);

@@ -17,6 +17,7 @@ import {
 import { parseMemoryOps, type MemoryOps } from "./chatMemory.ts";
 import { CAD_LIMITS } from "./cad.ts";
 import { VERTAL_PERSONA_MARKER, vertalPersonaBlock } from "./vertalPersona.ts";
+import { VERTAL_PERSONA_V2_MARKER, personaV2Block } from "./vertalPersonaV2.ts";
 import { PLAN_LIMITS, parsePlanAction, type ChatPlanTask } from "./chatPlan.ts";
 import { normalizeWebUrl } from "./chatWeb.ts";
 import { budgetToolResults, looksLikeJson, repairAgentJson, salvageReply, type JsonRepair } from "./chatOrchestrator.ts";
@@ -345,6 +346,8 @@ export interface AgentPromptContext {
   voiceClone?: { create: number; speak: number; sing: number };
   /** Atitude Vertal (flag VERTAL_PERSONA_ENABLED, ligada por padrão): soma a camada de personalidade após a PERSONA. */
   persona?: boolean;
+  /** Atitude Vertal v2 (VERTAL_PERSONA_V2_* + allowlist, ver vertalPersonaV2.ts): substitui o bloco v1. Ausente = prompt igual ao de antes. */
+  personaV2?: boolean;
   chatFiles?: boolean; // CHAT_FILES: ferramenta files + regras, só com a flag ligada para a conta E a conversa falando de arquivos. Ausente = prompt igual ao de antes.
   /** AUTO_CONTINUE (VERTAL_CHAT_AUTOCONTINUE_* + allowlist): regra "nunca peça continue", github export_project e, em pedido de GitHub, a ferramenta github não sai pelo orçamento. Ausente = prompt igual ao de antes. */ autoContinue?: { githubFirst?: boolean };
 }
@@ -478,6 +481,15 @@ const MEMORY_UNAVAILABLE = "Memória: indisponível neste momento. Não prometa 
 
 export function buildAgentSystemPrompt(ctx: AgentPromptContext): string {
   const base = buildBudgetedPrompt(ctx);
+  if (ctx.personaV2) {
+    // v2 no lugar da v1; mesma regra de orçamento (nunca derruba ferramentas para caber).
+    const v2 = personaV2Block();
+    if (base.includes(VERTAL_PERSONA_V2_MARKER) || base.length + v2.length + 2 > AGENT_PROMPT_BUDGET) {
+      if (!ctx.persona) return base;
+    } else {
+      return base.replace(PERSONA, `${PERSONA}\n\n${v2}`);
+    }
+  }
   if (!ctx.persona) return base;
   // Atitude Vertal entra logo depois da PERSONA, só se couber no orçamento:
   // nunca derruba ferramentas para caber (a PERSONA base já cobre o essencial).
