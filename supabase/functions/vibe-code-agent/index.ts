@@ -113,6 +113,7 @@ import { sniperpayForRequest } from "../_shared/sniperpayStore.ts"; // SNIPERPAY
 import { vibeWebDocsForRequest } from "../_shared/vibeWebDocsStore.ts"; // VIBE_WEB_SEARCH: docs na web antes de gerar (flag desligada por padrão)
 import { vibeWebDocsMessages } from "../_shared/vibeWebDocs.ts"; // VIBE_WEB_SEARCH: docs entram como DADOS, em mensagem separada
 import { VIBE_FINAL_NUDGE, autoContinueAllowed, loadAutoContinueConfig } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: 1 volta extra para entregar em vez de parar no limite de leituras (flag + allowlist)
+import { isFastBuildCandidate, loadVibeFastConfig, runVibeFastBuild, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep } from "../_shared/vibeFastBuild.ts"; // VIBE_FAST: app novo em paralelo, sem raciocínio no volume de código (flag desligada por padrão)
 import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibePatchEditMessages, vibePatchEditObservations, vibePatchEditRepairHint, vibePatchEditSeed } from "../_shared/vibePatchEdit.ts"; // VIBE_PATCH_EDIT: edição por trechos de arquivo grande (flag desligada por padrão)
 
 /**
@@ -596,6 +597,8 @@ Deno.serve(async (req) => {
   // (EdgeRuntime.waitUntil), manda um "ping" SSE a cada 10 s e grava o pedido do usuário logo no começo,
   // para a conversa nunca ficar vazia. Fora disso: exatamente como antes.
   const robustChat = origin === "vertal_chat" && personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), userId);
+  const vibeFastCfg = loadVibeFastConfig(Deno.env.toObject()); // VIBE_FAST
+  const vibeFastUser = vibeFastAllowed(vibeFastCfg, userId); // VIBE_FAST: off → false e nada muda
   const stream = new ReadableStream({
     async start(controller) {
       let finishWork: () => void = () => {};
@@ -620,6 +623,7 @@ Deno.serve(async (req) => {
       const recorded: Array<Record<string, unknown>> = [];
       const send = (event: Record<string, unknown>) => {
         const full: Record<string, unknown> = { id: `s${++seq}`, ...event };
+        if (vibeFastUser) vibeFastScrubStep(full); // VIBE_FAST: marca branca (sem nome de motor/fornecedor nos passos)
         try {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(full)}\n\n`));
         } catch {
@@ -1340,7 +1344,14 @@ Deno.serve(async (req) => {
           return tierRoutes.get(t)!;
         };
 
+        // VIBE_FAST: app novo (projeto vazio) → plano curto + arquivos em grupos paralelos, motor sem raciocínio; falhou → loop antigo abaixo.
+        let vibeFastDone = false; // VIBE_FAST
+        const vibeFastCall = (extra: ChatMsg[], maxTokens: number) => runGateway({ kind: "code", tier: tier as AgentTier, ...vibeFastGatewayRoute(vibeFastCfg, Deno.env.get("DEEPSEEK_API_KEY"), routedProviders), json: true, maxTokens, temperature: 0.2, noCache: true, messages: [...messages, ...extra] }, { cache: supabaseGatewayCache(admin) }).then(async (res) => { await recordGatewayRun(admin, userId, projectId, res).catch(() => null); return res; }, async (err) => { await recordGatewayFailure(admin, userId, projectId, "code", err).catch(() => {}); throw err; }); // VIBE_FAST
+        const vibeFastExcluded = [...vertalAiFilesFor(vertalAi.state), ...sniperpayFilesFor(sniperpay.state, sniperpay.cfg)].map((f) => f.path); // VIBE_FAST: o Vertal gera estes sozinho
+        const vibeFastResult = vibeFastUser && isFastBuildCandidate({ treeLength: tree.length, hasChatSeed: !!chatAppSeed, prompt }) ? await runVibeFastBuild({ call: vibeFastCall, send, lint: lintGeneratedFile, audit: design.enabled ? (files) => auditGeneratedCode(files).findings : undefined, excluded: vibeFastExcluded, isExcluded: (p) => vibeFastExcluded.includes(p) || (authKit.enabled && isAuthKitPath(p)), concurrency: vibeFastCfg.concurrency, abort: abortIfRequested, log: (m) => console.log(m) }) : null; // VIBE_FAST
+        if (vibeFastResult?.ok) { for (const [p, f] of vibeFastResult.files) proposed.set(p, f); reviewProblems = vibeFastResult.reviewProblems; repaired = vibeFastResult.repaired; firstProblems = vibeFastResult.firstProblems; finalTurn = vibeFastResult.finalTurn; vibeFastDone = true; } // VIBE_FAST: entregue → pula o loop
         const autoContinueVibeExtra = autoContinueAllowed(loadAutoContinueConfig(Deno.env.toObject()), userId); let autoContinueVibeUsed = false; // AUTO_CONTINUE (desligado = igual a antes)
+        if (!vibeFastDone) // VIBE_FAST: caminho rápido entregou → o loop antigo não roda
         for (let turn = 1; turn <= MAX_TURNS; turn++) {
           abortIfRequested();
           send({ kind: "thinking", status: "running", title: turn === 1 ? "Analisando o pedido" : `Raciocinando (volta ${turn})` });

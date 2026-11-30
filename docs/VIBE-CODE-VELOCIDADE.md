@@ -1,0 +1,70 @@
+# Vibe Code rápido (VERTAL_VIBE_FAST)
+
+Objetivo: app novo pedido pelo Vertal Chat (ou direto no Vibe Code) pronto em menos de ~90 s, com a mesma
+qualidade (5+ arquivos que abrem com `npm install && npm run dev`, IA pelo conector Vertal AI, sem nome de motor).
+
+## Medição de antes (30/11/2026, conta do Laércio, vibe-code-agent v199)
+
+Pedido: "cria um app de lista de tarefas com IA" no Vertal Chat → Vibe Code. Total **277,7 s**.
+Fonte: `ai_gateway_runs` + passos gravados em `vibe_messages` (conversa 2e8a9f2d…).
+
+| Passo | Tempo | Detalhe |
+|---|---|---|
+| Preparo (memória, histórico, conectores, guias, roteamento) | ~12 s | prompt de ~6.900 tokens |
+| Chamada 1 (tier flash) | 77,1 s | modelo de raciocínio, 18.000 tokens de saída = teto (6.000 + 12.000 de folga para raciocínio) → JSON cortado |
+| Chamada 2 (retry no tier pro, `callWithTierFallback`) | 75,8 s | de novo 18.000 tokens, cortada |
+| Chamada 3 ("responda de novo", `parseRetried`) | 112,8 s | de novo 18.000 tokens, cortada; o JSON fechado à força virou a entrega |
+| Diffs/gravação | ~1 s | |
+
+96% do tempo foi o motor de raciocínio gerando o app inteiro numa só resposta e batendo no teto 3 vezes.
+Pior: a entrega tinha só configs + `src/main.tsx` + os 2 arquivos do conector Vertal AI ("9 arquivos"),
+**sem `src/App.tsx`** — o app não abria. A rodada das 16:04 (flag v2 desligada) levou 83 s com 1 chamada
+de 18.000 tokens que por sorte fechou.
+
+## O que muda (só com a flag, só para app novo = projeto sem arquivos e sem app do chat como base)
+
+1. **Plano curto** (1 chamada, até 2.000 tokens): lista de arquivos (5–14) com tamanho s/m/l + um
+   *contrato* compartilhado (tipos, exports, props, chaves de storage, tokens do tema, como chamar a IA).
+2. **Arquivos em grupos paralelos** (até 5 de uma vez): configs juntas; o resto empacotado por peso
+   (s=1, m=2, l=4, máx. 4 por grupo). Cada grupo bem abaixo do teto de saída, então não corta.
+3. **Motor sem raciocínio** para o volume de código (DeepSeek oficial `deepseek-chat`, thinking desligado
+   pelo `deepseekCompat`); os modelos do roteador continuam de reserva se ele falhar.
+4. **Arquivo que faltou ou cortou → 1 chamada só para ele.** Nunca refaz o app inteiro.
+5. **Auto-revisão** (lint + bloqueadores de design): corrige só o arquivo com problema, em paralelo, 1 rodada.
+6. **Marca branca nos passos**: "Modelo escolhido: …" vira "Estimativa: N crédito(s)"; detalhes com
+   motor/fornecedor viram "Motor Vertal" (vale também para o caminho antigo, para quem está na flag).
+7. **Progresso ao vivo**: "Planejando o app", "Gerando src/App.tsx…", "Gerado …" a cada grupo.
+8. Plano inutilizável, pergunta ao usuário, motor fora ou metade dos arquivos faltando → **o loop antigo
+   roda como antes** (rede de segurança). "Parar" continua parando.
+
+Não muda: prompt (Hallmark, Karpathy, Vertal AI, memória, conectores entram igual — o prefixo repetido
+das chamadas paralelas é barato), cobrança (mesma estimativa), arquivos determinísticos (Vertal AI,
+SniperPay, Login Vertal), diffs/preview/apply, pedidos em projeto existente (loop normal).
+
+Busca na web do Vibe Code: segue atrás de `VERTAL_VIBE_WEB_SEARCH_ENABLED` (desligada), não entra no tempo.
+
+## Flags (dentro de `VERTAL_GPU_CONFIG`; o projeto está acima do limite de 100 secrets)
+
+| Chave | Valor | Efeito |
+|---|---|---|
+| `VERTAL_VIBE_FAST_ENABLED` | `"true"` | liga; sem valor = desligada para todos (byte a byte como antes) |
+| `VERTAL_VIBE_FAST_USER_IDS` | vazio | só a conta do Laércio (5441b397…); `"*"` = todos (só com o OK dele) |
+| `VERTAL_VIBE_FAST_MODEL` | `deepseek-chat` | motor sem raciocínio (DeepSeek oficial) |
+| `VERTAL_VIBE_FAST_CONCURRENCY` | `5` | chamadas em paralelo (1–8) |
+
+Rollback: tirar `VERTAL_VIBE_FAST_ENABLED` (ou `"false"`) do `VERTAL_GPU_CONFIG`. Sem deploy.
+
+## Código
+
+- `supabase/functions/_shared/vibeFastBuild.ts` — puro: flag, prompts, plano, grupos, orquestração
+  (`runVibeFastBuild`, com o motor injetado) e marca branca (`vibeFastScrubStep`).
+- `supabase/functions/vibe-code-agent/index.ts` — 11 linhas novas marcadas `VIBE_FAST`, nenhuma linha
+  existente alterada (engine guard: `vibeFastAllow` em `scripts/vertal-code-ai/engine-guard.mjs`).
+- Testes: `src/test/vibe-fast-build.test.ts` (regressões: resposta cortada refaz só o arquivo que faltou,
+  App.tsx sempre entra, fallback, "Parar", marca branca, guarda do motor).
+
+## Logs
+
+Cada build rápido escreve `[vibe-fast] ok {"plan":…,"files":…,"missing":…,"repair":…,"total":…,"calls":…}`
+(ou `[vibe-fast] fallback after …`) nos logs da edge function, e cada chamada fica em `ai_gateway_runs`
+com `provider = "vibe-fast"`.
