@@ -97,6 +97,22 @@ export default function PrivacyPage() {
                 </li>
               ))}
             </ul>
+            <p className="mt-4">
+              <strong>Medição de uso (pixel Vertal) e cookie.</strong> Se você tocar em “Aceitar” no aviso de cookies,
+              carregamos o pixel de medição da Vertal (vertal.js) para contar visitas e etapas como cadastro e compra de
+              créditos. Ele recebe o nome do evento, um identificador da conta em hash (sha256), valor e moeda, e o IP
+              truncado; nunca prompts, código, e-mail ou senhas. Os apps que você publica (/app, /embed) não recebem o
+              pixel. O “Aceitar” fica no cookie <code>vertal_consent</code> por 12 meses, renovado a cada visita. Se você
+              recusar, nada é carregado e perguntamos de novo na próxima visita; com o sinal Global Privacy Control,
+              também nada é carregado.{' '}
+              <button
+                type="button"
+                className="underline underline-offset-2"
+                onClick={() => (window as unknown as { VertalConsent?: { open: () => void } }).VertalConsent?.open()}
+              >
+                Alterar preferências de cookies
+              </button>
+            </p>
           </section>
 
           <section>

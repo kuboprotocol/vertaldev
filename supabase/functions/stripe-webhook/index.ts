@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@^2";
 import Stripe from "npm:stripe@^14";
 import { passExpiry } from "../_shared/planCheckout.ts";
+import { trackServer } from "../_shared/vertalPixel.ts";
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!, {
   // Versão de API usada em produção; os tipos do stripe@14 só listam 2023-10-16.
@@ -91,6 +92,8 @@ Deno.serve(async (req: Request) => {
         }
         console.log(`✅ Credit top-up: ${credits} credits for user ${userId}`);
         await recordAffiliateCommission(supabase, userId, "credit_topup", session.id, session.amount_total, session.currency);
+        // Pixel do Vertal DePIN (desligado por padrão): só valor e moeda; id do usuário em sha256.
+        if (event.livemode) await trackServer("Purchase", { userId, eventId: `topup_${session.id}`, amountMinor: session.amount_total, currency: session.currency, contentType: "credits", consent: session.metadata?.vertal_consent === "granted" });
         return new Response(JSON.stringify({ received: true }), { headers: { "Content-Type": "application/json" } });
       }
 
@@ -138,6 +141,7 @@ Deno.serve(async (req: Request) => {
       }
       console.log(`✅ Plan activated: ${plan} (${period}) for user ${userId}`);
       await recordAffiliateCommission(supabase, userId, "subscription", session.id, session.amount_total, session.currency);
+      if (event.livemode) await trackServer("Subscribe", { userId, eventId: `plan_${session.id}`, amountMinor: session.amount_total, currency: session.currency, contentType: "plan" });
     }
 
     if (event.type === "customer.subscription.deleted") {

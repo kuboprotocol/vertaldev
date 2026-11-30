@@ -18,8 +18,9 @@ import { MEDIA_API_PREFIX, handleMedia, type MediaEnv } from './mediaRoutes';
 import { FRAME_ANCESTORS, frameAncestorsFor, isEmbedPath } from './embedPolicy';
 import { EMBED_SESSION_PATH, handleEmbedSession, type EmbedSessionEnv } from './embedSession';
 import { handleGmailOAuthCallback, isGmailOAuthCallback, type GmailOAuthEnv } from './gmailOAuthCallback';
+import { handleVertalPixelConfig, VERTAL_PIXEL_CONFIG_PATH, type VertalPixelEnv } from './vertalPixel';
 
-export interface Env extends SpotifyRoutesEnv, BrowserFormEnv, NavigatorEnv, MediaEnv, GmailOAuthEnv, EmbedSessionEnv {
+export interface Env extends SpotifyRoutesEnv, BrowserFormEnv, NavigatorEnv, MediaEnv, GmailOAuthEnv, EmbedSessionEnv, VertalPixelEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
   /** Prefixos protegidos pelo Monetization Gateway, separados por vírgula. */
   MONETIZATION_GATEWAY_PATHS?: string;
@@ -63,6 +64,11 @@ export default {
     // Callback OAuth do conector Gmail (redirect_uri no domínio vertal.dev).
     if (isGmailOAuthCallback(url.pathname)) {
       return handleGmailOAuthCallback(request, env, url);
+    }
+
+    // vertal.js (pixel do Vertal DePIN): config pública, desligada por padrão (worker/vertalPixel.ts).
+    if (url.pathname === VERTAL_PIXEL_CONFIG_PATH) {
+      return handleVertalPixelConfig(env);
     }
 
     // Embed sign-in handoff (worker/embedSession.ts).
