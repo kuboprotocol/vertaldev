@@ -113,3 +113,21 @@ breve — por enquanto eu não consigo comprar. Quer que eu guarde **nome** pra 
 
 Código: `supabase/functions/_shared/vertalDomainDesk.ts` (puro), chamado por `finishPersonaV21Turn` (só no caminho da
 persona v2). Testes: `src/test/vertal-domain-desk.test.ts` + blocos de domínio em `vertal-persona-v21.test.ts`.
+
+## v2.2.1 — o mesmo no VERTAL FLOW AI (/builder) (30/11/2026, pedido do Laércio: "Sim, corrija")
+
+No `/builder` (edge function `generate-code`), "compra um domínio pra mim" / "quero comprar vertalteste.com.br" gerava
+um app falso de registro de domínio. Agora o `generate-code` reconhece a compra (`isBuilderDomainPurchase` →
+`isDomainPurchase` da v2.2) **antes de chamar o modelo** (sem custo) e responde, no idioma do usuário:
+"Domínio não é app, então aqui eu não gero código para isso." + estimativa + a frase honesta + o botão
+`[Comprar domínio →](VERTAL_DOMAIN_DESK_URL?tab=buy&domain=<nome>)` (botão no `BuilderChat`, `src/lib/domainBuyLink.ts`).
+A resposta não tem HTML: não vira preview, não salva projeto e não gasta edição.
+
+- Pedido para **criar** um app/site ("cria um app de busca de domínios", "faz um site pra comprar domínios") continua
+  gerando o app (`isBuildRequest`, também aplicado ao Vertal Chat).
+- `VERTAL_DOMAIN_DESK_URL="off"` → "em breve" (sem botão). `VERTAL_BUILDER_DOMAIN_DESK="off"` (secret ou chave no
+  `VERTAL_GPU_CONFIG`) desliga só no builder, sem deploy. Sem a chave = ligado para todos no /builder.
+- Chat: a abertura "Não consigo registrar o domínio por você —" saía junto com o "Eu não compro nada sozinho." do fim;
+  agora sai (`dropCantBuyClause`).
+
+Código: `supabase/functions/_shared/vertalBuilderDomain.ts`. Testes: `src/test/vertal-builder-domain.test.ts`.

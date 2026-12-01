@@ -17,6 +17,7 @@ import { spotifyEmbedUrl } from '@/lib/spotify/spotifyCore';
 import { isYoutubeVideoId, youtubeEmbedUrl, youtubeWatchUrl } from '@/lib/media/youtube';
 import { vibeCodeHref } from '@/lib/chatAgent/vibeBridge';
 import { NavigatorResultCard } from './VertalNavigatorCard';
+import { isDomainBuyLink } from '@/lib/domainBuyLink';
 
 /** Player oficial do Spotify embutido (toca sem Premium). O id já vem validado pelo servidor. */
 function SpotifyEmbed({ trackId, title, compact = false }: { trackId: string; title: string; compact?: boolean }) {
@@ -370,16 +371,8 @@ async function downloadImage(image: StoredImage, title: string) {
   }
 }
 
-/** DOMAIN_DESK: link "Comprar domínio" / "Buy domain" para a aba de compra da página de domínios. */
-export function isDomainBuyLink(href: string | undefined, children: ReactNode): boolean {
-  const text = (Array.isArray(children) ? children : [children]).map((c) => (typeof c === 'string' || typeof c === 'number' ? String(c) : '')).join('');
-  if (!href || !/^\s*(comprar dom[ií]nio|buy (?:a )?domain)\b/i.test(text)) return false;
-  try {
-    return new URL(href).protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
+/** DOMAIN_DESK: compartilhado com o /builder (src/lib/domainBuyLink.ts). */
+export { isDomainBuyLink };
 
 const proseComponents = {
   h1: ({ children }: { children?: ReactNode }) => <h2 className="mb-3 mt-6 text-xl font-semibold first:mt-0">{children}</h2>,

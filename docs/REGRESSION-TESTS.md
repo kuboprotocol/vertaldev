@@ -41,3 +41,8 @@ rule 5), behind `VERTAL_KARPATHY_RULES_ENABLED`.
 - Vertal Chat, 2026-11-30 (persona v2.1 live): "compra um domínio pra mim" answered "Quer que eu siga com a compra?"
   (the chat can't buy domains) and sometimes recommended Cloudflare Registrar → `src/test/vertal-domain-desk.test.ts`
   › "não indica Cloudflare/GoDaddy e não pede…" (reply ends with the "Comprar domínio" button to `/domains?tab=buy`).
+- VERTAL FLOW AI (/builder), 2026-11-30: "compra um domínio pra mim" / "quero comprar vertalteste.com.br" generated a
+  fake domain-registration app → `src/test/vertal-builder-domain.test.ts` › "/builder: compra de domínio não vira app"
+  (no code, estimate, "Comprar domínio →" button; "cria um app de busca de domínios" still builds the app).
+- Vertal Chat, same day: the reply opened with "Não consigo registrar o domínio por você —" and the closing line said
+  the same → same file › "sem repetir \"Não consigo registrar o domínio por você —\"".

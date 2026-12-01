@@ -5,6 +5,7 @@ import {
   Loader2, Palette, PanelsTopLeft, RotateCcw, Sparkles,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { isDomainBuyLink } from '@/lib/domainBuyLink'
 import { BRAND } from '@/config/brand'
 import { LOGO_SRC } from '@/components/branding/AnimatedLogo'
 import FilePreview from '@/components/builder/FilePreview'
@@ -18,6 +19,19 @@ const STAGE_META: Record<StageKind, { title: string; lang: string; icon: typeof 
   styles: { title: 'Estilos', lang: 'CSS', icon: Palette },
   interface: { title: 'Interface', lang: 'HTML', icon: PanelsTopLeft },
   logic: { title: 'Lógica e interações', lang: 'JS', icon: Braces },
+}
+
+/**
+ * BUILDER_DOMAIN_DESK: "[Comprar domínio →](https://vertal.dev/domains?tab=buy…)" vira botão; os outros links
+ * abrem em outra aba (o builder fica aberto).
+ */
+const proseLinks = {
+  a: ({ href, children }: { href?: string; children?: React.ReactNode }) =>
+    isDomainBuyLink(href, children) ? (
+      <a href={href} target="_blank" rel="noreferrer noopener" data-domain-buy className="mt-1 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground no-underline shadow-sm transition hover:opacity-90">{children}</a>
+    ) : (
+      <a href={href} target="_blank" rel="noreferrer noopener">{children}</a>
+    ),
 }
 
 const MODE_LABEL: Record<string, string> = { flow: 'FLOW', think: 'THINK', ship: 'SHIP' }
@@ -195,7 +209,7 @@ const AssistantTurn = memo(function AssistantTurn({
           data-testid="builder-turn-prose"
           className="prose prose-sm prose-invert max-w-none break-words text-[13.5px] leading-relaxed text-foreground/90 prose-p:my-1.5 prose-ul:my-1.5 prose-li:my-0 prose-headings:font-sans prose-headings:text-sm prose-code:rounded prose-code:bg-foreground/10 prose-code:px-1 prose-code:py-px prose-code:text-primary prose-code:before:content-none prose-code:after:content-none"
         >
-          <ReactMarkdown>{turn.prose}</ReactMarkdown>
+          <ReactMarkdown components={proseLinks}>{turn.prose}</ReactMarkdown>
         </div>
       )}
 
