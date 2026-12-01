@@ -5,6 +5,7 @@
 // each failed clip is refunded through the idempotent top-up RPC. Final composition happens client-side.
 import { corsHeaders } from "../_shared/cors.ts";
 import * as creative from "../_shared/creative.ts";
+import { isOwnStorageUrl, PUBLIC_ASSETS_BUCKET } from "../_shared/publicAssets.ts";
 import {
   VIDEO_LIMITS,
   VIDEO_TIERS,
@@ -234,14 +235,14 @@ async function pollJob(job: Job, falKey: string, userId: string, assetId: string
   }
 }
 
-// Re-host clips in our public bucket so the browser composer can draw them on a canvas (same CORS policy as uploads).
+// Re-host clips in the public `public-assets` bucket so the browser composer can draw them on a canvas.
 async function copyToStorage(url: string, userId: string, assetId: string, index: number): Promise<string | null> {
   try {
     const r = await deps.fetch(url);
     if (!r.ok) return null;
     const bytes = new Uint8Array(await r.arrayBuffer());
     const path = `${userId}/video-studio/${assetId}-${index}.mp4`;
-    const storage = deps.admin().storage.from("uploads");
+    const storage = deps.admin().storage.from(PUBLIC_ASSETS_BUCKET);
     const { error } = await storage.upload(path, bytes, { contentType: "video/mp4", upsert: true });
     if (error) return null;
     return storage.getPublicUrl(path).data.publicUrl;
@@ -289,15 +290,9 @@ function publicView(meta: StudioMeta) {
   };
 }
 
+/** Photos from the user's own folder: public `public-assets` URL or signed private `uploads` URL. */
 function isOwnUpload(url: string, userId: string): boolean {
-  try {
-    const u = new URL(url);
-    const base = new URL(deps.env("SUPABASE_URL")!);
-    return u.protocol === "https:" && u.host === base.host &&
-      u.pathname.startsWith(`/storage/v1/object/public/uploads/${userId}/`) && !u.pathname.includes("..");
-  } catch {
-    return false;
-  }
+  return isOwnStorageUrl(url, deps.env("SUPABASE_URL") ?? "", userId);
 }
 
 function isFalUrl(v: unknown): boolean {

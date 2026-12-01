@@ -373,7 +373,7 @@ async function rehostChatImage(url: string, userId: string): Promise<string | nu
       file = { type, ext, bytes: new Uint8Array(await r.arrayBuffer()) };
     }
     const path = `${userId}/chat/${crypto.randomUUID()}.${file.ext}`;
-    const storage = supaAdmin().storage.from("uploads");
+    const storage = supaAdmin().storage.from("public-assets"); // UPLOADS_PRIVATE: generated chat images are public media (bucket public-assets)
     const { error } = await storage.upload(path, file.bytes, { contentType: file.type, upsert: false });
     if (error) {
       console.warn("[creative-router] image rehost failed:", error.message);

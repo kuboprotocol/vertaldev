@@ -271,6 +271,7 @@ const BuilderPage = forwardRef<HTMLDivElement, any>((props, ref) => {
     setProjectTitle(data.title)
     setGeneratedCode(data.generated_code || '')
     setMessages((data.messages as Msg[]) || [])
+    void import('@/lib/uploadsLinks').then(({ resignUploadsLinks }) => resignUploadsLinks((data.messages as Msg[]) || [])).then((m) => setMessages((cur) => (cur === data.messages && m !== cur ? m : cur))).catch(() => undefined) // UPLOADS_PRIVATE: refresh signed links of private files
     setCurrentProjectId(id)
     setIsPublished((data as any).is_published || false)
     setPublishedUrl((data as any).published_url || null)

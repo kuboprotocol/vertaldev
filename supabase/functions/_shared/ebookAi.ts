@@ -1,6 +1,7 @@
 // Chamadas de IA do Vertal Ebook Engine (texto + imagens), usadas pela criação
 // (creative-ebook) e pelo editor (creative-ebook-edit).
 import { supaAdmin } from "./creative.ts";
+import { PUBLIC_ASSETS_BUCKET, publicImageType } from "./publicAssets.ts";
 import { EBOOK_OPENROUTER_MODELS } from "./ebookPricing.ts";
 
 export type EbookMsg = { role: "system" | "user"; content: string };
@@ -90,10 +91,11 @@ async function rehost(url: string, userId: string, kind: string): Promise<string
       type = r.headers.get("content-type") ?? type;
       bytes = new Uint8Array(await r.arrayBuffer());
     }
-    const ext = type.includes("jpeg") ? "jpg" : type.includes("webp") ? "webp" : "png";
-    const path = `${userId}/ebook/${kind}-${crypto.randomUUID()}.${ext}`;
-    const storage = supaAdmin().storage.from("uploads");
-    const { error } = await storage.upload(path, bytes, { contentType: type, upsert: false });
+    const img = publicImageType(type);
+    const path = `${userId}/ebook/${kind}-${crypto.randomUUID()}.${img.ext}`;
+    // Covers are shown in the ebook and in published pages: public-assets (image-only, public) bucket.
+    const storage = supaAdmin().storage.from(PUBLIC_ASSETS_BUCKET);
+    const { error } = await storage.upload(path, bytes, { contentType: img.type, upsert: false });
     if (error) return null;
     return storage.getPublicUrl(path).data.publicUrl;
   } catch {
