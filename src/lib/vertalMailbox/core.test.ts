@@ -25,6 +25,15 @@ describe('Vertal Mail · flag (dentro de VERTAL_GPU_CONFIG)', () => {
     expect(c.aliasDomains).toEqual(['mail.vertal.dev']);
     expect(c.dailySendCap).toBe(500);
     expect(c.crmFeedDefault).toBe(true);
+    expect(c.solutions).toBeNull();
+  });
+  it('Vertal Solutions só vale com URL https e chave', () => {
+    const sol = (solutions: unknown) => mailboxConfig({ VERTAL_GPU_CONFIG: cfgJson({ enabled: true, userIds: [U], solutions }) })!.solutions;
+    expect(sol({ url: 'https://solutions-api.vertalrun.com/', key: 'vtc_x' })).toEqual({ url: 'https://solutions-api.vertalrun.com', key: 'vtc_x' });
+    expect(sol({ url: 'http://solutions-api.vertalrun.com', key: 'vtc_x' })).toBeNull();
+    expect(sol({ url: 'https://solutions-api.vertalrun.com' })).toBeNull();
+    expect(sol({ key: 'vtc_x' })).toBeNull();
+    expect(sol('lixo')).toBeNull();
   });
 });
 

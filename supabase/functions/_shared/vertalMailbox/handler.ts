@@ -5,7 +5,7 @@
 //   op address_create {localPart, domain?, displayName?}
 //   op address_update {id, displayName?, signature?, crmFeed?, active?}
 //   op list {folder?, addressId?, before?, limit?, q?} · op read {id} · op mark {id, read} · op move {id, folder}
-//   op send {addressId, to, cc?, subject, text, replyToId?}   → envia pelo provedor que o app já usa (Resend)
+//   op send {addressId, to, cc?, subject, text, replyToId?}   → envia pela Vertal Solutions (se configurada) ou pelo Resend
 //   op feed_set {source:"gmail"|"outlook", accountRef, enabled}
 //   op crm_sync {source?, accountRef?}                         → sincronização SEM IA e SEM crédito
 //   op outlook_list {search?, top?} · outlook_read {messageId} · outlook_send {to, cc?, subject, body} · outlook_reply {messageId, comment}
@@ -97,6 +97,56 @@ async function connectedAccounts(deps: MailboxDeps) {
 }
 
 // ─── envio ──────────────────────────────────────────────────────────────────
+type SendResult = { ok: true; id: string | null } | { ok: false; error: string };
+type OutAddr = { name: string; email: string };
+interface OutMessage {
+  from: OutAddr; to: OutAddr[]; cc: OutAddr[]; replyTo: string; subject: string; text: string;
+  headers: Record<string, string>; idempotencyKey: string;
+}
+
+/** Provedor em uso: a API própria Vertal Solutions vence quando está configurada (url + chave). */
+export function outboundProvider(deps: Pick<MailboxDeps, "cfg" | "resendKey">): "solutions" | "resend" | null {
+  if (deps.cfg.solutions) return "solutions";
+  return deps.resendKey ? "resend" : null;
+}
+
+/** Vertal Solutions (solutions-api.vertalrun.com): POST /v1/emails com chave de cliente (Bearer). */
+async function sendViaSolutions(deps: MailboxDeps, m: OutMessage): Promise<SendResult> {
+  const sol = deps.cfg.solutions;
+  if (!sol) return { ok: false, error: "outbound_not_configured" };
+  const addr = (a: OutAddr) => (a.name ? { email: a.email, name: a.name } : { email: a.email });
+  let r: Response;
+  try {
+    r = await deps.fetch(`${sol.url}/v1/emails`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${sol.key}`, "Content-Type": "application/json", "Idempotency-Key": m.idempotencyKey },
+      body: JSON.stringify({
+        from: addr(m.from), to: m.to.map(addr), ...(m.cc.length ? { cc: m.cc.map(addr) } : {}),
+        replyTo: m.replyTo, subject: m.subject, text: m.text, headers: m.headers, tags: ["vertal-mail"],
+      }),
+      // (jsdom dos testes não tem AbortSignal.timeout; Deno e o Worker têm)
+      signal: typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(20_000) : undefined,
+    });
+  } catch (e) {
+    return { ok: false, error: `provider_unreachable:${String(e instanceof Error ? e.message : e).slice(0, 120)}` };
+  }
+  const j = await r.json().catch(() => ({}));
+  // Vertal Solutions: 429 = cota diária/mensal do cliente (todos os usuários da caixa somados).
+  if (r.status === 429) return { ok: false, error: "global_daily_send_cap" };
+  if (!r.ok || j?.status === "failed") return { ok: false, error: `provider_${r.status}:${String(j?.error ?? "").slice(0, 160)}` };
+  return { ok: true, id: typeof j?.id === "string" ? j.id : null };
+}
+
+/** Envia pelo provedor em uso (Vertal Solutions se configurada; senão Resend). */
+async function deliver(deps: MailboxDeps, m: OutMessage): Promise<SendResult> {
+  if (outboundProvider(deps) === "solutions") return sendViaSolutions(deps, m);
+  const fmt = (a: OutAddr) => (a.name ? `${a.name.replace(/[<>"]/g, "")} <${a.email}>` : a.email);
+  return sendViaResend(deps, {
+    from: fmt(m.from), to: m.to.map(fmt), ...(m.cc.length ? { cc: m.cc.map(fmt) } : {}),
+    reply_to: m.replyTo, subject: m.subject, text: m.text, headers: m.headers,
+  });
+}
+
 async function sendViaResend(deps: MailboxDeps, payload: Record<string, unknown>): Promise<{ ok: true; id: string | null } | { ok: false; error: string }> {
   if (!deps.resendKey) return { ok: false, error: "outbound_not_configured" };
   const r = await deps.fetch("https://api.resend.com/emails", {
@@ -154,7 +204,6 @@ async function send(deps: MailboxDeps, body: Loose): Promise<Res> {
   const fromName = safeHeader(addr.display_name || addr.local_part, 120).replace(/[<>"]/g, "");
   const signature = addr.signature ? `\n\n-- \n${String(addr.signature).slice(0, 2000)}` : "";
   const messageId = `<${crypto.randomUUID()}@${addr.domain}>`;
-  const fmt = (a: { name: string; email: string }) => (a.name ? `${a.name.replace(/[<>"]/g, "")} <${a.email}>` : a.email);
   const headers: Record<string, string> = { "Message-ID": messageId };
   if (inReplyTo) headers["In-Reply-To"] = inReplyTo;
   if (references) headers["References"] = references;
@@ -167,9 +216,9 @@ async function send(deps: MailboxDeps, body: Loose): Promise<Res> {
   };
   const { data: saved, error: insErr } = await deps.admin.from("mailbox_messages").insert(row).select("id").single();
   if (insErr || !saved) return fail(500, "save_failed");
-  const r = await sendViaResend(deps, {
-    from: `${fromName} <${addr.address}>`, to: to.map(fmt), ...(cc.length ? { cc: cc.map(fmt) } : {}),
-    reply_to: addr.address, subject, text: text + signature, headers,
+  const r = await deliver(deps, {
+    from: { name: fromName, email: addr.address }, to, cc, replyTo: addr.address, subject, text: text + signature, headers,
+    idempotencyKey: `vertal-mail:${saved.id}`,
   });
   await deps.admin.from("mailbox_messages").update(
     r.ok ? { status: "sent", provider_message_id: r.id, sent_at: new Date().toISOString() } : { status: "failed", error: r.error.slice(0, 300) },
@@ -302,7 +351,7 @@ export async function handleMailbox(body: Loose, deps: MailboxDeps): Promise<Res
         .eq("user_id", deps.userId).eq("folder", "inbox").is("read_at", null);
       return ok({
         enabled: true,
-        config: { aliasDomains: deps.cfg.aliasDomains, outboundDomains: deps.cfg.outboundDomains, dailySendCap: deps.cfg.dailySendCap, globalDailySendCap: deps.cfg.globalDailySendCap, outbound: !!deps.resendKey },
+        config: { aliasDomains: deps.cfg.aliasDomains, outboundDomains: deps.cfg.outboundDomains, dailySendCap: deps.cfg.dailySendCap, globalDailySendCap: deps.cfg.globalDailySendCap, outbound: outboundProvider(deps) !== null, outboundProvider: outboundProvider(deps) },
         addresses: addrs, accounts: await connectedAccounts(deps), crmEnabled: deps.crmEnabled, unread: unread ?? 0,
       });
     }

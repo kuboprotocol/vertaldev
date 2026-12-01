@@ -32,7 +32,14 @@ nenhuma edge function nova, nada pago.
 - **Receber (grátis):** Cloudflare Email Routing do domínio → regra catch-all "Send to Worker" → Worker `vertaldev`
   → acha o dono em `mailbox_addresses` → grava em `mailbox_messages`. Endereço desconhecido ou >10 MB é recusado.
   `ana+qualquer@dominio` cai na caixa `ana@dominio`. Anexos: por enquanto só nome/tamanho (não guarda o arquivo).
-- **Enviar:** pelo provedor que o app já usa (`RESEND_API_KEY`, o mesmo do `contact-request`). Só sai de domínio listado em
+- **Enviar pela Vertal Solutions (01/12/2026, pedido do Laércio):** se `VERTAL_MAILBOX.solutions` tiver `url` (https) e `key`,
+  o envio sai pela API própria `POST https://solutions-api.vertalrun.com/v1/emails` (VM Oracle `vertal-free-vm`), com a chave de
+  cliente do tenant `vertal.dev:mailbox` (cota própria: 1.000/dia, 20.000/mês) e `Idempotency-Key: vertal-mail:<id da mensagem>`.
+  O Resend continua no código, mas não é usado quando a Solutions está configurada. A chave fica só dentro de `VERTAL_GPU_CONFIG`
+  (nenhum segredo novo) e nunca vai para o navegador; `op status` só mostra `outboundProvider: "solutions"`. **Limite hoje:** a
+  Oracle bloqueia a porta 25 de saída, então a Solutions aceita e enfileira (deferred) mas ainda não entrega; e para entregar com
+  DKIM/SPF certos é preciso publicar SPF/DKIM do domínio de envio (hoje a chave DKIM da VM é de `mail.vertal.app`).
+- **Enviar (sem Solutions):** pelo provedor que o app já usa (`RESEND_API_KEY`, o mesmo do `contact-request`). Só sai de domínio listado em
   `outboundDomains` (precisa estar verificado no Resend). Limite diário por usuário (`dailySendCap`, padrão 50).
 - **Gmail:** a subpágina usa as funções `gmail-list-messages`, `gmail-get-thread`, `gmail-send-message` de sempre,
   sem `chatCharge` (grátis, como a caixa do conector hoje). Mesmos escopos.
@@ -57,7 +64,8 @@ nenhuma edge function nova, nada pago.
   "outboundDomains": ["vertal.dev"],
   "dailySendCap": 20,
   "globalDailySendCap": 90,
-  "crmFeedDefault": true
+  "crmFeedDefault": true,
+  "solutions": { "url": "https://solutions-api.vertalrun.com", "key": "<chave de cliente vtc_… — está no cofre do Hark>" }
 }
 ```
 

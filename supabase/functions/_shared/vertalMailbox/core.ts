@@ -11,7 +11,11 @@
 //     "outboundDomains": ["mail.vertal.dev"],      // domínios verificados no provedor de envio já usado (Resend)
 //     "dailySendCap": 50,                          // envios por usuário por dia (padrão 50, máx. 500)
 //     "globalDailySendCap": 90,                    // envios de TODOS os usuários somados por dia (Resend grátis = 100/dia; padrão 90)
-//     "crmFeedDefault": true                       // endereço novo já alimenta o CRM (o usuário desliga)
+//     "crmFeedDefault": true,                      // endereço novo já alimenta o CRM (o usuário desliga)
+//     "solutions": {                               // opcional: envio pela API própria Vertal Solutions (vence o Resend)
+//       "url": "https://solutions-api.vertalrun.com",
+//       "key": "vtc_…"                             // chave de cliente (tenant vertal.dev:mailbox), nunca vai para o navegador
+//     }
 //   }
 // Um segredo avulso VERTAL_MAILBOX com o mesmo JSON vence (como nos outros módulos).
 
@@ -27,6 +31,8 @@ export interface MailboxConfig {
   /** Soma de envios de todos os usuários por dia (UTC). O Resend grátis permite 100/dia no total. */
   globalDailySendCap: number;
   crmFeedDefault: boolean;
+  /** Envio pela API própria Vertal Solutions (POST {url}/v1/emails). null = usa o Resend (RESEND_API_KEY). */
+  solutions: { url: string; key: string } | null;
 }
 
 export const MAILBOX_LIMITS = {
@@ -77,7 +83,23 @@ export function mailboxConfig(env: MailEnv): MailboxConfig | null {
     dailySendCap: Number.isFinite(cap) && cap > 0 ? Math.min(cap, 500) : 50,
     globalDailySendCap: Number.isFinite(gcap) && gcap > 0 ? Math.min(gcap, 1_000_000) : 90,
     crmFeedDefault: c.crmFeedDefault === undefined ? true : truthy(c.crmFeedDefault),
+    solutions: solutionsOf(c.solutions),
   };
+}
+
+/** Provedor Vertal Solutions: só vale com URL https e chave. Qualquer coisa incompleta = null (cai no Resend). */
+function solutionsOf(v: unknown): { url: string; key: string } | null {
+  const o = parseObj(v);
+  if (!o) return null;
+  const key = typeof o.key === "string" ? o.key.trim() : "";
+  const raw = typeof o.url === "string" ? o.url.trim().replace(/\/+$/, "") : "";
+  if (!key || !raw) return null;
+  try {
+    if (new URL(raw).protocol !== "https:") return null;
+  } catch {
+    return null;
+  }
+  return { url: raw, key };
 }
 
 /** Liga para este usuário? Lista vazia = ninguém; "*" = todos. */

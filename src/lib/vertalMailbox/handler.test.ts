@@ -88,6 +88,53 @@ describe('Vertal Mail · handler', () => {
     expect((await handleMailbox({ op: 'send', addressId: A1, to: 'c@d.com', subject: 's', text: 't' }, q.deps)).body.error).toBe('global_daily_send_cap');
   });
 
+  it('com Vertal Solutions configurada, envia pela API própria (não pelo Resend) e não expõe a chave', async () => {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const solCfg = { ...cfg, solutions: { url: 'https://solutions-api.vertalrun.com', key: 'vtc_test' } };
+    const { deps, db, sent } = setup({
+      cfg: solCfg,
+      fetch: (async (url: string, init?: RequestInit) => {
+        calls.push({ url: String(url), init });
+        if (String(url) === 'https://solutions-api.vertalrun.com/v1/emails') {
+          return new Response(JSON.stringify({ id: 'em_1', status: 'queued' }), { status: 201 });
+        }
+        return new Response('{}', { status: 404 });
+      }) as typeof fetch,
+    }, {
+      mailbox_addresses: [{ id: A1, user_id: U, address: 'laercio@mail.vertal.dev', local_part: 'laercio', domain: 'mail.vertal.dev', display_name: 'Laércio', active: true }],
+    });
+    const r = await handleMailbox({ op: 'send', addressId: A1, to: 'Bob <bob@globex.com>', cc: 'c@d.com', subject: 'Oi', text: 'Olá' }, deps);
+    expect(r.status).toBe(200);
+    expect(sent).toHaveLength(0);
+    const call = calls.find((c) => c.url.endsWith('/v1/emails'))!;
+    expect((call.init?.headers as Record<string, string>).Authorization).toBe('Bearer vtc_test');
+    expect((call.init?.headers as Record<string, string>)['Idempotency-Key']).toMatch(/^vertal-mail:/);
+    expect(JSON.parse(String(call.init?.body))).toMatchObject({
+      from: { email: 'laercio@mail.vertal.dev', name: 'Laércio' }, to: [{ email: 'bob@globex.com', name: 'Bob' }], cc: [{ email: 'c@d.com' }],
+      replyTo: 'laercio@mail.vertal.dev', subject: 'Oi', text: 'Olá',
+    });
+    expect(db.tables.mailbox_messages.find((m) => m.direction === 'out')).toMatchObject({ status: 'sent', provider_message_id: 'em_1' });
+    const st = await handleMailbox({ op: 'status', autoSync: false }, deps);
+    expect(st.body.config).toMatchObject({ outbound: true, outboundProvider: 'solutions' });
+    expect(JSON.stringify(st.body)).not.toContain('vtc_test');
+  });
+
+  it('Vertal Solutions: cota (429) vira limite diário; erro do provedor marca como falha', async () => {
+    let status = 429;
+    const solCfg = { ...cfg, dailySendCap: 20, solutions: { url: 'https://solutions-api.vertalrun.com', key: 'vtc_test' } };
+    const { deps, db } = setup({
+      cfg: solCfg,
+      fetch: (async () => new Response(JSON.stringify({ error: 'x' }), { status })) as unknown as typeof fetch,
+    }, {
+      mailbox_addresses: [{ id: A1, user_id: U, address: 'laercio@mail.vertal.dev', local_part: 'laercio', domain: 'mail.vertal.dev', active: true }],
+    });
+    expect((await handleMailbox({ op: 'send', addressId: A1, to: 'c@d.com', subject: 's', text: 't' }, deps)).body.error).toBe('global_daily_send_cap');
+    status = 500;
+    const r = await handleMailbox({ op: 'send', addressId: A1, to: 'c@d.com', subject: 's', text: 't' }, deps);
+    expect(r.status).toBe(502);
+    expect(db.tables.mailbox_messages.filter((m) => m.status === 'failed')).toHaveLength(2);
+  });
+
   it('não envia por domínio não verificado', async () => {
     const { deps } = setup({ cfg: { ...cfg, outboundDomains: [] } }, {
       mailbox_addresses: [{ id: A1, user_id: U, address: 'x@mail.vertal.dev', local_part: 'x', domain: 'mail.vertal.dev', active: true }],
