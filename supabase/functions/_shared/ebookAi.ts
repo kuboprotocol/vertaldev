@@ -3,7 +3,7 @@
 import { supaAdmin } from "./creative.ts";
 import { PUBLIC_ASSETS_BUCKET, publicImageType } from "./publicAssets.ts";
 import { EBOOK_OPENROUTER_MODELS } from "./ebookPricing.ts";
-import { generateEbookImage } from "./ebookImageGen.ts";
+import { ebookWarmOwnImage, generateEbookImage } from "./ebookImageGen.ts";
 
 export type EbookMsg = { role: "system" | "user"; content: string };
 
@@ -57,9 +57,14 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, in
  * no bucket público `public-assets` (sob <userId>/), para não guardar data URLs gigantes no texto do livro.
  * Retorna null em falha.
  */
-export async function ebookImage(prompt: string, userId: string, kind: "cover" | "illustration"): Promise<string | null> {
+export async function ebookImage(
+  prompt: string,
+  userId: string,
+  kind: "cover" | "illustration",
+  startedAt?: number,
+): Promise<string | null> {
   try {
-    const { image, fails } = await generateEbookImage(prompt, kind, Deno.env.toObject());
+    const { image, fails } = await generateEbookImage(prompt, kind, Deno.env.toObject(), fetch, { startedAt });
     if (!image) {
       console.warn(`[ebookAi] image ${kind} failed: ${fails.join(", ")}`);
       return null;
@@ -70,6 +75,17 @@ export async function ebookImage(prompt: string, userId: string, kind: "cover" |
     console.warn(`[ebookAi] image ${kind} threw`, e instanceof Error ? e.message : e);
     return null;
   }
+}
+
+/**
+ * Acorda a GPU própria (FLUX) sem esperar, para a capa/ilustração não pegar a partida a frio (~96 s).
+ * Fica no EdgeRuntime.waitUntil para não ser cortado se a resposta sair antes. Nunca lança.
+ */
+export function ebookWarmImage(): void {
+  try {
+    const p = ebookWarmOwnImage(Deno.env.toObject()).then((s) => console.log(`[ebookAi] warm own image: ${s}`));
+    (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(p);
+  } catch { /* best-effort */ }
 }
 
 async function rehost(url: string, userId: string, kind: string): Promise<string | null> {
