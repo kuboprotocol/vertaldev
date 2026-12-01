@@ -58,7 +58,8 @@ INSERT INTO public.vrc_rules (key, value, description) VALUES
   ('emission.daily_cap',          100000, 'Teto global de emissão por dia (VRC). 100.000 VRC = 100 créditos de referência por dia.'),
   ('presence.min_seconds',        180,    'Tempo mínimo no app por dia (segundos) para ganhar o bônus de permanência (3 minutos).'),
   ('presence.max_gap_seconds',    60,     'Teto de segundos contados por ping (evita contar tempo com o app fechado).'),
-  ('bonus.presence',              1,      'Bônus de multiplicador por permanência de no mínimo 3 minutos no dia.')
+  ('bonus.presence',              1,      'Bônus de multiplicador por permanência de no mínimo 3 minutos no dia.'),
+  ('penalty.violation',           2,      'Perda de multiplicador no dia em que há violação de regra registrada (não cai abaixo de 0).')
 ON CONFLICT (key) DO NOTHING;
 
 -- Leitura de uma regra numérica, com valor padrão se a chave não existir.
@@ -186,6 +187,44 @@ $function$;
 REVOKE ALL ON FUNCTION public.reward_engine_presence_ping(boolean, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.reward_engine_presence_ping(boolean, text) TO authenticated, service_role;
 
+-- 3c. Violações de regra: uma linha por usuário e dia, registrada pelo servidor ou por admin
+-- (service role). No dia com violação, o multiplicador final perde penalty.violation (2x) e não cai
+-- abaixo de 0. Só vale para dias ainda não liquidados: registrar antes do dia fechar.
+CREATE TABLE IF NOT EXISTS public.vrc_violations (
+  id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id       uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  reward_day    date NOT NULL,
+  reason        text NOT NULL CHECK (char_length(reason) BETWEEN 3 AND 500),
+  created_at    timestamptz NOT NULL DEFAULT pg_catalog.now()
+);
+CREATE INDEX IF NOT EXISTS vrc_violations_user_day_idx ON public.vrc_violations (user_id, reward_day);
+ALTER TABLE public.vrc_violations ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS vrc_violations_select_own ON public.vrc_violations;
+CREATE POLICY vrc_violations_select_own ON public.vrc_violations FOR SELECT TO authenticated USING (user_id = auth.uid());
+REVOKE ALL ON public.vrc_violations FROM PUBLIC, anon;
+REVOKE INSERT, UPDATE, DELETE ON public.vrc_violations FROM authenticated;
+GRANT SELECT ON public.vrc_violations TO authenticated;
+GRANT ALL ON public.vrc_violations TO service_role;
+
+-- Registro de violação (só service role: admin ou automação de antifraude).
+CREATE OR REPLACE FUNCTION public.vrc_register_violation(_user_id uuid, _day date, _reason text)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+DECLARE
+  _id bigint;
+BEGIN
+  INSERT INTO public.vrc_violations (user_id, reward_day, reason)
+  VALUES (_user_id, _day, _reason)
+  RETURNING id INTO _id;
+  RETURN pg_catalog.jsonb_build_object('ok', true, 'id', _id, 'penalty', public.vrc_rule_num('penalty.violation', 2));
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.vrc_register_violation(uuid, date, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.vrc_register_violation(uuid, date, text) TO service_role;
+
 -- 4. Ledger de VRC (append-only) --------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.vrc_ledger (
   id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -221,6 +260,8 @@ DECLARE
   _node integer := 0;
   _game integer := 0;
   _presence integer := 0;
+  _violation boolean;
+  _penalty numeric;
   _base numeric;
   _bonus numeric;
   _mult numeric;
@@ -262,7 +303,13 @@ BEGIN
                   AND _game >= public.vrc_rule_num('bonus.game_threshold', 5)
                  THEN public.vrc_rule_num('bonus.game', 2) ELSE 0 END;
 
-  _mult := (1 + _bonus) * CASE WHEN _node > 0 THEN public.vrc_rule_num('bonus.node_multiplier', 2) ELSE 1 END;
+  SELECT EXISTS (SELECT 1 FROM public.vrc_violations v WHERE v.user_id = _user_id AND v.reward_day = _day)
+  INTO _violation;
+  _penalty := CASE WHEN _violation THEN public.vrc_rule_num('penalty.violation', 2) ELSE 0 END;
+
+  _mult := GREATEST(0,
+    (1 + _bonus) * CASE WHEN _node > 0 THEN public.vrc_rule_num('bonus.node_multiplier', 2) ELSE 1 END
+    - _penalty);
   _raw := _base * _mult;
   _cap := public.vrc_rule_num('cap.user_day.' || _plan, public.vrc_rule_num('cap.user_day.default', 300));
   _amount := LEAST(_raw, _cap);
@@ -276,6 +323,8 @@ BEGIN
     'node', _node > 0,
     'games', _game,
     'presence_seconds', _presence,
+    'violation', _violation,
+    'penalty', _penalty,
     'base_vrc', _base,
     'bonus', _bonus,
     'multiplier', _mult,

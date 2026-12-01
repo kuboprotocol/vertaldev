@@ -109,6 +109,7 @@ export default function VrcMinerCard() {
                 <dt>Vertal Node</dt><dd className="text-right text-foreground">{summary.today.node ? 'On (x2)' : 'Off'}</dd>
                 <dt>Time in app</dt><dd className="text-right text-foreground">{presenceMinutes(summary.today.presence_seconds)} min{presenceMinutes(summary.today.presence_seconds) >= 3 ? ' (+1x)' : ' (3 min for +1x)'}</dd>
                 <dt>Multiplier</dt><dd className="text-right text-foreground">x{summary.today.multiplier}</dd>
+                {summary.today.violation && (<><dt>Rule violation</dt><dd className="text-right text-destructive">-{summary.today.penalty}x</dd></>)}
                 <dt>VRC today</dt><dd className="text-right font-medium text-foreground">{formatVrc(summary.today.amount_vrc)}</dd>
               </dl>
               <p className="mt-3 text-xs text-muted-foreground">Past days are final once the day closes.</p>

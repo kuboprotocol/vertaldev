@@ -8,7 +8,7 @@ const base: VrcSummary = {
   min_credits: 5,
   conversion_enabled: false,
   today: {
-    day: '2026-12-01', plan: 'free', tasks: 0, music: 0, video: 0, node: false, games: 0, presence_seconds: 0,
+    day: '2026-12-01', plan: 'free', tasks: 0, music: 0, video: 0, node: false, games: 0, presence_seconds: 0, violation: false, penalty: 0,
     base_vrc: 0, bonus: 0, multiplier: 1, raw_vrc: 0, user_cap_vrc: 300, amount_vrc: 0,
   },
   history: [],

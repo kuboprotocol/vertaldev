@@ -11,6 +11,8 @@ export interface VrcToday {
   node: boolean;
   games: number;
   presence_seconds: number;
+  violation: boolean;
+  penalty: number;
   base_vrc: number;
   bonus: number;
   multiplier: number;
