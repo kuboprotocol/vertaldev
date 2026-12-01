@@ -69,6 +69,35 @@ export function domainBuyLink(base: string, domain?: string | null): string {
   return u.toString();
 }
 
+/**
+ * Pedido para CRIAR algo (app, site, sistema…) — mesmo que fale em comprar domínio.
+ * "cria um app de busca de domínios", "faz um site pra comprar domínios" → constrói o app, não é compra.
+ */
+export const BUILD_REQUEST_RE = /\b(cri[ae]r?|crie|cria(?:r|ndo)?|fa[çcz]a|faz(?:er)?|ger[ae]r?|gere|mont[ae]r?|monte|desenvolv\w*|constru\w*|program[ae]r?|build|make|create|develop|code|crea|haz|hacer|construye)\b[^.?!\n]{0,60}?\b(apps?|aplicativos?|aplicaci[oó]n|sites?|websites?|webapps?|sistemas?|plataformas?|p[áa]ginas?|landing(?: page)?|lojas?|ferramentas?|painel|dashboards?|tools?|bots?|clones?|buscador(?:es)?|marketplaces?|portal|prot[oó]tipos?|mvp|saas|tiendas?|herramientas?|page)\b/i;
+
+export function isBuildRequest(text: string): boolean {
+  return BUILD_REQUEST_RE.test(String(text ?? ""));
+}
+
+/**
+ * "Não consigo registrar o domínio por você —" / "I can't buy domains for you." no começo da resposta do modelo:
+ * a frase honesta do servidor ("Eu não compro nada sozinho.") já diz isso no fim — sem repetir (re-teste 30/11).
+ */
+const CANT_BUY_CLAUSE_RE = /(?:^|(?<=[.!?]\s))(?:infelizmente,?\s*|unfortunately,?\s*|lamentablemente,?\s*)?(?:eu\s+|i\s+|yo\s+)?(?:n[ãa]o (?:consigo|posso|tenho como|fa[çc]o)|can(?:no|')t|can not|am not able to|(?:no )?puedo|no puedo)\s+(?:comprar|registrar|adquirir|buy|register|purchase|comprarlo|registrarlo)[^.!?\n—–:]{0,90}?(?:\s*[—–:]\s*|\s+-\s+|[.!?](?:\s+|$)|$)/gim;
+
+export function dropCantBuyClause(reply: string): string {
+  return String(reply ?? "")
+    .split("\n")
+    .map((line) => {
+      const out = line.replace(CANT_BUY_CLAUSE_RE, "").trim();
+      if (out === line.trim()) return line;
+      return out ? out.charAt(0).toUpperCase() + out.slice(1) : "";
+    })
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export type DeskLang = "pt" | "en" | "es";
 
 export const DOMAIN_BUY_LABEL: Record<DeskLang, string> = {
@@ -135,6 +164,15 @@ export function finishDomainPurchase(input: {
       continue;
     }
     kept.push(line);
+  }
+  // "Não consigo registrar o domínio por você —" repetia a frase honesta do fim (re-teste 30/11).
+  {
+    const joined = kept.join("\n");
+    const dropped = dropCantBuyClause(joined);
+    if (dropped !== joined.trim()) {
+      fixes.push("cant_buy_repeat_dropped");
+      kept.splice(0, kept.length, ...dropped.split("\n"));
+    }
   }
   // Linha que apresentava uma lista que sumiu ("Você pode registrar em:") não fica pendurada.
   while (kept.length && /:\s*$/.test(kept[kept.length - 1]) ) kept.pop();

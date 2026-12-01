@@ -16,7 +16,7 @@
  * daqui roda e o Vertal Chat fica byte a byte como antes.
  */
 
-import { DEFAULT_DOMAIN_DESK_URL, domainFromText, finishDomainPurchase, THIRD_PARTY_REGISTRAR_RE } from "./vertalDomainDesk.ts"; // DOMAIN_DESK
+import { DEFAULT_DOMAIN_DESK_URL, domainFromText, finishDomainPurchase, isBuildRequest, THIRD_PARTY_REGISTRAR_RE } from "./vertalDomainDesk.ts"; // DOMAIN_DESK
 
 type Action = { tool?: unknown; to?: unknown; [k: string]: unknown };
 
@@ -273,7 +273,8 @@ export interface V21FinishInput {
 /** DOMAIN_DESK: pedido de compra de domínio ("compra um domínio pra mim", "quero comprar vertalteste.com.br"). */
 export function isDomainPurchase(lastUserText: string): boolean {
   const t = String(lastUserText ?? "");
-  return detectIntent(t) === "purchase" && (DOMAIN_RE.test(t) || !!domainFromText(t));
+  // Pedido de CRIAR um app/site de domínios ("cria um app pra comprar domínios") não é compra: constrói o app.
+  return detectIntent(t) === "purchase" && (DOMAIN_RE.test(t) || !!domainFromText(t)) && !isBuildRequest(t);
 }
 
 export interface V21FinishOutput {
