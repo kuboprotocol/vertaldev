@@ -5,7 +5,7 @@
 import { corsHeaders } from "../_shared/cors.ts";
 import { getUser, deductCredits, recordAsset, sanitizeError, withRefundOnFailure } from "../_shared/creative.ts";
 import { clampChapters, ebookCost } from "../_shared/ebookPricing.ts";
-import { coverPrompt, ebookChat as chat, ebookImage, mapLimit } from "../_shared/ebookAi.ts";
+import { coverPrompt, ebookChat as chat, ebookImage, ebookWarmImage, mapLimit } from "../_shared/ebookAi.ts";
 import { ebookToMarkdown, type EbookDoc } from "../_shared/ebookDoc.ts";
 
 type Outline = { title: string; subtitle?: string; chapters: { title: string; summary: string }[] };
@@ -14,6 +14,7 @@ const CHAPTER_CONCURRENCY = 5;
 
 Deno.serve(withRefundOnFailure(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  const startedAt = Date.now();
   const user = await getUser(req.headers.get("Authorization"));
   if (!user) return j(401, { error: "Unauthorized" });
 
@@ -28,6 +29,9 @@ Deno.serve(withRefundOnFailure(async (req) => {
 
     const ded = await deductCredits(user.id, credits, "creative_ebook", { topic, chapters, tier: tier.id, list_credits: listCredits }, user.email, idempotencyKey);
     if (!ded.ok) return j(ded.status ?? 402, { error: ded.error });
+
+    // 0) Acorda a GPU da capa agora (sem esperar): sobe enquanto o texto é gerado.
+    ebookWarmImage();
 
     // 1) Esboço
     const outlineRes = await chat([
@@ -47,7 +51,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     if (bodies.some((b) => !b)) return j(503, { error: "Falha ao gerar conteúdo" });
 
     // 3) Capa (best-effort)
-    const cover = await ebookImage(coverPrompt(outline.title, topic), user.id, "cover");
+    const cover = await ebookImage(coverPrompt(outline.title, topic), user.id, "cover", startedAt);
 
     const doc: EbookDoc = {
       title: outline.title,
