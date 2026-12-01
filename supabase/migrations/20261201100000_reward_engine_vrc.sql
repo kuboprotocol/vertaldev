@@ -55,7 +55,10 @@ INSERT INTO public.vrc_rules (key, value, description) VALUES
   ('cap.user_day.starter',        500,    'Teto de VRC por dia, plano starter.'),
   ('cap.user_day.pro',            1000,   'Teto de VRC por dia, plano pro.'),
   ('cap.user_day.premium_1',      2000,   'Teto de VRC por dia, plano premium_1.'),
-  ('emission.daily_cap',          100000, 'Teto global de emissão por dia (VRC). 100.000 VRC = 100 créditos de referência por dia.')
+  ('emission.daily_cap',          100000, 'Teto global de emissão por dia (VRC). 100.000 VRC = 100 créditos de referência por dia.'),
+  ('presence.min_seconds',        180,    'Tempo mínimo no app por dia (segundos) para ganhar o bônus de permanência (3 minutos).'),
+  ('presence.max_gap_seconds',    60,     'Teto de segundos contados por ping (evita contar tempo com o app fechado).'),
+  ('bonus.presence',              1,      'Bônus de multiplicador por permanência de no mínimo 3 minutos no dia.')
 ON CONFLICT (key) DO NOTHING;
 
 -- Leitura de uma regra numérica, com valor padrão se a chave não existir.
@@ -120,6 +123,69 @@ REVOKE INSERT, UPDATE, DELETE ON public.vrc_settlements FROM authenticated;
 GRANT SELECT ON public.vrc_settlements TO authenticated;
 GRANT ALL ON public.vrc_settlements TO service_role;
 
+-- 3b. Permanência no app: o app manda ping a cada ~30 s com a aba visível. O servidor conta o tempo
+-- pelo próprio relógio (cada intervalo conta no máximo presence.max_gap_seconds), então o cliente
+-- não consegue inflar o tempo além do real.
+CREATE TABLE IF NOT EXISTS public.vrc_presence (
+  user_id       uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  reward_day    date NOT NULL,
+  seconds       integer NOT NULL DEFAULT 0 CHECK (seconds >= 0),
+  last_ping_at  timestamptz,
+  PRIMARY KEY (user_id, reward_day)
+);
+ALTER TABLE public.vrc_presence ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS vrc_presence_select_own ON public.vrc_presence;
+CREATE POLICY vrc_presence_select_own ON public.vrc_presence FOR SELECT TO authenticated USING (user_id = auth.uid());
+REVOKE ALL ON public.vrc_presence FROM PUBLIC, anon;
+REVOKE INSERT, UPDATE, DELETE ON public.vrc_presence FROM authenticated;
+GRANT SELECT ON public.vrc_presence TO authenticated;
+GRANT ALL ON public.vrc_presence TO service_role;
+
+CREATE OR REPLACE FUNCTION public.reward_engine_presence_ping(_visible boolean DEFAULT true, _tz text DEFAULT 'America/Sao_Paulo')
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+DECLARE
+  _uid uuid := auth.uid();
+  _today date := (pg_catalog.now() AT TIME ZONE _tz)::date;
+  _now timestamptz := pg_catalog.now();
+  _row public.vrc_presence%ROWTYPE;
+  _delta integer := 0;
+  _max_gap integer := public.vrc_rule_num('presence.max_gap_seconds', 60)::integer;
+BEGIN
+  IF _uid IS NULL THEN
+    RAISE EXCEPTION 'not_authenticated';
+  END IF;
+
+  INSERT INTO public.vrc_presence (user_id, reward_day) VALUES (_uid, _today)
+  ON CONFLICT (user_id, reward_day) DO NOTHING;
+
+  SELECT * INTO _row FROM public.vrc_presence
+  WHERE user_id = _uid AND reward_day = _today
+  FOR UPDATE;
+
+  IF _row.last_ping_at IS NOT NULL THEN
+    _delta := LEAST(GREATEST(FLOOR(EXTRACT(EPOCH FROM (_now - _row.last_ping_at)))::integer, 0), _max_gap);
+  END IF;
+
+  -- Aba oculta: credita o tempo visível até agora e para de contar (o próximo ping visível recomeça do zero).
+  UPDATE public.vrc_presence
+  SET seconds = seconds + _delta,
+      last_ping_at = CASE WHEN _visible THEN _now ELSE NULL END
+  WHERE user_id = _uid AND reward_day = _today;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'day', _today,
+    'seconds', _row.seconds + _delta,
+    'qualifies', _row.seconds + _delta >= public.vrc_rule_num('presence.min_seconds', 180)
+  );
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.reward_engine_presence_ping(boolean, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.reward_engine_presence_ping(boolean, text) TO authenticated, service_role;
+
 -- 4. Ledger de VRC (append-only) --------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS public.vrc_ledger (
   id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -154,6 +220,7 @@ DECLARE
   _video integer := 0;
   _node integer := 0;
   _game integer := 0;
+  _presence integer := 0;
   _base numeric;
   _bonus numeric;
   _mult numeric;
@@ -177,6 +244,10 @@ BEGIN
   FROM public.vrc_activity a
   WHERE a.user_id = _user_id AND a.reward_day = _day;
 
+  SELECT COALESCE(MAX(p.seconds), 0) INTO _presence
+  FROM public.vrc_presence p
+  WHERE p.user_id = _user_id AND p.reward_day = _day;
+
   _base := LEAST(_task::numeric, public.vrc_rule_num('cap.task_day', 1)) * public.vrc_rule_num('base.task', 1)
          + LEAST(_music::numeric, public.vrc_rule_num('cap.music_day', 5)) * public.vrc_rule_num('base.music', 1)
          + LEAST(_video::numeric, public.vrc_rule_num('cap.video_day', 10)) * public.vrc_rule_num('base.video', 1);
@@ -185,6 +256,8 @@ BEGIN
           + CASE WHEN _video >= public.vrc_rule_num('bonus.video_threshold', 19)
                  THEN public.vrc_rule_num('bonus.video', 1) ELSE 0 END
           + public.vrc_rule_num('bonus.plan.' || _plan, 0)
+          + CASE WHEN _presence >= public.vrc_rule_num('presence.min_seconds', 180)
+                 THEN public.vrc_rule_num('bonus.presence', 1) ELSE 0 END
           + CASE WHEN public.vrc_rule_num('game.enabled', 0) = 1
                   AND _game >= public.vrc_rule_num('bonus.game_threshold', 5)
                  THEN public.vrc_rule_num('bonus.game', 2) ELSE 0 END;
@@ -202,6 +275,7 @@ BEGIN
     'video', _video,
     'node', _node > 0,
     'games', _game,
+    'presence_seconds', _presence,
     'base_vrc', _base,
     'bonus', _bonus,
     'multiplier', _mult,

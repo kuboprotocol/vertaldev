@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { supabase } from '@/integrations/supabase/client'
-import { checkConversion, creditsFromVrc, formatVrc, type VrcSummary } from '@/lib/vrcMiner'
+import { checkConversion, creditsFromVrc, formatVrc, presenceMinutes, type VrcSummary } from '@/lib/vrcMiner'
 
 // Chamada sem tipagem gerada: as funções reward_engine_* ainda não estão no types.ts.
 type RpcResult = { data: unknown; error: { message: string } | null }
@@ -107,6 +107,7 @@ export default function VrcMinerCard() {
                 <dt>Songs</dt><dd className="text-right text-foreground">{summary.today.music}</dd>
                 <dt>Videos</dt><dd className="text-right text-foreground">{summary.today.video}</dd>
                 <dt>Vertal Node</dt><dd className="text-right text-foreground">{summary.today.node ? 'On (x2)' : 'Off'}</dd>
+                <dt>Time in app</dt><dd className="text-right text-foreground">{presenceMinutes(summary.today.presence_seconds)} min{presenceMinutes(summary.today.presence_seconds) >= 3 ? ' (+1x)' : ' (3 min for +1x)'}</dd>
                 <dt>Multiplier</dt><dd className="text-right text-foreground">x{summary.today.multiplier}</dd>
                 <dt>VRC today</dt><dd className="text-right font-medium text-foreground">{formatVrc(summary.today.amount_vrc)}</dd>
               </dl>

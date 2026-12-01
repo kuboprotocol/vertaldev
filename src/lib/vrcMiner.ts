@@ -10,6 +10,7 @@ export interface VrcToday {
   video: number;
   node: boolean;
   games: number;
+  presence_seconds: number;
   base_vrc: number;
   bonus: number;
   multiplier: number;
@@ -40,6 +41,11 @@ export interface VrcSummary {
 export function creditsFromVrc(vrc: number, perCredit: number): number {
   if (!Number.isFinite(vrc) || !Number.isFinite(perCredit) || perCredit <= 0) return 0;
   return Math.max(0, Math.floor(vrc / perCredit));
+}
+
+/** Tempo no app hoje, em minutos (inteiro para exibir). */
+export function presenceMinutes(seconds: number): number {
+  return Math.max(0, Math.floor(seconds / 60));
 }
 
 export function formatVrc(vrc: number): string {
