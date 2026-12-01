@@ -38,3 +38,6 @@ rule 5), behind `VERTAL_KARPATHY_RULES_ENABLED`.
   second round, stub that compiles, case fix of the import, final check falls back).
 - Same retest: false "delimitador ']' sem par" on a valid `src/lib/ai.ts` (regex with backticks) →
   "syntax verifier false positive (live 30/11, src/lib/ai.ts)", fixture `src/test/fixtures/vibe-fast-live-ai-ts.txt`.
+- Vertal Chat, 2026-11-30 (persona v2.1 live): "compra um domínio pra mim" answered "Quer que eu siga com a compra?"
+  (the chat can't buy domains) and sometimes recommended Cloudflare Registrar → `src/test/vertal-domain-desk.test.ts`
+  › "não indica Cloudflare/GoDaddy e não pede…" (reply ends with the "Comprar domínio" button to `/domains?tab=buy`).

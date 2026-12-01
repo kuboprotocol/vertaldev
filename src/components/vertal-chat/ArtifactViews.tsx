@@ -370,6 +370,17 @@ async function downloadImage(image: StoredImage, title: string) {
   }
 }
 
+/** DOMAIN_DESK: link "Comprar domínio" / "Buy domain" para a aba de compra da página de domínios. */
+export function isDomainBuyLink(href: string | undefined, children: ReactNode): boolean {
+  const text = (Array.isArray(children) ? children : [children]).map((c) => (typeof c === 'string' || typeof c === 'number' ? String(c) : '')).join('');
+  if (!href || !/^\s*(comprar dom[ií]nio|buy (?:a )?domain)\b/i.test(text)) return false;
+  try {
+    return new URL(href).protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 const proseComponents = {
   h1: ({ children }: { children?: ReactNode }) => <h2 className="mb-3 mt-6 text-xl font-semibold first:mt-0">{children}</h2>,
   h2: ({ children }: { children?: ReactNode }) => <h3 className="mb-2 mt-5 text-lg font-semibold first:mt-0">{children}</h3>,
@@ -377,9 +388,13 @@ const proseComponents = {
   p: ({ children }: { children?: ReactNode }) => <p className="mb-3 leading-relaxed last:mb-0">{children}</p>,
   ul: ({ children }: { children?: ReactNode }) => <ul className="mb-3 ml-5 list-disc space-y-1">{children}</ul>,
   ol: ({ children }: { children?: ReactNode }) => <ol className="mb-3 ml-5 list-decimal space-y-1">{children}</ol>,
-  a: ({ href, children }: { href?: string; children?: ReactNode }) => (
-    <a href={href} target="_blank" rel="noreferrer noopener" className="text-primary underline-offset-2 hover:underline">{children}</a>
-  ),
+  a: ({ href, children }: { href?: string; children?: ReactNode }) =>
+    isDomainBuyLink(href, children) ? (
+      // DOMAIN_DESK: "[Comprar domínio →](…/domains?tab=buy…)" vira botão (o servidor só manda isso no pedido de domínio).
+      <a href={href} target="_blank" rel="noreferrer noopener" data-domain-buy className="mt-1 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground no-underline shadow-sm transition hover:opacity-90">{children}</a>
+    ) : (
+      <a href={href} target="_blank" rel="noreferrer noopener" className="text-primary underline-offset-2 hover:underline">{children}</a>
+    ),
   code: ({ children }: { children?: ReactNode }) => <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[0.85em]">{children}</code>,
   pre: ({ children }: { children?: ReactNode }) => <pre className="mb-3 overflow-x-auto rounded-xl bg-black/40 p-3 text-xs">{children}</pre>,
   blockquote: ({ children }: { children?: ReactNode }) => (
