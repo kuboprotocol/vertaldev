@@ -57,6 +57,22 @@ export function isSpreadsheetFile(file: Pick<File, 'name' | 'type'>): boolean {
 
 const MAX_FILE_SIZE = 20 * 1024 * 1024 // 20MB
 
+/**
+ * Storage split (2026-12): images and videos (attachments that end up embedded in generated/published apps)
+ * go to the PUBLIC `public-assets` bucket (image/video types only). Everything else (documents, spreadsheets,
+ * audio, archives) goes to the PRIVATE `uploads` bucket and is served with a signed URL.
+ */
+export const PUBLIC_ASSETS_BUCKET = 'public-assets'
+export const PRIVATE_UPLOADS_BUCKET = 'uploads'
+/** Validity of the signed URL returned for private files (7 days). */
+export const PRIVATE_UPLOAD_URL_TTL = 60 * 60 * 24 * 7
+const PUBLIC_ASSET_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/webm']
+
+/** Bucket for a file of this (resolved) MIME type. */
+export function uploadBucketFor(mimeType: string): string {
+  return PUBLIC_ASSET_TYPES.includes(mimeType) ? PUBLIC_ASSETS_BUCKET : PRIVATE_UPLOADS_BUCKET
+}
+
 export type FileCategory = 'image' | 'video' | 'audio' | 'document' | 'archive' | 'spreadsheet' | 'unknown'
 
 export interface UploadedFile {
@@ -67,6 +83,8 @@ export interface UploadedFile {
   mimeType: string
   category: FileCategory
   path: string
+  /** Bucket where `path` lives (`public-assets` for images/videos, private `uploads` for the rest). */
+  bucket?: string
   /** Para planilhas: conteúdo em CSV (amostra) para a IA ler os dados de verdade. */
   textPreview?: string
 }
@@ -198,10 +216,11 @@ export async function uploadFile(
   const safeName = sanitizeFileName(processedFile.name)
   const timestamp = Date.now()
   const path = `${userId}/${timestamp}_${safeName}`
+  const bucket = uploadBucketFor(contentType)
 
-  console.log(`[uploadFile] Inciando upload para path: ${path}`, { contentType });
+  console.log(`[uploadFile] Inciando upload para path: ${path}`, { contentType, bucket });
   const { error: uploadError } = await supabase.storage
-    .from('uploads')
+    .from(bucket)
     .upload(path, processedFile, {
       contentType,
       upsert: false,
@@ -215,9 +234,16 @@ export async function uploadFile(
 
   onProgress?.(90)
 
-  const { data: urlData } = supabase.storage
-    .from('uploads')
-    .getPublicUrl(path)
+  let url: string
+  if (bucket === PUBLIC_ASSETS_BUCKET) {
+    url = supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl
+  } else {
+    const { data: signed, error: signError } = await supabase.storage
+      .from(bucket)
+      .createSignedUrl(path, PRIVATE_UPLOAD_URL_TTL)
+    if (signError || !signed?.signedUrl) throw new Error(`Upload falhou: ${signError?.message ?? 'sem link assinado'}`)
+    url = signed.signedUrl
+  }
 
   let textPreview: string | undefined
   if (getFileCategory(contentType) === 'spreadsheet') {
@@ -232,12 +258,13 @@ export async function uploadFile(
 
   return {
     textPreview,
-    url: urlData.publicUrl,
+    url,
     name: file.name,
     size: processedFile.size,
     originalSize: file.size,
     mimeType: contentType,
     category: getFileCategory(resolveMimeType(file)),
     path,
+    bucket,
   }
 }

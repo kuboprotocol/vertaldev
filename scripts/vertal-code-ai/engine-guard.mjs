@@ -141,6 +141,7 @@ export function checkEngine(base = 'origin/main') {
   chatFilesAllow(violations, mergeBase); // CHAT_FILES: Vertal Chat · Arquivos, its own new lines in its closed list (see below)
   sniperpayAllow(violations); // SNIPERPAY: conector nativo SniperPay, só as próprias linhas novas na lista fechada (ver abaixo)
   vibeFastAllow(violations); // VIBE_FAST: Vibe Code rápido, só as próprias linhas novas na lista fechada (ver abaixo)
+  uploadsPrivateAllow(violations); // UPLOADS_PRIVATE: bucket uploads privado, só as 2 linhas da lista fechada (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -261,6 +262,39 @@ export function vibeFastAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
     if (m && VIBE_FAST_FLAGGED.includes(m[1]) && VIBE_FAST_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Bucket `uploads` privado (2026-12-01, aprovado pelo Laércio: "Libera as 2 linhas"). Exceção estreita, lista
+ * fechada de EXATAMENTE duas linhas, cada uma marcada com UPLOADS_PRIVATE:
+ *  - creative-router/index.ts: a imagem gerada no chat vai para o bucket público `public-assets`
+ *    (troca a linha `const storage = supaAdmin().storage.from("uploads");` do rehostChatImage);
+ *  - BuilderPage.tsx: uma linha nova que renova os links assinados de arquivos privados ao abrir o projeto.
+ * Nada mais nesses arquivos é liberado. Coberta por src/test/uploads-private-links.test.ts ("engine guard").
+ */
+export const UPLOADS_PRIVATE_ADDED = {
+  'supabase/functions/creative-router/index.ts': 'const storage = supaAdmin().storage.from("public-assets"); // UPLOADS_PRIVATE: generated chat images are public media (bucket public-assets)',
+  'src/pages/BuilderPage.tsx': "void import('@/lib/uploadsLinks').then(({ resignUploadsLinks }) => resignUploadsLinks((data.messages as Msg[]) || [])).then((m) => setMessages((cur) => (cur === data.messages && m !== cur ? m : cur))).catch(() => undefined) // UPLOADS_PRIVATE: refresh signed links of private files",
+};
+export const UPLOADS_PRIVATE_REMOVED = {
+  'supabase/functions/creative-router/index.ts': 'const storage = supaAdmin().storage.from("uploads");',
+};
+export function uploadsPrivateAllow(violations) {
+  const allowed = new Set([
+    ...Object.entries(UPLOADS_PRIVATE_ADDED).map(([f, l]) => `nova|${f}|${l.slice(0, 120)}`),
+    ...Object.entries(UPLOADS_PRIVATE_REMOVED).map(([f, l]) => `removida|${f}|${l.slice(0, 120)}`),
+  ]);
+  const used = new Set();
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const add = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    const rem = /^(.+?): linha existente removida\/alterada: (.*)$/.exec(violations[i]);
+    const key = add ? `nova|${add[1]}|${add[2]}` : rem ? `removida|${rem[1]}|${rem[2]}` : null;
+    if (key && allowed.has(key) && !used.has(key)) {
+      used.add(key);
+      violations.splice(i, 1);
+    }
   }
   return violations;
 }
