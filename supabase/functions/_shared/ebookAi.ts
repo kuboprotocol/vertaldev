@@ -3,6 +3,7 @@
 import { supaAdmin } from "./creative.ts";
 import { PUBLIC_ASSETS_BUCKET, publicImageType } from "./publicAssets.ts";
 import { EBOOK_OPENROUTER_MODELS } from "./ebookPricing.ts";
+import { generateEbookImage } from "./ebookImageGen.ts";
 
 export type EbookMsg = { role: "system" | "user"; content: string };
 
@@ -52,27 +53,21 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, in
 }
 
 /**
- * Gera uma imagem (Nano Banana via Lovable) e a hospeda no bucket público `uploads`,
- * para não guardar data URLs gigantes no texto do livro. Retorna null em falha.
+ * Gera uma imagem (GPU própria FLUX → Nano Banana via OpenRouter → Lovable, ver ebookImageGen.ts) e a hospeda
+ * no bucket público `public-assets` (sob <userId>/), para não guardar data URLs gigantes no texto do livro.
+ * Retorna null em falha.
  */
 export async function ebookImage(prompt: string, userId: string, kind: "cover" | "illustration"): Promise<string | null> {
-  const LK = Deno.env.get("LOVABLE_API_KEY");
-  if (!LK) return null;
   try {
-    const ir = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${LK}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash-image",
-        messages: [{ role: "user", content: prompt }],
-        modalities: ["image", "text"],
-      }),
-    });
-    const id = await ir.json();
-    const url: string | undefined = id?.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-    if (!url) return null;
-    return (await rehost(url, userId, kind)) ?? url;
-  } catch (_) {
+    const { image, fails } = await generateEbookImage(prompt, kind, Deno.env.toObject());
+    if (!image) {
+      console.warn(`[ebookAi] image ${kind} failed: ${fails.join(", ")}`);
+      return null;
+    }
+    console.log(`[ebookAi] image ${kind} ok provider=${image.provider} model=${image.model} ms=${image.ms}${fails.length ? ` fell_back=${fails.join(",")}` : ""}`);
+    return (await rehost(image.url, userId, kind)) ?? image.url;
+  } catch (e) {
+    console.warn(`[ebookAi] image ${kind} threw`, e instanceof Error ? e.message : e);
     return null;
   }
 }
