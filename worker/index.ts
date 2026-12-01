@@ -18,7 +18,8 @@ import { MEDIA_API_PREFIX, handleMedia, type MediaEnv } from './mediaRoutes';
 import { FRAME_ANCESTORS, frameAncestorsFor, isEmbedPath } from './embedPolicy';
 import { EMBED_SESSION_PATH, handleEmbedSession, type EmbedSessionEnv } from './embedSession';
 import { handleGmailOAuthCallback, isGmailOAuthCallback, type GmailOAuthEnv } from './gmailOAuthCallback';
-import { handleVertalPixelConfig, VERTAL_PIXEL_CONFIG_PATH, type VertalPixelEnv } from './vertalPixel';
+import { handleVertalPixelConfig, vertalGatewayOrigin, VERTAL_PIXEL_CONFIG_PATH, type VertalPixelEnv } from './vertalPixel';
+import { isVertalProxyPath, proxyVertal } from './vertalProxy';
 
 export interface Env extends SpotifyRoutesEnv, BrowserFormEnv, NavigatorEnv, MediaEnv, GmailOAuthEnv, EmbedSessionEnv, VertalPixelEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -68,7 +69,16 @@ export default {
 
     // vertal.js (pixel do Vertal DePIN): config pública, desligada por padrão (worker/vertalPixel.ts).
     if (url.pathname === VERTAL_PIXEL_CONFIG_PATH) {
-      return handleVertalPixelConfig(env);
+      return handleVertalPixelConfig(env, url);
+    }
+
+    // Caminho primário do pixel (/vt/* → gateway DePIN), estilo Conversions API Gateway da Meta.
+    if (isVertalProxyPath(url.pathname)) {
+      const res = await proxyVertal(request, vertalGatewayOrigin(env), url);
+      for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+        if (name !== 'Content-Security-Policy' && !res.headers.has(name)) res.headers.set(name, value);
+      }
+      return res;
     }
 
     // Embed sign-in handoff (worker/embedSession.ts).
