@@ -51,5 +51,9 @@ export async function resignUploadsLinks<T extends { content?: unknown }>(messag
   const signed = new Map<string, string>()
   for (const d of data) if (d.path && d.signedUrl && !d.error) signed.set(d.path, d.signedUrl)
   if (signed.size === 0) return messages
-  return messages.map((m) => (typeof m?.content === 'string' ? { ...m, content: replaceUploadsLinks(m.content, signed) } : m))
+  return messages.map((m) => {
+    if (typeof m?.content !== 'string') return m
+    const content = replaceUploadsLinks(m.content, signed)
+    return content === m.content ? m : { ...m, content }
+  })
 }
