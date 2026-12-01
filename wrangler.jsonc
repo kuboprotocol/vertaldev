@@ -60,6 +60,12 @@
     // Vertal Navigator: E2B self-hosted (docs/VERTAL_NAVIGATOR.md)
     "E2B_DOMAIN": "vertalrun.com",
     "E2B_API_URL": "https://api.vertalrun.com",
+    // Vertal Mail: recebimento pelo Email Routing (handler `email`, worker/mailboxInbound.ts).
+    // Vazio = recusa tudo. DESLIGADO de propósito (01/12/2026): recebimento, DNS/MX e Email Routing de vertal.dev
+    // são decisão separada do Laércio. Só ligar depois de apontar o Email Routing de um domínio para este Worker.
+    "MAILBOX_INBOUND_ENABLED": "",
+    // Opcional: destino (verificado no Email Routing) para tudo que não for caixa do Vertal Mail.
+    "MAILBOX_FALLBACK_FORWARD": "",
     // vertal.js (pixel do Vertal DePIN, worker/vertalPixel.ts): só carrega depois do "Aceitar" no banner de cookies.
     "VERTAL_PIXEL_ENABLED": "true",
     "VERTAL_JS_SRC": "https://vertal-depin-gateway-production.up.railway.app/sdk/v1/vertal.js",

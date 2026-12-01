@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,9 @@ import { Mail, CheckCircle2, XCircle, AlertTriangle, RefreshCw } from "lucide-re
 import { format } from "date-fns";
 import AppShell, { AppTopBar, PanelHeader } from "@/components/site/AppShell";
 import { surface } from "@/components/site/siteUi";
+import MailboxPanel from "@/components/vertal-mailbox/MailboxPanel";
+import { callMailbox, isVertalMailboxEnabled, type MailStatus } from "@/lib/vertalMailbox/client";
+import { mailUi } from "@/lib/vertalMailbox/i18n";
 
 const TIME_RANGES = [
   { label: "Last 24 hours", value: "24h", hours: 24 },
@@ -56,7 +59,7 @@ interface EmailLog {
   metadata: Record<string, unknown> | null;
 }
 
-export default function EmailDashboardPage() {
+function EmailSendLogView() {
   const [timeRange, setTimeRange] = useState("7d");
   const [statusFilter, setStatusFilter] = useState("all");
   const [templateFilter, setTemplateFilter] = useState("all");
@@ -291,4 +294,38 @@ export default function EmailDashboardPage() {
       </div>
     </AppShell>
   );
+}
+
+/**
+ * /emails — com o Vertal Mail liberado (VITE_VERTAL_MAILBOX + servidor), vira a caixa de e-mail;
+ * o registro de envios continua a um clique. Desligado (padrão): exatamente o registro de envios de antes.
+ */
+export default function EmailDashboardPage() {
+  const flag = isVertalMailboxEnabled();
+  const [status, setStatus] = useState<MailStatus | null>(null);
+  const [checked, setChecked] = useState(!flag);
+  const [view, setView] = useState<"mail" | "log">("mail");
+
+  const reload = () => {
+    callMailbox<MailStatus>("status")
+      .then((s) => setStatus(s))
+      .catch(() => setStatus(null))
+      .finally(() => setChecked(true));
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (flag) reload(); }, [flag]);
+
+  if (!flag || (checked && !status)) return <EmailSendLogView />;
+  if (!checked) return <div className="min-h-screen grid place-items-center text-muted-foreground">{mailUi().loading}</div>;
+  if (view === "log") {
+    return (
+      <div>
+        <div className="fixed bottom-4 right-4 z-50">
+          <Button size="sm" className="gap-2 shadow-lg" onClick={() => setView("mail")}><Mail className="h-4 w-4" />{mailUi().backToMail}</Button>
+        </div>
+        <EmailSendLogView />
+      </div>
+    );
+  }
+  return <MailboxPanel status={status!} onReload={reload} onShowLog={() => setView("log")} />;
 }
