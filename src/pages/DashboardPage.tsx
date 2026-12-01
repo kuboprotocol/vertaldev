@@ -16,6 +16,7 @@ import { Progress } from '@/components/ui/progress'
 import { PromoCards } from '@/components/dashboard/PromoCards'
 import CreditLedger from '@/components/CreditLedger'
 import { VibePayPromo } from '@/components/vibepay/VibePayPromo'
+import RewardsBanner from '@/components/landing/RewardsBanner'
 import { Gamepad2, Sparkles, Palette, Bot, NotebookPen, Mic2, Wallet } from 'lucide-react'
 import { useCreativeEconomyEntry } from '@/components/creative/CreativeEconomyComingSoon'
 import { SITE_FONT, siteRoot } from '@/components/site/siteUi'
@@ -145,6 +146,11 @@ const DashboardPage = forwardRef<HTMLDivElement, any>((props, ref) => {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 md:px-6 py-10 relative z-10">
+        {/* Rewards banner — same one shown on the landing page */}
+        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="mb-8">
+          <RewardsBanner embedded />
+        </motion.div>
+
         {/* Stats Cards */}
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-8">
           <div className="rounded-2xl border border-white/[0.06] bg-card/50 p-4">

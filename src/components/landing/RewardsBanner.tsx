@@ -6,14 +6,17 @@ import { cn } from '@/lib/utils'
 /**
  * Promotional banner on the landing page ("/") that sends visitors to the Rewards panel (/recompensas).
  * This is an internal promotion, not a third-party ad: the external ad network was removed from the site.
+ * Also shown at the top of the dashboard ("/dashboard") with `embedded`, which drops the page padding
+ * so the card fits the dashboard's own container.
  */
-export default function RewardsBanner() {
+export default function RewardsBanner({ embedded = false }: { embedded?: boolean }) {
   return (
-    <aside aria-labelledby="rewards-banner-title" className="px-6 pt-6 md:pt-8">
+    <aside aria-labelledby="rewards-banner-title" className={embedded ? undefined : 'px-6 pt-6 md:pt-8'}>
       <div
         className={cn(
           surface.card,
-          'mx-auto flex max-w-[75rem] flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8 md:px-8',
+          'mx-auto flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between sm:gap-8 md:px-8',
+          !embedded && 'max-w-[75rem]',
         )}
       >
         <div className="flex min-w-0 items-start gap-4">
