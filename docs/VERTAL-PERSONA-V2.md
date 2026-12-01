@@ -88,3 +88,28 @@ em PRs do VERTAL Code AI.
   com um projeto aberto, CONVERSAS filtrava só `project_id = projeto`. Agora a lista mostra as do projeto + as
   sem projeto (`src/lib/vibeConversationScope.ts`), então dá para achar, abrir e apagar.
 - Testes: `src/test/vertal-persona-v21.test.ts` (blocos "re-teste") e `src/test/vibe-conversations-chat-handoff.test.ts`.
+
+## v2.2 — domínio vai para a página de compra (30/11/2026, pedido do Laércio: "E vai depois para a página de compra de domínio")
+
+O chat **não compra domínio**. Com a v2.1, "compra um domínio pra mim" terminava em "Quer que eu siga com a
+compra?" (como se ele comprasse) e às vezes indicava registrador de terceiro (Cloudflare Registrar). Agora, no
+pedido de compra de domínio (`isDomainPurchase`: intenção de compra + "domínio" ou um nome como `vertalteste.com.br`):
+
+- a resposta mantém as sugestões de nome e o preço (real ou estimativa marcada: ".com.br ~R$ 40/ano · .com ~US$ 12/ano");
+- saem: "Quer que eu siga com a compra?"/"sinal verde", qualquer "comprei/registrei", linhas com registradores de
+  terceiros (Cloudflare, GoDaddy, Registro.br, Namecheap, Hostinger…), link de compra escrito pelo modelo;
+- entra: "Quem compra é você, na página de domínios da Vertal: lá você confere se **nome** está livre, vê o preço
+  exato e paga. Eu não compro nada sozinho." + `[Comprar domínio →](https://vertal.dev/domains?tab=buy&domain=<nome>)`,
+  que o chat mostra como **botão** (`isDomainBuyLink` em `ArtifactViews.tsx`);
+- a página `/domains` lê `?tab=buy&domain=` (`initialDomainsTab` em `src/lib/entri.ts`): abre a aba **Buy** com o
+  nome preenchido; o checkout é o Entri Sell do PR #375 (o usuário clica em Search e paga lá).
+- Com busca de preço em andamento (`web_search`), o botão vem na resposta final.
+- A nova tentativa do servidor, para domínio, pede nomes + estimativa, sem registradores, sem sinal verde, sem link.
+
+Config (sem deploy): `VERTAL_DOMAIN_DESK_URL` (secret próprio ou chave no `VERTAL_GPU_CONFIG`; o secret vence).
+Sem a chave = `https://vertal.dev/domains`. Outra página (ex.: o balcão do vertal.app quando sair) = só trocar a URL
+(só `https://`). `"off"` = modo **em breve**: sem botão; o chat diz "A compra de domínio dentro da Vertal chega em
+breve — por enquanto eu não consigo comprar. Quer que eu guarde **nome** pra você?".
+
+Código: `supabase/functions/_shared/vertalDomainDesk.ts` (puro), chamado por `finishPersonaV21Turn` (só no caminho da
+persona v2). Testes: `src/test/vertal-domain-desk.test.ts` + blocos de domínio em `vertal-persona-v21.test.ts`.

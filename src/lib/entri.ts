@@ -49,6 +49,15 @@ export function normalizeDomainQuery(input: string): string | undefined {
   return d;
 }
 
+const DOMAINS_TABS = ["mine", "buy", "transfer", "connect", "dns", "debug"] as const;
+export type DomainsTab = (typeof DOMAINS_TABS)[number];
+
+/** /domains?tab=buy (link "Comprar domínio" do Vertal Chat) → aba inicial; valor desconhecido = null (padrão da página). */
+export function initialDomainsTab(tab: string | null | undefined): DomainsTab | null {
+  const t = String(tab ?? "").trim().toLowerCase();
+  return (DOMAINS_TABS as readonly string[]).includes(t) ? (t as DomainsTab) : null;
+}
+
 export type EntriSellSuccess = {
   domain: string;
   success: boolean;

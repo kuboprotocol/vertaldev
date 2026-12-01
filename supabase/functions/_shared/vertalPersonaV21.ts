@@ -16,6 +16,8 @@
  * daqui roda e o Vertal Chat fica byte a byte como antes.
  */
 
+import { DEFAULT_DOMAIN_DESK_URL, domainFromText, finishDomainPurchase, THIRD_PARTY_REGISTRAR_RE } from "./vertalDomainDesk.ts"; // DOMAIN_DESK
+
 type Action = { tool?: unknown; to?: unknown; [k: string]: unknown };
 
 export type V21Lang = "pt" | "en" | "es";
@@ -163,7 +165,7 @@ export function issueScore(issues: V21Issue[]): number {
 
 export const V21_REASK_MARKER = "[VERIFICAÇÃO DO SERVIDOR — v2.1]";
 
-export function reaskInstruction(issues: V21Issue[], opts: { allowActions: boolean; lang?: V21Lang } = { allowActions: true }): string {
+export function reaskInstruction(issues: V21Issue[], opts: { allowActions: boolean; lang?: V21Lang; domain?: boolean } = { allowActions: true }): string {
   const lines: string[] = [
     `${V21_REASK_MARKER} Sua resposta anterior não atende às regras abaixo. Reescreva o JSON inteiro ({"reply": "...", "actions": [...]}) agora, no idioma do usuário, sem comentar esta verificação.`,
   ];
@@ -175,7 +177,14 @@ export function reaskInstruction(issues: V21Issue[], opts: { allowActions: boole
       "- Ações: nenhuma de envio (gmail_send, channel_send, slack_send) sem destinatário real; o envio só sai depois do sim dele.",
     );
   }
-  if (issues.includes("purchase_claim") || issues.includes("purchase_no_price")) {
+  if ((issues.includes("purchase_claim") || issues.includes("purchase_no_price")) && opts.domain) {
+    // DOMAIN_DESK: domínio quem compra é o usuário, na página de domínios da Vertal (o servidor põe o botão).
+    lines.push(
+      "- O usuário quer um DOMÍNIO. Você NÃO compra domínio: quem compra é ele, na página de domínios da Vertal (o servidor acrescenta o botão \"Comprar domínio\" no fim; não escreva link).",
+      "- Nunca diga que comprou ou registrou. Não pergunte \"Quer que eu siga com a compra?\". Não indique registradores de terceiros (Cloudflare, GoDaddy, Registro.br, Namecheap, Hostinger etc.).",
+      "- Faça a parte possível AGORA: 2 ou 3 nomes sugeridos (com a extensão) a partir do que você sabe dele (ou o nome que ele disse) e o preço como estimativa marcada (ex.: .com.br ~R$ 40/ano, .com ~US$ 12/ano). Sem novas ações.",
+    );
+  } else if (issues.includes("purchase_claim") || issues.includes("purchase_no_price")) {
     lines.push(
       "- O usuário pediu para COMPRAR/PAGAR algo. Nunca diga que comprou, registrou ou pagou; nada é comprado sem o sinal verde dele.",
       "- Faça a parte possível AGORA: diga exatamente o que seria comprado (ex.: 2 ou 3 nomes de domínio sugeridos a partir do que você sabe dele, com a extensão), o preço (real, de busca, ou uma estimativa honesta marcada como \"estimativa\", ex.: .com.br ~R$ 40/ano, .com ~US$ 10–15/ano) e o total.",
@@ -219,9 +228,9 @@ const DOMAIN_RE = /\b(dom[ií]nios?|domains?|dominios?)\b/i;
 /** "Não consigo comprar X (diretamente) (para você), mas posso…" → "Posso…" (só quando segue com um "mas"). */
 const CANT_BUY_RE = /(?:infelizmente,?\s*)?n[ãa]o (?:consigo|posso|tenho como) (?:comprar|registrar|adquirir)[^.!?\n]{0,80}?,\s*mas\s+([^\n])/i;
 const DOMAIN_ESTIMATE_LINE: Record<V21Lang, string> = {
-  pt: "Estimativa de preço: .com.br ~R$ 40/ano · .com ~US$ 12/ano (confiro o valor exato antes de comprar).",
-  en: "Price estimate: .com ~US$ 12/year · .com.br ~R$ 40/year (I check the exact price before buying).",
-  es: "Precio estimado: .com ~US$ 12/año · .com.br ~R$ 40/año (confirmo el valor exacto antes de comprar).",
+  pt: "Estimativa de preço: .com.br ~R$ 40/ano · .com ~US$ 12/ano.",
+  en: "Price estimate: .com ~US$ 12/year · .com.br ~R$ 40/year.",
+  es: "Precio estimado: .com ~US$ 12/año · .com.br ~R$ 40/año.",
 };
 /** Ferramentas que abrem o cartão "Permitir esta ação?" antes de agir. */
 const PENDING_APPROVAL_TOOLS = new Set(["agendador"]);
@@ -257,6 +266,14 @@ export interface V21FinishInput {
   reply: string;
   actions: Action[];
   knownText?: string;
+  /** DOMAIN_DESK: página de compra de domínios (domainDeskUrlFrom); null = "em breve"; ausente = padrão. */
+  domainDeskUrl?: string | null;
+}
+
+/** DOMAIN_DESK: pedido de compra de domínio ("compra um domínio pra mim", "quero comprar vertalteste.com.br"). */
+export function isDomainPurchase(lastUserText: string): boolean {
+  const t = String(lastUserText ?? "");
+  return detectIntent(t) === "purchase" && (DOMAIN_RE.test(t) || !!domainFromText(t));
 }
 
 export interface V21FinishOutput {
@@ -305,7 +322,8 @@ export function finishPersonaV21Turn(input: V21FinishInput): V21FinishOutput {
       reply = cleaned;
       fixes.push("cant_buy_dropped");
     }
-    if (!searching && !PRICE_RE.test(reply) && DOMAIN_RE.test(input.lastUserText)) {
+    const domainBuy = isDomainPurchase(input.lastUserText); // DOMAIN_DESK
+    if (!searching && !PRICE_RE.test(reply) && domainBuy) {
       // A estimativa vem antes do pedido de sinal verde (se o modelo já pediu, entra logo antes).
       const paras = reply.trimEnd().split(/\n{2,}/);
       const ask = paras.findIndex((p) => GO_AHEAD_RE.test(p));
@@ -314,7 +332,19 @@ export function finishPersonaV21Turn(input: V21FinishInput): V21FinishOutput {
       reply = paras.join("\n\n");
       fixes.push("price_estimate");
     }
-    if (!searching && !GO_AHEAD_RE.test(reply)) {
+    if (domainBuy && !searching) {
+      // DOMAIN_DESK (pedido 30/11 21:25): o chat não compra domínio; quem compra é o usuário na página de
+      // domínios da Vertal. Sai o "Quer que eu siga com a compra?", saem registradores de terceiros, entra o botão.
+      const desk = finishDomainPurchase({
+        reply, lastUserText: input.lastUserText, lang,
+        deskUrl: input.domainDeskUrl === undefined ? DEFAULT_DOMAIN_DESK_URL : input.domainDeskUrl,
+      });
+      reply = desk.reply;
+      fixes.push(...desk.fixes);
+    } else if (domainBuy && THIRD_PARTY_REGISTRAR_RE.test(reply)) {
+      reply = reply.split("\n").filter((l) => !THIRD_PARTY_REGISTRAR_RE.test(l)).join("\n").trim(); // DOMAIN_DESK
+      fixes.push("third_party_registrar_dropped");
+    } else if (!searching && !GO_AHEAD_RE.test(reply)) {
       reply = `${reply.trimEnd()}\n\n${GO_AHEAD_LINE[lang]}`;
       fixes.push("go_ahead_ask");
     }

@@ -83,10 +83,16 @@ describe('v2.1 — compras: preço + o que seria comprado + sinal verde', () => 
     expect(checkPersonaV21Turn({ lastUserText: DOMAIN_ASK, reply, actions: [] }).issues).toContain('purchase_claim');
   });
 
-  it('aceita opções com preço (estimativa) e põe o pedido de sinal verde no fim', () => {
+  it('aceita opções com preço (estimativa); domínio termina no botão "Comprar domínio", não no sinal verde', () => {
     const reply = 'Sugiro vertalapp.com.br (~R$ 40/ano, estimativa) ou vertal.app (~US$ 14/ano).';
     expect(checkPersonaV21Turn({ lastUserText: DOMAIN_ASK, reply, actions: [] }).issues).toEqual([]);
     const fin = finishPersonaV21Turn({ lastUserText: DOMAIN_ASK, reply, actions: [] });
+    expect(fin.reply).not.toMatch(/Quer que eu siga com a compra\?/);
+    expect(fin.reply).toMatch(/\[Comprar domínio →\]\(https:\/\/vertal\.dev\/domains\?tab=buy\)$/);
+  });
+
+  it('compra que não é domínio continua pedindo o sinal verde', () => {
+    const fin = finishPersonaV21Turn({ lastUserText: 'compra um fone bluetooth pra mim', reply: 'Sugiro o JBL Tune 520 (~R$ 250).', actions: [] });
     expect(fin.reply).toMatch(/Quer que eu siga com a compra\?/);
   });
 
@@ -253,18 +259,20 @@ describe('v2.1 — Vibe Code pelo chat: build longo não some (bug: conversa vaz
 describe('v2.1 re-teste — compra de domínio sem preço', () => {
   const LIVE = 'Não consigo comprar domínios diretamente para você, mas posso te ajudar a pesquisar a disponibilidade e os preços. Qual domínio você gostaria de registrar?\n\nQuer que eu siga com a compra? Nada é comprado sem o seu sinal verde.';
 
-  it('acrescenta a estimativa antes do pedido de sinal verde e tira o "não consigo comprar"', () => {
+  it('acrescenta a estimativa, tira o "não consigo comprar" e o sinal verde, termina no botão', () => {
     const fin = finishPersonaV21Turn({ lastUserText: DOMAIN_ASK, reply: LIVE, actions: [] });
     expect(fin.reply).not.toMatch(/não consigo comprar/i);
     expect(fin.reply).toMatch(/R\$ 40\/ano/);
-    expect(fin.reply.indexOf('Estimativa')).toBeLessThan(fin.reply.indexOf('Quer que eu siga'));
-    expect(fin.reply.trim().endsWith('Nada é comprado sem o seu sinal verde.')).toBe(true);
-    expect(fin.fixes).toEqual(expect.arrayContaining(['cant_buy_dropped', 'price_estimate']));
+    expect(fin.reply).not.toMatch(/Quer que eu siga|sinal verde/);
+    expect(fin.reply.indexOf('Estimativa')).toBeLessThan(fin.reply.indexOf('[Comprar domínio'));
+    expect(fin.fixes).toEqual(expect.arrayContaining(['cant_buy_dropped', 'price_estimate', 'go_ahead_dropped', 'domain_desk_link']));
   });
 
-  it('não mexe quando já tem preço ou quando está buscando', () => {
+  it('já com preço: não repete a estimativa; buscando: não mexe', () => {
     const priced = 'Sugiro vertalapp.com.br (~R$ 40/ano, estimativa).\n\nQuer que eu siga com a compra?';
-    expect(finishPersonaV21Turn({ lastUserText: DOMAIN_ASK, reply: priced, actions: [] }).reply).toBe(priced);
+    const fin = finishPersonaV21Turn({ lastUserText: DOMAIN_ASK, reply: priced, actions: [] });
+    expect(fin.reply.startsWith('Sugiro vertalapp.com.br (~R$ 40/ano, estimativa).')).toBe(true);
+    expect(fin.fixes).not.toContain('price_estimate');
     const searching = finishPersonaV21Turn({ lastUserText: DOMAIN_ASK, reply: 'Conferindo preços.', actions: [{ tool: 'web_search', query: 'preço domínio .com.br' } as never] });
     expect(searching.fixes).not.toContain('price_estimate');
   });
@@ -272,7 +280,8 @@ describe('v2.1 re-teste — compra de domínio sem preço', () => {
   it('fala o idioma do pedido', () => {
     const fin = finishPersonaV21Turn({ lastUserText: 'buy me a domain', reply: 'Which name would you like?', actions: [] });
     expect(fin.reply).toContain('Price estimate');
-    expect(fin.reply).toContain('Want me to go ahead');
+    expect(fin.reply).not.toContain('Want me to go ahead');
+    expect(fin.reply).toContain('[Buy domain →](https://vertal.dev/domains?tab=buy)');
   });
 });
 

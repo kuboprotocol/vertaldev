@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
+import { useSearchParams } from "react-router-dom";
 import { Globe, Search, ArrowLeftRight, Link2, ServerCog, Loader2, Check, X, Plus, Trash2, Shield, Zap, RefreshCw, Terminal, KeyRound, Rocket, Info, Ban, Download, Mail } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { toast } from "sonner";
 import AppShell, { AppTopBar, PanelHeader } from "@/components/site/AppShell";
 import { Brand } from "@/components/site/siteUi";
-import { entriLocale, normalizeDomainQuery, openEntriSell, type EntriSellSuccess } from "@/lib/entri";
+import { entriLocale, initialDomainsTab, normalizeDomainQuery, openEntriSell, type EntriSellSuccess } from "@/lib/entri";
 
 type Domain = {
   id: string; domain_name: string; tld: string; source: string;
@@ -56,6 +57,10 @@ export default function DomainsPage() {
   useEffect(() => { load(); }, []);
 
   const showOnboarding = !loading && domains.length === 0 && transfers.length === 0;
+  // Vertal Chat "Comprar domínio" → /domains?tab=buy&domain=nome.com.br (abre a aba Comprar com o nome).
+  const [params] = useSearchParams();
+  const linkTab = initialDomainsTab(params.get("tab"));
+  const linkDomain = params.get("domain") ?? "";
 
   return (
     <AppShell width="wide" topBar={<AppTopBar back={{ to: "/dashboard", label: "Dashboard" }} title="Domains" />}>
@@ -68,7 +73,7 @@ export default function DomainsPage() {
       <div className="space-y-6">
         {showOnboarding && <OnboardingBanner />}
 
-        <Tabs defaultValue={showOnboarding ? "buy" : "mine"} className="space-y-6">
+        <Tabs key={linkTab ?? "auto"} defaultValue={linkTab ?? (showOnboarding ? "buy" : "mine")} className="space-y-6">
           <TabsList className="flex h-auto w-full max-w-4xl flex-wrap justify-start gap-1 rounded-xl border border-white/[0.06] bg-card/50 p-1">
             <TabsTrigger value="mine"><Globe className="w-4 h-4 mr-2" />Mine</TabsTrigger>
             <TabsTrigger value="buy"><Search className="w-4 h-4 mr-2" />Buy</TabsTrigger>
@@ -79,7 +84,7 @@ export default function DomainsPage() {
           </TabsList>
 
           <TabsContent value="mine"><MineTab domains={domains} loading={loading} onChange={load} /></TabsContent>
-          <TabsContent value="buy"><BuyTab onPurchased={load} /></TabsContent>
+          <TabsContent value="buy"><BuyTab onPurchased={load} initialQuery={linkDomain} /></TabsContent>
           <TabsContent value="transfer"><TransferTab transfers={transfers} onTransferred={load} /></TabsContent>
           <TabsContent value="connect"><ConnectTab onConnected={load} /></TabsContent>
           <TabsContent value="dns"><DnsTab domains={domains} /></TabsContent>
@@ -200,8 +205,8 @@ function MineTab({ domains, loading, onChange }: { domains: Domain[]; loading: b
   );
 }
 
-function BuyTab({ onPurchased }: { onPurchased: () => void }) {
-  const [query, setQuery] = useState("");
+function BuyTab({ onPurchased, initialQuery = "" }: { onPurchased: () => void; initialQuery?: string }) {
+  const [query, setQuery] = useState(() => normalizeDomainQuery(initialQuery) ?? "");
   const [opening, setOpening] = useState(false);
 
   // Save what Entri sold so it shows under Mine right away. Registration
