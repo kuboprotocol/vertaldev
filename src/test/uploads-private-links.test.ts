@@ -1,3 +1,5 @@
+// @vitest-environment node
+// Bucket `uploads` privado: divisão public-assets x uploads, re-assinatura de links e exceção UPLOADS_PRIVATE do engine guard.
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { storage: { from: vi.fn() } } }))
