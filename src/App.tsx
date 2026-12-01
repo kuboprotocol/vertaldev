@@ -11,6 +11,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ClockRinger } from "@/components/clock/ClockRinger";
 import { WelcomeEmailTrigger } from "@/components/vertal-welcome/WelcomeEmailTrigger";
 import AdGate from "@/components/AdGate";
+import VrcPresence from "@/components/shortlinks/VrcPresence";
 import { VertalPixel } from "@/components/VertalPixel";
 import { CreativeEconomyGate } from "@/components/creative/CreativeEconomyComingSoon";
 import { shouldRedirect, buildTarget } from "@/lib/canonicalRedirect";
@@ -234,6 +235,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
           <WelcomeEmailTrigger />
           <BrowserRouter>
             <AdGate />
+            <VrcPresence />
             {/* vertal.js (pixel do Vertal DePIN): desligado por padrão; nunca nos apps dos clientes. */}
             <VertalPixel />
             <ErrorBoundary global resourceName="App">

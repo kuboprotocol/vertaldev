@@ -12,6 +12,7 @@ import AppShell, { AppTopBar, PanelHeader } from '@/components/site/AppShell'
 import RewardedVideoPanel from '@/components/shortlinks/RewardedVideoPanel'
 import VertalNodeCard from '@/components/shortlinks/VertalNodeCard'
 import KuboMusicPanel from '@/components/shortlinks/KuboMusicPanel'
+import VrcMinerCard from '@/components/shortlinks/VrcMinerCard'
 import DailyChecklistCard from '@/components/shortlinks/DailyChecklistCard'
 import { fetchDailyChecklist, reportTerraUnavailable, type DailyChecklist } from '@/lib/dailyRewards'
 import { toast } from 'sonner'
@@ -168,6 +169,15 @@ export default function RewardsPage() {
                 )}
               </CardContent>
             </Card>
+          </motion.div>
+
+          {/* Miner (VRC): simulador de recompensas. Não é dinheiro; troca por créditos ainda fechada. */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.12 }}
+          >
+            <VrcMinerCard />
           </motion.div>
 
           {/* Debt Warning */}
