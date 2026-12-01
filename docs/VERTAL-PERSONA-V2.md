@@ -131,3 +131,5 @@ A resposta não tem HTML: não vira preview, não salva projeto e não gasta edi
   agora sai (`dropCantBuyClause`).
 
 Código: `supabase/functions/_shared/vertalBuilderDomain.ts`. Testes: `src/test/vertal-builder-domain.test.ts`.
+
+Deploy: PR #380 (squash e6721f57); the first Workers build of e6721f57 failed within a minute, re-triggered by a docs-only PR.
