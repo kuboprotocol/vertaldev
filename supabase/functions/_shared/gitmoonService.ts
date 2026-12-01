@@ -75,6 +75,17 @@ export async function ensureTenant(externalId: string, name: string): Promise<Gi
   return tenant;
 }
 
+/** Lê o tenant do usuário (saldo de tokens). Devolve null se a conta ainda não existe. */
+export async function getTenant(externalId: string): Promise<GitMoonTenant | null> {
+  try {
+    const { tenant } = await call<{ tenant: GitMoonTenant }>("GET", `/tenants/${encodeURIComponent(externalId)}`);
+    return tenant;
+  } catch (err) {
+    if (err instanceof GitMoonError && err.status === 404) return null;
+    throw err;
+  }
+}
+
 /** Cria (ou recupera, pelo mesmo nome) o repositório de um app do usuário. */
 export async function ensureRepository(
   externalId: string,

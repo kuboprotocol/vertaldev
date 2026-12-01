@@ -41,3 +41,17 @@ export async function exportAppToGitMoon(projectId: string, name?: string): Prom
   if (error || !data?.ok) return { ok: false, code: String(data?.code ?? 'gitmoon_error') }
   return data as GitMoonExportResult
 }
+
+/**
+ * Preenche profiles.lang com o idioma do navegador, só se ainda estiver vazio.
+ * Nunca sobrescreve a escolha do usuário. Best-effort: falha não atrapalha nada.
+ */
+export async function fillProfileLang(userId: string): Promise<void> {
+  try {
+    const lang = typeof navigator !== 'undefined' ? navigator.language : ''
+    if (!lang) return
+    await supabase.from('profiles').update({ lang }).eq('id', userId).is('lang', null)
+  } catch {
+    // ignora: o idioma cai para o navegador na hora de mostrar textos
+  }
+}
