@@ -3059,11 +3059,13 @@ export type Database = {
           created_at: string
           display_name: string | null
           id: string
+          lang: string | null
           referral_code: string | null
           stripe_customer_id: string | null
           updated_at: string
         }
         Insert: {
+          lang?: string | null
           avatar_url?: string | null
           created_at?: string
           display_name?: string | null
@@ -3073,6 +3075,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          lang?: string | null
           avatar_url?: string | null
           created_at?: string
           display_name?: string | null

@@ -10,6 +10,7 @@ import { lazy, Suspense, forwardRef } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ClockRinger } from "@/components/clock/ClockRinger";
 import { WelcomeEmailTrigger } from "@/components/vertal-welcome/WelcomeEmailTrigger";
+import { GitMoonBootstrap } from "@/components/gitmoon/GitMoonBootstrap";
 import AdGate from "@/components/AdGate";
 import VrcPresence from "@/components/shortlinks/VrcPresence";
 import { VertalPixel } from "@/components/VertalPixel";
@@ -233,6 +234,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
           <Sonner />
           <ClockRinger />
           <WelcomeEmailTrigger />
+          <GitMoonBootstrap />
           <BrowserRouter>
             <AdGate />
             <VrcPresence />
