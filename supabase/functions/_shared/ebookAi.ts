@@ -1,7 +1,9 @@
 // Chamadas de IA do Vertal Ebook Engine (texto + imagens), usadas pela criação
 // (creative-ebook) e pelo editor (creative-ebook-edit).
 import { supaAdmin } from "./creative.ts";
+import { PUBLIC_ASSETS_BUCKET, publicImageType } from "./publicAssets.ts";
 import { EBOOK_OPENROUTER_MODELS } from "./ebookPricing.ts";
+import { ebookWarmOwnImage, generateEbookImage } from "./ebookImageGen.ts";
 
 export type EbookMsg = { role: "system" | "user"; content: string };
 
@@ -51,29 +53,39 @@ export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, in
 }
 
 /**
- * Gera uma imagem (Nano Banana via Lovable) e a hospeda no bucket público `uploads`,
- * para não guardar data URLs gigantes no texto do livro. Retorna null em falha.
+ * Gera uma imagem (GPU própria FLUX → Nano Banana via OpenRouter → Lovable, ver ebookImageGen.ts) e a hospeda
+ * no bucket público `public-assets` (sob <userId>/), para não guardar data URLs gigantes no texto do livro.
+ * Retorna null em falha.
  */
-export async function ebookImage(prompt: string, userId: string, kind: "cover" | "illustration"): Promise<string | null> {
-  const LK = Deno.env.get("LOVABLE_API_KEY");
-  if (!LK) return null;
+export async function ebookImage(
+  prompt: string,
+  userId: string,
+  kind: "cover" | "illustration",
+  startedAt?: number,
+): Promise<string | null> {
   try {
-    const ir = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${LK}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash-image",
-        messages: [{ role: "user", content: prompt }],
-        modalities: ["image", "text"],
-      }),
-    });
-    const id = await ir.json();
-    const url: string | undefined = id?.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-    if (!url) return null;
-    return (await rehost(url, userId, kind)) ?? url;
-  } catch (_) {
+    const { image, fails } = await generateEbookImage(prompt, kind, Deno.env.toObject(), fetch, { startedAt });
+    if (!image) {
+      console.warn(`[ebookAi] image ${kind} failed: ${fails.join(", ")}`);
+      return null;
+    }
+    console.log(`[ebookAi] image ${kind} ok provider=${image.provider} model=${image.model} ms=${image.ms}${fails.length ? ` fell_back=${fails.join(",")}` : ""}`);
+    return (await rehost(image.url, userId, kind)) ?? image.url;
+  } catch (e) {
+    console.warn(`[ebookAi] image ${kind} threw`, e instanceof Error ? e.message : e);
     return null;
   }
+}
+
+/**
+ * Acorda a GPU própria (FLUX) sem esperar, para a capa/ilustração não pegar a partida a frio (~96 s).
+ * Fica no EdgeRuntime.waitUntil para não ser cortado se a resposta sair antes. Nunca lança.
+ */
+export function ebookWarmImage(): void {
+  try {
+    const p = ebookWarmOwnImage(Deno.env.toObject()).then((s) => console.log(`[ebookAi] warm own image: ${s}`));
+    (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(p);
+  } catch { /* best-effort */ }
 }
 
 async function rehost(url: string, userId: string, kind: string): Promise<string | null> {
@@ -90,10 +102,11 @@ async function rehost(url: string, userId: string, kind: string): Promise<string
       type = r.headers.get("content-type") ?? type;
       bytes = new Uint8Array(await r.arrayBuffer());
     }
-    const ext = type.includes("jpeg") ? "jpg" : type.includes("webp") ? "webp" : "png";
-    const path = `${userId}/ebook/${kind}-${crypto.randomUUID()}.${ext}`;
-    const storage = supaAdmin().storage.from("uploads");
-    const { error } = await storage.upload(path, bytes, { contentType: type, upsert: false });
+    const img = publicImageType(type);
+    const path = `${userId}/ebook/${kind}-${crypto.randomUUID()}.${img.ext}`;
+    // Covers are shown in the ebook and in published pages: public-assets (image-only, public) bucket.
+    const storage = supaAdmin().storage.from(PUBLIC_ASSETS_BUCKET);
+    const { error } = await storage.upload(path, bytes, { contentType: img.type, upsert: false });
     if (error) return null;
     return storage.getPublicUrl(path).data.publicUrl;
   } catch {

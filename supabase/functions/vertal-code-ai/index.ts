@@ -81,6 +81,14 @@ import { deleteMemories, listMemories, type MemoryStoreDeps, rememberRun, retrie
 import { analyzeWithDecide, type DecisionQuestions, makeDecider } from "../_shared/vertalCodeAi/decide.ts";
 import { runSandboxTest } from "../_shared/vertalCodeAi/sandbox.ts";
 import { repairAgentJson } from "../_shared/chatOrchestrator.ts";
+// Vertal · conector MetaMask (aditivo, desligado por padrão: VERTAL_METAMASK_ENABLED + VERTAL_METAMASK_USER_IDS
+// dentro do VERTAL_GPU_CONFIG). Ação "wallet": SIWE, leitura de saldo/rede, Starter Web3 e Trader por prompt (testnet).
+// Nada é assinado no servidor; nunca recebe nem guarda frase-semente ou chave privada.
+import { expandWalletEnv, isWeb3HintEnabled } from "../_shared/vertalWallet/core.ts";
+import { handleWallet } from "../_shared/vertalWallet/handler.ts";
+import { withWeb3Hint } from "../_shared/vertalWallet/web3Template.ts";
+import { handleWalletFluxos } from "../_shared/vertalWallet/fluxos.ts";
+import { recoverPersonalSign, supabaseWalletStore } from "../_shared/vertalWallet/deno.ts";
 // Vertal Prospector (aditivo, desligado por padrão: VERTAL_PROSPECTOR_ENABLED + VERTAL_PROSPECTOR_USER_IDS).
 import { isProspectorEnabled } from "../_shared/vertalProspector/core.ts";
 import { handleProspector } from "../_shared/vertalProspector/handler.ts";
@@ -99,6 +107,8 @@ import { isMailboxEnabled, mailboxConfig } from "../_shared/vertalMailbox/core.t
 import { handleMailbox } from "../_shared/vertalMailbox/handler.ts";
 import { feedMailToCrm } from "../_shared/vertalCrm/handler.ts";
 import { vertalPersonaEnabled } from "../_shared/vertalPersona.ts";
+import { loadConnectorConfig, withVertalAiHint } from "../_shared/vertalAiConnector.ts";
+import { loadSniperPayConfig, withSniperPayHint } from "../_shared/sniperpay.ts"; // Maria Pay: app brasileiro com pagamento (flag VERTAL_SNIPERPAY_ENABLED)
 // VERTAL Code AI → Vertal Data Library (Vertaldephin): desligado por padrão (config VERTAL_DATA_LIBRARY); só com consentimento gravado.
 import {
   dataLibraryConfig as vcaDataLibraryConfig,
@@ -110,6 +120,11 @@ import {
   VcaDataLibrarySender,
   VcaRunTracker,
 } from "../_shared/vertalCodeAi/dataLibrary.ts";
+import { type CostClass, inAppChargeKey, inAppCredits, loadPricing, worstClass } from "../_shared/vertalCodeAi/pricing.ts";
+// Cobrança v2 (custo real × markup, grátis, aviso de crédito baixo, extrato) — tudo desligado por padrão.
+import { billingFlags, billingV2For, expandBillingEnv, loadBilling, wholesaleBalanceGate } from "../_shared/vertalCodeAi/billing.ts";
+import { type BillingRuntime, chargeUsage, listNotices, markNoticeRead, usageStatement } from "../_shared/vertalCodeAi/billingRuntime.ts";
+import { anticloneTrap } from "../_shared/anticlone/edge.ts";
 
 // Cliente do Supabase e módulo TypeScript sem tipos gerados (mesmo padrão do vibe-code-agent).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -459,9 +474,66 @@ async function handleVertalCrmRequest(req: Request): Promise<Response> {
   }
 }
 
+// Vertal · conector MetaMask → Vertal Fluxos (?app=wallet): SÓ LEITURA, só com a chave vfk1 do próprio usuário.
+// 404 se VERTAL_METAMASK_ENABLED / VERTAL_METAMASK_USER_IDS / VERTAL_METAMASK_FLUXOS_ENABLED não liberarem. Nada assina nem envia.
+async function handleVertalWalletFluxosRequest(req: Request): Promise<Response> {
+  if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
+  const fluxosKey = req.headers.get("x-vertal-fluxos-key");
+  if (!fluxosKey) return json(401, { error: "missing_fluxos_key" });
+  const userId = await verifyVertalCrmFluxosKey(fluxosKey, Deno.env.get("FLUXOS_BROKER_SECRET"));
+  if (!userId) return json(401, { error: "invalid_fluxos_key" });
+  let body: Record<string, Loose>;
+  try {
+    body = await req.json();
+  } catch {
+    return json(400, { error: "invalid_json_body" });
+  }
+  try {
+    const admin: Loose = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+    const r = await handleWalletFluxos(body ?? {}, { env: expandWalletEnv(env()), userId, store: supabaseWalletStore(admin), fetch });
+    return json(r.status, r.body);
+  } catch (e) {
+    console.error("[vertal-wallet-fluxos] falhou:", e instanceof Error ? e.message : e);
+    return json(500, { error: "wallet_failed" });
+  }
+}
+
+/**
+ * Estimativa de mídia (sempre) + cobrança v2 quando ligada (VERTAL_CODE_AI_CHARGE_ENABLED + v2).
+ * Imagem cobra no sucesso; vídeo cobra quando o job conclui (idempotente pelo job).
+ */
+async function mediaEstimate(admin: Loose, userId: string, kind: "image" | "video", usd: number, requestKey: string, extra: Record<string, unknown> = {}) {
+  const base = { usd: Math.round(usd * 1e6) / 1e6, credits: retailCredits(usd, kind), charged: false, ...extra };
+  const rt = billingFlags(expandBillingEnv(env())).retailCharge ? vcaBillingRuntime(admin, userId) : null;
+  if (!rt) return base;
+  const r = await chargeUsage(rt, { userId, channel: "retail", kind, costUsd: usd, requestKey: `vcai-${kind}-${userId}-${requestKey}`.slice(0, 200) });
+  return { ...base, credits: r.credits, charged: r.status === "charged" || r.status === "accrued", free: r.status === "free" || undefined };
+}
+
+/** Cobrança v2 para esta conta, ou null (interruptor desligado / conta fora da lista). */
+function vcaBillingRuntime(admin: Loose, userId: string): BillingRuntime | null {
+  const benv = expandBillingEnv(env());
+  const flags = billingFlags(benv);
+  if (!billingV2For(flags, userId)) return null;
+  const fluxosUrl = Deno.env.get("FLUXOS_INTERNAL_URL");
+  const fluxosKey = Deno.env.get("FLUXOS_INTERNAL_KEY");
+  return {
+    admin,
+    cfg: loadBilling(benv.VERTAL_BILLING_CONFIG).config,
+    flags,
+    engine: fluxosUrl && fluxosKey ? makeVertalCrmEngine(fluxosUrl, fluxosKey) : null,
+    env: (k) => benv[k],
+  };
+}
+
 Deno.serve(async (req) => {
+  // Anti-clone canary (VERTAL_CANARY_ENABLED, off by default; docs/VERTAL-ANTICLONE.md): off = null right away.
+  const trap = await anticloneTrap(req, "vertal-code-ai", () => json(401, { error: "invalid_token" }));
+  if (trap) return trap;
   // Vertal CRM: rota própria (?app=crm), com as próprias flags; com VERTAL_CRM_ENABLED desligado responde 404.
   if (new URL(req.url).searchParams.get("app") === "crm") return handleVertalCrmRequest(req);
+  // MetaMask → Vertal Fluxos (só leitura, chave vfk1); desligado = 404.
+  if (new URL(req.url).searchParams.get("app") === "wallet") return handleVertalWalletFluxosRequest(req);
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
   if (!isVcaEnabled(env())) return json(404, { error: "vertal_code_ai_disabled" });
@@ -529,6 +601,14 @@ Deno.serve(async (req) => {
       console.error("[vertal-mailbox] falhou:", e instanceof Error ? e.message : e);
       return json(500, { error: "mailbox_failed" });
     }
+  }
+
+  // Extrato e avisos da cobrança v2 (só do próprio usuário). Desligado: 404 igual ao resto.
+  if (action === "usage_statement" || action === "billing_notices" || action === "billing_notice_read") {
+    if (!billingV2For(billingFlags(expandBillingEnv(env())), userId)) return json(404, { error: "billing_v2_disabled" });
+    if (action === "usage_statement") return json(200, await usageStatement(admin, userId, Number(body.days) || 30));
+    if (action === "billing_notices") return json(200, { notices: await listNotices(admin, userId) });
+    return json(200, { ok: await markNoticeRead(admin, userId, body.id) });
   }
 
   // Vertal Prospector: desligado (404) se o interruptor/lista não liberar este usuário. Não muda nada do resto.
@@ -609,6 +689,24 @@ Deno.serve(async (req) => {
     } catch (e) {
       console.error("[vertal-growth] falhou:", e instanceof Error ? e.message : e);
       return json(500, { error: "growth_failed" });
+    }
+  }
+  // Vertal · conector MetaMask: 404 se VERTAL_METAMASK_ENABLED/lista não liberar este usuário. Não muda nada do resto.
+  if (action === "wallet") {
+    try {
+      const r = await handleWallet(body, {
+        env: expandWalletEnv(env()),
+        userId,
+        origin: req.headers.get("Origin"),
+        hmac: hmacHex,
+        recover: async (message, signature) => recoverPersonalSign(message, signature),
+        store: supabaseWalletStore(admin),
+        fetch,
+      });
+      return json(r.status, r.body);
+    } catch (e) {
+      console.error("[vertal-wallet] falhou:", e instanceof Error ? e.message : e);
+      return json(500, { error: "wallet_failed" });
     }
   }
   const origin = ORIGINS.includes(body.origin) ? body.origin : "vertal_code_ai";
@@ -777,7 +875,8 @@ Deno.serve(async (req) => {
             {
               mode,
               effort,
-              prompt,
+              // Conector Vertal AI: regra anexada ao pedido só com a flag + allowlist (ver withVertalAiHint).
+              prompt: withSniperPayHint(withVertalAiHint(prompt, loadConnectorConfig(Deno.env.toObject()), userId), loadSniperPayConfig(Deno.env.toObject()), userId),
               history,
               images,
               attachments,
@@ -934,7 +1033,7 @@ Deno.serve(async (req) => {
               images: [img],
               text: "",
               model: { id: m.id, label: m.label, cost: "self_hosted" },
-              estimate: { usd: Math.round(usd * 1e6) / 1e6, credits: retailCredits(usd), charged: false },
+              estimate: await mediaEstimate(admin, userId, "image", usd, (typeof body.requestId === "string" && /^[\w-]{8,64}$/.test(body.requestId) ? body.requestId : crypto.randomUUID())),
             });
           } catch (err) {
             fails.push(`${m.id}:${err instanceof Error ? err.name : "err"}`);
@@ -967,7 +1066,7 @@ Deno.serve(async (req) => {
             images: out.images.slice(0, 2),
             text: out.text.slice(0, 2_000),
             model: { id: m.id, label: m.label, cost: "paid" },
-            estimate: { usd: Math.round(usd * 1e6) / 1e6, credits: retailCredits(usd), charged: false },
+            estimate: await mediaEstimate(admin, userId, "image", usd, (typeof body.requestId === "string" && /^[\w-]{8,64}$/.test(body.requestId) ? body.requestId : crypto.randomUUID())),
           });
         } catch (err) {
           fails.push(`${m.id}:${err instanceof Error ? err.name : "err"}`);
@@ -1008,7 +1107,7 @@ Deno.serve(async (req) => {
               job: await signJob(userId, `${VCA_OWN_JOB_PREFIX}${d.id}`),
               status: "pending",
               model: { id: m.id, label: m.label, cost: "self_hosted" },
-              estimate: { usd: Math.round(usd * 1e6) / 1e6, credits: retailCredits(usd), charged: false, seconds: m.seconds },
+              estimate: { usd: Math.round(usd * 1e6) / 1e6, credits: retailCredits(usd, "video"), charged: false, seconds: m.seconds },
             });
           } catch (err) {
             fails.push(`${m.id}:${err instanceof Error ? err.name : "err"}`);
@@ -1039,7 +1138,7 @@ Deno.serve(async (req) => {
             job: await signJob(userId, d.id),
             status: d.status ?? "pending",
             model: { id: m.id, label: m.label, cost: "paid" },
-            estimate: { usd: Math.round(usd * 1e6) / 1e6, credits: retailCredits(usd), charged: false, seconds: m.seconds },
+            estimate: { usd: Math.round(usd * 1e6) / 1e6, credits: retailCredits(usd, "video"), charged: false, seconds: m.seconds },
           });
         } catch (err) {
           fails.push(`${m.id}:${err instanceof Error ? err.name : "err"}`);
@@ -1065,8 +1164,10 @@ Deno.serve(async (req) => {
           return json(502, { error: "vca_media_failed", status: r.status });
         }
         const status = ownVideoStatus(await r.json());
+        const ownEstimate = status === "completed" ? await mediaEstimate(admin, userId, "video", mediaCostUsd(own), jobId) : undefined;
         return json(200, {
           status,
+          estimate: ownEstimate,
           url: null,
           needsProxy: status === "completed",
           error: status === "failed" || status === "expired" ? "vca_media_failed" : undefined,
@@ -1095,7 +1196,7 @@ Deno.serve(async (req) => {
         url: status === "completed" ? signed : null,
         needsProxy: status === "completed" && !signed,
         error: ["failed", "cancelled", "expired"].includes(status) ? "vca_media_failed" : undefined,
-        estimate: usd !== null ? { usd, credits: retailCredits(usd), charged: false } : undefined,
+        estimate: usd !== null ? (status === "completed" ? await mediaEstimate(admin, userId, "video", usd, jobId) : { usd, credits: retailCredits(usd, "video"), charged: false }) : undefined,
       });
     }
     // video_content: repassa os bytes (o link sem assinatura exige a nossa chave).
@@ -1176,6 +1277,33 @@ Deno.serve(async (req) => {
     )
     : null;
   vcaDlRun?.started();
+  // Varejo em créditos (desligado por padrão: VERTAL_CODE_AI_CHARGE_ENABLED=true). Preço da tabela
+  // (VERTAL_CODE_AI_PRICING); checa o saldo para o pior caso da cadeia ANTES e cobra uma vez DEPOIS,
+  // pelo modelo mais caro que respondeu, com idempotência por pedido.
+  // Interruptores lidos também de dentro do VERTAL_GPU_CONFIG (sem segredo novo); seguem desligados.
+  const benv = expandBillingEnv(env());
+  const chargeOn = billingFlags(benv).retailCharge;
+  const pricing = loadPricing(benv.VERTAL_CODE_AI_PRICING).pricing;
+  // Cobrança v2: NOSSO custo real × markup (código 1,69), com piso; débito fracionário com "carry".
+  const billingRt = vcaBillingRuntime(admin, userId);
+  const priceAction = mode === "plan" ? "plan" : "build";
+  const requestId = typeof body.requestId === "string" && /^[\w-]{8,64}$/.test(body.requestId) ? body.requestId : crypto.randomUUID();
+  if (chargeOn && billingRt) {
+    // v2: saldo zerado pausa a IA até a recarga (mesma regra do aviso de crédito baixo).
+    const { data: sub } = await admin.from("subscriptions").select("edits_limit, edits_used").eq("user_id", userId).eq("is_active", true).maybeSingle();
+    const balance = sub ? (sub.edits_limit ?? 0) - (sub.edits_used ?? 0) : 0;
+    const gate = wholesaleBalanceGate(balance);
+    if (gate.ok === false) return json(402, { error: "credits_exhausted", balance });
+  } else if (chargeOn) {
+    const worst = inAppCredits(pricing, priceAction, worstClass(chain.map((m) => m.cost)));
+    if (worst > 0) {
+      const { data: sub } = await admin.from("subscriptions").select("edits_limit, edits_used").eq("user_id", userId).eq("is_active", true).maybeSingle();
+      const balance = sub ? (sub.edits_limit ?? 0) - (sub.edits_used ?? 0) : 0;
+      if (balance < worst) return json(402, { error: "insufficient_credits", needed: worst, balance });
+    }
+  }
+  const usedCosts: CostClass[] = [];
+  let usedUsd = 0;
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -1195,7 +1323,11 @@ Deno.serve(async (req) => {
           {
             mode,
             effort,
-            prompt,
+            // Starter Web3 (VERTAL_METAMASK_CODE_HINT, padrão desligado): só anexa uma dica ao PEDIDO quando ele fala
+            // de carteira/dApp. Desligado = o mesmo prompt de sempre. O prompt de sistema não muda.
+            // Conector Vertal AI (VERTAL_AI_CONNECTOR_ENABLED + allowlist, padrão desligado): só anexa a regra ao PEDIDO
+            // quando ele fala de IA no app. Desligado = o mesmo prompt de sempre.
+            prompt: withSniperPayHint(withVertalAiHint(isWeb3HintEnabled(expandWalletEnv(env()), userId) ? withWeb3Hint(prompt) : prompt, loadConnectorConfig(Deno.env.toObject()), userId), loadSniperPayConfig(Deno.env.toObject()), userId),
             history,
             images,
             attachments,
@@ -1203,7 +1335,13 @@ Deno.serve(async (req) => {
             persona: vertalPersonaEnabled(Deno.env.get("VERTAL_PERSONA_ENABLED")),
           },
           {
-            callModel: (messages, o) => callChain(chain, messages, { ...o, effort, deadline }).then((r) => (vcaDlRun?.modelCall(r), r)),
+            callModel: async (messages, o) => {
+              const reply = await callChain(chain, messages, { ...o, effort, deadline });
+              vcaDlRun?.modelCall(reply);
+              usedCosts.push(reply.cost as CostClass);
+              usedUsd += Number(reply.usage?.costUsd ?? 0) || 0;
+              return reply;
+            },
             listPaths: async () => [...(await getFiles()).keys()],
             readFile: async (p) => (await getFiles()).get(p),
             indexSource: async () => [...(await getFiles())].filter(([, c]) => c.length < 60_000).map(([path, content]) => ({ path, content })),
@@ -1212,6 +1350,30 @@ Deno.serve(async (req) => {
           },
         );
         vcaDlRun?.finished({ ok: true, filesChanged: result.changes.length, verified: result.verified, codeExcerpt: result.changes.find((c) => c.after)?.after ?? null });
+        if (chargeOn && billingRt && usedCosts.length) {
+          const r = await chargeUsage(billingRt, {
+            userId,
+            channel: "retail",
+            kind: "code",
+            costUsd: usedUsd,
+            requestKey: inAppChargeKey(userId, mode, requestId),
+            meta: { mode, origin, request_id: requestId },
+          });
+          send({ kind: "charge", status: r.status === "charged" || r.status === "accrued" || r.status === "free" ? "ok" : "failed", credits: r.credits, billing: "v2" });
+        } else if (chargeOn && usedCosts.length) {
+          const credits = inAppCredits(pricing, priceAction, worstClass(usedCosts));
+          if (credits > 0) {
+            const { error: chErr } = await admin.rpc("execute_atomic_credit_deduction", {
+              _user_id: userId,
+              _amount: credits,
+              _reason: `vertal_code_ai:${mode}`,
+              _category: "vertal_code_ai",
+              _metadata: { mode, origin, cost_class: worstClass(usedCosts), request_id: requestId },
+              _idempotency_key: inAppChargeKey(userId, mode, requestId),
+            });
+            send(chErr ? { kind: "charge", status: "failed", credits } : { kind: "charge", status: "ok", credits });
+          }
+        }
         // Hash do "antes" de cada arquivo: o apply recusa se o arquivo mudou no meio do caminho.
         send({
           kind: "base_hashes",

@@ -21,6 +21,7 @@
 // frequência; os valores padrão são os atuais da API oficial da DeepSeek.
 
 import { classifyComplexity } from "./deepseekRouter.ts";
+import { deepseekCompat } from "./deepseekCompat.ts";
 import { callAnthropic, ProviderCallError, type Effort } from "./anthropicProvider.ts";
 import type { ModelProfile } from "./modelRouter.ts";
 
@@ -399,6 +400,7 @@ export async function runGateway(req: GatewayRequest, deps: GatewayDeps = {}): P
         max_tokens: req.maxTokens ?? route.maxTokens,
       };
       if (json) body.response_format = { type: "json_object" };
+      Object.assign(body, deepseekCompat(p.url, p.model, body.max_tokens as number | undefined, env));
       let r: Response;
       try {
         r = await doFetch(p.url, {
@@ -414,6 +416,8 @@ export async function runGateway(req: GatewayRequest, deps: GatewayDeps = {}): P
       if (r.ok) {
         const data = await r.json();
         const content: string = data?.choices?.[0]?.message?.content ?? "";
+        // Saída cortada pelo max_tokens: fica visível nos logs (antes era silencioso).
+        if (data?.choices?.[0]?.finish_reason === "length") console.warn(`[ai-gateway] ${p.name}/${p.model} cortado em max_tokens (${body.max_tokens})`);
         const usage: Usage | null = data?.usage ?? null;
         attempts.push(`${p.name}:ok`);
         if (key && deps.cache && content) {

@@ -4,12 +4,12 @@ Pedido do Laércio (26/11/2026): transformar a caixinha "Emails" do painel num s
 e-mail que o cliente pode usar como e-mail profissional, ligado ao Vertal CRM grátis; e as contas Gmail e
 Outlook conectadas ganham subpáginas em Conectores e alimentam o CRM — só as contas que o cliente escolher.
 
-**Status (26/11/2026, OK do Laércio — opção A):** ligado para TODOS os clientes em `@vertal.dev`. Catch-all de vertal.dev →
-Worker `vertaldev`; regras específicas (contato@, developers@ → Gmail do Laércio) continuam antes do catch-all. Antes o catch-all
-estava desligado (endereço desconhecido = recusado), então `MAILBOX_FALLBACK_FORWARD` fica vazio e o comportamento para
-endereços desconhecidos não muda. Envio pelo Resend grátis (100/dia no total): `dailySendCap` 20 por usuário e
-`globalDailySendCap` 90 somando todos; ao bater qualquer um a tela mostra "Limite diário atingido". O Vertal CRM continua só
-para a conta dele: para os outros, o interruptor "Alimentar o CRM" some e aparece um link para a lista de espera (/crm).
+**Status (01/12/2026, OK do Laércio):** caixa ligada, envio pela Vertal Solutions (sem Resend). Recebimento DESLIGADO
+(`MAILBOX_INBOUND_ENABLED` vazio): DNS/MX e Cloudflare Email Routing de vertal.dev não foram mexidos; ligar o recebimento e
+publicar SPF/DKIM de vertal.dev são decisões separadas. Enquanto a Oracle bloquear a porta 25 de saída, a Solutions aceita e
+enfileira, mas não entrega. Histórico: em 26/11/2026 o plano era ligar para todos em `@vertal.dev` com Resend grátis
+(`dailySendCap` 20 por usuário, `globalDailySendCap` 90 no total; ao bater qualquer um a tela mostra "Limite diário atingido").
+O Vertal CRM continua só para a conta dele: para os outros, o interruptor "Alimentar o CRM" some e aparece um link para a lista de espera (/crm).
 
 Originalmente tudo desligado por padrão. Aditivo: não muda o motor do Vibe Code, prompts, roteamento de modelos,
 o conector Gmail/Outlook existente nem os clientes OAuth. Nenhum escopo novo, nenhum segredo novo,
@@ -69,8 +69,8 @@ nenhuma edge function nova, nada pago.
 }
 ```
 
-2. Front — `.env.production`: `VITE_VERTAL_MAILBOX=true` (hoje `false`). Mesmo ligado, quem não está em `userIds` vê o `/emails` antigo.
-3. Worker — `wrangler.jsonc` → `MAILBOX_INBOUND_ENABLED: "true"` (hoje vazio = recusa tudo) e, se o catch-all de vertal.dev for para o Worker, `MAILBOX_FALLBACK_FORWARD: "<destino de hoje>"`.
+2. Front — `.env.production`: `VITE_VERTAL_MAILBOX=true` (ligado em 01/12/2026). Mesmo ligado, quem não está em `userIds` vê o `/emails` antigo.
+3. Worker — `wrangler.jsonc` → `MAILBOX_INBOUND_ENABLED: "true"` (hoje vazio = recusa tudo; segue desligado em 01/12/2026) e, se o catch-all de vertal.dev for para o Worker, `MAILBOX_FALLBACK_FORWARD: "<destino de hoje>"`.
 
 ## Decisões do Laércio para ir ao ar
 

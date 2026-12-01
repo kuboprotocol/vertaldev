@@ -11,6 +11,8 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ClockRinger } from "@/components/clock/ClockRinger";
 import { WelcomeEmailTrigger } from "@/components/vertal-welcome/WelcomeEmailTrigger";
 import AdGate from "@/components/AdGate";
+import VrcPresence from "@/components/shortlinks/VrcPresence";
+import { VertalPixel } from "@/components/VertalPixel";
 import { CreativeEconomyGate } from "@/components/creative/CreativeEconomyComingSoon";
 import { shouldRedirect, buildTarget } from "@/lib/canonicalRedirect";
 
@@ -67,7 +69,7 @@ const ConnectorChannelPage = lazy(() => import("./pages/ConnectorChannelPage"));
 const ConnectorRenderPage = lazy(() => import("./pages/ConnectorRenderPage"));
 const ConnectorEcosystemPage = lazy(() => import("./pages/ConnectorEcosystemPage"));
 const EcosystemPage = lazy(() => import("./pages/EcosystemPage"));
-const ShortlinksPage = lazy(() => import("./pages/ShortlinksPage"));
+const RewardsPage = lazy(() => import("./pages/RewardsPage"));
 const LeaderboardPage = lazy(() => import("./pages/LeaderboardPage"));
 const PublicAppPage = lazy(() => import("./pages/PublicAppPage"));
 const EmailDashboardPage = lazy(() => import("./pages/EmailDashboardPage"));
@@ -102,6 +104,8 @@ const AuditTrailPage = lazy(() => import("./pages/creative/AuditTrailPage"));
 const PresetsPage = lazy(() => import("./pages/creative/PresetsPage"));
 const NotificationPreferencesPage = lazy(() => import("./pages/creative/NotificationPreferencesPage"));
 const ExportDetailsPage = lazy(() => import("./pages/creative/ExportDetailsPage"));
+// Dona Maria Pix (flag VITE_DONA_MARIA_PIX; desligada, a rota volta para /creative).
+const DonaMariaPixPage = lazy(() => import("./pages/creative/DonaMariaPixPage"));
 const AgentsHubPage = lazy(() => import("./pages/AgentsHubPage"));
 const VibeAgentsPage = lazy(() => import("./pages/VibeAgentsPage"));
 const AgentDetailPage = lazy(() => import("./pages/AgentDetailPage"));
@@ -232,6 +236,9 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
           <WelcomeEmailTrigger />
           <BrowserRouter>
             <AdGate />
+            <VrcPresence />
+            {/* vertal.js (pixel do Vertal DePIN): desligado por padrão; nunca nos apps dos clientes. */}
+            <VertalPixel />
             <ErrorBoundary global resourceName="App">
               <Suspense fallback={<PageLoader />}>
 
@@ -294,7 +301,9 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/connectors/:slug/about" element={<ProtectedRoute><ConnectorAboutPage /></ProtectedRoute>} />
                 <Route path="/connectors/:slug" element={<ProtectedRoute><ConnectorDetailPage /></ProtectedRoute>} />
                 
-                <Route path="/shortlinks" element={<ProtectedRoute><ShortlinksPage /></ProtectedRoute>} />
+                <Route path="/recompensas" element={<ProtectedRoute><RewardsPage /></ProtectedRoute>} />
+                {/* O sistema de shortlinks foi desativado; links antigos caem no painel de recompensas. */}
+                <Route path="/shortlinks" element={<Navigate to="/recompensas" replace />} />
                 <Route path="/leaderboard" element={<ProtectedRoute><LeaderboardPage /></ProtectedRoute>} />
                 <Route path="/emails" element={<ProtectedRoute><EmailDashboardPage /></ProtectedRoute>} />
                 <Route path="/plan/:id" element={<ProtectedRoute><PlanPage /></ProtectedRoute>} />
@@ -346,6 +355,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/creative/audit" element={<ProtectedRoute><CreativeEconomyGate><ErrorBoundary resourceName="AuditTrailPage"><AuditTrailPage /></ErrorBoundary></CreativeEconomyGate></ProtectedRoute>} />
                 <Route path="/creative/presets" element={<ProtectedRoute><CreativeEconomyGate><ErrorBoundary resourceName="PresetsPage"><PresetsPage /></ErrorBoundary></CreativeEconomyGate></ProtectedRoute>} />
                 <Route path="/creative/notifications" element={<ProtectedRoute><CreativeEconomyGate><NotificationPreferencesPage /></CreativeEconomyGate></ProtectedRoute>} />
+                <Route path="/creative/dona-maria-pix" element={<ProtectedRoute><CreativeEconomyGate><ErrorBoundary resourceName="DonaMariaPix"><DonaMariaPixPage /></ErrorBoundary></CreativeEconomyGate></ProtectedRoute>} />
                 <Route path="/creative/exports/:id" element={<ProtectedRoute><CreativeEconomyGate><ErrorBoundary resourceName="ExportDetailsPage"><ExportDetailsPage /></ErrorBoundary></CreativeEconomyGate></ProtectedRoute>} />
                 <Route path="/creative/:tool" element={<ProtectedRoute><CreativeEconomyGate><CreativePage /></CreativeEconomyGate></ProtectedRoute>} />
                 

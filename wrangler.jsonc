@@ -40,6 +40,7 @@
       "!/manifest.webmanifest",
       "!/registerSW.js",
       "!/robots.txt",
+      "!/ads.txt",
       "!/sitemap.xml",
       "!/sitemap_index.xml",
       "!/sitemap-*"
@@ -60,13 +61,15 @@
     "E2B_DOMAIN": "vertalrun.com",
     "E2B_API_URL": "https://api.vertalrun.com",
     // Vertal Mail: recebimento pelo Email Routing (handler `email`, worker/mailboxInbound.ts).
-    // Vazio = recusa tudo. Só vale depois de ligar o Email Routing de um domínio e apontar para este Worker.
-    // Ligado em 26/11/2026 (OK do Laércio): catch-all de vertal.dev → este Worker.
-    "MAILBOX_INBOUND_ENABLED": "true",
+    // Vazio = recusa tudo. DESLIGADO de propósito (01/12/2026): recebimento, DNS/MX e Email Routing de vertal.dev
+    // são decisão separada do Laércio. Só ligar depois de apontar o Email Routing de um domínio para este Worker.
+    "MAILBOX_INBOUND_ENABLED": "",
     // Opcional: destino (verificado no Email Routing) para tudo que não for caixa do Vertal Mail.
-    // Vazio de propósito: antes o catch-all de vertal.dev estava DESLIGADO (endereço desconhecido = recusado);
-    // as regras específicas (contato@, developers@ → Gmail do Laércio) continuam valendo antes do catch-all.
-    "MAILBOX_FALLBACK_FORWARD": ""
+    "MAILBOX_FALLBACK_FORWARD": "",
+    // vertal.js (pixel do Vertal DePIN, worker/vertalPixel.ts): só carrega depois do "Aceitar" no banner de cookies.
+    "VERTAL_PIXEL_ENABLED": "true",
+    "VERTAL_JS_SRC": "https://vertal-depin-gateway-production.up.railway.app/sdk/v1/vertal.js",
+    "VERTAL_PIXEL_LEGAL_BASIS": "consent"
   },
   // Navegador na nuvem do Vertal Chat (/api/browser/*, worker/browserFormRoutes.ts):
   // Cloudflare Browser Run. Funciona no plano Workers Free com limites baixos

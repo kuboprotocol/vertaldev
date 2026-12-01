@@ -1,3 +1,4 @@
+import { siteRoot } from '@/components/site/siteUi'
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
@@ -231,7 +232,7 @@ export default function AdminCloudPage() {
   );
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
+    <div className={`min-h-screen bg-background text-foreground ${siteRoot}`}>
       <header className="border-b border-border/50 bg-card/40 px-6 py-4 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
           <div className="flex items-center gap-3">

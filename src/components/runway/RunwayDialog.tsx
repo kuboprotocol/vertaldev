@@ -61,8 +61,10 @@ export default function RunwayDialog({ open, onOpenChange, defaultImageUrl, onRe
         cacheControl: "3600", upsert: false, contentType: file.type,
       });
       if (error) throw error;
-      const { data } = supabase.storage.from("uploads").getPublicUrl(path);
-      setVidImage(data.publicUrl);
+      // Signed link (24 h) is enough for Runway to fetch the photo; no public URL needed.
+      const { data, error: signErr } = await supabase.storage.from("uploads").createSignedUrl(path, 60 * 60 * 24);
+      if (signErr || !data?.signedUrl) throw signErr ?? new Error("Não foi possível gerar o link da foto");
+      setVidImage(data.signedUrl);
       toast({ title: "Foto enviada", description: "Pronta para virar vídeo." });
     } catch (e) {
       toast({ title: "Falha no upload", description: (e as Error).message, variant: "destructive" });

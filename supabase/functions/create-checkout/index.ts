@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@^2";
 import Stripe from "npm:stripe@^14";
+import { buildCheckoutPlan, buildTopup } from "../_shared/planCheckout.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -11,15 +12,12 @@ const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!, {
   apiVersion: "2024-06-20" as Stripe.LatestApiVersion,
 });
 
-// Somente planos até US$ 49,99/mês estão à venda. Premium 2 e Business 1–7
-// saíram da venda: pedidos desses planos caem em "Unknown plan" (400).
-// Assinaturas já existentes continuam valendo (stripe-webhook e planConfig
-// ainda conhecem esses planos).
-const PLAN_PRICES: Record<string, { monthly: number; annual: number; lifetime: number; name: string }> = {
-  starter:    { monthly: 499,   annual: 4790,   lifetime: 2994,   name: "KUBO Vibe — Starter"    },
-  pro:        { monthly: 1999,  annual: 19190,  lifetime: 11994,  name: "KUBO Vibe — Pro"        },
-  premium_1:  { monthly: 4999,  annual: 47990,  lifetime: 29994,  name: "KUBO Vibe — Premium 1"  },
-};
+// Somente planos até US$ 49,99/mês estão à venda (tabela em _shared/planCheckout.ts).
+// Premium 2 e Business 1–7 saíram da venda: pedidos desses planos caem em
+// "Unknown plan" (400). Assinaturas já existentes continuam valendo.
+// Brasil: cartão em BRL ou Pix (passe de 30/365 dias ou vitalício) — a conta
+// Stripe BR não cobra cartão brasileiro em USD.
+const PIX_EXPIRES_AFTER_S = Number(Deno.env.get("PIX_EXPIRES_AFTER_S") ?? "3600");
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
@@ -31,45 +29,98 @@ Deno.serve(async (req: Request) => {
     const { data: { user }, error: authErr } = await supabaseUser.auth.getUser();
     if (authErr || !user) return new Response(JSON.stringify({ error: "Invalid token" }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
-    const { plan, period } = await req.json() as { plan: string; period: "monthly" | "annual" | "lifetime" };
-    if (!plan || !period) return new Response(JSON.stringify({ error: "Missing plan or period" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    const body = await req.json().catch(() => ({})) as { plan?: string; period?: string; currency?: string; method?: string };
+    if (!body.plan || !body.period) return new Response(JSON.stringify({ error: "Missing plan or period" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
-    const planConfig = PLAN_PRICES[plan];
-    if (!planConfig) return new Response(JSON.stringify({ error: `Unknown plan: ${plan}` }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    const SITE_URL = Deno.env.get("SITE_URL") || "https://kubovibe.dev";
+
+    // Recarga avulsa de créditos (botões da página de preços): pedido em
+    // credit_orders + metadata.kind = "credit_topup"; o stripe-webhook credita
+    // uma vez só quando o pagamento (cartão ou Pix) é confirmado.
+    const topup = buildTopup(body);
+    if (topup) {
+      const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+      const { data: order, error: orderError } = await admin.from("credit_orders").insert({
+        user_id: user.id, package_id: null, credits: topup.credits, amount_cents: topup.amount,
+        currency: topup.currency, status: "pending", metadata: { label: topup.label, method: topup.method },
+      }).select().single();
+      if (orderError || !order) throw orderError ?? new Error("order_failed");
+      const tmeta = { kind: "credit_topup", supabase_user_id: user.id, order_id: String(order.id), credits: String(topup.credits), currency: topup.currency, method: topup.method };
+      const tsession = await stripe.checkout.sessions.create({
+        mode: "payment",
+        customer_email: user.email ?? undefined,
+        payment_method_types: topup.paymentMethodTypes as Stripe.Checkout.SessionCreateParams.PaymentMethodType[],
+        line_items: [{ quantity: 1, price_data: { currency: topup.currency, unit_amount: topup.amount, product_data: { name: topup.label } } }],
+        locale: topup.currency === "brl" ? "pt-BR" : "auto",
+        metadata: tmeta,
+        payment_intent_data: { metadata: tmeta },
+        ...(topup.method === "pix" ? { payment_method_options: { pix: { expires_after_seconds: PIX_EXPIRES_AFTER_S } } } : {}),
+        success_url: `${SITE_URL}/pricing?topup=success&order=${order.id}`,
+        cancel_url: `${SITE_URL}/pricing?topup=cancelled`,
+      });
+      await admin.from("credit_orders").update({ stripe_session_id: tsession.id }).eq("id", order.id);
+      return new Response(JSON.stringify({ url: tsession.url, session_id: tsession.id, currency: topup.currency, method: topup.method }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    const co = buildCheckoutPlan(body, user.id);
+    if ("error" in co) {
+      const msg = co.error === "unknown_plan" ? `Unknown plan: ${body.plan}` : co.error;
+      return new Response(JSON.stringify({ error: msg }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+    const { plan, period } = co;
 
     const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
     const { data: profile } = await supabase.from("profiles").select("stripe_customer_id, display_name").eq("id", user.id).maybeSingle();
 
-    let customerId = (profile as any)?.stripe_customer_id;
+    // Pix compra passe; quem já tem assinatura de cartão ativa não precisa (evita pagar duas vezes).
+    if (co.method === "pix") {
+      const { data: sub } = await supabase.from("subscriptions").select("stripe_subscription_id, is_active").eq("user_id", user.id).maybeSingle();
+      if ((sub as any)?.stripe_subscription_id && (sub as any)?.is_active) {
+        return new Response(JSON.stringify({ error: "already_subscribed" }), { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+    }
+
+    // Um cliente Stripe fica preso à moeda da 1ª assinatura. Se o cliente
+    // salvo já é USD e agora a compra é em BRL (ou o contrário), usa um cliente novo.
+    let customerId: string | null = (profile as any)?.stripe_customer_id || null;
+    if (customerId) {
+      try {
+        const existing = await stripe.customers.retrieve(customerId) as Stripe.Customer;
+        if ((existing as any).deleted || (existing.currency && existing.currency !== co.currency)) customerId = null;
+      } catch {
+        customerId = null;
+      }
+    }
     if (!customerId) {
       const customer = await stripe.customers.create({ email: user.email!, name: (profile as any)?.display_name || user.email, metadata: { supabase_user_id: user.id, plan } });
       customerId = customer.id;
       await supabase.from("profiles").update({ stripe_customer_id: customerId } as any).eq("id", user.id);
     }
 
-    const isRecurring = period !== "lifetime";
     const price = await stripe.prices.create({
-      unit_amount: planConfig[period],
-      currency: "usd",
-      ...(isRecurring ? { recurring: { interval: period === "monthly" ? "month" : "year" } } : {}),
-      product_data: { name: planConfig.name, metadata: { plan, period } },
+      unit_amount: co.amount,
+      currency: co.currency,
+      ...(co.recurringInterval ? { recurring: { interval: co.recurringInterval } } : {}),
+      product_data: { name: co.productName, metadata: { plan, period, currency: co.currency, method: co.method } },
     });
 
-    const SITE_URL = Deno.env.get("SITE_URL") || "https://kubovibe.dev";
+    const isPix = co.method === "pix";
     const session = await stripe.checkout.sessions.create({
       customer: customerId,
-      payment_method_types: ["card"],
+      payment_method_types: co.paymentMethodTypes as Stripe.Checkout.SessionCreateParams.PaymentMethodType[],
       line_items: [{ price: price.id, quantity: 1 }],
-      mode: isRecurring ? "subscription" : "payment",
-      locale: "auto",
+      mode: co.mode,
+      locale: co.currency === "brl" ? "pt-BR" : "auto",
       allow_promotion_codes: true,
-      metadata: { supabase_user_id: user.id, plan, period },
-      ...(isRecurring ? { subscription_data: { metadata: { supabase_user_id: user.id, plan, period } } } : {}),
-      success_url: `${SITE_URL}/dashboard?checkout=success&plan=${plan}&period=${period}`,
+      metadata: co.metadata,
+      ...(co.mode === "subscription" ? { subscription_data: { metadata: co.metadata } } : {}),
+      ...(co.mode === "payment" ? { payment_intent_data: { metadata: co.metadata } } : {}),
+      ...(isPix ? { payment_method_options: { pix: { expires_after_seconds: PIX_EXPIRES_AFTER_S } } } : {}),
+      success_url: `${SITE_URL}/dashboard?checkout=${isPix ? "pix" : "success"}&plan=${plan}&period=${period}`,
       cancel_url: `${SITE_URL}/pricing?checkout=cancelled`,
     });
 
-    return new Response(JSON.stringify({ url: session.url, session_id: session.id }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    return new Response(JSON.stringify({ url: session.url, session_id: session.id, currency: co.currency, method: co.method }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
   } catch (err: any) {
     console.error("create-checkout error:", err);
     return new Response(JSON.stringify({ error: err.message }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });

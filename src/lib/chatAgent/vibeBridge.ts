@@ -9,6 +9,7 @@ import {
   runChatDelegation,
 } from '../../../supabase/functions/_shared/chatDelegate';
 import { NAVIGATOR_LIMITS, normalizeNavigatorUrl } from '../../../supabase/functions/_shared/navigatorCore';
+import { filesFromVibeSteps as stepsToFiles, VIBE_RESUME_MAX_MS as RESUME_MAX, VIBE_RESUME_POLL_MS as RESUME_POLL } from '../../../supabase/functions/_shared/vertalPersonaV21';
 
 export type VibeCodeAction = Extract<AgentAction, { tool: 'vibe_code' }>;
 
@@ -36,10 +37,14 @@ export function vibeCodeRequestBody(action: VibeCodeAction, chatConversationId?:
     delegationDepth: 1,
     ...(action.conversationId ? { conversationId: action.conversationId } : {}),
     ...(chatConversationId ? { chatConversationId } : {}),
+    // Projeto do app criado no chat: o Vibe Code abre esse projeto (não um vazio).
+    ...('projectId' in action && action.projectId ? { projectId: action.projectId } : {}),
   };
   switch (action.op) {
     case 'start':
     case 'continue':
+      // Conector Vertal AI: o Dev aceitou no chat → o Vibe Code ativa (idempotente; flag e allowlist no servidor).
+      if ('vertalAi' in action && action.vertalAi) return { ...base, prompt: action.prompt, mode: 'preview', ...(action.authKit ? { authKit: { enabled: true, branding: 'vertal' } } : {}), vertalAi: { enabled: true } };
       // Pelo chat, o kit sai sempre com o logo do Vertal: marca branca exige o checkbox no Vertal Code.
       return { ...base, prompt: action.prompt, mode: 'preview', ...(action.authKit ? { authKit: { enabled: true, branding: 'vertal' } } : {}) };
     case 'ask':
@@ -84,6 +89,54 @@ export function summarizeVibeStream(raw: string): VibeStreamSummary {
     }
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// PERSONA_V21: build longo pelo chat (a conexão cai em ~150 s, o build continua no servidor)
+// ---------------------------------------------------------------------------
+
+export { filesFromVibeSteps, vibeStillRunningReply, vibeStreamTruncated, VIBE_RESUME_MAX_MS, VIBE_RESUME_POLL_MS } from '../../../supabase/functions/_shared/vertalPersonaV21';
+
+export interface VibeResumeDeps {
+  /** Última resposta do agente gravada na conversa desde o início do pedido (ou null). */
+  fetchLast: () => Promise<{ content: string; steps: unknown } | null>;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  maxMs?: number;
+  pollMs?: number;
+}
+
+/** Espera o build que seguiu em segundo plano gravar a resposta. null = ainda não terminou. */
+export async function waitForVibeResult(deps: VibeResumeDeps): Promise<{ reply: string; files: string[] } | null> {
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = deps.now ?? (() => Date.now());
+  const maxMs = deps.maxMs ?? RESUME_MAX;
+  const pollMs = deps.pollMs ?? RESUME_POLL;
+  const until = now() + maxMs;
+  for (;;) {
+    const row = await deps.fetchLast().catch(() => null);
+    if (row && typeof row.content === 'string' && row.content.trim()) return { reply: row.content, files: stepsToFiles(row.steps) };
+    if (now() + pollMs > until) return null;
+    await sleep(pollMs);
+  }
+}
+
+/** Lê o corpo do stream guardando o que chegou, mesmo se a conexão cair no meio. */
+export async function readStreamText(resp: Response): Promise<{ text: string; cut: boolean }> {
+  if (!resp.body) return { text: await resp.text().catch(() => ''), cut: false };
+  const reader = resp.body.getReader();
+  const dec = new TextDecoder();
+  let text = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += dec.decode(value, { stream: true });
+    }
+    return { text, cut: false };
+  } catch {
+    return { text, cut: true };
+  }
 }
 
 const ORIGIN_ERRORS: Record<string, string> = {

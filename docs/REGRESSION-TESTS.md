@@ -1,0 +1,48 @@
+# Regression tests for bug fixes (vertaldev)
+
+Rule: **every bug fix in this repo ships with a test that reproduces the bug.** The test fails on the code
+before the fix and passes after it, so the same bug cannot come back silently.
+
+## How
+
+1. Reproduce the bug in a test first (red), then fix the code (green).
+2. Use the runner the code already uses:
+   - Frontend, shared modules and scripts: **Vitest** (`npm test`, files in `src/test/` or next to the code as
+     `*.test.ts(x)`). Edge-function logic should live in pure modules under `supabase/functions/_shared/` so
+     Vitest can import it (see `src/test/vertal-hallmark-design.test.ts` for the pattern).
+   - Edge functions that need Deno APIs: **Deno test** (`deno test` next to the function).
+   - User flows across pages: **Playwright** (`e2e/`), only when a unit test cannot reproduce it.
+3. Name the test after the bug ("does not charge twice when the request is retried"), not after the fix.
+4. Keep the test small: the smallest input that showed the bug.
+
+## When a test is not practical
+
+Some bugs only show up in production integrations (a third-party API, a device, a payment provider). Then the
+PR description says why there is no automated test and gives the exact manual check, and the logic that *can*
+be isolated still gets a unit test.
+
+## Checklist
+
+The PR template (`.github/pull_request_template.md`) has a checkbox "bug fix includes a regression test". The
+`Regression test note` workflow (`.github/workflows/regression-test-note.yml`) leaves a **non-blocking** notice
+on PRs whose title starts with `fix` but change no test file. It never fails and is not a required check.
+
+The same rule is given to the Vibe Code / Vertal Chat agents for users' apps (see `docs/VERTAL-KARPATHY-RULES.md`,
+rule 5), behind `VERTAL_KARPATHY_RULES_ENABLED`.
+
+## Regressions log (examples)
+
+- Vibe Code fast build, live retest 2026-11-30: `App.tsx` imported `./components/AiPanel` but the file was never
+  generated (answer with `.jsx` / other case / no `src/` / `AiPanel/index.tsx` was discarded) →
+  `src/test/vibe-fast-build.test.ts` › "missing imports: AiPanel regression (live 30/11)" (one test per path shape,
+  second round, stub that compiles, case fix of the import, final check falls back).
+- Same retest: false "delimitador ']' sem par" on a valid `src/lib/ai.ts` (regex with backticks) →
+  "syntax verifier false positive (live 30/11, src/lib/ai.ts)", fixture `src/test/fixtures/vibe-fast-live-ai-ts.txt`.
+- Vertal Chat, 2026-11-30 (persona v2.1 live): "compra um domínio pra mim" answered "Quer que eu siga com a compra?"
+  (the chat can't buy domains) and sometimes recommended Cloudflare Registrar → `src/test/vertal-domain-desk.test.ts`
+  › "não indica Cloudflare/GoDaddy e não pede…" (reply ends with the "Comprar domínio" button to `/domains?tab=buy`).
+- VERTAL FLOW AI (/builder), 2026-11-30: "compra um domínio pra mim" / "quero comprar vertalteste.com.br" generated a
+  fake domain-registration app → `src/test/vertal-builder-domain.test.ts` › "/builder: compra de domínio não vira app"
+  (no code, estimate, "Comprar domínio →" button; "cria um app de busca de domínios" still builds the app).
+- Vertal Chat, same day: the reply opened with "Não consigo registrar o domínio por você —" and the closing line said
+  the same → same file › "sem repetir \"Não consigo registrar o domínio por você —\"".

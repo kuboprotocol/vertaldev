@@ -16,6 +16,7 @@ import { conversationService } from '@/services/conversationService';
 import { functionErrorCode } from '@/lib/functionError';
 import type { ConversationListItem } from '@/types/conversation';
 import type { AgentAction, PanelKey, ToolResult } from '@/lib/chatAgent/contract';
+import { rememberRequestLang } from '@/lib/voiceClone/i18n';
 import {
   EMPTY_EXTRAS,
   decodeMessage,
@@ -44,6 +45,11 @@ import {
   groupActionsForExecution,
   isRetryableFailure,
 } from '@/lib/chatAgent/orchestrator';
+// Vertal Chat · Arquivos (flag VERTAL_CHAT_FILES_*): anexos nas mensagens, nota para o agente e o que o chat cria guardado.
+import { chatFilesHistoryNote, decodeUserFiles, encodeUserFiles, type ChatFileRef } from '../../supabase/functions/_shared/chatFiles/prompt';
+import { bindAttachments, hasAttachments, takeAttachments, waitAttachments } from '@/lib/chatFiles/composerStore';
+import { autosaveChatArtifacts } from '@/lib/chatFiles/autosave';
+import { setChatFilesConversation } from '@/components/vertal-chat/files/events';
 
 export interface ChatStep {
   label: string;
@@ -60,6 +66,8 @@ export interface VertalMessage {
   pending?: boolean;
   /** O chat guardou ou esqueceu algo da memória neste turno (aviso discreto, não vai para o histórico). */
   memory?: { saved: number; forgotten: number };
+  /** Arquivos anexados pelo usuário (Vertal Chat · Arquivos). */
+  files?: ChatFileRef[];
 }
 
 export interface PendingApproval extends ApiApprovalRequest {
@@ -103,6 +111,10 @@ interface AgentResponse {
   reply: string;
   actions: AgentAction[];
   memory?: { saved: number; forgotten: number };
+  /** Conector Vertal AI (flag no servidor): app com IA sem conector → cartão "Ativar Vertal AI" no chat. */
+  vertal_ai_offer?: { video?: boolean };
+  /** Auto-continue (flag no servidor): no fim de um ciclo o agente devolve as próximas ações e o chat segue sozinho, até "max" ciclos extras. */
+  auto_continue?: { max?: number };
 }
 
 interface AgentCallOptions {
@@ -113,6 +125,8 @@ interface AgentCallOptions {
   plan?: ChatPlanState;
   /** Cancela a chamada quando o usuário para o turno. */
   signal?: AbortSignal;
+  /** Contexto extra de um preset do chat (ex.: Dona Maria Pix: persona e conector escolhido). Nunca leva chaves. */
+  extraContext?: Record<string, unknown>;
 }
 
 async function callAgent(
@@ -129,8 +143,11 @@ async function callAgent(
       agent: {
         ...(results.length ? { tool_results: results } : {}),
         ...(options.final ? { final: true } : {}),
+        // Este cliente sabe continuar sozinho; o servidor só usa isso com a flag ligada para a conta.
+        auto_continue: true,
         ...(options.plan ? { plan: options.plan } : {}),
         context: {
+          ...(options.extraContext ?? {}),
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           connections: loadConnections(),
           ...(options.conversationId ? { conversation_id: options.conversationId } : {}),
@@ -158,6 +175,10 @@ export function useVertalChat(options: {
   onOpenPanel: (panel: PanelKey, extra?: { designId?: string }) => void;
   onArtifact: (artifact: Artifact) => void;
   onChatOnly: (chatOnly: boolean) => void;
+  /** Preset do chat (ex.: Dona Maria Pix): contexto extra enviado ao agente em cada rodada. */
+  agentContext?: () => Record<string, unknown> | undefined;
+  /** Preset do chat: roda antes de cada ação do agente (ex.: salvar o catálogo da loja). Falhas não derrubam a ação. */
+  beforeAction?: (action: AgentAction) => Promise<void> | void;
 }) {
   const { user } = useAuth();
   const { subscription, canEdit, editsRemaining, incrementEdit, refetch: refetchCredits } = useSubscription();
@@ -171,6 +192,8 @@ export function useVertalChat(options: {
   const [formApproval, setFormApproval] = useState<PendingFormApproval | null>(null);
   /** Prévia ao vivo do app em construção. */
   const [livePreview, setLivePreview] = useState<string | null>(null);
+  /** Cartão "Ativar Vertal AI" pendente (some ao mandar a próxima mensagem). */
+  const [vertalAiOffer, setVertalAiOffer] = useState<{ video: boolean } | null>(null);
 
   // Refs: o turno do agente é longo e não pode ler estado velho de um render anterior.
   const messagesRef = useRef(messages);
@@ -190,6 +213,11 @@ export function useVertalChat(options: {
   /** Fila de aprovações: com ações em paralelo, uma pergunta por vez na tela. */
   const approvalQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 
+  // Arquivos novos entram na conversa aberta.
+  useEffect(() => {
+    setChatFilesConversation(conversationId);
+  }, [conversationId]);
+
   const refreshConversations = useCallback(async () => {
     if (!user?.id) return;
     try {
@@ -208,20 +236,23 @@ export function useVertalChat(options: {
     setMessages([]);
     setError(null);
     setLivePreview(null);
+    setVertalAiOffer(null);
     allowedHostsRef.current = new Set();
   }, []);
 
   const openConversation = useCallback(async (id: string) => {
     setLoadingConversation(true);
     setError(null);
+    setVertalAiOffer(null);
     try {
       const rows = await conversationService.loadConversation(id);
       setConversationId(id);
       allowedHostsRef.current = new Set();
       setMessages(
         rows.map((row) => {
-          const { text, extras } = decodeMessage(row.content);
-          return { id: row.id, role: row.role, text, extras };
+          const { text: raw, extras } = decodeMessage(row.content);
+          const { text, files } = row.role === 'user' ? decodeUserFiles(raw) : { text: raw, files: [] as ChatFileRef[] };
+          return { id: row.id, role: row.role, text, extras, ...(files.length ? { files } : {}) };
         }),
       );
     } catch {
@@ -322,8 +353,10 @@ export function useVertalChat(options: {
   const send = useCallback(async (raw: string) => {
     const text = raw.trim();
     if (!text || busy || !user?.id) return;
+    rememberRequestLang(text); // idioma do pedido: painéis sem i18n próprio (Clonador de voz) seguem a língua da conversa
     setBusy(true);
     setError(null);
+    setVertalAiOffer(null);
 
     // Parar: cancela a chamada ao agente em voo e larga a ação em andamento (ela termina sozinha).
     const controller = new AbortController();
@@ -339,7 +372,13 @@ export function useVertalChat(options: {
       if (signal.aborted) throw new TurnStopped();
     };
 
-    const userMessage: VertalMessage = { id: crypto.randomUUID(), role: 'user', text, extras: EMPTY_EXTRAS };
+    // Anexos do compositor: espera terminarem de ser lidos (o botão mostra que o chat está trabalhando).
+    let files: ChatFileRef[] = [];
+    if (hasAttachments()) {
+      await waitAttachments();
+      files = takeAttachments();
+    }
+    const userMessage: VertalMessage = { id: crypto.randomUUID(), role: 'user', text, extras: EMPTY_EXTRAS, ...(files.length ? { files } : {}) };
     const draftId = crypto.randomUUID();
     const draft: VertalMessage = { id: draftId, role: 'assistant', text: '', extras: { artifacts: [], panels: [], errors: [] }, steps: [], pending: true };
     const before = messagesRef.current;
@@ -366,6 +405,8 @@ export function useVertalChat(options: {
         ...(memory.saved || memory.forgotten ? { memory: { ...memory } } : {}),
       }));
       if (convId) await conversationService.addMessage(convId, 'assistant', encodeMessage(finalText, extras));
+      // O que o chat criou fica guardado e pesquisável (só com Arquivos liberado; falha não afeta a conversa).
+      if (convId && made.length) void autosaveChatArtifacts(user.id, convId, [...made]);
       void refreshConversations();
       void refetchCredits();
     };
@@ -377,10 +418,16 @@ export function useVertalChat(options: {
         setConversationId(conv.id);
         conversationRef.current = conv.id;
       }
-      await conversationService.addMessage(convId, 'user', text);
+      await conversationService.addMessage(convId, 'user', encodeUserFiles(text, files));
+      if (files.length) void bindAttachments(files, convId);
       checkStop();
 
-      const history = [...before, userMessage].map((m) => ({ role: m.role, content: historyContent(m.text, m.extras) }));
+      const history = [...before, userMessage].map((m) => ({
+        role: m.role,
+        content: m.files?.length
+          ? `${historyContent(m.text, m.extras)}\n${chatFilesHistoryNote(m.files, { withExcerpt: m === userMessage })}`
+          : historyContent(m.text, m.extras),
+      }));
       let calls = 0;
       const conversationForAgent = convId;
 
@@ -405,6 +452,11 @@ export function useVertalChat(options: {
       const runOne = async (action: AgentAction): Promise<ActionOutcome> => {
         checkStop();
         const step = pushStep(actionLabel(action));
+        try {
+          await optionsRef.current.beforeAction?.(action);
+        } catch {
+          // Gancho do preset é secundário: a ação segue.
+        }
         const outcome = await guard(runAction(action, {
           userId: user.id,
           artifacts: [...known, ...made],
@@ -451,20 +503,24 @@ export function useVertalChat(options: {
         let toolResults: ToolResult[] = [];
         let planAction: ChatPlanAction | undefined;
         let repairs = 0;
-        for (let round = 0; round <= MAX_TOOL_ROUNDS && calls < MAX_AGENT_CALLS; round++) {
+        // Auto-continue: cada ciclo extra ganha um novo orçamento de rodadas/chamadas (o teto vem do servidor).
+        let segment = 0;
+        let callsCap = MAX_AGENT_CALLS;
+        for (let round = 0; round <= MAX_TOOL_ROUNDS && calls < callsCap; round++) {
           checkStop();
-          const last = round === MAX_TOOL_ROUNDS || calls >= MAX_AGENT_CALLS - 1;
+          const last = round === MAX_TOOL_ROUNDS || calls >= callsCap - 1;
           calls++;
           const turn = await guard(callAgent(
             round === 0 ? history : [...history, { role: 'assistant' as const, content: replies.join('\n\n') || '(executando ferramentas)' }],
             round === 0 ? [] : toolResults,
-            { conversationId: conversationForAgent, final: round > 0 && last, plan: opts.plan, signal },
+            { conversationId: conversationForAgent, final: round > 0 && last, plan: opts.plan, signal, extraContext: optionsRef.current.agentContext?.() },
           ));
           if (turn.memory) {
             memory.saved += turn.memory.saved;
             memory.forgotten += turn.memory.forgotten;
           }
           if (turn.reply) replies.push(turn.reply);
+          if (turn.vertal_ai_offer) setVertalAiOffer({ video: !!turn.vertal_ai_offer.video });
           if (opts.show) {
             shownText = replies.join('\n\n');
             patchDraft((m) => ({ ...m, text: shownText }));
@@ -475,7 +531,16 @@ export function useVertalChat(options: {
             break;
           }
           const actions = turn.actions.filter((a) => a.tool !== 'plan');
-          if (actions.length === 0 || last) break;
+          if (actions.length === 0) break;
+          if (last) {
+            // Ciclo no limite com trabalho pendente: segue sozinho (nunca pede "continue"), até o teto do servidor.
+            const max = Math.min(Math.max(Number(turn.auto_continue?.max ?? 0), 0), 5);
+            if (opts.plan || round === 0 || segment >= max) break;
+            segment++;
+            callsCap = calls + MAX_AGENT_CALLS;
+            round = 0;
+            finishStep(pushStep(`Continuando sozinho (${segment}/${max})`), 'done');
+          }
 
           // Leituras independentes rodam juntas; o resto, uma por vez e na ordem pedida.
           const outcomes: ActionOutcome[] = [];
@@ -615,6 +680,7 @@ export function useVertalChat(options: {
     conversationId, conversations, loadingConversation,
     newConversation, openConversation, removeConversation, renameConversation, pinConversation,
     send, stop, approval, formApproval, livePreview, replaceArtifact, execute,
+    vertalAiOffer, dismissVertalAiOffer: () => setVertalAiOffer(null),
     credits: editsRemaining,
   };
 }

@@ -26,6 +26,7 @@ import PreviewFrame from '@/components/builder/PreviewFrame'
 import RunwayDialog from '@/components/runway/RunwayDialog'
 import BuilderChat from '@/components/builder/chat/BuilderChat'
 import { splitProseAndCode } from '@/lib/builderTurn'
+import { isBuilderDomainPurchase } from '../../supabase/functions/_shared/vertalBuilderDomain' // BUILDER_DOMAIN_DESK: compra de domínio não gasta edição (o servidor responde sem gerar app)
 import { VertalGrowthEntryButton } from '@/components/vertal-growth/VertalGrowthEntryButton' // Vertal Growth Team (não renderiza nada com VITE_VERTAL_GROWTH_TEAM desligado)
 import { useVertalCrmGrowthShortcut } from '@/lib/vertalCrm/builderShortcut' // Atalhos "/crm" e "buscar clientes…" (só UI; desligado com VITE_VERTAL_BUILDER_SHORTCUTS e só para contas liberadas)
 
@@ -270,6 +271,7 @@ const BuilderPage = forwardRef<HTMLDivElement, any>((props, ref) => {
     setProjectTitle(data.title)
     setGeneratedCode(data.generated_code || '')
     setMessages((data.messages as Msg[]) || [])
+    void import('@/lib/uploadsLinks').then(({ resignUploadsLinks }) => resignUploadsLinks((data.messages as Msg[]) || [])).then((m) => setMessages((cur) => (cur === data.messages && m !== cur ? m : cur))).catch(() => undefined) // UPLOADS_PRIVATE: refresh signed links of private files
     setCurrentProjectId(id)
     setIsPublished((data as any).is_published || false)
     setPublishedUrl((data as any).published_url || null)
@@ -330,12 +332,17 @@ const BuilderPage = forwardRef<HTMLDivElement, any>((props, ref) => {
       })
       return
     }
-    await incrementEdit()
+    if (!isBuilderDomainPurchase(input)) await incrementEdit() // BUILDER_DOMAIN_DESK
     // Build content with attached file URLs
     let content = input
     if (attachedFiles.length > 0) {
       const fileRefs = attachedFiles.map(f => `[${f.category}: ${f.name}](${f.url})`).join('\n')
       content = `${input}\n\nAttached files:\n${fileRefs}`
+      const sheetData = attachedFiles
+        .filter(f => f.textPreview)
+        .map(f => `--- ${f.name} (CSV) ---\n${f.textPreview}`)
+        .join('\n\n')
+      if (sheetData) content += `\n\nSpreadsheet data:\n${sheetData}`
     }
     const userMsg: Msg = { role: 'user', content }
     const newMessages = [...messages, userMsg]

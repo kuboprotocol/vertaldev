@@ -159,7 +159,21 @@ Os apps chamam `POST /functions/v1/vertal-node-heartbeat` com o token do usuári
   importa quantos dispositivos ou provedores. Com `VERTAL_NODE_CREDIT_PER_PROVIDER=true` vira 1x por
   provedor por dia (chave `vertal_node:<provedor>:<dia SP>`).
 - O provedor vai em `reward_events.metadata.provider` (fonte `vertal_node`) e no metadata do topup.
-- `GET ?action=summary` alimenta o card (total, dias ativos, dispositivos com provedor).
+- `GET ?action=summary` alimenta o card (total, dias ativos, dispositivos com provedor e `consent`, o
+  último aceite do site). Tolera as tabelas ainda não criadas (devolve zeros em vez de 500).
+- `POST ?action=consent` `{ accept, consent_version, platform: "android"|"desktop"|"ios"|"other" }`
+  grava o aceite do botão **Accept & activate** em `vertal_node_consents` (append-only, com versão do
+  texto, plataforma, user agent e data = prova de consentimento LGPD). Não liga nada: o app ainda
+  mostra a tela de consentimento do SDK do parceiro.
+
+### Botão "Accept & activate" (card em /recompensas)
+1. Clique → texto de consentimento (exit node, só banda ociosa, desliga quando quiser, registro LGPD).
+2. "I agree, activate" → `action=consent`. Sem login (401) pede para entrar; outro erro não bloqueia.
+3. Android → `intent://open?source=recompensas#Intent;scheme=vertalnode;package=dev.vertal.node;S.browser_fallback_url=<APK>;end`
+   (abre o app instalado ou baixa o APK). Computador → baixa `VITE_VERTAL_NODE_DESKTOP_URL` (sem URL:
+   aviso "not available for download yet"). iPhone/iPad/outros → "not available yet".
+4. APK padrão: `DEFAULT_VERTAL_NODE_ANDROID_URL` em `src/lib/vertalNode.ts` (última pré-release
+   `vertal-node-android-test-*`), usado quando `VITE_VERTAL_NODE_ANDROID_URL` está vazio.
 
 > O crédito é por dia ativo informado pelo app. Os parceiros pagam por usuário ativo (Cash Raven:
 > 60 min/dia UTC). Vale conferir os ganhos nos dashboards contra `reward_events` para calibrar.
@@ -172,7 +186,7 @@ Os apps chamam `POST /functions/v1/vertal-node-heartbeat` com o token do usuári
 |---|---|---|---|
 | `VITE_GAM_REWARDED_AD_UNIT` | build do site | vazio (botão "em breve") | ad unit GAM rewarded |
 | `VITE_VERTAL_NODE_DESKTOP_URL` | build do site | vazio (botão some) | download desktop (https) |
-| `VITE_VERTAL_NODE_ANDROID_URL` | build do site | vazio (botão some) | download APK (https) |
+| `VITE_VERTAL_NODE_ANDROID_URL` | build do site | APK da última pré-release `vertal-node-android-test-*` | download APK (https) e fallback do intent |
 | `VITE_VERTAL_NODE_PARTNER` | build do site | vazio (rodapé some) | rodapé discreto "Parceiro: …" no card |
 | `REWARDED_VIDEO_CREDITS` | secret Supabase | 1 | créditos por vídeo (inteiro) |
 | `REWARDED_VIDEO_COOLDOWN_SECONDS` | secret Supabase | 60 | espera entre vídeos |
@@ -193,8 +207,9 @@ Os apps chamam `POST /functions/v1/vertal-node-heartbeat` com o token do usuári
 ---
 
 ## Deploy (quando aprovar)
-1. Aplicar as migrações `20261124170000_rewarded_video_and_honeygain.sql` e
-   `20261124210000_vertal_node_providers.sql` (nessa ordem).
+1. Migração `20261128020000_vertal_node_providers_and_consent.sql` (aditiva; substitui a arquivada
+   `20261124210000`, que renomeava `honeygain_nodes` e tirava `kubo_music` da CHECK do ledger). Entra
+   em produção pela integração Supabase ao fazer merge na `main`.
 2. Publicar as funções `rewarded-video-claim` e `vertal-node-heartbeat` (com verificação de JWT).
 3. Definir as env vars do site e rebuild.
 
@@ -248,3 +263,96 @@ aba volta a ficar visível (no máximo a cada 10 min). Sem logs no console. Test
 
 - [ ] Publicar o gateway com `/sdk/v1/vertal.js` e definir `VITE_VERTAL_JS_SRC` / `VITE_VERTAL_APP_ID` no build.
 - [ ] Liberar o domínio do gateway na CSP do site (`script-src` e `connect-src`), se houver CSP.
+
+## Fase 2: SDK embutido no app nativo (Capacitor Android e Electron)
+
+Desligado por padrão. Liga só com `VITE_VERTAL_NODE_EMBEDDED_SDK=true` **no build do app nativo**
+(o site normal continua abrindo/baixando o app separado do Vertal Node).
+
+Fluxo (igual nas duas plataformas): o usuário toca em **Accept & activate** no card de `/recompensas`
+→ o aceite é gravado em `vertal_node_consents` (`vertal-node-heartbeat?action=consent`) → o app chama o
+SDK embutido → aparece a **tela de consentimento da Cash Raven** (nomeia o fornecedor, termos e
+privacidade) → só depois do aceite começa a compartilhar. **Pause** e **Turn off** (opt-out, que também
+grava a revogação) ficam no card. Nada liga antes do toque; abrir o app só retoma quem já aceitou e não pausou.
+
+### Android (Capacitor) — `native/node-sdks/capacitor` (`@vertal/node-sdk-capacitor`)
+- Plugin `VertalNode`: `status()`, `activate()`, `pause()`, `optOut()`. Cash Raven SDK 4.1.4 (modo
+  SDK-managed), serviço em primeiro plano `dataSync` com notificação fixa, retomada após reiniciar
+  (`setStartOnBoot(true)` só depois do aceite; Pausar/Desativar desligam).
+- Chave: `CASHRAVEN_API_KEY_ANDROID` (secret do repositório) entra no `BuildConfig` do plugin **no build**.
+  Nunca commitar. Toda chave dentro de um APK pode ser extraída; é o normal nesses SDKs.
+- No app Capacitor: `npm i ./native/node-sdks/capacitor && npx cap sync android` e adicionar em
+  `android/build.gradle` → `allprojects.repositories`:
+  `maven { url "https://cashraven-downloads.nyc3.digitaloceanspaces.com/maven" }`.
+- **iOS: não suportado** (a Cash Raven não tem SDK iOS); o card mostra "not available" no iPhone.
+- CI: `.github/workflows/vertal-node-capacitor.yml` compila o plugin (AAR) a cada PR.
+
+### Computador (Electron) — `native/node-sdks/electron`
+- `scripts/inject-build-config.js` grava `CASHRAVEN_API_KEY_DESKTOP` (e Supabase/App ID) em
+  `build-config.json` (gitignored) **no build**; o app instalado lê dali. Nunca imprime valores.
+- `tray.js`: ícone na bandeja com estado, **Ativar…** (abre o consentimento do parceiro), **Pausar** e
+  **Desativar (opt-out)**. Windows x64, macOS universal e Linux x64 (plataformas do SDK 4.1.4).
+- `window.vertalNode` (preload) é a ponte que o card usa dentro do Electron.
+- O SDK Electron (`cr-sdk-electron.zip`) não é público: para empacotar no CI, defina
+  `CASHRAVEN_ELECTRON_SDK_URL` (URL privada) e rode `scripts/fetch-sdk.sh cashraven electron`.
+
+### Google Play / Play Protect (declarar antes de publicar)
+- **Data safety**: declarar o SDK da Cash Raven como coleta/compartilhamento de *Device or other IDs*
+  (id pseudônimo do aparelho) e *App info and performance* (diagnóstico); finalidade: funcionalidade do
+  app (compartilhamento de banda com consentimento). Dados criptografados em trânsito; o usuário pode
+  pedir exclusão (opt-out + revogação gravada).
+- **Foreground service** `dataSync` com notificação visível o tempo todo; justificar o tipo no Play Console.
+- Descrição da loja e tela do app devem dizer claramente que o app compartilha a internet ociosa como
+  ponto de saída de um parceiro, com consentimento e opt-out (política de *Device and Network Abuse* /
+  *Mobile Unwanted Software*). Sem ativação silenciosa: cumprido pelo fluxo acima.
+- `RECEIVE_BOOT_COMPLETED` só retoma quem aceitou e deixou ligado.
+
+---
+
+## Por que a Vertal paga pela banda (texto público · pt-BR)
+
+> Mesmo texto da página pública `/ganhar-compartilhando-internet` (gerada por
+> `vite-plugins/vertalNodeSeo.ts` a partir de `src/config/vertalNodeSeo.ts`, só com
+> `VERTAL_NODE_SEO=true` no build — desligada por padrão). Mude o texto lá; aqui é a cópia para a doc.
+
+### Ganhe recompensas compartilhando a internet que você não usa
+
+Com o Vertal Node, você escolhe compartilhar uma parte pequena e limitada da sua conexão ociosa e
+recebe créditos na Vertal por cada dia em que o compartilhamento fica ativo. Você liga e desliga
+quando quiser, dentro do próprio app.
+
+**Por que a Vertal faz o contrário.** Meta, Google (Alphabet) e Microsoft passaram de US$ 1 trilhão em
+valor de mercado. O Duolingo vale bilhões de dólares. Grandes empresas de tecnologia construíram
+negócios trilionários com os dados e a atenção das pessoas, sem devolver a elas parte desse dinheiro.
+A Vertal Company decidiu fazer o contrário: em vez de lucrar com os seus dados, damos créditos pela
+banda de internet que você escolhe compartilhar. No Vertal Node, dados pessoais sensíveis nós não
+coletamos, e não damos aos nossos clientes acesso a eles.
+
+**Privacidade: o que é verdade**
+- Só com opt-in: começa depois que você aceita a tela de consentimento; pausar e desativar a qualquer momento.
+- A banda, não os seus dados: o Vertal Node não tem acesso aos seus arquivos, fotos, mensagens ou senhas
+  e não pede essas permissões. Para compartilhar, usa só internet, notificação e o serviço em primeiro plano.
+- O que a Vertal recebe: um ID pseudônimo do aparelho, a plataforma, a versão do app e se o
+  compartilhamento está ligado (heartbeat `vertal-node-heartbeat`), só para creditar os seus dias.
+- Transparência: o tráfego de clientes verificados do parceiro passa pela sua conexão; o seu endereço
+  IP pode ficar visível para os sites acessados por essa rede, como a tela de consentimento da Cash Raven informa.
+- Segundo a Cash Raven, a rede bloqueia por padrão domínios .gov e .edu, bancos, páginas de login e a
+  rede local do aparelho, e verifica os clientes que compram o tráfego:
+  [ética](https://cashraven.io/ethics) · [privacidade](https://cashraven.io/legal/privacy-policy) ·
+  [termos](https://cashraven.io/legal/terms-of-use).
+
+Buscas que a página responde: ganhar recompensa compartilhando internet · vender banda larga ·
+ganhar dinheiro com SDK de banda · compartilhar internet e ganhar créditos.
+
+## Why Vertal pays for bandwidth (public copy · en)
+
+Public page: `/en/earn-rewards-sharing-bandwidth` (same flag).
+
+Meta, Google (Alphabet) and Microsoft are each worth more than US$1 trillion. Duolingo is worth
+billions. Big tech built trillion-dollar businesses on people's data and attention, without giving
+people a share of that money. Vertal Company decided to do the opposite: instead of profiting from
+your data, we give you credits for the bandwidth you choose to share. In Vertal Node we do not collect
+sensitive personal data, and we do not give our customers access to it. Opt-in only, pause or turn
+off anytime, no access to files, messages or passwords; your IP may be visible to websites reached
+through the partner network, as Cash Raven's consent screen says.
+Searches: earn rewards sharing bandwidth · sell unused bandwidth · share internet and earn credits.

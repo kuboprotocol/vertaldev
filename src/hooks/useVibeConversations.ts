@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { vibeConversationScope } from "@/lib/vibeConversationScope";
 import type { VibeChatMessage, VibeConversation, VibeStep } from "@/lib/vibeCodeAgentTypes";
 
 const CONVERSATIONS = "vibe_conversations" as never;
@@ -24,7 +25,11 @@ export function useVibeConversations(projectId?: string) {
       .eq("archived", false)
       .order("last_message_at", { ascending: false })
       .limit(100);
-    if (projectId) query = query.eq("project_id", projectId);
+    // Conversas criadas pelo Vertal Chat ("cria um app…") não têm projeto: aparecem em qualquer projeto
+    // para o usuário achar, abrir e apagar (antes só o link direto funcionava).
+    const scope = vibeConversationScope(projectId);
+    if (scope) query = query.or(scope);
+    else if (projectId) query = query.eq("project_id", projectId);
     const { data, error } = await query;
     if (!error) setConversations((data ?? []) as unknown as VibeConversation[]);
     setLoading(false);

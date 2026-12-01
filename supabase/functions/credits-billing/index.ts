@@ -185,6 +185,8 @@ Deno.serve(async (req) => {
           supabase_user_id: user.id,
           order_id: order.id,
           credits: String(credits),
+          // Escolha do banner de cookies (o cliente manda vertal_consent: true só com o cookie "granted").
+          vertal_consent: (body as any).vertal_consent === true ? "granted" : "denied",
         },
         success_url: `${SITE_URL}/pricing?topup=success&order=${order.id}`,
         cancel_url: `${SITE_URL}/pricing?topup=cancelled`,
