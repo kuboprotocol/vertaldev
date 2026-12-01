@@ -126,8 +126,9 @@ export async function generateEbookImage(
   const env = expandVcaEnv(rawEnv);
   const fails: string[] = [];
   const now = opts.now ?? Date.now;
-  const elapsed = () => (opts.startedAt ? now() - opts.startedAt : 0);
-  const ownTimeout = opts.startedAt ? ebookOwnBudgetMs(elapsed()) : ebookOwnTimeoutMs(env);
+  const hasDeadline = typeof opts.startedAt === "number";
+  const elapsed = () => (hasDeadline ? now() - (opts.startedAt as number) : 0);
+  const ownTimeout = hasDeadline ? ebookOwnBudgetMs(elapsed()) : ebookOwnTimeoutMs(env);
 
   // 1) GPU própria (Vertal Imagem · Própria), se configurada.
   const own = imageModels(env).find((m) => m.provider === "own");
@@ -160,7 +161,7 @@ export async function generateEbookImage(
   if (orKey) {
     const t0 = now();
     // Dentro do prazo do pedido: 2 tentativas (padrão) só se couberem; senão 1.
-    const attempts = opts.startedAt && EBOOK_REQUEST_BUDGET_MS - elapsed() < 2 * CHAT_IMAGE_LIMITS.timeoutMs + 5_000 ? 1 : undefined;
+    const attempts = hasDeadline && EBOOK_REQUEST_BUDGET_MS - elapsed() < 2 * CHAT_IMAGE_LIMITS.timeoutMs + 5_000 ? 1 : undefined;
     const g = await generateChatImage({ prompt, apiKey: orKey, fetchImpl, attempts });
     if (g.ok) return { image: { url: g.url, provider: "openrouter", model: g.model, ms: now() - t0 }, fails };
     fails.push(`openrouter:${g.detail ?? g.error}`);
