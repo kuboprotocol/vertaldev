@@ -22,6 +22,8 @@ const FILES = [
   'components/landing/EcosystemSection.tsx',
   'components/landing/VibePaySection.tsx',
   'components/landing/CreditsPromoSection.tsx',
+  'components/landing/RewardsBanner.tsx',
+  'components/landing/RewardsPanelSection.tsx',
   'components/landing/FAQSection.tsx',
 ]
 
