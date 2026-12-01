@@ -5,6 +5,8 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import LandingSkeleton from "@/components/landing/LandingSkeleton";
 import LandingNav from "@/components/landing/LandingNav";
 import LandingFooter from "@/components/landing/LandingFooter";
+import RewardsBanner from "@/components/landing/RewardsBanner";
+import RewardsPanelSection from "@/components/landing/RewardsPanelSection";
 import { LANDING_FONT, Section, primaryButton } from "@/components/landing/landingUi";
 import { siteRoot, type as siteType } from "@/components/site/siteUi";
 
@@ -58,7 +60,9 @@ const Index = () => {
 
         <Suspense fallback={<LandingSkeleton />}>
           <main id="main">
+            <RewardsBanner />
             <SafeSection name="HeroSection"><HeroSection /></SafeSection>
+            <ErrorBoundary resourceName="RewardsPanelSection" fallback={<SectionFallback />}><RewardsPanelSection /></ErrorBoundary>
             <SafeSection name="HowItWorksSection"><HowItWorksSection /></SafeSection>
             <SafeSection name="ConnectorSection"><ConnectorSection /></SafeSection>
             <SafeSection name="DomainSection"><DomainSection /></SafeSection>
