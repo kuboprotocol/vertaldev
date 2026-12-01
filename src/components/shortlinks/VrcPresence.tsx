@@ -17,13 +17,16 @@ export default function VrcPresence() {
   useEffect(() => {
     if (!user) return
 
-    const send = (visible: boolean) => {
+    const send = async (visible: boolean) => {
       // Falha de rede não pode quebrar o app: o próximo ping recupera.
-      void (supabase as unknown as {
-        rpc: (n: string, a: Record<string, unknown>) => Promise<unknown>
-      })
-        .rpc('reward_engine_presence_ping', { _visible: visible })
-        .catch(() => undefined)
+      // O builder do supabase-js é só "thenable" (não tem .catch), então usamos await + try/catch.
+      try {
+        await (supabase as unknown as {
+          rpc: (n: string, a: Record<string, unknown>) => PromiseLike<unknown>
+        }).rpc('reward_engine_presence_ping', { _visible: visible })
+      } catch {
+        /* ignora: o próximo ping recupera */
+      }
     }
 
     const onVisibility = () => send(document.visibilityState === 'visible')
