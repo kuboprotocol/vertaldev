@@ -3,6 +3,37 @@
   <head>
     <meta charset="UTF-8" />
     <script>
+      // Guard against browser translation (Chrome/Google Translate, Edge, extensions).
+      // Translators swap React's text nodes for <font> wrappers, so React later calls
+      // removeChild/insertBefore with nodes that are no longer where it left them and the
+      // whole tree crashes ("Failed to execute 'removeChild' on 'Node'").
+      // Pages stay translatable: these patches only kick in when the DOM was moved under React.
+      (function () {
+        if (typeof Node !== "function" || !Node.prototype || Node.prototype.__vtlTranslateGuard) return;
+        var proto = Node.prototype;
+        var origRemove = proto.removeChild;
+        var origInsert = proto.insertBefore;
+        proto.removeChild = function (child) {
+          if (child && child.parentNode !== this) {
+            // Node was re-parented (e.g. wrapped in <font>): remove it from where it really is.
+            if (child.parentNode && this.contains(child)) return origRemove.call(child.parentNode, child);
+            return child; // already detached: nothing to remove
+          }
+          return origRemove.call(this, child);
+        };
+        proto.insertBefore = function (newNode, ref) {
+          if (ref && ref.parentNode !== this) {
+            // Find the ancestor of ref that is still a direct child of this node.
+            var anchor = ref;
+            while (anchor && anchor.parentNode !== this) anchor = anchor.parentNode;
+            return origInsert.call(this, newNode, anchor || null);
+          }
+          return origInsert.call(this, newNode, ref);
+        };
+        Object.defineProperty(proto, "__vtlTranslateGuard", { value: true });
+      })();
+    </script>
+    <script>
       // Pages written in English (copy of ENGLISH_ROUTES in src/config/siteLanguage.ts);
       // the other app routes keep pt-BR. Set before first paint so browsers offer the right translation.
       (function () {
