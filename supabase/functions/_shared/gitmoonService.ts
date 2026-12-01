@@ -6,6 +6,8 @@
 /** Tokens do plano gratuito que todo usuário do Vertal recebe (igual ao Starter). */
 export const GITMOON_FREE_TOKENS = 2500;
 
+import { sanitizeExportFiles, type ExportFile } from "./githubExportProject.ts";
+
 const DEFAULT_BASE = "https://gitmoom-production.up.railway.app/api/service/v1";
 
 export interface GitMoonTenant {
@@ -100,4 +102,34 @@ export async function commitFiles(
     { message, replace: true, authorName, files },
   );
   return { sha: res.commit?.sha ?? null, headSha: res.headSha };
+}
+
+/**
+ * Envia um app do Vertal para o GitMoon: tenant do usuário, repositório com o nome do app
+ * (reaproveitado se já existir) e um commit com o snapshot dos arquivos.
+ */
+export async function exportProjectToGitMoon(input: {
+  userId: string;
+  userName: string;
+  appName: string;
+  title?: string;
+  files: ExportFile[];
+}): Promise<{ repository: GitMoonRepository; commitSha: string | null; files: number }> {
+  const files = sanitizeExportFiles(input.files);
+  if (!files.length) throw new GitMoonError(400, "project_empty", "projeto sem arquivos");
+  const name = input.appName.replace(/\s+/g, " ").trim().slice(0, 80) || "vertal-app";
+
+  await ensureTenant(input.userId, input.userName);
+  const repository = await ensureRepository(
+    input.userId,
+    name,
+    input.title ? `${input.title.slice(0, 200)} — feito no Vertal` : "App feito no Vertal",
+  );
+  const { sha } = await commitFiles(
+    repository.id,
+    files.map((f) => ({ path: f.path, content: f.content, encoding: "utf8" as const })),
+    `Vertal: envia ${input.title ? `"${input.title.slice(0, 60)}"` : "o app"} (${files.length} arquivo(s))`,
+    "Vertal",
+  );
+  return { repository, commitSha: sha, files: files.length };
 }
