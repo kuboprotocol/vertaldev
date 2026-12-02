@@ -7,7 +7,7 @@ import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ArrowUpRight, RefreshCw } from 'lucide-react'
 import AppShell, { AppTopBar, PanelHeader } from '@/components/site/AppShell'
-import { primaryButton, secondaryButton, surface, type } from '@/components/site/siteUi'
+import { primaryButton, secondaryButton, surface, type as siteType } from '@/components/site/siteUi'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import {
@@ -140,7 +140,7 @@ export default function ConnectorGitMoonPage() {
                 {s.connected ? 'Connected' : 'Getting ready'}
                 <span className="ml-2 text-muted-foreground">· automatic</span>
               </p>
-              <p className={cn(type.caption, 'mt-1')} data-testid="gitmoon-account">
+              <p className={cn(siteType.caption, 'mt-1')} data-testid="gitmoon-account">
                 {s.account?.email
                   ? <>Your GitMoon account: <span className="text-foreground">{s.account.email}</span></>
                   : s.connected
@@ -149,17 +149,17 @@ export default function ConnectorGitMoonPage() {
               </p>
             </div>
             <div className="text-right">
-              <p className={cn(type.measured, 'text-[15px]')} data-testid="gitmoon-tokens">
+              <p className={cn(siteType.measured, 'text-[15px]')} data-testid="gitmoon-tokens">
                 {tokens === null ? '—' : tokens.toLocaleString('en-US')}
               </p>
-              <p className={type.caption}>free tokens of {s.tokens.grant.toLocaleString('en-US')}</p>
+              <p className={siteType.caption}>free tokens of {s.tokens.grant.toLocaleString('en-US')}</p>
             </div>
           </div>
 
           <div className="flex items-start justify-between gap-4 p-5">
             <div>
               <label htmlFor="gitmoon-auto" className="text-[15px] font-medium">Send every saved app to GitMoon</label>
-              <p className={cn(type.caption, 'mt-1')}>
+              <p className={cn(siteType.caption, 'mt-1')}>
                 {s.autoSync
                   ? 'On. Each save becomes a commit within a few seconds. Unchanged apps are skipped.'
                   : 'Paused. New saves stay in Vertal Dev only. Sync now still works.'}
@@ -175,7 +175,7 @@ export default function ConnectorGitMoonPage() {
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 p-5">
-            <p className={type.caption}>
+            <p className={siteType.caption}>
               {s.appsWithCode === 0
                 ? 'You have no apps with code yet.'
                 : s.notSynced === 0
@@ -197,9 +197,9 @@ export default function ConnectorGitMoonPage() {
 
         {/* Repositories */}
         <section aria-labelledby="gitmoon-repos">
-          <h2 id="gitmoon-repos" className={cn(type.heading, 'mb-3')}>Repositories</h2>
+          <h2 id="gitmoon-repos" className={cn(siteType.heading, 'mb-3')}>Repositories</h2>
           {s.repos.length === 0 ? (
-            <div className={cn(surface.panel, 'p-5', type.caption)}>
+            <div className={cn(surface.panel, 'p-5', siteType.caption)}>
               No apps on GitMoon yet. Save an app in Vertal Dev and it shows up here a few seconds later.
             </div>
           ) : (
@@ -208,7 +208,7 @@ export default function ConnectorGitMoonPage() {
                 <li key={r.projectId} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[15px] font-medium">{r.projectTitle}</p>
-                    <p className={cn(type.caption, 'truncate')}>
+                    <p className={cn(siteType.caption, 'truncate')}>
                       <span className="font-mono text-[12px]">{r.name ?? 'creating…'}</span>
                       {r.headSha && <> · <span className="font-mono text-[12px]">{r.headSha.slice(0, 7)}</span></>}
                       {' · '}{timeAgo(r.lastSyncedAt)}
@@ -227,7 +227,7 @@ export default function ConnectorGitMoonPage() {
           )}
         </section>
 
-        <p className={type.caption}>
+        <p className={siteType.caption}>
           GitHub stays optional. If you also want a copy there, <Link to="/connectors/github" className="underline underline-offset-2 hover:text-foreground">connect GitHub</Link>.
         </p>
       </div>
