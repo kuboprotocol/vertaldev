@@ -16,7 +16,7 @@ describe('first app notice', () => {
     expect(n.text).toContain('Olá, Laercio!')
     expect(n.text).toContain('GitMoon, o repositório oficial')
     expect(n.text).toContain('conectar o seu GitHub')
-    expect(n.text).toContain('Vertal App')
+    expect(n.text).not.toContain('Vertal App')
     expect(n.text).toContain('2.500 tokens grátis')
     expect(n.text).toContain('o uso é pago')
     expect(n.html).toContain('href="https://gitmoon.dev/api/auth/vertal/start?next=/dashboard"')
@@ -26,6 +26,11 @@ describe('first app notice', () => {
     expect(n.subject).toBe('Your first app on Vertal Dev: SunkAI')
     expect(n.text).toContain('2,500 free tokens')
     expect(n.text).toContain('Usage beyond that is paid')
+  })
+  it('Vertal App sentence only when vertalAppReady', () => {
+    expect(buildFirstAppNotice({ ...input, lang: 'pt-BR', vertalAppReady: true }).text).toContain('já vale no GitMoon e no Vertal App')
+    expect(buildFirstAppNotice({ ...input, lang: 'en', vertalAppReady: true }).text).toContain('works on GitMoon and Vertal App')
+    expect(buildFirstAppNotice({ ...input, lang: 'en' }).text).not.toContain('Vertal App')
   })
   it('escapes html and picks names/langs', () => {
     expect(buildFirstAppNotice({ ...input, appName: '<b>x</b>', lang: 'en' }).html).not.toContain('<b>x</b>')

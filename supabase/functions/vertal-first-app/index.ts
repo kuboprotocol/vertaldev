@@ -90,6 +90,7 @@ Deno.serve(async (req) => {
     githubUrl: GITHUB_CONNECT_URL,
     freeTokens: Number(cfg.free_tokens ?? 2500),
     lang,
+    vertalAppReady: cfg.vertal_app_ready === true,
   });
 
   const result: Record<string, unknown> = { lang };
