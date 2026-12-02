@@ -68,3 +68,6 @@ project_id = "sccizjlpwezsgaxkclot"
   # Vertal ID: aviso do primeiro app (caixa + e-mail). Autentica pelo segredo do gatilho dentro da função.
   [functions.vertal-first-app]
     verify_jwt = false
+  # Vertal Dev -> GitMoon: gatilho (segredo próprio) + Conectores > GitMoon (sessão do dono, checada na função).
+  [functions.gitmoon-sync]
+    verify_jwt = false
