@@ -106,10 +106,37 @@ begin
   res := public.aff_dashboard();
   insert into _t (name, ok, detail) values ('dashboard', (res->>'enabled')::boolean and (res->>'referred')::int >= 3, res - 'recent' - 'payouts');
 
-  -- 16. conta fora da lista não entra no programa
+  -- 16. conta fora da lista: fica de fora enquanto o programa está restrito; com emails ["*"] entra
   perform set_config('request.jwt.claims', jsonb_build_object('sub', r2, 'role', 'authenticated')::text, true);
   res := public.aff_dashboard();
-  insert into _t (name, ok, detail) values ('gated_other_accounts', (res->>'enabled')::boolean is false, res);
+  insert into _t (name, ok, detail) values ('gated_other_accounts',
+    coalesce((res->>'enabled')::boolean, false) = (public.aff_config()->'emails' ? '*'), res - 'recent' - 'payouts');
+
+  -- 17. comissão recorrente sem limite de meses: cliente indicado há 3 anos, 36 pagamentos -> 36 comissões
+  update public.aff_attributions set created_at = now() - interval '3 years', first_touch_at = now() - interval '3 years'
+   where referred_user_id = r1;
+  for i in 1..36 loop
+    res := public.aff_record_commission('live', 'vertal_dev', r1, null, 'ch_TEST_REC_' || i, 'evt_rec_' || i, 2900, 'brl', 2900, 'brl', null);
+  end loop;
+  insert into _t (name, ok, detail) select 'recurring_no_month_cap',
+    count(*) = 36 and bool_and(commission_minor = 145), jsonb_build_object('rows', count(*))
+    from public.aff_ledger where charge_id like 'ch_TEST_REC_%' and entry_type = 'commission';
+
+  -- 18. afiliado fora do Brasil: saldo vira créditos uma vez só (idempotente por repasse)
+  update public.aff_ledger set available_at = now() - interval '1 day'
+   where charge_id like 'ch_TEST_REC_%' and payout_id is null and status in ('held', 'available');
+  res := public.aff_claim_payout(aff, 'live', 'vertal_credits', 1, 'test');
+  pid := (res->>'payout_id')::uuid;
+  perform public.aff_credit_topup(aff, 100, pid, (res->>'amount_minor')::bigint);
+  perform public.aff_credit_topup(aff, 100, pid, (res->>'amount_minor')::bigint);
+  perform public.aff_finish_payout(pid, 'credited', null, null, 100, null);
+  res2 := public.aff_claim_payout(aff, 'live', 'vertal_credits', 1, 'test');
+  insert into _t (name, ok, detail) select 'credits_once_per_payout',
+    (res->>'ok')::boolean
+    and (select count(*) from public.credit_transactions where user_id = aff and idempotency_key = 'aff_payout:' || pid) = 1
+    and not exists (select 1 from public.aff_ledger where payout_id = pid and status <> 'credited')
+    and (res2->>'ok')::boolean is not true,
+    jsonb_build_object('claim', res, 'second', res2);
 end $$;
 
 select name, ok, detail from _t order by n;
