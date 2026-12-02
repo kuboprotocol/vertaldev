@@ -20,6 +20,7 @@ import RewardsBanner from '@/components/landing/RewardsBanner'
 import { Gamepad2, Sparkles, Palette, Bot, NotebookPen, Mic2, Wallet } from 'lucide-react'
 import { useCreativeEconomyEntry } from '@/components/creative/CreativeEconomyComingSoon'
 import { SITE_FONT, siteRoot } from '@/components/site/siteUi'
+import { GitMoonEntry } from '@/components/vertal-id/GitMoonEntry'
 
 interface Project {
   id: string
@@ -385,6 +386,9 @@ const DashboardPage = forwardRef<HTMLDivElement, any>((props, ref) => {
             </div>
           </div>
         </motion.div>
+
+        {/* GitMoon (Vertal ID): só para contas liberadas no servidor */}
+        <GitMoonEntry />
 
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }} className="mb-6">
           <div className="flex items-center justify-between">
