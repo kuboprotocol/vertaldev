@@ -63,6 +63,7 @@ const FluxosOAuthCallbackPage = lazy(() => import("./pages/FluxosOAuthCallbackPa
 const ConnectorWeb3Page = lazy(() => import("./pages/ConnectorWeb3Page"));
 const ConnectorWeb3HubPage = lazy(() => import("./pages/ConnectorWeb3HubPage"));
 const ConnectorGmailPage = lazy(() => import("./pages/ConnectorGmailPage"));
+const ConnectorGitMoonPage = lazy(() => import("./pages/ConnectorGitMoonPage"));
 const ConnectorSpotifyPage = lazy(() => import("./pages/ConnectorSpotifyPage"));
 const ConnectorSlackPage = lazy(() => import("./pages/ConnectorSlackPage"));
 const ConnectorChannelPage = lazy(() => import("./pages/ConnectorChannelPage"));
@@ -286,6 +287,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/connectors" element={<ProtectedRoute><ConnectorsHubPage /></ProtectedRoute>} />
                 <Route path="/connectors/web3" element={<ProtectedRoute><ConnectorWeb3HubPage /></ProtectedRoute>} />
                 <Route path="/connectors/web3/:provider" element={<ProtectedRoute><ConnectorWeb3Page /></ProtectedRoute>} />
+                <Route path="/connectors/gitmoon" element={<ProtectedRoute><ConnectorGitMoonPage /></ProtectedRoute>} />
                 <Route path="/connectors/gmail" element={<ProtectedRoute><ConnectorGmailPage /></ProtectedRoute>} />
                 {/* VertalMail: subpágina de cada conta de e-mail conectada (só com o Vertal Mail liberado; senão volta ao conector) */}
                 <Route path="/connectors/gmail/:accountId/inbox" element={<ProtectedRoute><VertalMailAccountPage source="gmail" /></ProtectedRoute>} />

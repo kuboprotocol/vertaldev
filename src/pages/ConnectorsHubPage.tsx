@@ -24,6 +24,9 @@ import { filterMetaMaskByAccess } from '@/lib/vertalWallet/config'
 import { useDonaMariaPixAccess, withDonaMariaPixConnectors } from '@/lib/donaMariaPix/access'
 import { donaMariaPixCatalog } from '@/lib/donaMariaPix/config'
 import { useVertalPageTitle, vertalConnectorsTitle } from '@/lib/vertalCrm/pageTitle'
+// GitMoon: conector automático (Vertal ID), fixado no topo só para quem o servidor libera.
+import { gitmoonConnector, withGitMoonConnector } from '@/lib/gitmoonConnector/config'
+import { useGitMoonConnectorAccess } from '@/lib/gitmoonConnector/client'
 
 type Availability = 'all' | 'available' | 'coming_soon'
 
@@ -53,8 +56,9 @@ export default function ConnectorsHubPage() {
   const donaMariaAccess = useDonaMariaPixAccess()
   // Maria Pay (Pix e boleto): cartão fixado no topo só para quem o servidor libera (VERTAL_SNIPERPAY_*).
   const sniperpayAccess = useSniperPayAccess()
+  const gitmoonAccess = useGitMoonConnectorAccess()
   const allConnectors = useMemo(
-    () => withSniperPayConnector(
+    () => withGitMoonConnector(withSniperPayConnector(
       withDonaMariaPixConnectors(
         filterMetaMaskByAccess(vertalCrmAccess === 'allowed' ? [CRM_CONNECTOR, ...connectors] : connectors, metamaskAccess),
         donaMariaPixCatalog().map(localizeConnector),
@@ -62,8 +66,8 @@ export default function ConnectorsHubPage() {
       ),
       localizeConnector(sniperpayConnector),
       sniperpayAccess,
-    ),
-    [vertalCrmAccess, metamaskAccess, donaMariaAccess, sniperpayAccess],
+    ), gitmoonConnector, gitmoonAccess),
+    [vertalCrmAccess, metamaskAccess, donaMariaAccess, sniperpayAccess, gitmoonAccess],
   )
   // Vertal CRM: título da aba "Conectores" (só para quem tem o CRM liberado; os demais ficam como estão).
   useVertalPageTitle(vertalCrmAccess === 'allowed' ? vertalConnectorsTitle() : null)
