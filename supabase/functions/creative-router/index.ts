@@ -2,7 +2,9 @@ import { corsHeaders } from "../_shared/cors.ts";
 import { getUser, deductCredits, recordAsset, sanitizeError, withRefundOnFailure, enforceRateLimit, supaAdmin } from "../_shared/creative.ts";
 import { z } from "npm:zod@3";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { runGateway, GatewayError, emptyOutputFallbackProvider } from "../_shared/aiGateway.ts";
+import { runGateway, GatewayError, emptyOutputFallbackProviders } from "../_shared/aiGateway.ts";
+import { emptyOutputFallbackReply, loadProjectRecallConfig, projectRecallAllowed } from "../_shared/chatProjectRecall.ts"; // PROJECT_RECALL
+import { loadProjectRecall } from "../_shared/chatProjectRecallStore.ts"; // PROJECT_RECALL
 import {
   OfficeAiOutputError,
   buildOfficeMessages,
@@ -718,9 +720,25 @@ async function handleAgentChat(
   if (all.length === 0 || (results.length === 0 && all[all.length - 1].role !== "user")) {
     return fail(400, "invalid_messages");
   }
+  // PROJECT_RECALL: projetos do usuário (nome aproximado, código salvo, GitMoon, histórico) entre conversas.
+  // Só para a allowlist (VERTAL_CHAT_PROJECT_RECALL_*); fora dela nada muda.
+  const recallOn = !delegated && agent.data.context?.persona !== DONA_MARIA_PERSONA &&
+    projectRecallAllowed(loadProjectRecallConfig(Deno.env.toObject()), user.id);
+  const projectRecall = recallOn
+    ? await loadProjectRecall({
+      admin: supaAdmin(),
+      userId: user.id,
+      userTexts: all.filter((m) => m.role === "user").map((m) => m.content),
+      conversationId: agent.data.context?.conversation_id ?? null,
+    }).catch((e) => {
+      console.warn("[creative-router] project recall falhou:", sanitizeError(e));
+      return null;
+    })
+    : null;
+  if (projectRecall) console.log(`[creative-router] project recall: ${projectRecall.reason} ${projectRecall.projectId ?? "-"}`);
   // PERSONA_V21 (latência): mensagem trivial (oi, fato simples) vai com prompt curto e sem as consultas de
   // ferramentas/conectores. Só com a v2 ligada para a conta; fora dela nada muda.
-  const trivialV21 = personaV2On && agent.data.context?.persona !== DONA_MARIA_PERSONA && isTrivialChat({
+  const trivialV21 = !projectRecall && personaV2On && agent.data.context?.persona !== DONA_MARIA_PERSONA && isTrivialChat({
     lastUserText: [...all].reverse().find((m) => m.role === "user")?.content ?? "",
     firstRound: results.length === 0,
     hasPlan: !!agent.data.plan,
@@ -799,7 +817,7 @@ async function handleAgentChat(
       lastUserText: [...all].reverse().find((m) => m.role === "user")?.content,
     });
   }
-  const system = trivialV21 ? buildTrivialAgentSystemPrompt({ // PERSONA_V21: prompt curto (sem lista de ferramentas)
+  const systemBase = trivialV21 ? buildTrivialAgentSystemPrompt({ // PERSONA_V21: prompt curto (sem lista de ferramentas)
     localNow: now.text, timezone: now.timezone, today: new Date().toISOString().slice(0, 10),
     memoryEnabled: brain.memoryEnabled, memories: brain.memories, summary: brain.summary,
   }, TRIVIAL_CHAT_CONTRACT) : buildAgentSystemPrompt({
@@ -837,6 +855,7 @@ async function handleAgentChat(
     ...(voiceCloneOn ? { voiceClone: voiceCloneCosts(voiceEnv) } : {}),
     ...(chatFilesOn ? { chatFiles: true } : {}), // CHAT_FILES
   }) + (delegated ? DELEGATED_CHAT_PROMPT : "");
+  const system = projectRecall?.block ? `${systemBase}\n\n${projectRecall.block}` : systemBase; // PROJECT_RECALL
   const final = agent.data.final === true || brain.planPhase === "final";
   const autoContinueSegmentEnd = autoContinueOn && agent.data.auto_continue === true && agent.data.final === true && !brain.planPhase; // AUTO_CONTINUE: fim de ciclo do cliente → próximas ações voltam e o cliente segue sozinho
   const convo = results.length
@@ -880,8 +899,9 @@ async function handleAgentChat(
     const retried = attempt.retried;
     // Resgate: DeepSeek vazio/inválido nos dois tiers -> uma tentativa em outro modelo (OpenRouter).
     if (agentOutputNeedsRetry(parsed.status)) {
-      const rescue = emptyOutputFallbackProvider();
-      if (rescue) {
+      // Lista de modelos de resgate: o primeiro que existir responde (google/gemini-2.5-flash saiu do OpenRouter → 404).
+      for (const rescue of emptyOutputFallbackProviders()) {
+        if (!agentOutputNeedsRetry(parsed.status)) break;
         try {
           const r = await runGateway({
             messages: [{ role: "system", content: system }, ...convo],
@@ -896,7 +916,7 @@ async function handleAgentChat(
             parsed = p2;
           }
         } catch (err) {
-          console.warn("[creative-router] resgate OpenRouter falhou", err instanceof Error ? err.message : err);
+          console.warn(`[creative-router] resgate OpenRouter falhou (${rescue.model})`, err instanceof Error ? err.message : err);
         }
       }
     }
@@ -906,7 +926,26 @@ async function handleAgentChat(
     let turn = parsed.turn;
     if (!turn.reply && turn.actions.length === 0) {
       // Depois de ferramentas, nunca 502: relata o que saiu (ex.: a ferramenta falhou).
-      if (results.length === 0) return fail(502, "invalid_model_output");
+      if (results.length === 0 && !recallOn) return fail(502, "invalid_model_output");
+      // PROJECT_RECALL (allowlist): na 1ª rodada, em vez do 502 (erro vermelho), uma resposta simples sem JSON.
+      if (results.length === 0) {
+        let plainFirst = "";
+        try {
+          const again = await runGateway({
+            messages: [
+              { role: "system", content: system },
+              ...convo,
+              { role: "user", content: "Responda agora em texto simples (sem JSON), curto, no idioma do usuário, usando os DADOS acima. Não invente nada." },
+            ],
+            kind: "chat", tier: "flash", json: false, temperature: 0.3, maxTokens: 700, contextChars: 78_000, noCache: true,
+          });
+          plainFirst = cleanPlainReply(again.content);
+        } catch (e) {
+          console.warn("[creative-router] agent_chat resposta simples (1ª rodada) falhou:", sanitizeError(e));
+        }
+        console.warn(`[creative-router] agent_chat saída vazia na 1ª rodada: ${plainFirst ? "resposta simples" : "contingência"} (sem 502)`);
+        turn = { reply: plainFirst || emptyOutputFallbackReply(lastUserText), actions: [] };
+      } else {
       // Segunda chance barata: texto simples (sem JSON) só com o pedido e os resultados.
       let plain = "";
       try {
@@ -934,6 +973,7 @@ async function handleAgentChat(
       }
       console.warn(`[creative-router] agent_chat saída vazia após ferramentas: ${plain ? "resposta simples" : "resposta de contingência"}`);
       turn = { reply: plain || fallbackReplyFromResults(results), actions: [] };
+      } // PROJECT_RECALL: fim do else (rodada com ferramentas)
     }
     // PERSONA_V21: rascunho antes do envio, preço + sinal verde em compras, até 2 perguntas com sugestão.
     // Uma nova tentativa por rodada, só quando a checagem acha um problema; fica a melhor das duas.

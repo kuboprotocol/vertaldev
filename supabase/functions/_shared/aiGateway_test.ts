@@ -237,9 +237,19 @@ Deno.test("emptyOutputFallbackProvider: OpenRouter com outro modelo, desligável
   const { emptyOutputFallbackProvider } = await import("./aiGateway.ts");
   const env = (m: Record<string, string>) => (k: string) => m[k];
   const p = emptyOutputFallbackProvider(env({ NAVIGATOR_OPENROUTER_KEY: "k" }));
-  if (!p || p.name !== "openrouter_rescue" || p.model !== "google/gemini-2.5-flash") throw new Error("provedor de resgate errado");
+  if (!p || p.name !== "openrouter_rescue" || p.model !== "google/gemini-3.5-flash") throw new Error("provedor de resgate errado");
   if (emptyOutputFallbackProvider(env({ OPENROUTER_API_KEY: "k", CHAT_EMPTY_FALLBACK_MODEL: "off" })) !== null) throw new Error("off não desligou");
   if (emptyOutputFallbackProvider(env({})) !== null) throw new Error("sem chave deveria ser null");
+});
+
+Deno.test("emptyOutputFallbackProviders: lista sem o modelo aposentado e env com vários modelos", async () => {
+  const { emptyOutputFallbackProviders } = await import("./aiGateway.ts");
+  const env = (m: Record<string, string>) => (k: string) => m[k];
+  const list = emptyOutputFallbackProviders(env({ OPENROUTER_API_KEY: "k" })).map((p) => p.model);
+  assertEquals(list, ["google/gemini-3.5-flash", "~google/gemini-flash-latest"]);
+  const custom = emptyOutputFallbackProviders(env({ OPENROUTER_API_KEY: "k", CHAT_EMPTY_FALLBACK_MODEL: "a/b, c/d" })).map((p) => p.model);
+  assertEquals(custom, ["a/b", "c/d"]);
+  assertEquals(emptyOutputFallbackProviders(env({ OPENROUTER_API_KEY: "k", CHAT_EMPTY_FALLBACK_MODEL: "off" })), []);
 });
 
 Deno.test("deepseek oficial: chat sem raciocínio e reasoner com folga no max_tokens", async () => {

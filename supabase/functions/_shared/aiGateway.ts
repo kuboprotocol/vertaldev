@@ -253,12 +253,25 @@ export function providerChain(tier: Tier, env: Env = (k) => Deno.env.get(k)): Pr
  * vazia ou inválida: outro modelo via OpenRouter, para o chat não desistir.
  * Modelo configurável por CHAT_EMPTY_FALLBACK_MODEL; "off" desliga.
  */
-export function emptyOutputFallbackProvider(env: Env = (k) => Deno.env.get(k)): Provider | null {
-  const model = env("CHAT_EMPTY_FALLBACK_MODEL") ?? "google/gemini-2.5-flash";
-  if (model === "off") return null;
+/**
+ * Modelos de resgate (OpenRouter), em ordem. O antigo padrão google/gemini-2.5-flash saiu do catálogo do
+ * OpenRouter e passou a responder 404 (02/12/2026: "resgate OpenRouter falhou provider_rejected:openrouter_rescue:404"
+ * → 502 → erro vermelho no Vertal Chat). Agora: um modelo atual + o apelido "-latest" que acompanha as versões.
+ * CHAT_EMPTY_FALLBACK_MODEL (um ou vários, separados por vírgula) substitui a lista; "off" desliga.
+ */
+export const EMPTY_FALLBACK_MODELS = ["google/gemini-3.5-flash", "~google/gemini-flash-latest"] as const;
+
+export function emptyOutputFallbackProviders(env: Env = (k) => Deno.env.get(k)): Provider[] {
+  const raw = (env("CHAT_EMPTY_FALLBACK_MODEL") ?? "").trim();
+  if (raw === "off") return [];
   const key = env("OPENROUTER_API_KEY") ?? env("NAVIGATOR_OPENROUTER_KEY");
-  if (!key) return null;
-  return { name: "openrouter_rescue", url: "https://openrouter.ai/api/v1/chat/completions", key, model };
+  if (!key) return [];
+  const models = raw ? raw.split(",").map((m) => m.trim()).filter(Boolean) : [...EMPTY_FALLBACK_MODELS];
+  return [...new Set(models)].slice(0, 3).map((model) => ({ name: "openrouter_rescue", url: "https://openrouter.ai/api/v1/chat/completions", key, model }));
+}
+
+export function emptyOutputFallbackProvider(env: Env = (k) => Deno.env.get(k)): Provider | null {
+  return emptyOutputFallbackProviders(env)[0] ?? null;
 }
 
 // ─── Cache ───────────────────────────────────────────────────────────────
