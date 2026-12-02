@@ -8,7 +8,7 @@ const { handleRequest, __setDeps, workerName, workerSource } = await import("./i
 const USER = "11111111-1111-1111-1111-111111111111";
 const PID = "abcdef12-3456-7890-abcd-ef1234567890";
 
-function setup(opts: { env?: Record<string, string>; project?: any; uploadStatus?: number } = {}) {
+function setup(opts: { env?: Record<string, string>; project?: any; uploadStatus?: number; vault?: any } = {}) {
   const updates: any[] = [];
   const calls: { method: string; url: string }[] = [];
   const project = opts.project === undefined
@@ -19,6 +19,8 @@ function setup(opts: { env?: Record<string, string>; project?: any; uploadStatus
       select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: project }) }) }),
       update: (patch: any) => ({ eq: async () => (updates.push(patch), { error: null }) }),
     }),
+    rpc: async (name: string) =>
+      name === "get_cloudflare_publish_config" ? { data: opts.vault ?? [], error: null } : { data: null, error: { code: "x" } },
   };
   const env = opts.env ?? { CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "acc" };
   __setDeps({
@@ -60,6 +62,13 @@ Deno.test("rejects unauthenticated requests", async () => {
 
 Deno.test("503 when Cloudflare is not configured", async () => {
   assertEquals((await setup({ env: {} }).call({ project_id: PID })).status, 503);
+});
+
+Deno.test("falls back to Supabase Vault when env is unset", async () => {
+  const t = setup({ env: {}, vault: [{ api_token: "vt", account_id: "vacc" }] });
+  const r = await t.call({ project_id: PID });
+  assertEquals(r.status, 200);
+  assert(t.calls.every((c) => c.url.includes("/accounts/vacc/")));
 });
 
 Deno.test("404 for someone else's project", async () => {
