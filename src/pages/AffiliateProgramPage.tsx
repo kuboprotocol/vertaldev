@@ -11,6 +11,8 @@ import AffiliateInstallsManager from '@/components/affiliate/AffiliateInstallsMa
 import { toast } from 'sonner'
 import { motion } from 'framer-motion'
 import { AFFILIATE_RATE, formatCents } from '@/lib/referral'
+import AffiliateV2Dashboard from '@/components/affiliates/AffiliateV2Dashboard'
+import { AFF_TEXT, affLang, fetchAffAccess } from '@/lib/affiliates/v2'
 
 interface CommissionSummary {
   pending: number
@@ -22,6 +24,12 @@ export default function AffiliateProgramPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const [loading, setLoading] = useState(true)
+  // Programa único (affiliates_v2): o servidor diz se esta conta já usa a versão nova.
+  const [v2, setV2] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (!user) return
+    fetchAffAccess().then((a) => setV2(a.affiliates_v2)).catch(() => setV2(false))
+  }, [user])
   const [commissions, setCommissions] = useState<CommissionSummary>({
     pending: 0,
     paid: 0,
@@ -59,6 +67,23 @@ export default function AffiliateProgramPage() {
     } finally {
       setLoading(false)
     }
+  }
+
+  if (v2 === null && user) {
+    return (
+      <AppShell topBar={<AppTopBar back={{ to: '/profile', label: 'Profile' }} />}>
+        <div className="py-16"><Loader2 className="h-6 w-6 animate-spin" /></div>
+      </AppShell>
+    )
+  }
+
+  if (v2) {
+    return (
+      <AppShell topBar={<AppTopBar back={{ to: '/profile', label: 'Profile' }} />}>
+        <PanelHeader title={AFF_TEXT[affLang()].title} />
+        <AffiliateV2Dashboard />
+      </AppShell>
+    )
   }
 
   return (

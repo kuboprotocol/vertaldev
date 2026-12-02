@@ -45,7 +45,7 @@ Deno.serve(async (req: Request) => {
         currency: topup.currency, status: "pending", metadata: { label: topup.label, method: topup.method },
       }).select().single();
       if (orderError || !order) throw orderError ?? new Error("order_failed");
-      const tmeta = { kind: "credit_topup", supabase_user_id: user.id, order_id: String(order.id), credits: String(topup.credits), currency: topup.currency, method: topup.method };
+      const tmeta = { kind: "credit_topup", product: "vertal_dev", vertal_user_id: user.id, supabase_user_id: user.id, order_id: String(order.id), credits: String(topup.credits), currency: topup.currency, method: topup.method };
       const tsession = await stripe.checkout.sessions.create({
         mode: "payment",
         customer_email: user.email ?? undefined,
