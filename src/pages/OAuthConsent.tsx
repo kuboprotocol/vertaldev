@@ -5,9 +5,11 @@ import { useSearchParams } from 'react-router-dom'
 import { supabase } from '@/integrations/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Loader2, ShieldCheck } from 'lucide-react'
+import { isTrustedRequest, trustedClientOf, type ConsentDetails } from '@/lib/vertalId/trusted'
+import { fetchEcosystemAccess } from '@/lib/vertalId/access'
 
-interface AuthorizationDetails {
-  client?: { name?: string; client_id?: string }
+interface AuthorizationDetails extends ConsentDetails {
+  client?: { id?: string; name?: string; client_id?: string; client_name?: string }
   redirect_url?: string
   redirect_to?: string
 }
@@ -32,6 +34,7 @@ export default function OAuthConsent() {
   const [details, setDetails] = useState<AuthorizationDetails | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [notOpen, setNotOpen] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -56,6 +59,27 @@ export default function OAuthConsent() {
       if (immediate && !data?.client) {
         window.location.href = immediate
         return
+      }
+      // Vertal ID: apps primários (GitMoon) entram direto, sem "Approve", para as contas liberadas.
+      // Para as outras contas, enquanto o Vertal ID está em teste, recusa e avisa.
+      if (data && trustedClientOf(data)) {
+        const access = await fetchEcosystemAccess().catch(() => ({ vertal_id: false }))
+        if (!active) return
+        if (access.vertal_id && isTrustedRequest(data)) {
+          const { data: ok, error: ae } = await oauth().approveAuthorization(authorizationId)
+          if (!active) return
+          const target = ok?.redirect_url ?? ok?.redirect_to
+          if (!ae && target) {
+            window.location.href = target
+            return
+          }
+        } else if (!access.vertal_id) {
+          setNotOpen(trustedClientOf(data)?.name ?? 'this app')
+          const { data: den } = await oauth().denyAuthorization(authorizationId)
+          const back = den?.redirect_url ?? den?.redirect_to
+          if (back) setDetails({ ...data, redirect_url: back })
+          return
+        }
       }
       setDetails(data)
     })()
@@ -92,7 +116,20 @@ export default function OAuthConsent() {
           <ShieldCheck className="h-7 w-7 text-primary-foreground" />
         </div>
 
-        {error ? (
+        {notOpen ? (
+          <>
+            <h1 className="text-xl font-semibold mb-2">Not available yet</h1>
+            <p className="text-sm text-muted-foreground">
+              Signing in to {notOpen} with your Vertal account is still being tested. You can keep using {notOpen} with
+              its own sign-in for now.
+            </p>
+            {details?.redirect_url && (
+              <a href={details.redirect_url} className="mt-5 inline-block text-sm underline underline-offset-4">
+                Back to {notOpen}
+              </a>
+            )}
+          </>
+        ) : error ? (
           <>
             <h1 className="text-xl font-semibold mb-2">Authorization failed</h1>
             <p className="text-sm text-muted-foreground">{error}</p>

@@ -65,3 +65,6 @@ project_id = "sccizjlpwezsgaxkclot"
     verify_jwt = false
   [functions.stripe-connect-webhook]
     verify_jwt = false
+  # Vertal ID: aviso do primeiro app (caixa + e-mail). Autentica pelo segredo do gatilho dentro da função.
+  [functions.vertal-first-app]
+    verify_jwt = false
