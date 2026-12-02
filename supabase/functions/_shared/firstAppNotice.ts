@@ -10,6 +10,8 @@ export type NoticeInput = {
   githubUrl: string
   freeTokens: number
   lang: NoticeLang
+  /** Só quando o Vertal App já entra com a conta Vertal (config first_app_notice.vertal_app_ready). */
+  vertalAppReady?: boolean
 }
 
 export type NoticeContent = { subject: string; text: string; html: string }
@@ -67,7 +69,9 @@ export function buildFirstAppNotice(i: NoticeInput): NoticeContent {
           t: 'Se quiser, você também pode conectar o seu GitHub. É opcional e pode ser feito quando você quiser.',
           link: { label: 'Conectar o GitHub', url: i.githubUrl },
         },
-        { t: 'A sua conta Vertal já vale no GitMoon e no Vertal App: na primeira vez que abrir cada um, você entra com esta mesma conta, sem criar outra.' },
+        ...(i.vertalAppReady
+          ? [{ t: 'A sua conta Vertal já vale no GitMoon e no Vertal App: na primeira vez que abrir cada um, você entra com esta mesma conta, sem criar outra.' }]
+          : []),
         { t: `Sobre os tokens: a sua conta no GitMoon vem com ${tokens} tokens grátis. Passando disso, o uso é pago, conforme os planos do GitMoon. O saldo aparece no painel do GitMoon.` },
         { t: 'Bom trabalho,\nEquipe Vertal' },
       ]
@@ -82,7 +86,9 @@ export function buildFirstAppNotice(i: NoticeInput): NoticeContent {
           t: 'You can also connect your GitHub account if you want. It is optional, and you can do it any time.',
           link: { label: 'Connect GitHub', url: i.githubUrl },
         },
-        { t: 'Your Vertal account already works on GitMoon and Vertal App: the first time you open each one, you sign in with this same account, no new sign-up.' },
+        ...(i.vertalAppReady
+          ? [{ t: 'Your Vertal account already works on GitMoon and Vertal App: the first time you open each one, you sign in with this same account, no new sign-up.' }]
+          : []),
         { t: `About tokens: your GitMoon account includes ${tokens} free tokens. Usage beyond that is paid, under GitMoon's plans. You can see your balance in the GitMoon dashboard.` },
         { t: 'Happy building,\nThe Vertal team' },
       ]

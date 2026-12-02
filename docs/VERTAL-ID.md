@@ -20,7 +20,9 @@ A conta do **Vertal.dev** (Supabase `kubovibe`, `sccizjlpwezsgaxkclot`) é a con
 ## Liga/desliga (sem deploy)
 Tabela `public.vertal_ecosystem_config` (só o servidor lê; o app recebe booleanos pela RPC):
 - `vertal_id`: `{enabled, emails, gitmoon_url}` — entrada GitMoon no painel + aprovação automática.
-- `first_app_notice`: `{enabled, emails, test_emails, inbox, email, from, reply_to, free_tokens, default_lang}`.
+- `first_app_notice`: `{enabled, emails, test_emails, inbox, email, from, reply_to, free_tokens, default_lang, vertal_app_ready}`.
+  `vertal_app_ready` (padrão `false`) liga a frase "a sua conta Vertal já vale no GitMoon e no Vertal App"; só ligar quando o
+  Vertal App entrar com a conta Vertal.
 `emails` com `"*"` = todos. Hoje: kuboprotocol@gmail.com e brazilverde@gmail.com.
 
 ## Aviso do primeiro app
