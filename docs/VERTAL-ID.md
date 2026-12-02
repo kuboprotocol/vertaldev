@@ -1,7 +1,7 @@
 # Vertal ID — uma conta para o ecossistema Vertal
 
 A conta do **Vertal.dev** (Supabase `kubovibe`, `sccizjlpwezsgaxkclot`) é a conta mestra. Os outros apps
-(GitMoon hoje; Vertal App depois) entram com ela por OAuth 2.1 / OpenID Connect.
+(GitMoon e Vertal App) entram com ela por OAuth 2.1 / OpenID Connect.
 
 ## Servidor (kubovibe)
 - Supabase Auth **OAuth 2.1 Server** ligado em 2026-12-02: caminho de autorização `/oauth/consent`
@@ -11,8 +11,11 @@ A conta do **Vertal.dev** (Supabase `kubovibe`, `sccizjlpwezsgaxkclot`) é a con
   `https://gitmoon.dev/api/auth/vertal/callback` (e o endereço do Railway). O segredo fica só no Railway do GitMoon
   (`VERTAL_ID_CLIENT_SECRET`). Para trocar: Supabase › Authentication › OAuth Apps.
 
+- Cliente **Vertal App** (`225647e5-0d25-4d8e-9751-00251d9ac771`, **público**, PKCE, sem segredo), volta em
+  `https://vertal.app/api/public/auth/vertal/callback` (e `www.`). Código no repo `kuboprotocol/vertal` (docs/VERTAL-ID.md lá).
+
 ## Tela de consentimento (`src/pages/OAuthConsent.tsx`)
-- Apps primários em `src/lib/vertalId/trusted.ts` (hoje só GitMoon) são aprovados sozinhos quando o client_id,
+- Apps primários em `src/lib/vertalId/trusted.ts` (GitMoon e Vertal App) são aprovados sozinhos quando o client_id,
   o endereço de volta exato e os escopos (`openid email profile`) batem **e** a RPC `vertal_ecosystem_access()`
   libera a conta. Conta não liberada: "Not available yet" e o pedido é recusado.
 - Outros clientes continuam com a tela normal (Approve/Deny).

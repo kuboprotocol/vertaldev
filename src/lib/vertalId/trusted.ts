@@ -15,6 +15,15 @@ export const TRUSTED_VERTAL_CLIENTS: Record<string, TrustedClient> = {
     ],
     scopes: ['openid', 'email', 'profile'],
   },
+  // Vertal App (vertal.app) — cliente OAuth público (PKCE, sem segredo) criado em 2026-12-02 no kubovibe.
+  '225647e5-0d25-4d8e-9751-00251d9ac771': {
+    name: 'Vertal App',
+    redirectUris: [
+      'https://vertal.app/api/public/auth/vertal/callback',
+      'https://www.vertal.app/api/public/auth/vertal/callback',
+    ],
+    scopes: ['openid', 'email', 'profile'],
+  },
 }
 
 export type ConsentDetails = {
