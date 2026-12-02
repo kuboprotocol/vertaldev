@@ -106,6 +106,9 @@ export function buildCheckoutPlan(
   const passDays = isPix ? PIX_PASS_DAYS[period] : null;
   const metadata: Record<string, string> = {
     supabase_user_id: userId,
+    // Afiliados v2 (webhook único da conta Stripe): produto + Vertal ID.
+    product: "vertal_dev",
+    vertal_user_id: userId,
     plan,
     period,
     currency,

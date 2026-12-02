@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
+import ReferralTracker from "@/components/affiliates/ReferralTracker";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { lazy, Suspense, forwardRef } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -240,6 +241,8 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
             <VrcPresence />
             {/* vertal.js (pixel do Vertal DePIN): desligado por padrão; nunca nos apps dos clientes. */}
             <VertalPixel />
+            {/* ?ref= (afiliados): guarda o código e aplica depois do login, inclusive Google. */}
+            <ReferralTracker />
             <ErrorBoundary global resourceName="App">
               <Suspense fallback={<PageLoader />}>
 

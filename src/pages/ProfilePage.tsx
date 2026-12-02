@@ -14,6 +14,7 @@ import { toast } from 'sonner'
 import { motion } from 'framer-motion'
 import { AFFILIATE_RATE, formatCents, referralLink } from '@/lib/referral'
 import WalletSection from '@/components/profile/WalletSection'
+import AffiliateMfaSettingsNotice from '@/components/affiliates/AffiliateMfaSettingsNotice'
 import { VibePayPromo } from '@/components/vibepay/VibePayPromo'
 
 export default function ProfilePage() {
@@ -170,6 +171,9 @@ export default function ProfilePage() {
           transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
           className="space-y-6"
         >
+          {/* Afiliados v2: aviso de 2FA (Google Authenticator) nas configurações da conta. */}
+          <AffiliateMfaSettingsNotice />
+
           {/* Vertal Vibe Pay shortcut at the top of the profile */}
           <VibePayPromo variant="compact" />
 

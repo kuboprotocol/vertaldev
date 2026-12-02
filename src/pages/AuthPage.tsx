@@ -24,7 +24,8 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const urlRefCode = searchParams.get('ref') || ''
-  const refCode = urlRefCode || getStoredReferralCode()
+  // Primeiro toque: o código guardado (até 90 dias) vale sobre um ?ref= novo.
+  const refCode = getStoredReferralCode() || urlRefCode
   const redirectParam = searchParams.get('redirect') || ''
   // Textos no idioma do usuário (só textos; a lógica de login é a mesma).
   const T = authUi(authLang(searchParams.get('lang')))
@@ -176,6 +177,9 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
   const handleGoogleLogin = async () => {
     // Google direto pelo Supabase Auth. Conta de e-mail já existente com o mesmo
     // e-mail verificado é vinculada (identity linking automático), não duplicada.
+    // O OAuth não leva o ?ref nos metadados: o código fica guardado (cookie + localStorage)
+    // e o ReferralClaimer aplica depois do login (RPC aff_claim_referral).
+    if (refCode) storeReferralCode(refCode)
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
