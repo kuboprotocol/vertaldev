@@ -83,7 +83,10 @@ export default function AffiliateV2Dashboard() {
             <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="BR" /> {t.countryBR}</label>
             <label className="flex items-center gap-2 text-sm"><RadioGroupItem value="XX" /> {t.countryOther}</label>
           </RadioGroup>
-          <p className="mt-4 text-xs text-muted-foreground">{t.rules}</p>
+          <div className="mt-4 text-xs text-muted-foreground" data-testid="aff-terms">
+            <p className="font-medium text-foreground/80">{t.termsTitle}</p>
+            <ul className="mt-1 list-disc space-y-1 pl-4">{(t.terms as readonly string[]).map((line) => <li key={line}>{line}</li>)}</ul>
+          </div>
           <Button className="mt-4" onClick={enroll} disabled={busy}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : t.enrollCta}</Button>
         </section>
       ) : (
@@ -154,7 +157,10 @@ export default function AffiliateV2Dashboard() {
                 ))}
               </ul>
             )}
-            <p className="mt-4 text-xs text-muted-foreground">{t.rules}</p>
+            <div className="mt-4 text-xs text-muted-foreground" data-testid="aff-terms">
+            <p className="font-medium text-foreground/80">{t.termsTitle}</p>
+            <ul className="mt-1 list-disc space-y-1 pl-4">{(t.terms as readonly string[]).map((line) => <li key={line}>{line}</li>)}</ul>
+          </div>
           </section>
         </>
       )}

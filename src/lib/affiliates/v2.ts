@@ -46,7 +46,7 @@ export async function fetchAffDashboard(): Promise<AffDashboard> {
 }
 
 export async function enrollAffiliate(country: string): Promise<{ ok: boolean; reason?: string }> {
-  const { data, error } = await rpcClient().rpc('aff_enroll', { p_country: country })
+  const { data, error } = await rpcClient().rpc('aff_enroll', { p_country: country, p_terms_version: AFF_TERMS_VERSION })
   if (error) return { ok: false, reason: error.message }
   return data as { ok: boolean; reason?: string }
 }
@@ -127,10 +127,13 @@ export function affLang(): AffLang {
   }
 }
 
+/** Versão das regras aceita na inscrição (aff_affiliates.terms_version). */
+export const AFF_TERMS_VERSION = 'v2-2026-12-recorrente'
+
 export const AFF_TEXT = {
   pt: {
     title: 'Programa de afiliados',
-    subtitle: 'Indique quem você conhece. Você recebe 5% de tudo o que essa pessoa pagar em qualquer produto Vertal.',
+    subtitle: 'Indique quem você conhece. Você recebe 5% de tudo o que essa pessoa pagar em qualquer produto Vertal, todo mês, enquanto ela continuar cliente.',
     mfaTitle: 'Ative a verificação em duas etapas',
     mfaBody: 'Para receber comissões, sua conta precisa do Google Authenticator (ou outro app de código). Até lá, suas comissões continuam sendo registradas, mas não dá para cadastrar a conta de recebimento nem receber.',
     mfaCta: 'Ativar agora',
@@ -172,12 +175,20 @@ export const AFF_TEXT = {
     none: 'Nada por aqui ainda.',
     status: { held: 'em carência', available: 'disponível', paid: 'pago', credited: 'em créditos', reversed: 'estornado', blocked: 'bloqueado', void: 'anulado' } as Record<string, string>,
     type: { commission: 'Comissão', refund: 'Reembolso', dispute: 'Contestação', dispute_won: 'Contestação revertida', adjustment: 'Ajuste' } as Record<string, string>,
-    rules: 'Regras: 5% do valor pago. Carência de 30 dias. Reembolso ou contestação desconta a comissão. Não vale indicar a si mesmo nem pagar com o mesmo cartão.',
+    termsTitle: 'Como funciona',
+    terms: [
+      '5% de cada pagamento de quem você indicou, em qualquer produto Vertal: Vertal.dev, GitMoon, Vertal App e Vertal Run.',
+      'A comissão se repete a cada pagamento, sem prazo para acabar. Se a pessoa cancelar, as comissões param.',
+      'Quem chega pelo seu link fica ligado a você por 90 dias. Vale o primeiro link que a pessoa usou.',
+      'Cada comissão fica 30 dias em carência. Reembolso ou contestação no cartão descontam a comissão daquele pagamento, mesmo que ela já tenha sido paga.',
+      'No Brasil, o repasse vai para a sua conta Stripe a partir de R$ 50, com a verificação em duas etapas ligada. Fora do Brasil, a comissão vira créditos Vertal.dev.',
+      'Indicar a si mesmo ou pagar com o mesmo cartão do afiliado não gera comissão.',
+    ],
     settingsTitle: 'Segurança da conta',
   },
   en: {
     title: 'Affiliate program',
-    subtitle: 'Refer people you know. You get 5% of everything they pay for any Vertal product.',
+    subtitle: 'Refer people you know. You get 5% of everything they pay for any Vertal product, every month, for as long as they stay a customer.',
     mfaTitle: 'Turn on two-step verification',
     mfaBody: 'To get paid, your account needs Google Authenticator (or another code app). Until then your commissions are still recorded, but you can’t add a payout account or receive payouts.',
     mfaCta: 'Turn it on',
@@ -219,7 +230,15 @@ export const AFF_TEXT = {
     none: 'Nothing here yet.',
     status: { held: 'on hold', available: 'available', paid: 'paid', credited: 'as credits', reversed: 'reversed', blocked: 'blocked', void: 'void' } as Record<string, string>,
     type: { commission: 'Commission', refund: 'Refund', dispute: 'Chargeback', dispute_won: 'Chargeback won', adjustment: 'Adjustment' } as Record<string, string>,
-    rules: 'Rules: 5% of what is paid. 30-day hold. Refunds and chargebacks are taken off. Referring yourself or paying with your own card doesn’t count.',
+    termsTitle: 'How it works',
+    terms: [
+      '5% of every payment from people you referred, on any Vertal product: Vertal.dev, GitMoon, Vertal App and Vertal Run.',
+      'You earn on every payment they make, with no end date. If they cancel, the commissions stop.',
+      'Anyone who comes through your link is linked to you for 90 days. The first link they used is the one that counts.',
+      'Each commission is held for 30 days. Refunds and chargebacks take that payment’s commission back, even if it was already paid out.',
+      'In Brazil, payouts go to your Stripe account once you reach R$50, with two-step verification turned on. Outside Brazil, commissions turn into Vertal.dev credits.',
+      'Referring yourself, or paying with the affiliate’s own card, doesn’t earn a commission.',
+    ],
     settingsTitle: 'Account security',
   },
 } as const

@@ -30,6 +30,10 @@ por quem indicou, em qualquer produto que cobra na conta Stripe **Vertal Company
   Sem Vertal ID, a atribuição fica pelo e-mail e passa para o user_id quando a pessoa criar a conta.
 
 ### Comissão
+- **Recorrente, sem prazo**: cada pagamento do cliente indicado gera comissão, para sempre, enquanto ele
+  continuar pagando (assinatura, renovação, créditos). Se cancelar, as cobranças param e as comissões também.
+  Não há limite de meses no código (teste SQL `recurring_no_month_cap`). Regras na página: `AFF_TEXT.terms`,
+  versão aceita na inscrição `v2-2026-12-recorrente`.
 - 5% do valor bruto da cobrança. Em compra fora de BRL, a base é o valor liquidado em BRL
   (balance transaction) — o repasse sai em reais.
 - Carência de 30 dias (`hold_days`). Reembolso (parcial ou total) e chargeback lançam o negativo
@@ -64,6 +68,14 @@ update public.vertal_ecosystem_config set value = jsonb_set(value, '{emails}', '
 update public.vertal_ecosystem_config set value = jsonb_set(value, '{payouts_auto}', 'true') where key = 'affiliates_v2';
 ```
 Desligar tudo: `jsonb_set(value, '{enabled}', 'false')`.
+
+## Lançamento (2026-12-02, aprovado pelo Laércio às 18:57)
+- `emails = ["*"]`: aberto para todas as contas.
+- `payouts_auto = true` e `credits_auto = true` depois de conferir que nenhum outro motor paga:
+  Vertal Run (Railway `AFFILIATE_PAYOUTS_AUTO=false`), Vertal App (kuboprotocol/vertal #50: o motor próprio
+  só paga com `VERTAL_APP_OWN_AFFILIATE_PAYOUTS=true`, que não existe; publicado no Lovable) e o ledger antigo
+  `affiliate_commissions` aqui (só registra, nada lê dele para pagar).
+- Continuam: 2FA obrigatório, carência de 30 dias, mínimo R$ 50, Connect só Brasil.
 
 ## O que não muda
 `referrals`, `affiliate_commissions` e o `stripe-webhook` antigo continuam (nada apagado).
