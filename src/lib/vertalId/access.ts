@@ -4,9 +4,9 @@ export type EcosystemAccess = { vertal_id: boolean; gitmoon: boolean; gitmoon_ur
 
 /** O que esta conta pode ver do ecossistema (decidido no servidor; nada de e-mails no bundle). */
 export async function fetchEcosystemAccess(): Promise<EcosystemAccess> {
-  const { data, error } = await (supabase.rpc as unknown as (fn: string) => Promise<{ data: unknown; error: unknown }>)(
-    'vertal_ecosystem_access',
-  )
+  // chamada como método (mantém o this do cliente); a RPC ainda não está nos tipos gerados
+  const client = supabase as unknown as { rpc: (fn: string) => Promise<{ data: unknown; error: unknown }> }
+  const { data, error } = await client.rpc('vertal_ecosystem_access')
   if (error || !data || typeof data !== 'object') return { vertal_id: false, gitmoon: false }
   const d = data as Record<string, unknown>
   return {
