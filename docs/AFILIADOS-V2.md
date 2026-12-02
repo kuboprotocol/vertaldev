@@ -50,7 +50,11 @@ por quem indicou, em qualquer produto que cobra na conta Stripe **Vertal Company
 
 ## Segredos (Vault, o projeto está no limite de 100 secrets)
 `stripe_aff_whsec_live`, `stripe_aff_whsec_test`, `stripe_test_secret_key` (opcional, para testes),
-`vertal_affiliates_cron_key`. Lidos só por `aff_get_secret()` (service_role). A chave live do Stripe é
+`vertal_affiliates_cron_key`. Lidos só por `aff_get_secret()` (service_role).
+Endpoint live: `we_1UiKu1QarzeTlyCYsoALlLTx` (API 2024-06-20). O segredo de assinatura não pôde ser lido
+pela API (só aparece no Dashboard), então a função, sem `stripe_aff_whsec_live`, **relê cada evento no
+Stripe pelo id** com a chave live e só usa essa cópia. Guardando o segredo no Vault, ela passa a conferir a
+assinatura e recusa as que não batem. A chave live do Stripe é
 a `STRIPE_SECRET_KEY` que a função já tem.
 
 ## Ligar para todos
