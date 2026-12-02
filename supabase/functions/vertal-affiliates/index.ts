@@ -1,7 +1,8 @@
 // vertal-affiliates — programa de afiliados único do ecossistema Vertal (affiliates_v2).
 // Rotas:
 //   POST /webhook            Stripe (conta Vertal Company, todos os produtos): charge.succeeded,
-//                            charge.refunded, charge.dispute.created/closed. Assinatura conferida aqui.
+//                            charge.refunded, charge.dispute.created/closed. Confere a assinatura (Vault)
+//                            ou, sem segredo, relê o evento no Stripe pelo id.
 //   GET|POST /click          clique num link ?ref= de qualquer site do ecossistema (público).
 //   POST /connect/start      onboarding Stripe Connect (Accounts v2, só Brasil). Exige 2FA (sessão aal2).
 //   GET  /connect/status     estado da conta Connect do afiliado logado.
@@ -120,11 +121,26 @@ Deno.serve(async (req) => {
     if (route === '/webhook' && req.method === 'POST') {
       const body = await req.text()
       const [liveSecret, testSecret] = await Promise.all([secret('stripe_aff_whsec_live'), secret('stripe_aff_whsec_test')])
-      if (!(await verifyStripeSignature(body, req.headers.get('stripe-signature'), [liveSecret, testSecret]))) {
-        return json(req, { error: 'bad_signature' }, 400)
+      let event: Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+      let stripe: StripeApi
+      if (liveSecret || testSecret) {
+        if (!(await verifyStripeSignature(body, req.headers.get('stripe-signature'), [liveSecret, testSecret]))) {
+          return json(req, { error: 'bad_signature' }, 400)
+        }
+        event = JSON.parse(body)
+        stripe = await stripeFor(event.livemode ? 'live' : 'test')
+      } else {
+        // Sem segredo de assinatura guardado: só confia na cópia do evento lida direto do
+        // Stripe com a nossa chave (o corpo recebido serve apenas para saber o id).
+        const claimed = JSON.parse(body)
+        if (typeof claimed?.id !== 'string' || !claimed.id.startsWith('evt_')) return json(req, { error: 'bad_event' }, 400)
+        stripe = await stripeFor(claimed.livemode ? 'live' : 'test')
+        try {
+          event = await stripe.get(`/v1/events/${claimed.id}`)
+        } catch {
+          return json(req, { error: 'event_not_found' }, 400)
+        }
       }
-      const event = JSON.parse(body)
-      const stripe = await stripeFor(event.livemode ? 'live' : 'test')
       const out = await handleStripeEvent(event, { store, stripe })
       return json(req, out.body, out.status)
     }
