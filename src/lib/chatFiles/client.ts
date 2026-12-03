@@ -14,6 +14,8 @@ export interface ChatFilesPublicConfig {
   max_text_chars?: number;
   vision?: boolean;
   zip?: { max_entries: number; max_total_bytes: number; max_depth: number; max_ratio: number };
+  /** Vibe Code · Arquivos: a conta também pode usar o "+" do Vibe Code. */
+  vibe?: boolean;
 }
 
 export interface ChatFileRecord {

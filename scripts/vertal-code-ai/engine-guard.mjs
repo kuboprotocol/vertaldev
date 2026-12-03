@@ -143,6 +143,7 @@ export function checkEngine(base = 'origin/main') {
   sniperpayAllow(violations); // SNIPERPAY: conector nativo SniperPay, só as próprias linhas novas na lista fechada (ver abaixo)
   vibeFastAllow(violations); // VIBE_FAST: Vibe Code rápido, só as próprias linhas novas na lista fechada (ver abaixo)
   uploadsPrivateAllow(violations); // UPLOADS_PRIVATE: bucket uploads privado, só as 2 linhas da lista fechada (ver abaixo)
+  vibeFilesAllow(violations); // VIBE_FILES: "+" do Vibe Code (anexos), só as próprias linhas novas na lista fechada (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -296,6 +297,21 @@ export function uploadsPrivateAllow(violations) {
       used.add(key);
       violations.splice(i, 1);
     }
+  }
+  return violations;
+}
+
+/**
+ * Vibe Code · Arquivos (VERTAL_VIBE_FILES_*, ligado só para a allowlist; ver docs/VIBE-CODE-ARQUIVOS.md).
+ * Mesma regra: só linhas NOVAS no motor, e toda linha nova nestes arquivos tem que ser do recurso (VIBE_FILES_LINE).
+ * Lista fechada; coberta por src/test/vibe-code-files-attach.test.ts ("engine guard").
+ */
+export const VIBE_FILES_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts', 'src/components/vibe-code/VibeCodeAgentChat.tsx'];
+export const VIBE_FILES_LINE = /VIBE_FILES|vibeFiles|VibeFiles|vibe_files/;
+export function vibeFilesAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VIBE_FILES_FLAGGED.includes(m[1]) && VIBE_FILES_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }

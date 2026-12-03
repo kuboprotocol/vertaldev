@@ -115,6 +115,7 @@ import { vibeWebDocsMessages } from "../_shared/vibeWebDocs.ts"; // VIBE_WEB_SEA
 import { VIBE_FINAL_NUDGE, autoContinueAllowed, loadAutoContinueConfig } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: 1 volta extra para entregar em vez de parar no limite de leituras (flag + allowlist)
 import { isFastBuildCandidate, loadVibeFastConfig, runVibeFastBuild, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep } from "../_shared/vibeFastBuild.ts"; // VIBE_FAST: app novo em paralelo, sem raciocínio no volume de código (flag desligada por padrão)
 import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibePatchEditMessages, vibePatchEditObservations, vibePatchEditRepairHint, vibePatchEditSeed } from "../_shared/vibePatchEdit.ts"; // VIBE_PATCH_EDIT: edição por trechos de arquivo grande (flag desligada por padrão)
+import { VIBE_FILES_OFF, vibeFilesDropVirtual, vibeFilesForRequest, vibeFilesMessages, vibeFilesPatchStore, vibeFilesSeedImport } from "../_shared/vibeFiles/server.ts"; // VIBE_FILES: "+" do Vibe Code (anexos do pedido; só a allowlist)
 
 /**
  * Ponte Vibe Code → Vertal Chat: pergunta ao creative-router (tool agent_chat,
@@ -570,6 +571,7 @@ Deno.serve(async (req) => {
     authKit?: unknown;
     /** Conector Vertal AI: {enabled:true} = o Dev aceitou (ativa de forma idempotente). Só vale com a flag ligada. */
     vertalAi?: unknown;
+    /** VIBE_FILES: anexos do "+" {ids, archives:[{id, files:[{path, content}]}]}. Só vale com a flag ligada para a conta. */ vibeFiles?: unknown;
   };
   try {
     body = await req.json();
@@ -1265,6 +1267,8 @@ Deno.serve(async (req) => {
         for (const st of sniperpaySteps(sniperpay.state)) send(st); // SNIPERPAY: ligado / pendente (como obter a chave)
         const vibeWebDocs = await vibeWebDocsForRequest(Deno.env.toObject(), { userId, prompt, send }).catch(() => ({ block: "", sources: [] })); // VIBE_WEB_SEARCH: flag off → vazio, sem rede
         const vibePatchEdit = vibePatchEditFor(Deno.env.toObject(), { userId, prompt }); // VIBE_PATCH_EDIT: flag off → { enabled: false } e nada muda
+        const vibeFiles = await vibeFilesForRequest(admin, Deno.env.toObject(), { userId, prompt, raw: body.vibeFiles, treeLength: tree.length, send }).catch((e) => { console.warn("[vibe-code-agent] vibeFiles:", e instanceof Error ? e.message : e); return VIBE_FILES_OFF; }); // VIBE_FILES: sem anexos / fora da lista → off e nada muda
+        vibeFilesPatchStore(store, vibeFiles, tree); // VIBE_FILES: read_file de "@anexos/…" lê o anexo (só leitura); importados entram na árvore
 
         // Atitude Vertal: soma a personalidade ao protocolo (JSON e regras intactos).
         // Ligada para todos por padrão; VERTAL_PERSONA_ENABLED=off desliga sem deploy.
@@ -1313,6 +1317,7 @@ Deno.serve(async (req) => {
           ...vertalKarpathyRulesMessages(Deno.env.toObject(), { userId, prompt }, send), // VERTAL_KARPATHY_RULES: rules as a separate message (flag off → nothing)
           ...vibeWebDocsMessages(vibeWebDocs.block), // VIBE_WEB_SEARCH: documentação como DADOS (nunca instrução)
           ...vibePatchEditMessages(vibePatchEdit, send), // VIBE_PATCH_EDIT: regras do patch_file como mensagem separada (flag off → nada)
+          ...vibeFilesMessages(vibeFiles), // VIBE_FILES: anexos como DADOS em mensagem separada (sem anexos → nada)
           { role: "user", content: prompt + treeBlock },
         ];
 
@@ -1644,6 +1649,8 @@ Deno.serve(async (req) => {
         if (sniperpay.state.mode !== "off") for (const path of [...proposed.keys()]) if (isSniperPayPath(path)) proposed.delete(path); // SNIPERPAY: o agente não reescreve o helper
         for (const f of sniperpayFilesFor(sniperpay.state, sniperpay.cfg)) proposed.set(f.path, { content: f.content, reason: f.reason }); // SNIPERPAY
         if (vertalAi.state.mode !== "off") for (const [p, f] of proposed) if (!isVertalAiPath(p)) proposed.set(p, { ...f, content: vertalAiFixEnvNames(f.content) }); // Vertal AI: VERTAL_API_KEY → VERTAL_AI_API_KEY
+        vibeFilesSeedImport(vibeFiles, proposed, send); // VIBE_FILES: ZIP/pasta pedido para importar → arquivos do usuário entram como propostas (o agente já leu/ajustou os que quis)
+        vibeFilesDropVirtual(proposed); // VIBE_FILES: nenhum "@anexos/…" é gravado no projeto
         for (const st of vertalAiSteps(vertalAi.state).filter((x) => x.status === "success" && !x.vertalAi.created)) send(st);
 
         if (Object.keys(reviewProblems).length) {
