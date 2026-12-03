@@ -119,7 +119,8 @@ const LOCKFILE = /(^|\/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock
 
 /** Caminho limpo e seguro para virar arquivo do projeto (null = fica de fora). */
 export function cleanImportPath(raw: string): string | null {
-  let p = String(raw ?? "").replace(/\\/g, "/").replace(/^\.\/+/, "").replace(/^\/+/, "").trim();
+  let p = String(raw ?? "").replace(/\\/g, "/").replace(/^\.\/+/, "").trim();
+  if (p.startsWith("/")) return null; // caminho absoluto nunca entra
   // eslint-disable-next-line no-control-regex
   if (!p || p.length > 300 || /[\u0000-\u001f]/.test(p) || /^[a-zA-Z]:/.test(p)) return null;
   p = p.replace(/\/{2,}/g, "/");
