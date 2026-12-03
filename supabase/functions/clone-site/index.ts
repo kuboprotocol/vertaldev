@@ -73,7 +73,10 @@ serve(async (req) => {
     const formattedUrl = validatePublicUrl(rawUrl).toString();
 
     // Step 1: Scrape with Firecrawl (HTML + branding + markdown + links)
-    const FIRECRAWL_API_KEY = Deno.env.get("FIRECRAWL_API_KEY");
+    // Aceita o nome canônico e o nome já cadastrado no Supabase (API_key_Fireclawl).
+    const FIRECRAWL_API_KEY = ["FIRECRAWL_API_KEY", "API_key_Fireclawl", "API_KEY_FIRECRAWL", "FIRECRAWL_KEY"]
+      .map((n) => Deno.env.get(n)?.trim())
+      .find((v) => !!v);
     if (!FIRECRAWL_API_KEY) {
       return jsonResponse(500, { error: "Firecrawl not configured. Connect the Firecrawl service first." });
     }
