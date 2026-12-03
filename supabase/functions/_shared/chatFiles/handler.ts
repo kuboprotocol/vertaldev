@@ -69,6 +69,8 @@ export interface ChatFilesDeps {
   vision?: (imageDataUrl: string, prompt: string) => Promise<{ text: string; costUsd: number; source: string } | null>;
   rateLimit?: (bucket: string, max: number, windowSeconds: number) => Promise<boolean>;
   log?: (m: string) => void;
+  /** Vibe Code · Arquivos: a conta também pode usar o "+" do Vibe Code? (só entra no op "config"). */
+  vibeAllowed?: (userId: string) => boolean;
 }
 
 export type ChatFilesReply = [number, Record<string, unknown>];
@@ -148,7 +150,7 @@ export async function handleChatFilesOp(user: { id: string }, raw: unknown, deps
   const input = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
   const op = typeof input.op === "string" ? input.op : "config";
   const allowed = chatFilesAllowed(deps.cfg, user.id);
-  if (op === "config") return [200, publicChatFilesConfig(deps.cfg, allowed)];
+  if (op === "config") return [200, { ...publicChatFilesConfig(deps.cfg, allowed), ...(allowed && deps.vibeAllowed?.(user.id) ? { vibe: true } : {}) }];
   // Fora da lista: mesma resposta de "desligado" (a tela não mostra nada).
   if (!allowed) return [404, { error: "chat_files_disabled" }];
   const heavy = op === "register" || op === "describe_image" || op === "delete" || op === "attach";

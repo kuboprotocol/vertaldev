@@ -1,6 +1,6 @@
 // Vertal Chat · Arquivos — "Meus arquivos": tudo que o usuário enviou e o que o chat criou, de todas as conversas.
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Search } from 'lucide-react';
+import { Check, Loader2, Search } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { listChatFiles, type ChatFileRecord } from '@/lib/chatFiles/client';
 import { filesText, formatBytes } from '@/lib/chatFiles/i18n';
@@ -9,7 +9,11 @@ import { openChatFile } from './events';
 
 const PAGE = 30;
 
-export function ChatFilesLibrary({ onClose }: { onClose: () => void }) {
+/**
+ * `onPick` (Vibe Code): tocar num arquivo o escolhe para o pedido em vez de abrir o visualizador;
+ * `picked` marca os já escolhidos.
+ */
+export function ChatFilesLibrary({ onClose, onPick, picked }: { onClose: () => void; onPick?: (f: ChatFileRecord) => void; picked?: ReadonlySet<string> }) {
   const t = filesText();
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<ChatFileRecord[]>([]);
@@ -49,7 +53,7 @@ export function ChatFilesLibrary({ onClose }: { onClose: () => void }) {
         <ul className="divide-y divide-border/40">
           {items.map((f) => (
             <li key={f.id}>
-              <button type="button" onClick={() => openChatFile(f.id)} className="flex w-full items-center gap-3 px-1 py-2.5 text-left hover:bg-secondary/50">
+              <button type="button" onClick={() => (onPick ? onPick(f) : openChatFile(f.id))} aria-pressed={onPick ? !!picked?.has(f.id) : undefined} className="flex w-full items-center gap-3 px-1 py-2.5 text-left hover:bg-secondary/50">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary">
                   <ChatFileIcon cat={f.category} className="h-4 w-4" />
                 </span>
@@ -59,6 +63,7 @@ export function ChatFilesLibrary({ onClose }: { onClose: () => void }) {
                     {[f.source === 'chat_generated' ? t.fromChat : t.uploaded, formatBytes(f.size_bytes), new Date(f.created_at).toLocaleDateString(), f.status === 'stored_only' ? t.storedOnly : ''].filter(Boolean).join(' · ')}
                   </span>
                 </span>
+                {onPick && picked?.has(f.id) && <Check className="h-4 w-4 shrink-0 text-primary" aria-hidden />}
               </button>
             </li>
           ))}

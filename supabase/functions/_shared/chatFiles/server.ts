@@ -5,6 +5,7 @@ import { multimodalChat, sensesConfig } from "../vertalCodeAi/senses.ts";
 import { chatFilesAllowed, loadChatFilesConfig } from "./config.ts";
 import { handleChatFilesOp, type ChatFilesReply } from "./handler.ts";
 import { supabaseChatFilesStore } from "./store.ts";
+import { loadVibeFilesConfig, vibeFilesAllowed } from "../vibeFiles/config.ts";
 
 /** Pedido { tool: "chat_files", files: {...} } do creative-router. Grátis, com limite por usuário. */
 export async function handleChatFilesRequest(user: { id: string; email?: string | null }, raw: unknown): Promise<ChatFilesReply> {
@@ -23,6 +24,7 @@ export async function handleChatFilesRequest(user: { id: string; email?: string 
     },
     rateLimit: async (bucket, max, windowSeconds) => (await enforceRateLimit(user.id, bucket, { max, windowSeconds, userEmail: user.email ?? null })).ok,
     log: (m) => console.warn(m),
+    vibeAllowed: (userId) => vibeFilesAllowed(loadVibeFilesConfig(env), userId),
   });
 }
 
