@@ -324,10 +324,10 @@ describe("engine guard (vibe-code-agent + VibeCodeAgentChat)", () => {
   it("lista fechada", () => {
     expect(VIBE_FILES_FLAGGED).toEqual(["supabase/functions/vibe-code-agent/index.ts", "src/components/vibe-code/VibeCodeAgentChat.tsx"]);
   });
-  it("o motor ganha exatamente as 7 linhas do recurso", () => {
+  it("o motor ganha exatamente as 9 linhas do recurso", () => {
     const src = readFileSync(path.join(ROOT, "supabase/functions/vibe-code-agent/index.ts"), "utf8");
     const touched = src.split("\n").map((l) => l.trim()).filter((l) => VIBE_FILES_LINE.test(l));
-    expect(touched).toHaveLength(7);
+    expect(touched).toHaveLength(9);
     expect(touched.every((l) => l.includes("VIBE_FILES"))).toBe(true);
   });
   it("o chat do Vibe Code ganha exatamente as 6 linhas do recurso", () => {

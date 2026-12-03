@@ -71,3 +71,16 @@ a origem fica em `meta.origin = "vibe_code"`).
 - Imagens de dentro de um ZIP não viram assets do app (só o texto do ZIP é importado); envie a imagem solta.
 - Áudio e SVG usam link assinado de 1 ano (o bucket público só aceita JPEG/PNG/WebP/GIF/MP4/WebM).
 - Áudio como asset pode expirar em 1 ano; troque por um upload próprio antes de publicar para sempre.
+
+## Ajustes depois do teste ao vivo (2026-12-02)
+
+- **Imagem fica "Pronto" na hora.** No "+" do Vibe Code a imagem fica pronta assim que está guardada e indexada; a
+  descrição da Vertal Visão termina em segundo plano e dá para enviar sem esperar. No servidor, o `vibe-code-agent`
+  espera a descrição de imagens ainda `pending` (até 45 s, `VISION_WAIT_MS`) antes de montar os dados do agente; se
+  não chegar a tempo, segue com o nome e a URL. O Vertal Chat continua como antes (espera a visão) — é só
+  `backgroundVision: true` na instância do Vibe Code.
+- **Português por padrão.** Os textos do "+" (Vibe Code e Vertal Chat · Arquivos) não seguem mais o idioma do navegador:
+  Ajustes → Idioma (≠ automático) → idioma do perfil → pt-BR. Inglês/espanhol continuam escolhendo em Ajustes.
+- **Sem rótulo solto na resposta.** O bloco de DADOS diz "nota interna (não repita ao usuário)" em vez de "obs.:" e
+  proíbe copiar os rótulos; com anexos no pedido, ações `message` que são só rótulo ("observação sobre a imagem",
+  "nota ao usuário"…) são descartadas antes de virar resposta (`vibeFilesCleanActions`, linha VIBE_FILES no motor).

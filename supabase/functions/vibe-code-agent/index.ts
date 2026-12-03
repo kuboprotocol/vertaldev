@@ -116,6 +116,7 @@ import { VIBE_FINAL_NUDGE, autoContinueAllowed, loadAutoContinueConfig } from ".
 import { isFastBuildCandidate, loadVibeFastConfig, runVibeFastBuild, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep } from "../_shared/vibeFastBuild.ts"; // VIBE_FAST: app novo em paralelo, sem raciocínio no volume de código (flag desligada por padrão)
 import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibePatchEditMessages, vibePatchEditObservations, vibePatchEditRepairHint, vibePatchEditSeed } from "../_shared/vibePatchEdit.ts"; // VIBE_PATCH_EDIT: edição por trechos de arquivo grande (flag desligada por padrão)
 import { VIBE_FILES_OFF, vibeFilesDropVirtual, vibeFilesForRequest, vibeFilesMessages, vibeFilesPatchStore, vibeFilesSeedImport } from "../_shared/vibeFiles/server.ts"; // VIBE_FILES: "+" do Vibe Code (anexos do pedido; só a allowlist)
+import { vibeFilesCleanActions } from "../_shared/vibeFiles/core.ts"; // VIBE_FILES: tira "message" que é só rótulo (ex.: "observação sobre a imagem")
 
 /**
  * Ponte Vibe Code → Vertal Chat: pergunta ao creative-router (tool agent_chat,
@@ -1473,6 +1474,7 @@ Deno.serve(async (req) => {
             const byPath = new Map(unique.map((path, i) => [path, read[i]]));
             for (const path of batch) observations.push(byPath.get(path)!);
           };
+          vibeFilesCleanActions(vibeFiles, parsed.actions); // VIBE_FILES: com anexos, "message" que é só rótulo não vai ao usuário
           for (const action of parsed.actions) {
             if (action.type === "message") {
               if (action.reason) {

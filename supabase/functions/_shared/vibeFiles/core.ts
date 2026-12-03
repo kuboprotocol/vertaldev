@@ -282,7 +282,9 @@ export const VIBE_FILES_RULES =
   `Para ler um anexo inteiro use read_file com o caminho que começa com ${VIBE_ANEXO_PREFIX} (só leitura: NUNCA use edit_file nesses caminhos; ` +
   "para levar o conteúdo ao projeto, crie o arquivo com um caminho normal do projeto). " +
   "Imagem/áudio/vídeo com URL pública: use exatamente essa URL no código (src/href), sem baixar nem inventar outra. " +
-  "Sem URL pública: use a descrição só como referência visual. Não peça ao usuário para colar o conteúdo nem para \"continuar\".";
+  "Sem URL pública: use a descrição só como referência visual. Não peça ao usuário para colar o conteúdo nem para \"continuar\". " +
+  "Os rótulos deste bloco (descrição, nota interna, conteúdo) são só para você: nunca os copie na resposta. " +
+  "Use \"message\" só com uma frase completa e útil ao usuário (ex.: \"A logo é um quadrado roxo liso; deixei 48 px no topo.\"); sem nada a acrescentar, não mande \"message\".";
 
 /** Mensagem de DADOS (role user, separada do pedido). Vazio = nenhum anexo. */
 export function vibeFilesPromptBlock(items: VibeAttachment[], budget: number = VIBE_FILES_LIMITS.promptChars): string {
@@ -303,7 +305,7 @@ export function vibeFilesPromptBlock(items: VibeAttachment[], budget: number = V
       parts.push(...a.tree.slice(0, VIBE_FILES_LIMITS.treeLines).map((p) => `   - ${p}`));
       if (a.tree.length > VIBE_FILES_LIMITS.treeLines) parts.push(`   … e mais ${a.tree.length - VIBE_FILES_LIMITS.treeLines}`);
     }
-    if (a.note) parts.push(`   obs.: ${oneLine(a.note).slice(0, 300)}`);
+    if (a.note) parts.push(`   nota interna (não repita ao usuário): ${oneLine(a.note).slice(0, 300)}`);
     if (a.excerpt) {
       const room = Math.max(0, Math.min(VIBE_FILES_LIMITS.excerptChars, budget - used - 400));
       if (room > 200) {
@@ -329,4 +331,36 @@ export function vibeFilesPromptBlock(items: VibeAttachment[], budget: number = V
 /** Resumo curto para o passo na tela ("Usando 2 anexo(s)"). */
 export function vibeFilesStepDetail(items: VibeAttachment[]): string {
   return items.map((a) => `${a.name}${a.imported?.length ? ` → ${a.imported.length} arquivo(s) importados` : a.assetUrl ? " → no app" : ""}`).join(" · ").slice(0, 400);
+}
+
+// ---------------------------------------------------------------------------
+// Rótulo vazado na resposta (ex.: "observação sobre a imagem")
+// ---------------------------------------------------------------------------
+
+const fold = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/**
+ * Nota do agente que é só um rótulo/placeholder, sem conteúdo para o usuário: "observação sobre a imagem",
+ * "obs.:", "nota ao usuário" (o exemplo do protocolo), "descrição (Vertal Visão)". Frases de verdade passam.
+ */
+export function isLabelOnlyNote(text: string): boolean {
+  const t = fold(String(text ?? "")).replace(/[\s:.…;,\-–—]+$/g, "").replace(/^[\s\-–—*•]+/, "").replace(/\s+/g, " ").trim();
+  if (!t) return true;
+  if (t.split(" ").length > 6) return false;
+  if (/^(nota ao usuario|nota interna.*|descricao \(vertal visao\)|mensagem ao usuario)$/.test(t)) return true;
+  return /^(obs|observacao|observacoes|nota|notas|aviso|comentario|descricao|detalhe|detalhes)( (sobre|da|do|de|das|dos|para) (a |o |as |os )?(imagem|imagens|anexo|anexos|arquivo|arquivos|foto|fotos|logo|zip|projeto|usuario))?$/.test(t);
+}
+
+/** Tira das ações do agente as "message" que são só rótulo (só com anexos no pedido). Muda a lista no lugar. */
+export function vibeFilesCleanActions(state: { enabled: boolean }, actions: Array<{ type: string; reason?: string }>): number {
+  if (!state.enabled) return 0;
+  let removed = 0;
+  for (let i = actions.length - 1; i >= 0; i--) {
+    const a = actions[i];
+    if (a.type === "message" && isLabelOnlyNote(a.reason ?? "")) {
+      actions.splice(i, 1);
+      removed++;
+    }
+  }
+  return removed;
 }

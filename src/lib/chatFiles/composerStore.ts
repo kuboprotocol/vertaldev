@@ -38,6 +38,11 @@ export interface AttachmentStoreOptions {
   onExtracted?: (record: ChatFileRecord, ex: ExtractResult, file: File) => void | Promise<void>;
   /** Metadados extras gravados com cada arquivo (ex.: { origin: 'vibe_code' }). */
   meta?: Record<string, unknown>;
+  /**
+   * Imagens: o anexo fica "Pronto" assim que o arquivo está guardado e indexado; a descrição da Vertal Visão
+   * termina em segundo plano (o servidor espera por ela antes de usar). O envio não espera a visão.
+   */
+  backgroundVision?: boolean;
 }
 
 function limitsFrom(cfg: ChatFilesPublicConfig | null): ExtractLimits {
@@ -68,6 +73,8 @@ export function createAttachmentStore(opts: AttachmentStoreOptions = {}) {
   let items: Attachment[] = [];
   const listeners = new Set<Listener>();
   const work = new Map<string, Promise<void>>();
+  /** Descrições da Vertal Visão em segundo plano (só com `backgroundVision`). */
+  const vision = new Map<string, Promise<void>>();
 
   const emit = () => {
     for (const l of listeners) l();
@@ -128,6 +135,24 @@ export function createAttachmentStore(opts: AttachmentStoreOptions = {}) {
         }
       }
       if (record.status === 'pending' && ex.visionImage) {
+        if (opts.backgroundVision) {
+          // Guardado e indexado: o chip já fica "Pronto" e o envio não espera a descrição.
+          const pendingRecord = record;
+          const image = ex.visionImage;
+          const v = describeChatImage(pendingRecord.id, image)
+            .then((r) => {
+              // Ainda no compositor: atualiza o registro (se já foi enviado, o servidor relê do banco).
+              if (items.some((a) => a.key === key)) patch(key, { record: r.file, excerpt: r.file.excerpt ?? undefined, ...(r.file.status === 'blocked' ? { state: 'blocked' as const } : {}) });
+            })
+            .catch(() => { /* sem visão agora: fica guardado */ })
+            .finally(() => vision.delete(key));
+          vision.set(key, v);
+          try {
+            await opts.onExtracted?.(pendingRecord, ex, file);
+          } catch { /* gancho opcional */ }
+          patch(key, { state: 'ready', record: pendingRecord, info: ex.info });
+          return;
+        }
         try {
           record = (await describeChatImage(record.id, ex.visionImage)).file;
         } catch { /* sem visão agora: fica guardado */ }
@@ -204,7 +229,10 @@ export function createAttachmentStore(opts: AttachmentStoreOptions = {}) {
 
   const useItems = (): Attachment[] => useSyncExternalStore(subscribe, get, get);
 
-  return { subscribe, get, useItems, remove, clear, add, addRecord, wait, busy, has: () => items.length > 0, take };
+  /** Descrições de imagem ainda em andamento (segundo plano). */
+  const visionPending = (): number => vision.size;
+
+  return { subscribe, get, useItems, remove, clear, add, addRecord, wait, busy, has: () => items.length > 0, take, visionPending };
 }
 
 export type AttachmentStore = ReturnType<typeof createAttachmentStore>;

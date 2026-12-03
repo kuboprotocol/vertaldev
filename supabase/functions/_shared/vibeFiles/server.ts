@@ -93,11 +93,47 @@ const mediaInfo = (meta: Record<string, unknown> | null): string | undefined => 
   return out.join(", ") || undefined;
 };
 
+/** Espera padrão por uma descrição de imagem em andamento (a visão costuma levar 10–45 s). */
+export const VISION_WAIT_MS = 45_000;
+const VISION_POLL_MS = 1_500;
+
+/**
+ * Relê as imagens "pending" até a Vertal Visão terminar (status sai de pending) ou o tempo acabar.
+ * Devolve as linhas atualizadas (só as que mudaram ou a última leitura).
+ */
+export async function waitForVision(
+  admin: Loose,
+  userId: string,
+  ids: string[],
+  o: { maxMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<Map<string, Row>> {
+  const maxMs = o.maxMs ?? VISION_WAIT_MS;
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const out = new Map<string, Row>();
+  let left = [...ids];
+  let waited = 0;
+  while (left.length && waited < maxMs) {
+    await sleep(VISION_POLL_MS);
+    waited += VISION_POLL_MS;
+    const { data, error } = await admin.from(FILES).select(COLS).eq("user_id", userId).in("id", left);
+    if (error || !Array.isArray(data)) continue;
+    for (const r of data as Row[]) {
+      out.set(r.id, r);
+      if (r.status !== "pending") left = left.filter((id) => id !== r.id);
+    }
+  }
+  return out;
+}
+
 /** Carrega os anexos do pedido. Fora da lista ou sem anexos → VIBE_FILES_OFF. */
 export async function vibeFilesForRequest(
   admin: Loose,
   env: Env,
-  o: { userId: string; prompt: string; raw: unknown; treeLength: number; send?: Send; log?: (m: string) => void },
+  o: {
+    userId: string; prompt: string; raw: unknown; treeLength: number; send?: Send; log?: (m: string) => void;
+    /** Quanto esperar por descrições de imagem ainda em andamento (padrão VISION_WAIT_MS). */ visionWaitMs?: number;
+    /** Para testes. */ sleep?: (ms: number) => Promise<void>;
+  },
 ): Promise<VibeFilesState> {
   const req = parseVibeFilesRequest(o.raw);
   if (!req.ids.length) return VIBE_FILES_OFF;
@@ -108,8 +144,18 @@ export async function vibeFilesForRequest(
   const { data, error } = await admin.from(FILES).select(COLS).eq("user_id", o.userId).in("id", req.ids);
   if (error) throw new Error(error.message);
   const byId = new Map<string, Row>((data ?? []).map((r: Row) => [r.id, r]));
-  const rows = req.ids.map((id) => byId.get(id)).filter((r): r is Row => !!r);
+  let rows = req.ids.map((id) => byId.get(id)).filter((r): r is Row => !!r);
   if (!rows.length) return VIBE_FILES_OFF;
+
+  // Imagem enviada antes de a Vertal Visão terminar (o chip fica "Pronto" assim que o arquivo está guardado):
+  // espera a descrição aqui, com limite, antes de montar os dados do agente.
+  const pendingImages = rows.filter((r) => r.category === "image" && r.status === "pending").map((r) => r.id);
+  if (pendingImages.length) {
+    const fresh = await waitForVision(admin, o.userId, pendingImages, { maxMs: o.visionWaitMs, sleep: o.sleep });
+    rows = rows.map((r) => fresh.get(r.id) ?? r);
+    const still = rows.filter((r) => r.category === "image" && r.status === "pending").length;
+    o.send?.({ kind: "memory", status: "success", title: still ? "Imagem sem descrição a tempo (Vertal Visão): sigo com o nome e a URL" : "Imagem descrita pela Vertal Visão" });
+  }
 
   const assets = cfg.assets && wantsAssets(o.prompt);
   const importAsked = wantsImport(o.prompt);
