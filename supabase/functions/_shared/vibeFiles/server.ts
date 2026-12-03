@@ -93,8 +93,8 @@ const mediaInfo = (meta: Record<string, unknown> | null): string | undefined => 
   return out.join(", ") || undefined;
 };
 
-/** Espera padrão por uma descrição de imagem em andamento (a visão costuma levar 10–45 s). */
-export const VISION_WAIT_MS = 45_000;
+/** Espera padrão por uma descrição de imagem em andamento (no teste ao vivo a Vertal Visão levou ~47 s). */
+export const VISION_WAIT_MS = 75_000;
 const VISION_POLL_MS = 1_500;
 
 /**
