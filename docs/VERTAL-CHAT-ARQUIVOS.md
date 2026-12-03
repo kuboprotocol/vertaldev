@@ -98,6 +98,8 @@ mesmo nome vence):
 | `VERTAL_CHAT_FILES_MAX_TEXT_CHARS` | 400000 | texto guardado por arquivo |
 | `VERTAL_CHAT_FILES_VISION` | ligado | `off` = imagens só guardadas |
 | `VERTAL_CHAT_FILES_VISION_MODEL` | o da Vertal Visão | modelo da reserva (OpenRouter) |
+| `VERTAL_CHAT_FILES_VISION_ORDER` | `fast` | `fast` = reserva rápida primeiro, GPU própria só se ela falhar; `own` = própria primeiro (antigo) |
+| `VERTAL_CHAT_FILES_VISION_TIMEOUT_S` | 20 | prazo de cada tentativa da visão (5–60 s) |
 | `VERTAL_CHAT_FILES_ZIP_MAX_ENTRIES` / `_ZIP_MAX_MB` / `_ZIP_MAX_DEPTH` / `_ZIP_MAX_RATIO` | 500 / 200 / 2 / 200 | limites de compactados |
 
 Tela — `VITE_VERTAL_CHAT_FILES` (vazio = ligado; quem decide é a allowlist do servidor; `off` esconde para todos).
@@ -136,3 +138,11 @@ no Pricing v2 (custo × 1,69 com piso) ≈ 1 crédito a cada 20 imagens; acima d
 - Áudio/vídeo: só duração/dimensões (sem transcrição: o caminho "Vertal Ouvir" exige WAV curto; ficou para depois).
 - HEIC/TIFF: guardados; visão e prévia só onde o navegador decodifica.
 - PDF escaneado (sem texto): guardado, marcado `scanned`; OCR de PDF ficou para depois (a Visão lê imagens, não PDFs).
+
+## Visão rápida (2026-12-03)
+
+Antes, a leitura de qualquer imagem levava ~47 s (até uma de 64×64 px): a GPU própria (Omni no Modal, escala a zero)
+era tentada primeiro com prazo de 45 s e, fria, estourava o prazo; só então a reserva respondia em ~2 s. Agora a
+reserva rápida vai primeiro (prazo de 20 s por tentativa), a própria fica de reserva, e o tempo de cada tentativa
+aparece no log (`[chat-files] visão tentativas …`) e em `meta.vision.ms`. No Vertal Chat o chip da imagem fica
+"Pronto" assim que o arquivo está guardado (como no Vibe Code); o envio espera a descrição por no máximo 30 s.

@@ -176,6 +176,42 @@ describe('Vertal Visão / Ouvir · parsers', () => {
     expect(calls[0].body.model).toBe('vertal-omni');
     expect(calls[1].body.model).toBe('google/gemini-3.1-flash-lite');
   });
+
+  it('multimodal fallback_first: reserva rápida primeiro, própria nem é chamada quando a reserva responde', async () => {
+    const { f, calls } = fakeFetch(() => ({ json: { choices: [{ message: { content: 'rápido' } }], usage: { cost: 0.0004 } } }));
+    const attempts: string[] = [];
+    const r = await multimodalChat(sensesConfig({ ...OWN, ...PAID }), { fetch: f }, [{ role: 'user', content: 'x' }], {
+      order: 'fallback_first', onAttempt: (a) => attempts.push(`${a.step}:${a.ok}`),
+    });
+    expect(r).toMatchObject({ text: 'rápido', source: 'fallback', costUsd: 0.0004 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toContain('openrouter.ai');
+    expect(attempts).toEqual(['fallback:true']);
+  });
+
+  it('multimodal fallback_first: reserva falha → própria', async () => {
+    const { f, calls } = fakeFetch((c) => (c.url.includes('openrouter') ? { ok: false, status: 404 } : { json: { choices: [{ message: { content: 'própria' } }] } }));
+    const r = await multimodalChat(sensesConfig({ ...OWN, ...PAID }), { fetch: f }, [{ role: 'user', content: 'x' }], { order: 'fallback_first' });
+    expect(r).toMatchObject({ text: 'própria', source: 'own' });
+    expect(calls.map((c) => c.url.includes('openrouter') ? 'or' : 'own')).toEqual(['or', 'own']);
+  });
+
+  it('multimodal: prazo por passo — própria pendurada não segura além de ownTimeoutMs', async () => {
+    vi.useFakeTimers();
+    try {
+      const f: FetchLike = (url, init) => {
+        if (url.includes('omni.example')) {
+          return new Promise((_, rej) => init.signal?.addEventListener('abort', () => rej(new Error('aborted'))));
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'ok' } }] }), text: async () => '' } as never);
+      };
+      const p = multimodalChat(sensesConfig({ ...OWN, ...PAID }), { fetch: f }, [{ role: 'user', content: 'x' }], { ownTimeoutMs: 5_000 });
+      await vi.advanceTimersByTimeAsync(5_001);
+      await expect(p).resolves.toMatchObject({ text: 'ok', source: 'fallback' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 function handlerDeps(f: FetchLike, raw?: SensesHandlerDeps['rawFetch']): SensesHandlerDeps {

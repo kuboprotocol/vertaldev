@@ -321,32 +321,52 @@ export interface ChatResult {
 
 type ChatContent = string | Array<Record<string, unknown>>;
 
-/** Multimodal: própria (OpenAI-compatível) → reserva paga barata. */
+/**
+ * Multimodal: própria (OpenAI-compatível) → reserva paga barata.
+ * `order: "fallback_first"` inverte (reserva rápida primeiro, própria só se a reserva falhar) — usado na leitura de
+ * imagens anexadas, onde a própria fria passava dos 45 s (medido 02/12: 64×64 px levou ~47 s, fonte "fallback").
+ * `ownTimeoutMs` / `fallbackTimeoutMs` limitam cada passo (padrão: deps.timeoutMs para a própria, 60 s para a reserva).
+ */
 export async function multimodalChat(
   cfg: SensesConfig,
   deps: SensesDeps,
   messages: Array<{ role: string; content: ChatContent }>,
-  opts: { maxTokens?: number; json?: boolean; fallbackMessages?: Array<{ role: string; content: ChatContent }> } = {},
+  opts: {
+    maxTokens?: number;
+    json?: boolean;
+    fallbackMessages?: Array<{ role: string; content: ChatContent }>;
+    order?: "own_first" | "fallback_first";
+    ownTimeoutMs?: number;
+    fallbackTimeoutMs?: number;
+    /** Chamado a cada tentativa (para medir: qual passo, ok, ms). */
+    onAttempt?: (a: { step: "own" | "fallback"; ok: boolean; status: number; ms: number }) => void;
+  } = {},
 ): Promise<ChatResult | null> {
   const now = deps.now ?? Date.now;
   const t0 = now();
-  const timeout = deps.timeoutMs ?? 90_000;
+  const ownTimeout = opts.ownTimeoutMs ?? deps.timeoutMs ?? 90_000;
+  const fallbackTimeout = opts.fallbackTimeoutMs ?? 60_000;
   const extract = (d: unknown) => {
     const c = (d as { choices?: Array<{ message?: { content?: unknown } }> })?.choices?.[0]?.message?.content;
     return typeof c === "string" ? c : "";
   };
-  if (cfg.omni) {
+  const tryOwn = async (): Promise<ChatResult | null> => {
+    if (!cfg.omni) return null;
+    const s = now();
     const r = await postJson(deps, `${cfg.omni.url}/v1/chat/completions`, { Authorization: `Bearer ${cfg.omni.token}` }, {
       model: "vertal-omni",
       messages,
       max_tokens: opts.maxTokens ?? 900,
       temperature: 0.3,
       ...(opts.json ? { response_format: { type: "json_object" } } : {}),
-    }, timeout);
+    }, ownTimeout);
     const text = r.ok ? extract(r.data) : "";
-    if (text) return { text, source: "own", ms: now() - t0, costUsd: 0, usage: (r.data as { usage?: ChatResult["usage"] })?.usage };
-  }
-  if (cfg.allowPaid && cfg.openrouterKey) {
+    opts.onAttempt?.({ step: "own", ok: !!text, status: r.status, ms: now() - s });
+    return text ? { text, source: "own", ms: now() - t0, costUsd: 0, usage: (r.data as { usage?: ChatResult["usage"] })?.usage } : null;
+  };
+  const tryFallback = async (): Promise<ChatResult | null> => {
+    if (!(cfg.allowPaid && cfg.openrouterKey)) return null;
+    const s = now();
     const r = await postJson(deps, "https://openrouter.ai/api/v1/chat/completions", {
       Authorization: `Bearer ${cfg.openrouterKey}`,
       "HTTP-Referer": "https://vertal.dev",
@@ -357,12 +377,17 @@ export async function multimodalChat(
       max_tokens: opts.maxTokens ?? 900,
       temperature: 0.3,
       usage: { include: true },
-    }, 60_000);
+    }, fallbackTimeout);
     const text = r.ok ? extract(r.data) : "";
-    if (text) {
-      const cost = (r.data as { usage?: { cost?: unknown } })?.usage?.cost;
-      return { text, source: "fallback", ms: now() - t0, costUsd: typeof cost === "number" ? cost : 0 };
-    }
+    opts.onAttempt?.({ step: "fallback", ok: !!text, status: r.status, ms: now() - s });
+    if (!text) return null;
+    const cost = (r.data as { usage?: { cost?: unknown } })?.usage?.cost;
+    return { text, source: "fallback", ms: now() - t0, costUsd: typeof cost === "number" ? cost : 0 };
+  };
+  const steps = opts.order === "fallback_first" ? [tryFallback, tryOwn] : [tryOwn, tryFallback];
+  for (const step of steps) {
+    const r = await step();
+    if (r) return r;
   }
   return null;
 }

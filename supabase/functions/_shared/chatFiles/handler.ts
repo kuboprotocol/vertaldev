@@ -66,7 +66,7 @@ export interface ChatFilesDeps {
   store: ChatFilesStore;
   cfg: ChatFilesConfig;
   /** Vertal Visão: imagem (data URL) → texto. null = indisponível. */
-  vision?: (imageDataUrl: string, prompt: string) => Promise<{ text: string; costUsd: number; source: string } | null>;
+  vision?: (imageDataUrl: string, prompt: string) => Promise<{ text: string; costUsd: number; source: string; ms?: number } | null>;
   rateLimit?: (bucket: string, max: number, windowSeconds: number) => Promise<boolean>;
   log?: (m: string) => void;
   /** Vibe Code · Arquivos: a conta também pode usar o "+" do Vibe Code? (só entra no op "config"). */
@@ -274,9 +274,9 @@ export async function handleChatFilesOp(user: { id: string }, raw: unknown, deps
       }
       const text = `[Descrição da imagem pela Vertal Visão]\n${r.text.trim()}`;
       const idx = await indexText(deps, file, text);
-      const meta = { ...file.meta, vision: { source: r.source, usd: Math.round(r.costUsd * 1e6) / 1e6 } };
+      const meta = { ...file.meta, vision: { source: r.source, usd: Math.round(r.costUsd * 1e6) / 1e6, ...(typeof r.ms === "number" ? { ms: Math.round(r.ms) } : {}) } };
       await store.updateFile(file.id, user.id, { ...idx, status: "ready", status_detail: null, meta });
-      log(`[chat-files] visão ${r.source} usd=${r.costUsd.toFixed(6)}`);
+      log(`[chat-files] visão ${r.source} usd=${r.costUsd.toFixed(6)}${typeof r.ms === "number" ? ` ms=${Math.round(r.ms)}` : ""}`);
       return [200, { file: publicRow({ ...file, ...idx, status: "ready", status_detail: null, meta }) }];
     }
 
