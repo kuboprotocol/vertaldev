@@ -73,14 +73,18 @@ serve(async (req) => {
     const formattedUrl = validatePublicUrl(rawUrl).toString();
 
     // Step 1: Scrape with Firecrawl (HTML + branding + markdown + links)
-    const FIRECRAWL_API_KEY = Deno.env.get("FIRECRAWL_API_KEY");
+    // Aceita o nome canônico e o nome já cadastrado no Supabase (API_key_Fireclawl).
+    const FIRECRAWL_API_KEY = ["FIRECRAWL_API_KEY", "API_key_Fireclawl", "API_KEY_FIRECRAWL", "FIRECRAWL_KEY"]
+      .map((n) => Deno.env.get(n)?.trim())
+      .find((v) => !!v);
     if (!FIRECRAWL_API_KEY) {
       return jsonResponse(500, { error: "Firecrawl not configured. Connect the Firecrawl service first." });
     }
 
     console.log("Step 1: Scraping", formattedUrl, "with branding extraction...");
 
-    const scrapeResponse = await fetch("https://api.firecrawl.dev/v1/scrape", {
+    // Firecrawl API v2 (a v1 responde 410 a partir de 10/12/2026 15:00 UTC).
+    const scrapeResponse = await fetch("https://api.firecrawl.dev/v2/scrape", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${FIRECRAWL_API_KEY}`,
@@ -91,6 +95,9 @@ serve(async (req) => {
         formats: ["html", "markdown", "links", "branding"],
         onlyMainContent: false,
         waitFor: 5000,
+        // Mesmos padrões da v1: sem cache (v2 usa 2 dias) e timeout de 30 s (v2 usa 60 s).
+        maxAge: 0,
+        timeout: 30_000,
       }),
     });
 
