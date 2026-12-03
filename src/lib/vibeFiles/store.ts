@@ -22,6 +22,8 @@ async function captureArchive(record: ChatFileRecord, blob: Blob) {
 
 export const vibeFilesStore = createAttachmentStore({
   meta: { origin: 'vibe_code' },
+  // Imagem fica "Pronto" assim que está guardada; a Vertal Visão termina em segundo plano (o agente espera por ela).
+  backgroundVision: true,
   onExtracted: async (record, ex, file) => {
     if (!ex.bomb) await captureArchive(record, file);
   },

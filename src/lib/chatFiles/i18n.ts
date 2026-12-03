@@ -1,12 +1,27 @@
-// Vertal Chat · Arquivos — textos da tela em pt/en/es, seguindo o idioma do app (mesma regra do Clonador de voz:
-// Ajustes → idioma do último pedido no chat → navegador → perfil → pt-BR).
-import { voiceServerLang, voiceUiLangCode } from '@/lib/voiceClone/i18n';
+// Vertal Chat · Arquivos (e o "+" do Vibe Code) — textos da tela em pt/en/es.
+//
+// Português é o idioma principal do Vertal: estes textos NÃO seguem o idioma do navegador (um brasileiro com
+// navegador em inglês via o "+" em inglês no meio da tela em português). Ordem:
+//   Ajustes → Idioma (≠ automático) → idioma do perfil → pt-BR.
+// Inglês/espanhol continuam disponíveis escolhendo o idioma em Ajustes (ou no perfil).
+import { getSchedulerLangSetting, getSchedulerProfileLocale } from '@/lib/chatScheduler/client';
+import { normLang } from '../../../supabase/functions/_shared/chatSchedulerI18n';
 
 export type FilesLang = 'pt' | 'en' | 'es';
 
+/** Regra pura (testável): Ajustes → perfil → pt. Navegador fica de fora de propósito. */
+export function pickFilesLang(setting: string | null | undefined, profile: string | null | undefined): FilesLang {
+  const code = (normLang(setting ?? null) ?? normLang(profile ?? null) ?? 'pt-BR').toLowerCase();
+  if (code.startsWith('pt')) return 'pt';
+  if (code.startsWith('es')) return 'es';
+  if (code.startsWith('en')) return 'en';
+  // Outros idiomas escolhidos de propósito: inglês (não há textos completos deles aqui).
+  return 'en';
+}
+
 export function filesLang(): FilesLang {
   try {
-    return voiceServerLang(voiceUiLangCode());
+    return pickFilesLang(getSchedulerLangSetting(), getSchedulerProfileLocale());
   } catch {
     return 'pt';
   }
