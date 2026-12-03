@@ -5,12 +5,15 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/hooks/useAuth";
+import ReferralTracker from "@/components/affiliates/ReferralTracker";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { lazy, Suspense, forwardRef } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ClockRinger } from "@/components/clock/ClockRinger";
 import { WelcomeEmailTrigger } from "@/components/vertal-welcome/WelcomeEmailTrigger";
 import AdGate from "@/components/AdGate";
+import VrcPresence from "@/components/shortlinks/VrcPresence";
+import { VertalPixel } from "@/components/VertalPixel";
 import { CreativeEconomyGate } from "@/components/creative/CreativeEconomyComingSoon";
 import { shouldRedirect, buildTarget } from "@/lib/canonicalRedirect";
 
@@ -61,6 +64,7 @@ const FluxosOAuthCallbackPage = lazy(() => import("./pages/FluxosOAuthCallbackPa
 const ConnectorWeb3Page = lazy(() => import("./pages/ConnectorWeb3Page"));
 const ConnectorWeb3HubPage = lazy(() => import("./pages/ConnectorWeb3HubPage"));
 const ConnectorGmailPage = lazy(() => import("./pages/ConnectorGmailPage"));
+const ConnectorGitMoonPage = lazy(() => import("./pages/ConnectorGitMoonPage"));
 const ConnectorSpotifyPage = lazy(() => import("./pages/ConnectorSpotifyPage"));
 const ConnectorSlackPage = lazy(() => import("./pages/ConnectorSlackPage"));
 const ConnectorChannelPage = lazy(() => import("./pages/ConnectorChannelPage"));
@@ -71,6 +75,7 @@ const RewardsPage = lazy(() => import("./pages/RewardsPage"));
 const LeaderboardPage = lazy(() => import("./pages/LeaderboardPage"));
 const PublicAppPage = lazy(() => import("./pages/PublicAppPage"));
 const EmailDashboardPage = lazy(() => import("./pages/EmailDashboardPage"));
+const VertalMailAccountPage = lazy(() => import("./pages/ConnectorMailAccountPage"));
 const PlanPage = lazy(() => import("./pages/PlanPage"));
 const SharedAuditPage = lazy(() => import("./pages/SharedAuditPage"));
 const GamePage = lazy(() => import("./pages/GamePage"));
@@ -101,6 +106,8 @@ const AuditTrailPage = lazy(() => import("./pages/creative/AuditTrailPage"));
 const PresetsPage = lazy(() => import("./pages/creative/PresetsPage"));
 const NotificationPreferencesPage = lazy(() => import("./pages/creative/NotificationPreferencesPage"));
 const ExportDetailsPage = lazy(() => import("./pages/creative/ExportDetailsPage"));
+// Dona Maria Pix (flag VITE_DONA_MARIA_PIX; desligada, a rota volta para /creative).
+const DonaMariaPixPage = lazy(() => import("./pages/creative/DonaMariaPixPage"));
 const AgentsHubPage = lazy(() => import("./pages/AgentsHubPage"));
 const VibeAgentsPage = lazy(() => import("./pages/VibeAgentsPage"));
 const AgentDetailPage = lazy(() => import("./pages/AgentDetailPage"));
@@ -231,6 +238,11 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
           <WelcomeEmailTrigger />
           <BrowserRouter>
             <AdGate />
+            <VrcPresence />
+            {/* vertal.js (pixel do Vertal DePIN): desligado por padrão; nunca nos apps dos clientes. */}
+            <VertalPixel />
+            {/* ?ref= (afiliados): guarda o código e aplica depois do login, inclusive Google. */}
+            <ReferralTracker />
             <ErrorBoundary global resourceName="App">
               <Suspense fallback={<PageLoader />}>
 
@@ -278,7 +290,11 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/connectors" element={<ProtectedRoute><ConnectorsHubPage /></ProtectedRoute>} />
                 <Route path="/connectors/web3" element={<ProtectedRoute><ConnectorWeb3HubPage /></ProtectedRoute>} />
                 <Route path="/connectors/web3/:provider" element={<ProtectedRoute><ConnectorWeb3Page /></ProtectedRoute>} />
+                <Route path="/connectors/gitmoon" element={<ProtectedRoute><ConnectorGitMoonPage /></ProtectedRoute>} />
                 <Route path="/connectors/gmail" element={<ProtectedRoute><ConnectorGmailPage /></ProtectedRoute>} />
+                {/* VertalMail: subpágina de cada conta de e-mail conectada (só com o Vertal Mail liberado; senão volta ao conector) */}
+                <Route path="/connectors/gmail/:accountId/inbox" element={<ProtectedRoute><VertalMailAccountPage source="gmail" /></ProtectedRoute>} />
+                <Route path="/connectors/microsoft-outlook/inbox" element={<ProtectedRoute><VertalMailAccountPage source="outlook" /></ProtectedRoute>} />
                 <Route path="/connectors/spotify" element={<ProtectedRoute><ConnectorSpotifyPage /></ProtectedRoute>} />
                 <Route path="/connectors/slack" element={<ProtectedRoute><ConnectorSlackPage /></ProtectedRoute>} />
                 <Route path="/connectors/instagram" element={<ProtectedRoute><ConnectorChannelPage channel="instagram" /></ProtectedRoute>} />
@@ -344,6 +360,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/creative/audit" element={<ProtectedRoute><CreativeEconomyGate><ErrorBoundary resourceName="AuditTrailPage"><AuditTrailPage /></ErrorBoundary></CreativeEconomyGate></ProtectedRoute>} />
                 <Route path="/creative/presets" element={<ProtectedRoute><CreativeEconomyGate><ErrorBoundary resourceName="PresetsPage"><PresetsPage /></ErrorBoundary></CreativeEconomyGate></ProtectedRoute>} />
                 <Route path="/creative/notifications" element={<ProtectedRoute><CreativeEconomyGate><NotificationPreferencesPage /></CreativeEconomyGate></ProtectedRoute>} />
+                <Route path="/creative/dona-maria-pix" element={<ProtectedRoute><CreativeEconomyGate><ErrorBoundary resourceName="DonaMariaPix"><DonaMariaPixPage /></ErrorBoundary></CreativeEconomyGate></ProtectedRoute>} />
                 <Route path="/creative/exports/:id" element={<ProtectedRoute><CreativeEconomyGate><ErrorBoundary resourceName="ExportDetailsPage"><ExportDetailsPage /></ErrorBoundary></CreativeEconomyGate></ProtectedRoute>} />
                 <Route path="/creative/:tool" element={<ProtectedRoute><CreativeEconomyGate><CreativePage /></CreativeEconomyGate></ProtectedRoute>} />
                 

@@ -72,7 +72,42 @@ export const FLAGGED = ['src/App.tsx', 'src/components/vertal-chat/VertalChat.ts
 // Vertal Prospector (módulo do VERTAL Code AI) também pode entrar nos FLAGGED, só atrás do próprio interruptor.
 // Vertal Growth Team (equipe de crescimento do VERTAL Code AI) idem, atrás do próprio interruptor.
 // Vertal CRM (conector próprio do Vertal) idem, atrás de VITE_VERTAL_CRM / VERTAL_CRM_ENABLED.
-export const VCA_LINE = /VertalCodeAi|VertalCodeAI|VERTAL_CODE_AI|VERTAL Code AI|VertalProspector|vertalProspector|VERTAL_PROSPECTOR|VertalGrowth|vertalGrowth|VERTAL_GROWTH|VertalCrm|vertalCrm|VERTAL_CRM/;
+// Vertal Mail (caixa profissional + Gmail/Outlook → CRM) idem, atrás de VITE_VERTAL_MAILBOX / VERTAL_MAILBOX.
+export const VCA_LINE = /VertalCodeAi|VertalCodeAI|VERTAL_CODE_AI|VERTAL Code AI|VertalProspector|vertalProspector|VERTAL_PROSPECTOR|VertalGrowth|vertalGrowth|VERTAL_GROWTH|VertalCrm|vertalCrm|VERTAL_CRM|VertalMail|vertalMail|VERTAL_MAILBOX/;
+
+/**
+ * Conector Vertal AI (VERTAL_AI_CONNECTOR_ENABLED, desligado por padrão): pontos do motor que ele precisa tocar.
+ * Mesma regra dos FLAGGED: só linhas NOVAS (nenhuma existente removida/alterada) e toda linha nova tem que ser
+ * do conector (VERTAL_AI_LINE). Lista fechada; cada linha está listada no PR e coberta por
+ * src/test/vertal-ai-connector.test.ts ("engine guard").
+ */
+export const CONNECTOR_FLAGGED = [
+  'supabase/functions/vibe-code-agent/index.ts',
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/chatAgent.ts',
+  'src/lib/chatAgent/vibeBridge.ts',
+  'src/lib/vibeCodeAgentTypes.ts',
+  'src/components/vibe-code/VibeCodeAgentChat.tsx',
+  // Cartão "Ativar Vertal AI" no Vertal Chat (também é FLAGGED do VERTAL Code AI: vale a linha de qualquer um dos dois).
+  'src/components/vertal-chat/VertalChat.tsx',
+];
+export const VERTAL_AI_LINE = /vertalAi|VertalAi|VERTAL_AI|vertal_ai|Vertal AI/;
+
+/**
+ * Vertal Hallmark Design (VERTAL_HALLMARK_DESIGN_ENABLED, desligado por padrão; ver docs/VERTAL-HALLMARK-DESIGN.md).
+ * Mesma regra: só linhas NOVAS no motor, e toda linha nova tem que ser do guia (VERTAL_HALLMARK_DESIGN_LINE).
+ * Lista fechada; coberta por src/test/vertal-hallmark-design.test.ts ("engine guard").
+ */
+export const VERTAL_HALLMARK_DESIGN_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts', 'supabase/functions/generate-code/index.ts'];
+export const VERTAL_HALLMARK_DESIGN_LINE = /vertalHallmarkDesign|VertalHallmarkDesign|VERTAL_HALLMARK_DESIGN/;
+
+/**
+ * Busca de documentação na web do Vibe Code (VERTAL_VIBE_WEB_SEARCH_ENABLED, desligada por padrão).
+ * Mesma regra: só linhas NOVAS no motor, e toda linha nova tem que ser da busca (VIBE_WEB_LINE).
+ * Lista fechada; coberta por src/test/vibe-web-docs.test.ts ("engine guard").
+ */
+export const VIBE_WEB_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
+export const VIBE_WEB_LINE = /vibeWebDocs|VibeWebDocs|VIBE_WEB_SEARCH/;
 
 const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
@@ -85,7 +120,10 @@ export function checkEngine(base = 'origin/main') {
   const changed = git(['diff', '--name-only', mergeBase]).split('\n').filter(Boolean);
   const violations = [];
   for (const f of changed) {
-    const flagged = FLAGGED.includes(f);
+    const connector = CONNECTOR_FLAGGED.includes(f);
+    const vibeWeb = VIBE_WEB_FLAGGED.includes(f);
+    const hallmark = VERTAL_HALLMARK_DESIGN_FLAGGED.includes(f);
+    const flagged = FLAGGED.includes(f) || connector || vibeWeb || hallmark;
     if (!flagged && !isProtected(f)) continue;
     if (!flagged) {
       violations.push(`arquivo do motor alterado: ${f}`);
@@ -95,10 +133,187 @@ export function checkEngine(base = 'origin/main') {
     for (const l of diff) {
       if (l.startsWith('+++') || l.startsWith('---')) continue;
       if (l.startsWith('-')) violations.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
-      else if (l.startsWith('+') && l.slice(1).trim() && !VCA_LINE.test(l)) violations.push(`${f}: linha nova fora do VERTAL Code AI: ${l.slice(1).trim().slice(0, 120)}`);
+      else if (l.startsWith('+') && l.slice(1).trim() && !((connector && VERTAL_AI_LINE.test(l)) || (vibeWeb && VIBE_WEB_LINE.test(l)) || (hallmark && VERTAL_HALLMARK_DESIGN_LINE.test(l)) || (FLAGGED.includes(f) && VCA_LINE.test(l)))) violations.push(`${f}: linha nova fora do ${connector || vibeWeb || hallmark ? 'conector Vertal AI / busca na web do Vibe Code / design Hallmark' : 'VERTAL Code AI'}: ${l.slice(1).trim().slice(0, 120)}`);
     }
   }
+  vertalKarpathyRulesAllow(violations); // VERTAL_KARPATHY_RULES: its own new lines in its closed list (see above)
+  vibePatchEditAllow(violations); // VIBE_PATCH_EDIT: its own new lines in its closed list (see below)
+  autoContinueAllow(violations); // AUTO_CONTINUE: its own new lines in its closed list (see below)
+  chatFilesAllow(violations, mergeBase); // CHAT_FILES: Vertal Chat · Arquivos, its own new lines in its closed list (see below)
+  sniperpayAllow(violations); // SNIPERPAY: conector nativo SniperPay, só as próprias linhas novas na lista fechada (ver abaixo)
+  vibeFastAllow(violations); // VIBE_FAST: Vibe Code rápido, só as próprias linhas novas na lista fechada (ver abaixo)
+  uploadsPrivateAllow(violations); // UPLOADS_PRIVATE: bucket uploads privado, só as 2 linhas da lista fechada (ver abaixo)
+  vibeFilesAllow(violations); // VIBE_FILES: "+" do Vibe Code (anexos), só as próprias linhas novas na lista fechada (ver abaixo)
   return { mergeBase, changed, violations };
+}
+
+/**
+ * Vertal Karpathy Rules (VERTAL_KARPATHY_RULES_ENABLED, off by default; see docs/VERTAL-KARPATHY-RULES.md).
+ * Same rule: only NEW lines in the engine, and every new line in these files must be the rules' own
+ * (VERTAL_KARPATHY_RULES_LINE). Closed list; covered by src/test/vertal-karpathy-rules.test.ts ("engine guard").
+ * Applied by vertalKarpathyRulesAllow() at the end of checkEngine above (added lines only, so no existing line of
+ * this guard changes): it only drops "new line" violations of these files whose text is a rules line;
+ * removed/changed lines and any other file still fail.
+ */
+export const VERTAL_KARPATHY_RULES_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts', 'supabase/functions/generate-code/index.ts'];
+export const VERTAL_KARPATHY_RULES_LINE = /vertalKarpathyRules|VertalKarpathyRules|VERTAL_KARPATHY_RULES/;
+export function vertalKarpathyRulesAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VERTAL_KARPATHY_RULES_FLAGGED.includes(m[1]) && VERTAL_KARPATHY_RULES_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Vibe Code · edição por trechos (VERTAL_VIBE_PATCH_EDIT_ENABLED, desligada por padrão; ver docs/VIBE-CODE-EDICAO-POR-TRECHOS.md).
+ * Mesma regra: só linhas NOVAS no motor, e toda linha nova nestes arquivos tem que ser do modo (VIBE_PATCH_EDIT_LINE).
+ * Lista fechada; coberta por src/test/vibe-patch-edit.test.ts ("engine guard"). Aplicada por vibePatchEditAllow() no fim
+ * de checkEngine (só linhas adicionadas): remove apenas violações de "linha nova" destes arquivos cujo texto é do modo;
+ * linhas existentes removidas/alteradas e qualquer outro arquivo continuam falhando.
+ */
+export const VIBE_PATCH_EDIT_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
+export const VIBE_PATCH_EDIT_LINE = /vibePatchEdit|VibePatchEdit|VIBE_PATCH_EDIT/;
+export function vibePatchEditAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VIBE_PATCH_EDIT_FLAGGED.includes(m[1]) && VIBE_PATCH_EDIT_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Vertal Chat / Vibe Code auto-continue (VERTAL_CHAT_AUTOCONTINUE_*, on only for the allowlist; see
+ * docs/VERTAL-CHAT-AUTOCONTINUE.md). Same rule: only NEW lines in the engine, and every new line in these
+ * files must be the feature's own (AUTO_CONTINUE_LINE). Closed list; covered by
+ * src/test/vertal-chat-autocontinue.test.ts ("engine guard").
+ */
+export const AUTO_CONTINUE_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts', 'supabase/functions/creative-router/index.ts', 'supabase/functions/_shared/chatAgent.ts'];
+export const AUTO_CONTINUE_LINE = /AUTO_CONTINUE|autoContinue|AutoContinue|auto_continue/;
+export function autoContinueAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && AUTO_CONTINUE_FLAGGED.includes(m[1]) && AUTO_CONTINUE_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Vertal Chat · Arquivos (VERTAL_CHAT_FILES_*, on only for the allowlist; see docs/VERTAL-CHAT-ARQUIVOS.md).
+ * Same rule: only NEW lines in the engine, and every new line in these files must be the feature's own
+ * (CHAT_FILES_LINE). Closed list; covered by src/test/vertal-chat-files.test.ts ("engine guard").
+ * src/lib/chatAgent/runAction.ts is protected but in no other flagged list, so checkEngine reports it as
+ * "arquivo do motor alterado"; here that file is re-checked line by line with the same rule.
+ */
+export const CHAT_FILES_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/chatAgent.ts',
+  'src/lib/chatAgent/runAction.ts',
+  'src/components/vertal-chat/VertalChat.tsx',
+];
+export const CHAT_FILES_LINE = /CHAT_FILES|chatFiles|ChatFiles|chat_files/;
+export function chatFilesAllow(violations, mergeBase) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && CHAT_FILES_FLAGGED.includes(m[1]) && CHAT_FILES_LINE.test(m[2])) {
+      violations.splice(i, 1);
+      continue;
+    }
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && CHAT_FILES_FLAGGED.includes(whole[1]) && mergeBase) {
+      const f = whole[1];
+      const own = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) own.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !CHAT_FILES_LINE.test(l)) own.push(`${f}: linha nova fora do Vertal Chat · Arquivos: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...own);
+    }
+  }
+  return violations;
+}
+
+/**
+ * Conector nativo SniperPay (VERTAL_SNIPERPAY_ENABLED, desligado por padrão; ver docs/MARIA-PAY-CONECTOR.md).
+ * Mesma regra: só linhas NOVAS no motor, e toda linha nova nestes arquivos tem que ser do conector
+ * (SNIPERPAY_LINE). Lista fechada; coberta por src/test/sniperpay-connector.test.ts ("engine guard").
+ */
+export const SNIPERPAY_FLAGGED = [
+  'supabase/functions/vibe-code-agent/index.ts',
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/chatAgent.ts',
+];
+export const SNIPERPAY_LINE = /SNIPERPAY|sniperpay|SniperPay/;
+export function sniperpayAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && SNIPERPAY_FLAGGED.includes(m[1]) && SNIPERPAY_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Vibe Code rápido (VERTAL_VIBE_FAST_ENABLED, desligado por padrão; ver docs/VIBE-CODE-VELOCIDADE.md).
+ * Mesma regra: só linhas NOVAS no motor, e toda linha nova tem que ser do modo (VIBE_FAST_LINE).
+ * Lista fechada; coberta por src/test/vibe-fast-build.test.ts ("engine guard").
+ */
+export const VIBE_FAST_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
+export const VIBE_FAST_LINE = /VIBE_FAST|vibeFast|VibeFast/;
+export function vibeFastAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VIBE_FAST_FLAGGED.includes(m[1]) && VIBE_FAST_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Bucket `uploads` privado (2026-12-01, aprovado pelo Laércio: "Libera as 2 linhas"). Exceção estreita, lista
+ * fechada de EXATAMENTE duas linhas, cada uma marcada com UPLOADS_PRIVATE:
+ *  - creative-router/index.ts: a imagem gerada no chat vai para o bucket público `public-assets`
+ *    (troca a linha `const storage = supaAdmin().storage.from("uploads");` do rehostChatImage);
+ *  - BuilderPage.tsx: uma linha nova que renova os links assinados de arquivos privados ao abrir o projeto.
+ * Nada mais nesses arquivos é liberado. Coberta por src/test/uploads-private-links.test.ts ("engine guard").
+ */
+export const UPLOADS_PRIVATE_ADDED = {
+  'supabase/functions/creative-router/index.ts': 'const storage = supaAdmin().storage.from("public-assets"); // UPLOADS_PRIVATE: generated chat images are public media (bucket public-assets)',
+  'src/pages/BuilderPage.tsx': "void import('@/lib/uploadsLinks').then(({ resignUploadsLinks }) => resignUploadsLinks((data.messages as Msg[]) || [])).then((m) => setMessages((cur) => (cur === data.messages && m !== cur ? m : cur))).catch(() => undefined) // UPLOADS_PRIVATE: refresh signed links of private files",
+};
+export const UPLOADS_PRIVATE_REMOVED = {
+  'supabase/functions/creative-router/index.ts': 'const storage = supaAdmin().storage.from("uploads");',
+};
+export function uploadsPrivateAllow(violations) {
+  const allowed = new Set([
+    ...Object.entries(UPLOADS_PRIVATE_ADDED).map(([f, l]) => `nova|${f}|${l.slice(0, 120)}`),
+    ...Object.entries(UPLOADS_PRIVATE_REMOVED).map(([f, l]) => `removida|${f}|${l.slice(0, 120)}`),
+  ]);
+  const used = new Set();
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const add = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    const rem = /^(.+?): linha existente removida\/alterada: (.*)$/.exec(violations[i]);
+    const key = add ? `nova|${add[1]}|${add[2]}` : rem ? `removida|${rem[1]}|${rem[2]}` : null;
+    if (key && allowed.has(key) && !used.has(key)) {
+      used.add(key);
+      violations.splice(i, 1);
+    }
+  }
+  return violations;
+}
+
+/**
+ * Vibe Code · Arquivos (VERTAL_VIBE_FILES_*, ligado só para a allowlist; ver docs/VIBE-CODE-ARQUIVOS.md).
+ * Mesma regra: só linhas NOVAS no motor, e toda linha nova nestes arquivos tem que ser do recurso (VIBE_FILES_LINE).
+ * Lista fechada; coberta por src/test/vibe-code-files-attach.test.ts ("engine guard").
+ */
+export const VIBE_FILES_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts', 'src/components/vibe-code/VibeCodeAgentChat.tsx'];
+export const VIBE_FILES_LINE = /VIBE_FILES|vibeFiles|VibeFiles|vibe_files/;
+export function vibeFilesAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VIBE_FILES_FLAGGED.includes(m[1]) && VIBE_FILES_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

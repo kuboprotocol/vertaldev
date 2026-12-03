@@ -512,3 +512,203 @@ Preço de varejo (só proposta; cobrança desligada): créditos = (custo real + 
 ## Data Library (Vertaldephin)
 
 O uso do VERTAL Code AI pode ser enviado ao livro "Vertal Code AI" do Knowledge Book: desligado por padrão, só com consentimento já gravado (painel de recompensas / banner de cookies), uso anonimizado. Ver [VERTAL-CODE-AI-DATA-LIBRARY.md](VERTAL-CODE-AI-DATA-LIBRARY.md).
+---
+
+# Parte 2 · Plataforma (PR empilhado sobre `feat/vertal-code-ai-cloud`)
+
+Tudo abaixo é **aditivo e desligado por padrão**. Nenhuma migração foi aplicada: as tabelas novas estão em
+`docs/vertal-code-ai/proposed-migration.sql` (fora de `supabase/migrations` de propósito; o deploy não roda
+`db push`). Sem a migração, a tela da Parte 1 continua igual; API e Operação respondem erro até ela existir.
+
+## 13. Interruptores e segredos novos
+
+| Env (Supabase Secrets) | Padrão | Liga |
+|---|---|---|
+| `VERTAL_AI_API_ENABLED` | off | API para desenvolvedores (`vertal-ai-api`) |
+| `VERTAL_CODE_AI_ADMIN_ENABLED` | off | agente de operação (`vertal-code-ai-admin`) |
+| `VERTAL_ADMIN_USER_IDS` | vazio = ninguém | ids do operador (além do papel `admin`) |
+| `VERTAL_ADMIN_APPROVAL_KEY` | usa `CONNECTOR_ENC_KEY` | segredo (32+) que assina os cartões de aprovação |
+| `VERTAL_CODE_AI_CHARGE_ENABLED` | off | cobrança de varejo em créditos na tela (Vibe Code/Chat → VERTAL Code AI) |
+| `VERTAL_CODE_AI_PRICING` | tabela padrão | JSON parcial que sobrescreve preços (inválido → padrão inteiro) |
+| `VERTAL_OPERATOR_EMAILS`, `VERTAL_OPERATOR_SLACK_IDS` | e-mail do login | quem conta como "o próprio Laércio" nos canais |
+| `VERTAL_OUTLOOK_TENANT/CLIENT_ID/CLIENT_SECRET/REFRESH_TOKEN` | vazio | Outlook (Microsoft Graph) |
+| `VERTAL_MAIL_SMTP_HOST/PORT/USER/PASS`, `VERTAL_MAIL_FROM` | vazio | e-mail do domínio próprio (SMTP 465) |
+| `VERTAL_CRM_MAP` | Pipedrive + HubSpot padrão | JSON com as chaves das ações do Fluxos por CRM |
+
+Arquivo compartilhado tocado: `supabase/config.toml` (`[functions.vertal-ai-api] verify_jwt = false`, porque a
+função autentica a chave `vtl_ai_` ela mesma). Também mudaram, só no código do VERTAL Code AI:
+`supabase/functions/vertal-code-ai/index.ts` (cobrança atrás de flag), `src/pages/VertalCodeAIPage.tsx` (botões
+Chaves e Operação), `src/lib/vertalCodeAi/client.ts` (texto do erro de crédito). Motor, jogos, design: intocados
+(`engine-guard.mjs` + `regression.existing-engines.test.ts` com snapshots).
+
+## 14. API VERTAL para desenvolvedores (OpenAI-compatível)
+
+```
+POST {SUPABASE_URL}/functions/v1/vertal-ai-api/v1/chat/completions   Authorization: Bearer vtl_ai_…
+GET  {SUPABASE_URL}/functions/v1/vertal-ai-api/v1/models
+POST {SUPABASE_URL}/functions/v1/vertal-ai-api/keys  (JWT)  {"action":"create|list|revoke|set_cap|usage"}
+```
+
+- Modelos públicos (só marca VERTAL): `vertal-code-ai` (auto), `-fast` (low), `-reasoning` (high), `-max`,
+  `-vision`. Mapeiam para o esforço da cadeia grátis-primeiro do `router.ts` (mesmo roteamento da tela).
+- `reasoning_effort` do cliente (low/medium/high) ajusta o esforço. Sem `tools` na fase 1; `stream:true` devolve
+  um único pedaço SSE + `[DONE]` (compatível com SDKs, não incremental). Resposta sem nenhum dado do provedor real,
+  com `vertal.cost_credits`. Um system prompt de marca é colocado antes das mensagens.
+- **Chaves por desenvolvedor**: `vtl_ai_` + 43 chars, só o SHA-256 no banco (mesmo padrão das chaves MCP/Cofre),
+  mostrada uma vez, até 10 ativas, cada uma com teto mensal em créditos e RPM.
+- **Ordem de cada pedido**: chave → RPM (`bump_rate_limit`) → corpo → mesmo `Idempotency-Key` já atendido?
+  devolve a resposta guardada **sem cobrar** → saldo e teto para o **pior caso** (`max_tokens`, classe mais cara da
+  cadeia) → modelo → `vertal_ai_record_usage` (RPC atômica: uso gravado uma vez, fração acumulada, gasto da chave)
+  → se passou de 1 crédito inteiro, `execute_atomic_credit_deduction` com idempotência `vai-<usage_id>`.
+  Débito falhou no meio (saldo sumiu)? O uso fica `owed` e bloqueia novos pedidos até pagar.
+- Erros no formato OpenAI: 401 (chave), 402 `insufficient_credits`, 429 `rate_limit_exceeded`/`spend_cap_reached`,
+  503 `model_unavailable` (com `Retry-After`). Domínio `api.vertal.dev/v1` (proxy no Worker): fase 2.
+
+## 15. Preços (config, não código)
+
+`_shared/vertalCodeAi/pricing.ts` + `VERTAL_CODE_AI_PRICING`. Conta em microcréditos (1 crédito = 1.000.000 µc).
+Fórmula padrão por 1M tokens: `(custo real US$ + infra US$ 0,05) × margem 1,5 ÷ US$ 0,03 por crédito`.
+O crédito de referência (US$ 0,03) vem do Starter (US$ 4,99 / ~150 créditos/mês ≈ US$ 0,033), o mais barato por
+crédito, então nunca vendemos abaixo do custo. Margem < 1 é recusada pelo validador.
+
+| Classe de quem respondeu | Custo real US$/1M (in / out) | Créditos/1M (in / out) | Pedido típico 3K in + 1K out |
+|---|---|---|---|
+| Grátis | 0 / 0 | 2,5 / 2,5 | 0,011 crédito |
+| Servidor próprio (VM paga, ~US$ 1,85/1M de saída a ~6 tok/s) | 0,20 / 1,85 | 12,5 / 95 | 0,134 crédito |
+| Pago (tabela pública do provedor no dia — confira) | 0,27 / 1,10 | 16 / 57,5 | 0,107 crédito |
+
+\+ 0,001 crédito por pedido. Grátis é barato de propósito: o custo real é a cota diária, não dinheiro.
+
+**Varejo dentro do Vertal** (créditos inteiros, `inApp`): Planejar 0, Construir 1 nos modelos grátis/próprio;
+Planejar 1, Construir 4 no pago (alinhado ao Vibe Code: flash 1 / pro 4); auto-correção incluída. Com
+`VERTAL_CODE_AI_CHARGE_ENABLED=true` a função checa o saldo para o pior caso **antes** (402 se faltar) e cobra uma
+vez **depois**, pelo modelo mais caro que respondeu, com idempotência `vcai-<user>-<modo>-<requestId>`. Vale para
+quem chega pelo Vibe Code e pelo Vertal Chat (a ponte do Chat abre esta mesma tela).
+
+## 16. Agente de operação ("o cérebro" do Vertal Dev)
+
+Só o **operador**: papel `admin` (`has_role`) **e** id em `VERTAL_ADMIN_USER_IDS`. Para qualquer outro a função
+responde 404 e a tela nem mostra o botão. Cliente usa o VERTAL Code AI nos próprios projetos, sem poder de admin.
+
+| Ferramenta | Tipo | Execução |
+|---|---|---|
+| `metrics_overview`, `credits_by_category`, `top_users` (ids mascarados), `recent_errors`, `list_prs`, `api_usage`, `ops_report` | leitura | direto |
+| `inbox_list`, `inbox_read` (qualquer canal) | leitura | direto, nada é marcado/alterado |
+| `send_message`, `send_report` | envio | direto **só** se todos os destinos são o próprio Laércio; senão cartão |
+| `revoke_api_key` (destrutiva), `set_key_cap` (dinheiro) | escrita | cartão |
+| `grant_credits`, `rerun_ci`, `trigger_deploy`, `notify_users` | — | fase 2 (servidor recusa) |
+
+**Cartão de aprovação**: linha `pending` em `vertal_ai_approvals` + token HMAC-SHA256 que amarra id, admin,
+ferramenta, **hash dos argumentos** e validade (15 min). Executar exige assinatura válida, mesmo admin, mesma
+ferramenta, **mesmos argumentos** e a troca atômica `pending → executing` (uso único). Tudo vai para
+`vertal_ai_audit`, cifrado com o mesmo cofre do `navigator_audit` (AES-256-GCM, AAD amarrado ao dono e ao tipo).
+
+**Relatórios**: diário/semanal (créditos por área, usuários ativos, top 10 mascarado, erros agrupados, uso da API,
+PRs abertos); botão na tela, envio por qualquer canal (§17) e **ingestão** de relatórios que o Laércio sobe
+(txt/md/csv/json até 200 KB) para perguntar sobre eles. Fase 2: envio agendado (cron) e receita em R$.
+
+## 17. Canais: Gmail, Slack, Outlook, e-mail próprio e CRMs
+
+Abstração única `send / receive / read` (`_shared/vertalCodeAi/channels.ts` = tipos, validação, roteamento e
+política; `channelAdapters.ts` = adaptadores). Nada de Gmail fixo; os adaptadores **reaproveitam** o que existe,
+chamando as funções atuais com o JWT do próprio operador (mesmas regras, logs e isolamento):
+
+| Canal | Enviar | Receber / ler | Reaproveita | Estado |
+|---|---|---|---|---|
+| Gmail | `gmail-send-message` (um por destinatário) | `gmail-list-messages`, `gmail-get-thread` | conector Gmail do Vertal Chat | fase 1 |
+| Slack | `slack-send-message` | `slack-list-messages` (scope = canal) | conector Slack existente | fase 1 |
+| Outlook | Graph `POST /me/sendMail` | Graph `/me/mailFolders/inbox/messages`, `/me/messages/{id}` | — (refresh token por env) | código pronto; **sem credenciais = "não configurado"** |
+| E-mail do domínio próprio | SMTP 465 (nodemailer) por env | IMAP | — | envio fase 1; leitura **fase 2** (IMAP não roda bem em Edge; plano: relay no Worker do vertal.dev) |
+| Pipedrive (CRM) | nota (`createNote`) via **Vertal Fluxos** | buscas (`newDeals`, `newPersons`…) | conexão do usuário no Fluxos (creative-router `fluxos_apps`) | fase 1 quando o OAuth do Pipedrive estiver no Fluxos |
+| HubSpot (CRM) | nota via Fluxos | `newContacts`, `newDeals` | idem | fase 1 |
+
+Chaves das ações do CRM são config (`VERTAL_CRM_MAP`); se uma não existir na versão do Fluxos, o handler responde
+`action_not_found` e nada é executado. Novos CRMs = uma entrada no mapa (o Fluxos já tem 74 apps).
+
+**Política (testada em `channels.test.ts`)**: receber/ler é só leitura e roda direto; enviar para qualquer destino
+que não seja o Laércio (e-mails em `VERTAL_OPERATOR_EMAILS` + o do login, Slack em `VERTAL_OPERATOR_SLACK_IDS`)
+pede cartão — basta **um** destino de fora; escrita em CRM **sempre** pede cartão; cliente nunca usa canais do cérebro.
+
+## 18. Isolamento entre clientes
+
+- Tela: leitura e aplicação só no cofre do próprio usuário/projeto (`vibe_project_files` por `user_id` + projeto
+  verificado por RLS) — já era assim na Parte 1.
+- API: toda gestão de chave filtra por `owner_id` (inclusive para admin: `assertOwner`); a migração dá RLS de
+  leitura só ao dono em chaves, uso e fração; aprovações e auditoria só pelo service role.
+- Cobrança: sempre na conta do dono da chave / do usuário do pedido; idempotência inclui o id dele.
+- Operação/canais: negados para não-operador em três camadas (404 na função, `gate`, `channelDecision`).
+
+## 19. Fases
+
+| Fase | Conteúdo |
+|---|---|
+| 1 (este PR, desligado) | API OpenAI-compatível com chaves/medição/débito fracionário/tetos/RPM; preços em config; varejo atrás de flag; agente de operação (leituras + cartões + auditoria cifrada); relatórios (montar, enviar, ingerir); canais Gmail/Slack/Outlook(stub sem credencial)/SMTP próprio/CRMs via Fluxos; testes |
+| 2 | Streaming real na API, `tools`, domínio `api.vertal.dev`; IMAP do domínio próprio via Worker; relatórios agendados e receita em R$; executores `grant_credits`/`rerun_ci` com cartão; página pública de docs/preços; caixa de entrada unificada na tela |
+| 3 | Agente que sugere ações a partir das caixas de entrada (sempre com cartão); webhooks de entrada (Slack Events, Graph subscriptions) |
+
+## 20. Decisões em aberto da Parte 2 (Laércio)
+
+1. Aplicar `docs/vertal-code-ai/proposed-migration.sql`?
+2. Preços: crédito de referência US$ 0,03 e margem 1,5× ok? Construir = 1 crédito nos grátis?
+3. Ligar a cobrança de varejo (`VERTAL_CODE_AI_CHARGE_ENABLED`) junto com a abertura para todos?
+4. Outlook: registrar o app no Microsoft Entra (Mail.Read, Mail.Send, offline_access) e gerar o refresh token.
+5. E-mail próprio: qual provedor SMTP (IONOS, Zoho, Google Workspace…) e endereço (`ops@vertal.dev`?).
+6. Pipedrive/HubSpot: confirmar as chaves das ações no Fluxos (ou ajustar `VERTAL_CRM_MAP`).
+7. Quem mais conta como "você" nos canais (`VERTAL_OPERATOR_EMAILS`, `VERTAL_OPERATOR_SLACK_IDS`).
+
+## Cobrança v2 (custo real × markup) — desligada
+
+Preço = max(nosso custo real, piso por tipo) × markup: varejo 1,69 (chat, código, imagem, vídeo), 2,59 (clonagem), 5,50 (raspagem); atacado/marca branca 1,20, sem clonagem/raspagem, saldo zero → 402. Crédito US$0,03. 5 mensagens de chat grátis por dia (configurável). Aviso único a 30% da última recarga (in-app, e-mail, CRM do Fluxos) e extrato por tipo. Detalhes, tabela, flags e o que falta aprovar: [docs/vertal-code-ai/BILLING-V2.md](vertal-code-ai/BILLING-V2.md). SQL proposto (não aplicado): [docs/vertal-code-ai/proposed-migration-billing-v2.sql](vertal-code-ai/proposed-migration-billing-v2.sql).
+
+## API VERTAL · voz clonada (marca branca) — 27/11/2026, desligada
+
+Rotas em `vertal-ai-api` (`supabase/functions/vertal-ai-api/voice.ts`), mesma chave `vtl_ai_…`, isoladas por cliente
+da API (dono da chave) e por usuário final (`end_user`, id do usuário no app do cliente):
+
+| Rota | O que faz |
+|---|---|
+| `GET /v1/voices/consent` | termo (pt/en/es), versão e campos obrigatórios do atestado |
+| `GET /v1/voices/languages` | 23 idiomas da fala (Chatterbox Multilingual); cantar: qualquer idioma |
+| `GET /v1/music/genres?q=` | catálogo de ritmos do mundo + 50 idiomas de letra (para o app do cliente) |
+| `POST /v1/voices` | cria a voz: `end_user`, `name`, `language?`, `sample_seconds` (8–90), `sample_url` (https público) **ou** multipart `sample` (≤12 MB), `consent` {version "voice-consent-v1", accepted, owner_confirmed, speaker_name, accepted_at, end_user_ip?, end_user_agent?, authorization_url?} — sem atestado completo → 400 `consent_required`; máx. 5 vozes por usuário final, 500 por cliente |
+| `GET /v1/voices?end_user=` / `DELETE /v1/voices/{id}` | lista / apaga (apaga a amostra) |
+| `POST /v1/audio/speech` | `{voice_id, input, language?: "auto"\|código}` → 202 `{id}`; idioma fora → fallback avisado ou 422 `language_unsupported` sem cobrar |
+| `POST /v1/audio/sing` | `{voice_id, source_url, pitch_shift?}` → 202 `{id}` (música ≤40 MB, ≤5,5 min) |
+| `GET /v1/voice-jobs/{id}` | `processing` / `completed` (+`audio_url` 7 dias, créditos cobrados, `gpu_seconds`) / `failed` (nada cobrado) |
+
+**Preço (cobrança v2, atacado ×1,20, crédito US$0,03, pré-pago, saldo zerado → 402):** custo real = segundos de GPU
+medidos pelo motor (inclui partida a frio) × preço/hora da GPU (L4 US$0,80, A10/A10G US$1,10; `VERTAL_OWN_VOICE_GPU_USD_HOUR`),
+com piso: fala/criar voz US$0,004, canto US$0,03. Exemplos: criar voz 0,16 crédito; fala de ~20 s de L4 ≈ 0,18 crédito
+(30 s de A10 ≈ 0,37); canto de 3 min de L4 = 1,6 crédito (mínimo 1,2). Só cobra o que fica pronto; teto mensal da chave
+vale para o pior caso (fala 300 s, canto 900 s de GPU) antes de enviar.
+
+**Liga/desliga:** `VERTAL_OWN_VOICE_API_ENABLED` (+ `VERTAL_OWN_VOICE_API_USER_IDS` opcional) dentro do `VERTAL_GPU_CONFIG`,
+além do `VERTAL_AI_API_ENABLED` da API. **Para ir ao ar:** merge do #225 (e deste PR), aplicar `proposed-migration.sql`,
+`proposed-migration-billing-v2.sql` e `proposed-migration-voice-api.sql`, criar a função `vertal-ai-api` (o projeto está
+no teto de funções; o deploy só atualiza as existentes) e ligar as flags.
+
+## API VERTAL · vídeo (marca branca) — 28/11/2026, liberado por chave
+
+Primeiro cliente: o MūskAI ("Vídeo de verdade" e "Vídeo com capa" do pacote de US$ 99). Motor = o mesmo app Modal
+`vertal-video` do "Vertal Vídeo" (Wan2.1-T2V-1.3B próprio, L40S), nova rota `/video`.
+
+| Rota (`Authorization: Bearer vtl_ai_…`) | O que faz |
+|---|---|
+| `POST /v1/videos/generations` | `{mode?: "ai"\|"cover", prompt?, duration_seconds (1–300), audio_url?, image_url?, end_user?}` → 202 `{id, status:"processing", eta_seconds, estimate:{price_usd, credits, max_price_usd, scenes}}` |
+| `GET /v1/videos/{id}` | `processing` / `completed` (+`video_url` 7 dias, `billing.credits`, `billing.price_usd`, `scenes`, `gpu_seconds`) / `failed` (nada cobrado) |
+
+- **"ai"**: gera N cenas de 5 s (480p, 16 qps) e monta em sequência (repetindo o ciclo) até a duração; com `audio_url`
+  a música vai por baixo. **"cover"**: capa parada + áudio (só CPU, ffmpeg, 1280×720, 2 qps).
+- **Trava de custo (fail closed):** preço de atacado ≤ `VERTAL_VIDEO_API_MAX_USD_PER_MIN` (0,30) × max(minutos, 1).
+  O orçamento de GPU enviado ao motor sai desse teto e o motor **para de gerar cenas** antes de passar dele
+  (contando a subida do contêiner); a cobrança é o custo real medido (GPU L40S US$1,95/h + CPU), nunca acima do teto.
+  Vídeo curto (< 1 min) usa 1 minuto de teto (US$ 0,30). Sem espaço para nem 1 cena → 503 `video_cost_guard`.
+- **Limites:** `VERTAL_VIDEO_API_MAX_SECONDS` 300, `_MAX_CLIPS` 16 (5 min ≈ 80 s de cenas únicas em ciclo), `_STEPS` 16,
+  `_CLIP_GPU_S` 80 / `_COLD_START_S` 90 (estimativas para planejar; medido 28/11: ~4,4 s por passo numa cena de 5 s na L40S), `_GPU_USD_HOUR` 1,95, `_CPU_USD_PER_S` 0,000016.
+  Todos opcionais, no `VERTAL_GPU_CONFIG`.
+- **Cobrança:** kind `video` da cobrança v2 (atacado ×1,20, piso US$ 0,05), pré-pago, saldo zerado → 402, teto mensal
+  da chave vale para o pior caso antes de enviar; idempotente por job (`video-job:<id>`), só cobra o que fica pronto.
+- **Sem tabela nova:** o id do job é assinado (HMAC) e amarrado à chave; o MP4 fica em `uploads/{dono}/videos/api/`.
+- **Liga/desliga (por chave):** `vertal_ai_api_keys.features = {"video": true}` (migração `20261128010000`), ou
+  `VERTAL_VIDEO_API_ENABLED=true` + `VERTAL_VIDEO_API_KEY_IDS` no `VERTAL_GPU_CONFIG`. `VERTAL_VIDEO_API_ENABLED=false`
+  desliga para todas as chaves.

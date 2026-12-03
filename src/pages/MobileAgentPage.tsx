@@ -19,6 +19,7 @@ import {
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import EmbeddedVertalNode from "@/components/shortlinks/EmbeddedVertalNode";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -132,6 +133,8 @@ export default function MobileAgentPage() {
       <main className="px-4 py-4">
         {tab === "session" && (
           <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            {/* Vertal Node embutido: só no app nativo com VITE_VERTAL_NODE_EMBEDDED_SDK=true (padrão: nada). */}
+            <EmbeddedVertalNode />
             <Card className="relative space-y-4 overflow-hidden border-primary/20 bg-gradient-to-br from-primary/10 via-card/70 to-card/40 p-5 backdrop-blur-xl shadow-xl shadow-primary/5">
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <Cloud className="h-4 w-4 text-primary" /> Remote container

@@ -207,3 +207,36 @@ Depois, abra a Carteira (ou chame `connect-status`) para sincronizar.
       `wallet`, `stripe-connect-webhook` e `stripe-webhook` publicadas.
 - [ ] Teste: Ativar com Stripe → concluir onboarding → Nova cobrança pequena →
       conferir `wallet_charges = paid` e a taxa de 1% em Payments → Collected fees.
+
+## Brasil: cartão em reais e Pix (desde 28/11/2026)
+
+A conta Vertal Company é BR e **não cobra cartão brasileiro em USD** (Stripe:
+`currency_not_supported` — "You can only charge Brazilian cards in BRL"). Por isso:
+
+- **Página de preços** (`src/pages/PricingPage.tsx`): quem parece estar no Brasil
+  (navegador `pt-BR` ou fuso do Brasil; também `/pricing?brl=1`) vê os preços em **reais**,
+  com botões *Assinar com cartão* (BRL) e *Pagar com Pix*. A escolha fica em
+  `localStorage vd_pay_currency`. Em dólar aparece o aviso: *"Pagamento em dólar: aceita
+  apenas cartão internacional. Cartão brasileiro? Pague em reais ou com Pix."*
+- **`create-checkout`** recebe `{ plan, period, currency: "usd"|"brl", method: "card"|"pix" }`.
+  Tabela única em `supabase/functions/_shared/planCheckout.ts` (página e função usam a mesma):
+
+  | Plano | Mensal | Anual | Vitalício |
+  |---|---|---|---|
+  | Starter | US$ 4,99 · **R$ 24,90** | US$ 47,90 · **R$ 239** | US$ 29,94 · **R$ 149** |
+  | Pro | US$ 19,99 · **R$ 99** | US$ 191,90 · **R$ 949** | US$ 119,94 · **R$ 599** |
+  | Premium 1 | US$ 49,99 · **R$ 249** | US$ 479,90 · **R$ 2.390** | US$ 299,94 · **R$ 1.499** |
+
+  Recargas (`recharge_50/150/350`, antes quebradas com "Unknown plan"): US$ 4,99 / 12,99 / 24,99
+  ou **R$ 24,90 / 64,90 / 124,90**, cartão ou Pix, via `credit_orders` + `kind=credit_topup`.
+- **Pix** só aceita pagamento único em BRL, então compra um **passe**: Mensal = 30 dias,
+  Anual = 365 dias (somados ao que resta), Vitalício = sem prazo. `metadata.kind = plan_pass_pix`,
+  `pass_days`. Código Pix vale `PIX_EXPIRES_AFTER_S` (padrão 3600 s). Quem tem assinatura de
+  cartão ativa recebe `409 already_subscribed`.
+- **`stripe-webhook`**: `checkout.session.completed` com `payment_status=unpaid` (Pix gerado,
+  não pago) é ignorado; o plano ativa no `checkout.session.async_payment_succeeded`. Mesma sessão
+  aplica uma vez só. Passe grava `subscriptions.plan_expires_at`; a função
+  `expire_plan_passes()` (pg_cron `expire-plan-passes-hourly`, minuto 17) volta para Free quem
+  tem passe vencido e nenhuma assinatura de cartão (migração `20261128140000`).
+- Um cliente Stripe fica preso à moeda da 1ª assinatura: se o cliente salvo é USD e a compra é
+  BRL (ou o contrário), `create-checkout` cria outro cliente.

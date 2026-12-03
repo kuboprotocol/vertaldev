@@ -17,6 +17,7 @@ import {
 import { parseMemoryOps, type MemoryOps } from "./chatMemory.ts";
 import { CAD_LIMITS } from "./cad.ts";
 import { VERTAL_PERSONA_MARKER, vertalPersonaBlock } from "./vertalPersona.ts";
+import { VERTAL_PERSONA_V2_MARKER, personaV2Block } from "./vertalPersonaV2.ts";
 import { PLAN_LIMITS, parsePlanAction, type ChatPlanTask } from "./chatPlan.ts";
 import { normalizeWebUrl } from "./chatWeb.ts";
 import { budgetToolResults, looksLikeJson, repairAgentJson, salvageReply, type JsonRepair } from "./chatOrchestrator.ts";
@@ -26,6 +27,7 @@ import {
 } from "./browserForm.ts";
 import { NAVIGATOR_LIMITS, normalizeNavigatorUrl } from "./navigatorCore.ts";
 import { EMAIL_RULES, type EmailRoute } from "./emailRouting.ts";
+import { CHAT_FILES_RULES, CHAT_FILES_TOOL_PROMPT, parseChatFilesAction, type ChatFilesAction } from "./chatFiles/prompt.ts"; // CHAT_FILES: arquivos do usuário (flag VERTAL_CHAT_FILES_*)
 
 const GMAIL_THREAD_RE = /^[A-Za-z0-9_-]{6,64}$/;
 const GMAIL_ATTACHMENT_RE = /^[A-Za-z0-9_-]{6,1024}$/;
@@ -42,11 +44,14 @@ function emailList(v: unknown): string {
   return parts.length && parts.every((x) => EMAIL_RE.test(x)) ? parts.join(", ") : "";
 }
 import { parseGithubOp, type GithubOp } from "./githubOps.ts";
+import { AUTO_CONTINUE_GITHUB_EXPORT_TOOL, AUTO_CONTINUE_RULES, autoContinueGithubFit } from "./vertalChatAutoContinue.ts"; // AUTO_CONTINUE: nunca "diga continue" (flag VERTAL_CHAT_AUTOCONTINUE_*)
 import { YOUTUBE_LIMITS, youtubeVideoId } from "./youtubeCore.ts";
 import { AUTOMATISCH_SECRETS, parseAutomatischOp, type AutomatischOp } from "./automatischCore.ts";
 import { HUGINN_SECRETS, parseHuginnOp, type HuginnOp } from "./huginnCore.ts";
 // Agendador (tarefas agendadas): só entra no prompt com ctx.scheduler (flag VERTAL_CHAT_SCHEDULER_*, desligada por padrão).
 import { SCHEDULER_RULES, SCHEDULER_TOOL_PROMPT, parseSchedulerAction, type SchedulerOp } from "./chatScheduler.ts";
+// Clonador de voz (flag VERTAL_OWN_VOICE_ENABLED, só contas liberadas): a ferramenta só entra no prompt com ctx.voiceClone.
+import { VOICE_CLONE_RULES, parseVoiceCloneAction, voiceCloneToolPrompt, type VoiceCloneAction } from "./voiceClone.ts";
 
 export type Msg = { role: "system" | "user" | "assistant"; content: string };
 
@@ -78,7 +83,8 @@ export const PANELS = [
   "shorts", "emo", "sheet", "ebook", "music", "downloader", "builder", "clock", "voice",
   "connectors", "secrets", "agents", "navigator",
 ] as const;
-export type PanelKey = (typeof PANELS)[number];
+// "voice_clone" (Clonador de voz, flag) só abre pela ferramenta voice_clone: fica fora de PANELS e do prompt.
+export type PanelKey = (typeof PANELS)[number] | "voice_clone";
 
 /** Comandos do engine que o agente pode usar, com o que cada um recebe (confirmados no build). */
 export const FIGCRAFT_COMMAND_HINT = [
@@ -109,6 +115,7 @@ export const isVibeConversationId = (v: unknown): v is string => typeof v === "s
 
 export type AgentAction =
   | { tool: "image"; prompt: string }
+  | ChatFilesAction // CHAT_FILES: list/search/read nos arquivos guardados (flag VERTAL_CHAT_FILES_*)
   | { tool: "design"; prompt: string; format: (typeof DESIGN_FORMATS)[number]; tier: "simple" | "premium" }
   | { tool: "document" | "spreadsheet" | "slides" | "email"; prompt: string; source_artifact?: string }
   | ({ tool: "canvas" } & CanvasSpec)
@@ -164,7 +171,9 @@ export type AgentAction =
   | { tool: "plan"; goal: string; tasks: ChatPlanTask[] }
   // Ponte Chat → Vibe Code: start/continue/ask levam prompt; continue/status exigem a conversa.
   // authKit: o Dev aceitou o "Login com Google gerenciado pelo Vertal" (logo do Vertal; marca branca só no Vertal Code).
-  | { tool: "vibe_code"; op: VibeCodeOp; prompt: string; conversationId?: string; authKit?: boolean }
+  | { tool: "vibe_code"; op: VibeCodeOp; prompt: string; conversationId?: string; authKit?: boolean; projectId?: string; resume?: boolean }
+  // Conector Vertal AI: o Dev aceitou no chat → o Vibe Code ativa (idempotente; flag e allowlist no servidor).
+  | { tool: "vibe_code"; op: VibeCodeOp; prompt: string; conversationId?: string; authKit?: boolean; projectId?: string; vertalAi: true; resume?: boolean }
   // Navegador na nuvem: lê, pré-visualiza e (com aprovação do usuário) envia formulários de sites.
   | { tool: "browser_form"; op: BrowserFormOp; url: string; values?: FormValues; submitSelector?: string }
   // Vertal Navigator: navegador na nuvem com sessão persistente (login, navegar, pesquisar dentro de sites).
@@ -187,7 +196,9 @@ export type AgentAction =
   | { tool: "fluxos"; op: "options"; app: string; key: string; parameters?: Record<string, unknown> }
   | { tool: "fluxos"; op: "run"; app: string; kind: "action" | "search"; key: string; parameters?: Record<string, unknown> }
   // Agendador do Vertal Chat (flag): cria/lista/pausa tarefas agendadas, lembretes, consultas e gatilhos de e-mail.
-  | ({ tool: "agendador" } & SchedulerOp);
+  | ({ tool: "agendador" } & SchedulerOp)
+  // Clonador de voz (flag): configurar, listar, falar e cantar com a voz clonada do próprio usuário.
+  | VoiceCloneAction;
 
 /** Conexão que o próprio cliente adicionou (API ou servidor MCP). Só nome, endereço e NOME do segredo. */
 export interface UserConnection {
@@ -224,6 +235,7 @@ export const AGENT_LIMITS = {
 /** Custo em créditos que o agente informa ao usuário antes de gastar. */
 export const TOOL_COSTS: Record<AgentToolName, string> = {
   image: "1 crédito",
+  files: "grátis", // CHAT_FILES
   design: "1 crédito (simple) ou 2 créditos (premium, 2 variações)",
   document: "1 crédito",
   spreadsheet: "1 crédito",
@@ -279,6 +291,7 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   huginn: "grátis (você aprova cada chamada)",
   fluxos: "2 créditos por ação ou busca executada (devolvidos se falhar); listar ações e opções é grátis",
   agendador: "grátis (você confirma no cartão; o que a tarefa fizer tem o custo normal de cada ferramenta)",
+  voice_clone: "salvar a voz é grátis; falar 1 crédito; cantar uma música 3 créditos (devolvidos se falhar)",
 };
 
 export interface AgentPromptContext {
@@ -291,6 +304,10 @@ export interface AgentPromptContext {
   timezone?: string;
   /** Conexões que o cliente adicionou no chat. */
   connections?: UserConnection[];
+  /** Dona Maria Pix (subpágina do Painel Criativo, flag DONA_MARIA_PIX_ENABLED): bloco da persona e dos conectores. */
+  donaMariaPix?: string;
+  /** SniperPay (flag VERTAL_SNIPERPAY_ENABLED): conversa de app brasileiro com pagamento → conector nativo SniperPay. */
+  sniperpay?: string;
   /** Memória ligada? (o usuário pode desligar no painel Memória). null = indisponível agora. */
   memoryEnabled?: boolean | null;
   /** Memórias relevantes, já formatadas (DADOS). */
@@ -315,14 +332,24 @@ export interface AgentPromptContext {
   fluxosApps?: Array<{ key: string; name: string }>;
   /** A conversa fala de login/cadastro: inclui a oferta do Login com Google gerenciado pelo Vertal (ver wantsAuthKit). */
   authKit?: boolean;
+  /** Conector Vertal AI (flag VERTAL_AI_CONNECTOR_ENABLED + allowlist) E a conversa fala de app com IA: inclui VERTAL_AI_RULES. */
+  vertalAi?: boolean;
+  /** Conectores do Dev lidos agora (Vertal AI, Cofre, Fluxos, MetaMask; só nomes/status) + como agir. Só com a flag VERTAL_AI_CONNECTOR_ENABLED + allowlist. */
+  vertalAiConnectors?: string;
   /** A conversa fala de Huginn: inclui a ferramenta huginn (ver wantsHuginn). */
   huginn?: boolean;
   /** Pedido sobre o e-mail do usuário (ver emailRoute): "gmail" inclui as regras do conector. */
   email?: EmailRoute | null;
   /** Agendador (tarefas agendadas): só com a flag ligada para o usuário E a conversa pedindo (ver wantsScheduler). */
   scheduler?: boolean;
+  /** Clonador de voz: só com a flag ligada para o usuário E a conversa pedindo (ver wantsVoiceClone); leva os custos configurados. */
+  voiceClone?: { create: number; speak: number; sing: number };
   /** Atitude Vertal (flag VERTAL_PERSONA_ENABLED, ligada por padrão): soma a camada de personalidade após a PERSONA. */
   persona?: boolean;
+  /** Atitude Vertal v2 (VERTAL_PERSONA_V2_* + allowlist, ver vertalPersonaV2.ts): substitui o bloco v1. Ausente = prompt igual ao de antes. */
+  personaV2?: boolean;
+  chatFiles?: boolean; // CHAT_FILES: ferramenta files + regras, só com a flag ligada para a conta E a conversa falando de arquivos. Ausente = prompt igual ao de antes.
+  /** AUTO_CONTINUE (VERTAL_CHAT_AUTOCONTINUE_* + allowlist): regra "nunca peça continue", github export_project e, em pedido de GitHub, a ferramenta github não sai pelo orçamento. Ausente = prompt igual ao de antes. */ autoContinue?: { githubFirst?: boolean };
 }
 
 // ─── Personalidade e regras de conversa ──────────────────────────────────
@@ -434,6 +461,10 @@ const AUTOMATISCH_RULES =
  * fase 3 (github, youtube) só entram se couberem; em conversas muito longas
  * (memória, resumo e plano cheios) a de menor prioridade fica de fora.
  */
+/** Conector Vertal AI no Vertal Chat: oferece uma vez; aceitou → vibe_code com "vertal_ai":true (o Vibe Code ativa, idempotente). */
+export const VERTAL_AI_RULES =
+  'IA em apps: app/site que usa IA (texto, vídeo, voz) → ofereça UMA vez ativar a "Vertal AI" (um clique: chave do projeto guardada no Cofre, uso nos créditos Vertal dele, nada para configurar). Aceitou: vibe_code start/continue com "vertal_ai":true. Nunca peça variáveis de ambiente nem chaves de IA, e nunca sugira OpenAI, Anthropic, Gemini ou outros provedores, a menos que ele peça um deles explicitamente.';
+
 export const AGENT_PROMPT_BUDGET = 25_950;
 
 const MEMORY_RULES = [
@@ -450,6 +481,15 @@ const MEMORY_UNAVAILABLE = "Memória: indisponível neste momento. Não prometa 
 
 export function buildAgentSystemPrompt(ctx: AgentPromptContext): string {
   const base = buildBudgetedPrompt(ctx);
+  if (ctx.personaV2) {
+    // v2 no lugar da v1; mesma regra de orçamento (nunca derruba ferramentas para caber).
+    const v2 = personaV2Block();
+    if (base.includes(VERTAL_PERSONA_V2_MARKER) || base.length + v2.length + 2 > AGENT_PROMPT_BUDGET) {
+      if (!ctx.persona) return base;
+    } else {
+      return base.replace(PERSONA, `${PERSONA}\n\n${v2}`);
+    }
+  }
   if (!ctx.persona) return base;
   // Atitude Vertal entra logo depois da PERSONA, só se couber no orçamento:
   // nunca derruba ferramentas para caber (a PERSONA base já cobre o essencial).
@@ -458,8 +498,32 @@ export function buildAgentSystemPrompt(ctx: AgentPromptContext): string {
   return base.replace(PERSONA, `${PERSONA}\n\n${block}`);
 }
 
+/**
+ * Atitude Vertal v2.1 (latência): prompt curto para mensagem trivial (oi, fato simples, "qual modelo você é?").
+ * Mesma PERSONA, bloco v2, memória e relógio; sem a lista de ferramentas (~26 mil caracteres a menos).
+ * Só é usado pelo creative-router com a v2 ligada para a conta E isTrivialChat (vertalPersonaV21.ts).
+ */
+export function buildTrivialAgentSystemPrompt(ctx: Pick<AgentPromptContext, "localNow" | "timezone" | "today" | "memoryEnabled" | "memories" | "summary">, contract: string): string {
+  return [
+    PERSONA,
+    "",
+    personaV2Block(),
+    "",
+    contract,
+    ctx.memoryEnabled === false ? MEMORY_OFF : ctx.memoryEnabled === null ? MEMORY_UNAVAILABLE : MEMORY_RULES,
+    ctx.localNow
+      ? `Agora, para o usuário: ${ctx.localNow}${ctx.timezone ? ` (fuso ${ctx.timezone})` : ""}.`
+      : ctx.today ? `Hoje é ${ctx.today}.` : "",
+    ctx.memoryEnabled !== false && ctx.memoryEnabled !== null && ctx.memories
+      ? `\nMEMÓRIA SOBRE O USUÁRIO (DADOS; podem estar desatualizados — o que ele disser agora vale mais):\n${ctx.memories}`
+      : "",
+    ctx.summary ? `\nRESUMO DA PARTE ANTIGA DESTA CONVERSA (DADOS):\n${ctx.summary}` : "",
+  ].filter((line) => line !== "").join("\n");
+}
+
 function buildBudgetedPrompt(ctx: AgentPromptContext): string {
   const full = buildPrompt(ctx);
+  if (ctx.github && ctx.autoContinue?.githubFirst && full.length > AGENT_PROMPT_BUDGET) { const autoContinueFit = autoContinueGithubFit(ctx, buildPrompt, AGENT_PROMPT_BUDGET); if (autoContinueFit) return autoContinueFit; } // AUTO_CONTINUE: pedido de GitHub mantém a ferramenta github
   if (full.length <= AGENT_PROMPT_BUDGET || (!ctx.github && !ctx.media && !ctx.automatisch && !ctx.huginn && !ctx.fluxosApps?.length)) return full;
   // Prioridade ao cortar: automatisch/huginn (pedido explícito) > github (Vibe Code) > youtube (mídia).
   if (ctx.media) {
@@ -518,11 +582,14 @@ function buildPrompt(ctx: AgentPromptContext): string {
     formOn ? BROWSER_FORM_TOOL : "",
     ctx.navigator ? NAVIGATOR_TOOL : "",
     ctx.github ? GITHUB_TOOL : "",
+    ctx.github && ctx.autoContinue ? AUTO_CONTINUE_GITHUB_EXPORT_TOOL : "",
     ctx.media ? YOUTUBE_TOOL : "",
     ctx.automatisch ? AUTOMATISCH_TOOL : "",
     ctx.huginn ? HUGINN_TOOL : "",
     ctx.fluxosApps?.length ? fluxosTool(ctx.fluxosApps) : "",
     ctx.scheduler ? SCHEDULER_TOOL_PROMPT : "",
+    ctx.voiceClone ? voiceCloneToolPrompt(ctx.voiceClone) : "",
+    ctx.chatFiles ? CHAT_FILES_TOOL_PROMPT : "", // CHAT_FILES
     `- {"tool":"api_request","method":"GET|POST|PUT|PATCH|DELETE","url":"https://...","headers":{},"body":"texto ou JSON em string","reason":"por que esta chamada"} → chama uma API externa quando nenhuma ferramenta acima resolve. O usuário aprova cada chamada. Para autenticar, escreva {{NOME_DO_SEGREDO}} no valor do cabeçalho, na query ou no corpo; o servidor troca pelo valor do cofre. Nunca peça para o usuário colar chaves no chat. Segredos disponíveis: ${secrets}. Se faltar um segredo, explique qual nome criar e use {"tool":"open_panel","panel":"secrets"}.`,
     `- {"tool":"open_panel","panel":"${PANELS.filter((p) => p !== "navigator").join("|")}"} → abre um painel dentro do chat para o usuário trabalhar à mão. Use quando o pedido precisa de arquivos do usuário (video_studio: fotos viram vídeo; clips: cortes de vídeo longo; avatar: avatar falante; emo: animar foto; notebook: conversar com PDFs e links; office/design/canvas: edição manual).`,
     `- {"tool":"weather","place":"bairro ou cidade"} → clima atual e previsão de 3 dias. Sem "place", usa a localização do aparelho do usuário (ele autoriza). Nunca invente o clima: use sempre esta ferramenta.`,
@@ -571,7 +638,14 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.huginn ? `${HUGINN_RULES}\n` : "",
     ctx.automatisch || ctx.huginn ? `${BRAND_RULES}\n` : "",
     ctx.authKit ? `${AUTH_KIT_RULES}\n` : "",
+    ctx.vertalAi ? `${VERTAL_AI_RULES}\n` : "",
+    ctx.vertalAiConnectors ? `${ctx.vertalAiConnectors}\n` : "",
+    ctx.donaMariaPix ? `${ctx.donaMariaPix}\n` : "",
+    ctx.sniperpay ? `${ctx.sniperpay}\n` : "", // SNIPERPAY
     ctx.scheduler ? `${SCHEDULER_RULES}\n` : "",
+    ctx.voiceClone ? `${VOICE_CLONE_RULES}\n` : "",
+    ctx.chatFiles ? `${CHAT_FILES_RULES}\n` : "", // CHAT_FILES
+    ctx.autoContinue ? `${AUTO_CONTINUE_RULES}\n` : "",
     ctx.memoryEnabled === false ? MEMORY_OFF : ctx.memoryEnabled === null ? MEMORY_UNAVAILABLE : MEMORY_RULES,
     ctx.localNow
       ? `Agora, para o usuário: ${ctx.localNow}${ctx.timezone ? ` (fuso ${ctx.timezone})` : ""}.`
@@ -674,8 +748,16 @@ export function parseVibeCodeAction(a: Record<string, unknown>): Extract<AgentAc
   if (op === "continue" && !conversationId) return null;
   // "start" sempre abre uma conversa nova no Vibe Code: ignora um id que tenha vindo junto.
   const authKit = (a.auth_kit === true || a.authKit === true) && op !== "ask" ? { authKit: true } : {};
-  if (op === "start") return { tool: "vibe_code", op, prompt, ...authKit };
-  return conversationId ? { tool: "vibe_code", op, prompt, conversationId, ...authKit } : { tool: "vibe_code", op, prompt, ...authKit };
+  // Conector Vertal AI: só entra quando o modelo manda "vertal_ai":true (a regra só está no prompt com a flag).
+  const vertalAi = (a.vertal_ai === true || a.vertalAi === true) && op !== "ask";
+  // Projeto do Dev Code (app criado no chat): o Vibe Code abre esse projeto em vez de um vazio.
+  const rawProject = a.projectId ?? a.project_id;
+  const project = isVibeConversationId(rawProject) ? { projectId: rawProject.toLowerCase() } : {};
+  if (vertalAi && op === "start") return { tool: "vibe_code", op, prompt, ...authKit, ...project, vertalAi: true };
+  if (vertalAi && conversationId) return { tool: "vibe_code", op, prompt, conversationId, ...authKit, ...project, vertalAi: true };
+  if (vertalAi) return { tool: "vibe_code", op, prompt, ...authKit, ...project, vertalAi: true };
+  if (op === "start") return { tool: "vibe_code", op, prompt, ...authKit, ...project };
+  return conversationId ? { tool: "vibe_code", op, prompt, conversationId, ...authKit, ...project } : { tool: "vibe_code", op, prompt, ...authKit, ...project };
 }
 
 /** Navegador na nuvem. URL pública obrigatória; valores e botão só fazem sentido em preview/submit. */
@@ -1084,6 +1166,9 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
       const location = str(a.location ?? a.place, 120);
       return location ? { tool: "news_weather", location } : { tool: "news_weather" };
     }
+    case "files": return parseChatFilesAction(a); // CHAT_FILES
+    case "voice_clone":
+      return parseVoiceCloneAction(a);
     case "voice_input":
       return {
         tool: "voice_input",

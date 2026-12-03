@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { PLAN_CONFIG } from '@/lib/planConfig'
+import { PLAN_PRICES } from '../../supabase/functions/_shared/planCheckout'
 
 // Só planos até US$ 49,99/mês podem ser vendidos (página e checkout).
 const MAX_PRICE_USD = 49.99
@@ -18,8 +19,8 @@ describe('teto de preço dos planos à venda', () => {
 
   it('o checkout só cria sessão para planos até US$ 49,99', () => {
     const src = readFileSync('supabase/functions/create-checkout/index.ts', 'utf8')
-    const block = src.slice(src.indexOf('const PLAN_PRICES'), src.indexOf('Deno.serve'))
-    const monthly = [...block.matchAll(/monthly:\s*(\d+)/g)].map((x) => Number(x[1]))
+    expect(src).toMatch(/buildCheckoutPlan\(/)
+    const monthly = Object.values(PLAN_PRICES).map((p) => p.usd.monthly)
     expect(monthly.length).toBeGreaterThan(0)
     for (const cents of monthly) expect(cents).toBeLessThanOrEqual(MAX_PRICE_USD * 100)
   })

@@ -85,6 +85,18 @@ dependências, subtarefas e "próxima tarefa". Não contém código, prompts nem
 dele foi copiado porque a licença do Task Master é MIT acrescida da Commons Clause, que proíbe vender o
 software ou um serviço cujo valor venha substancialmente dele.
 
+## Hallmark — guia de design do Vibe Code / Vertal Chat
+
+- Projeto: Hallmark (Together AI) — https://github.com/Nutlope/hallmark
+- Versão de referência: commit `04977e15f3dfd6ee4b74c887dac3eb52665d6c92` (novembro de 2026), skill v2.0.0
+- Licença: MIT — Copyright (c) 2026 Hallmark contributors (mesmo projeto creditado na seção "Hallmark" do redesign do site, PR #352)
+- O que foi adaptado (sem copiar scripts nem imagens do projeto), atrás da flag `VERTAL_HALLMARK_DESIGN_ENABLED`
+  (ver `docs/VERTAL-HALLMARK-DESIGN.md`):
+  - A lista de clichês do "Floor" e dos gates (`skills/hallmark/SKILL.md`, `references/gates.md`), reescrita em
+    português → `supabase/functions/_shared/vertalHallmarkDesign.ts`
+  - Cabeçalho, tokens `:root` e links de fonte dos 50 temas (`references/themes/*.md`) →
+    `supabase/functions/_shared/vertalHallmarkThemes.generated.ts` (gerado por `scripts/vertal-hallmark-design/build-themes.mjs`)
+
 ## Atomic CRM (base do Vertal CRM)
 
 - Projeto: Atomic CRM (Marmelab) — https://github.com/marmelab/atomic-crm
@@ -118,3 +130,25 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Hallmark
+
+- Projeto: Hallmark (Together AI) — https://github.com/Nutlope/hallmark
+- Versão de referência: commit `04977e15f3dfd6ee4b74c887dac3eb52665d6c92` (novembro de 2026), skill v2.0.0
+- Licença: MIT — Copyright (c) 2026 Hallmark contributors
+- O que foi adaptado (sem copiar scripts nem imagens do projeto):
+  - Tokens do tema **Console** (`skills/hallmark/references/themes/console.md`) e as regras do "Floor"
+    (`skills/hallmark/SKILL.md`, `references/gates.md`) → `src/styles/hallmark-site.css`,
+    `src/components/site/siteUi.tsx` (redesign do site vertal.dev, ver `docs/VERTAL-HALLMARK-SITE.md`)
+
+## Karpathy-Inspired Coding Guidelines (Vertal Karpathy Rules)
+
+- Project: andrej-karpathy-skills by forrestchang — https://github.com/forrestchang/andrej-karpathy-skills
+  (now served from https://github.com/multica-ai/andrej-karpathy-skills), derived from Andrej Karpathy's
+  observations on LLM coding pitfalls
+- Reference version: commit `2c606141936f1eeef17fa3043a72095b4765b9c2` (April 2026), `CLAUDE.md`
+- License: MIT (stated in the project's README; the repository ships no separate LICENSE file)
+- What was adapted (condensed and rewritten, the file itself is not copied): the four principles (Think Before
+  Coding, Simplicity First, Surgical Changes, Goal-Driven Execution) → `supabase/functions/_shared/vertalKarpathyRules.ts`,
+  the coding-rules guide for Vibe Code / Vertal Chat behind `VERTAL_KARPATHY_RULES_ENABLED`
+  (see `docs/VERTAL-KARPATHY-RULES.md`)

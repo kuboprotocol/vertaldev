@@ -1,6 +1,8 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { decryptSecret } from '../_shared/connectorCrypto.ts'
 import { githubErrorCode, isGithubWrite, parseGithubOp, type GithubOp } from '../_shared/githubOps.ts'
+import { exportProjectToGithub, filesFromGeneratedCode, projectDisplayTitle, type ExportFile } from '../_shared/githubExportProject.ts' // export_project (Vertal Chat auto-continue)
+import { autoContinueAllowed, loadAutoContinueConfig } from '../_shared/vertalChatAutoContinue.ts'
 
 // github-repos
 //   GET/POST sem corpo          → lista os repositórios do usuário (comportamento antigo, intacto)
@@ -30,6 +32,9 @@ async function runGithubOp(op: GithubOp, token: string): Promise<{ status: numbe
     body: { ok: false, code: githubErrorCode(status), detail: String(data?.message ?? '').slice(0, 200) },
   })
   switch (op.op) {
+    case 'export_project':
+      // Tratado antes de chegar aqui (precisa do banco para ler os arquivos do projeto).
+      return { status: 400, body: { ok: false, code: 'bad_request' } }
     case 'list_repos': {
       const { res, data } = await gh('GET', `/user/repos?sort=updated&per_page=${op.max}&affiliation=owner,collaborator,organization_member`)
       if (!res.ok) return failGh(res.status, data)
@@ -75,6 +80,34 @@ async function runGithubOp(op: GithubOp, token: string): Promise<{ status: numbe
   }
 }
 
+
+/**
+ * Arquivos de um projeto do usuário: Vibe Code (vibe_project_files, última versão de cada caminho)
+ * ou app de arquivo único do Dev Code (projects.generated_code). Sempre filtrado pelo dono.
+ */
+async function loadProjectFiles(admin: any, userId: string, projectId: string): Promise<{ title: string; files: ExportFile[] } | null> {
+  const { data: rows } = await admin
+    .from('vibe_project_files').select('path, content, version')
+    .eq('user_id', userId).eq('project_id', projectId)
+    .order('version', { ascending: false }).limit(2000)
+  const { data: proj } = await admin
+    .from('projects').select('title, generated_code')
+    .eq('id', projectId).eq('user_id', userId).maybeSingle()
+  // Última versão de cada caminho; versão vazia = arquivo apagado (não volta uma versão antiga).
+  const seen = new Set<string>()
+  const latest = new Map<string, string>()
+  for (const r of (rows ?? []) as Array<{ path: string; content: string | null }>) {
+    if (seen.has(r.path)) continue
+    seen.add(r.path)
+    if (typeof r.content === 'string' && r.content !== '') latest.set(r.path, r.content)
+  }
+  const title = projectDisplayTitle(String(proj?.title ?? ''))
+  if (latest.size) return { title, files: [...latest].map(([path, content]) => ({ path, content })) }
+  if (proj && typeof proj.generated_code === 'string' && proj.generated_code.trim()) {
+    return { title, files: filesFromGeneratedCode(title, proj.generated_code) }
+  }
+  return proj || (rows ?? []).length ? { title, files: [] } : null
+}
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -150,6 +183,19 @@ Deno.serve(async (req) => {
         iv: connection.access_token_iv,
         tag: connection.access_token_tag,
       })
+      if (op.op === 'export_project') {
+        // Flag + allowlist (VERTAL_CHAT_AUTOCONTINUE_*): fora dela a operação não existe para a conta.
+        if (!autoContinueAllowed(loadAutoContinueConfig(Deno.env.toObject()), user.id)) {
+          return new Response(JSON.stringify({ ok: false, code: 'not_enabled' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+        }
+        const project = await loadProjectFiles(serviceClient, user.id, op.projectId)
+        if (!project) {
+          return new Response(JSON.stringify({ ok: false, code: 'project_not_found' }), { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+        }
+        const exported = await exportProjectToGithub({ op, token, files: project.files, title: project.title })
+        console.log('github-repos op export_project', user.id, exported.body.ok ? 'ok' : exported.body.code)
+        return new Response(JSON.stringify(exported.body), { status: exported.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
       const out = await runGithubOp(op, token)
       if (isGithubWrite(op)) console.log('github-repos op', op.op, user.id, out.body.ok ? 'ok' : out.body.code)
       return new Response(JSON.stringify(out.body), { status: out.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })

@@ -11,6 +11,11 @@ import { LOCALE_CODES } from './src/config/locales';
 
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
+  // Interruptores de build lidos por plugins via process.env (ex.: VERTAL_NODE_SEO em vite-plugins/seo.ts):
+  // também valem quando vêm do .env.production. Variável já definida no ambiente (painel do Workers Builds) manda.
+  for (const key of ['VERTAL_NODE_SEO']) {
+    if (process.env[key] === undefined && env[key] !== undefined) process.env[key] = env[key];
+  }
   const isDev = command === 'serve';
   const isProd = !isDev && mode === 'production';
 

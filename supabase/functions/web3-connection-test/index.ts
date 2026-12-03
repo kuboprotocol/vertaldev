@@ -6,6 +6,7 @@ const corsHeaders = {
 };
 import { z } from 'npm:zod@3'
 import { validatePublicUrl } from '../_shared/security.ts'
+import { parseEncKey } from '../_shared/encKey.ts'
 
 
 // Aceita ou um id de conexão salva, ou um payload "dry-run" (testar antes de salvar).
@@ -26,7 +27,9 @@ function fromB64(s: string) {
 }
 async function importKey() {
   const raw = Deno.env.get('CONNECTOR_ENC_KEY')!
-  const keyBytes = fromB64(raw)
+  // base64, base64url ou hex de 32 bytes, igual a connectorCrypto (ver _shared/encKey.ts)
+  const keyBytes = parseEncKey(raw)
+  if (!keyBytes) throw new Error('CONNECTOR_ENC_KEY must be 32 bytes (base64 or hex)')
   return crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['decrypt'])
 }
 async function decrypt(ciphertext: string, iv: string, tag: string) {

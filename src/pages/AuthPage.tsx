@@ -2,6 +2,7 @@ import { APP_NAME } from '@/config/brand'
 import { useState, useEffect, forwardRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '@/integrations/supabase/client'
+import { vtrack, vtrackCustom } from '@/lib/vertalPixel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Loader2, Mail, Lock, User, ArrowRight, KeyRound, ShieldAlert, Github } from 'lucide-react'
@@ -11,6 +12,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { clearStoredReferralCode, getStoredReferralCode, storeReferralCode } from '@/lib/referral'
 import { crmBuildFlagOn, isCrmRedirect } from '@/lib/vertalCrm/redirect'
 import { authLang, authUi } from '@/lib/authI18n'
+import { SITE_FONT, siteRoot } from '@/components/site/siteUi'
 
 // Google sign-in (Supabase Auth, provedor Google ligado; callback
 // https://sccizjlpwezsgaxkclot.supabase.co/auth/v1/callback no cliente OAuth).
@@ -22,7 +24,8 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const urlRefCode = searchParams.get('ref') || ''
-  const refCode = urlRefCode || getStoredReferralCode()
+  // Primeiro toque: o código guardado (até 90 dias) vale sobre um ?ref= novo.
+  const refCode = getStoredReferralCode() || urlRefCode
   const redirectParam = searchParams.get('redirect') || ''
   // Textos no idioma do usuário (só textos; a lógica de login é a mesma).
   const T = authUi(authLang(searchParams.get('lang')))
@@ -35,7 +38,7 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
   // lands on an authorized in-app route.
   const ALLOWED_REDIRECT_PREFIXES = [
     '/dashboard', '/connectors', '/builder', '/canvas', '/profile',
-    '/agents', '/docs', '/game', '/oauth/consent', '/',
+    '/agents', '/docs', '/game', '/oauth/consent', '/embed', '/m', '/',
   ]
   const isAllowedRedirect = (p: string): boolean => {
     if (typeof p !== 'string' || !p.startsWith('/') || p.startsWith('//')) return false
@@ -174,6 +177,9 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
   const handleGoogleLogin = async () => {
     // Google direto pelo Supabase Auth. Conta de e-mail já existente com o mesmo
     // e-mail verificado é vinculada (identity linking automático), não duplicada.
+    // O OAuth não leva o ?ref nos metadados: o código fica guardado (cookie + localStorage)
+    // e o ReferralClaimer aplica depois do login (RPC aff_claim_referral).
+    if (refCode) storeReferralCode(refCode)
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -211,6 +217,7 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
       if (isLogin) {
         const { error } = await supabase.auth.signInWithPassword({ email, password })
         if (error) throw error
+        vtrackCustom('Login')
         navigate(safeRedirect, { replace: true })
       } else {
         const { data, error } = await supabase.auth.signUp({
@@ -222,6 +229,8 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
           },
         })
         if (error) throw error
+        // Pixel do Vertal DePIN: só o nome do evento (sem e-mail, nome ou campos do formulário).
+        vtrack('CompleteRegistration')
         clearStoredReferralCode()
         toast.success(T.accountCreated)
 
@@ -261,19 +270,16 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
   // simples e estático até a navegação de fato acontecer.
   if (user && !wantsSignout) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+      <div className={`min-h-screen bg-background flex items-center justify-center p-4 ${siteRoot}`}>
         <Loader2 className="h-6 w-6 animate-spin text-primary" />
       </div>
     )
   }
 
-  const inputClasses = "h-12 pl-11 rounded-xl bg-secondary/50 border-border/50 text-foreground placeholder:text-muted-foreground focus-visible:ring-primary/30 focus-visible:border-primary/50 transition-all duration-200"
+  const inputClasses = "h-12 pl-11 rounded-xl bg-white/[0.04] border-white/[0.08] text-[15px] text-foreground placeholder:text-muted-foreground focus-visible:ring-primary/30 focus-visible:border-primary/50 transition-colors duration-200"
 
   return (
-    <div ref={ref} className="min-h-screen bg-background flex items-center justify-center p-4 relative overflow-hidden">
-      <div className="absolute inset-0 gradient-mesh pointer-events-none" />
-      <div className="absolute inset-0 dot-pattern opacity-30 pointer-events-none" />
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] rounded-full bg-primary/[0.03] blur-3xl pointer-events-none" />
+    <div ref={ref} style={SITE_FONT} className="vtl-hm min-h-screen bg-background antialiased flex items-center justify-center p-4 relative overflow-hidden">
 
       <AnimatePresence mode="wait">
         {forgotPassword ? (
@@ -285,13 +291,13 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
             transition={{ duration: 0.3 }}
             className="w-full max-w-md relative z-10"
           >
-            <div className="glass glass-border rounded-3xl p-8 shadow-gold">
+            <div className="rounded-3xl border border-white/[0.06] bg-card/50 p-8 sm:p-10">
               <div className="text-center mb-8">
-                <div className="h-14 w-14 rounded-2xl gradient-primary flex items-center justify-center mx-auto mb-5 shadow-glow">
-                  <KeyRound className="h-7 w-7 text-primary-foreground" />
+                <div className="h-14 w-14 rounded-2xl bg-primary/15 flex items-center justify-center mx-auto mb-5">
+                  <KeyRound className="h-7 w-7 text-primary" />
                 </div>
-                <h1 className="text-2xl font-display font-bold text-foreground">{T.recoverTitle}</h1>
-                <p className="text-sm text-muted-foreground mt-2">{T.recoverSubtitle}</p>
+                <h1 className="text-3xl font-semibold tracking-[-0.02em] text-foreground">{T.recoverTitle}</h1>
+                <p className="text-[15px] text-muted-foreground mt-2">{T.recoverSubtitle}</p>
               </div>
               <form onSubmit={handleForgotPassword} className="space-y-5">
                 <div className="relative">
@@ -305,7 +311,7 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
                     className={inputClasses}
                   />
                 </div>
-                <Button type="submit" data-testid="auth-recover-submit" variant="hero" className="w-full h-12 rounded-xl text-sm font-semibold gap-2" disabled={submitting}>
+                <Button type="submit" data-testid="auth-recover-submit" className="w-full h-12 rounded-full text-[15px] font-medium gap-2" disabled={submitting}>
                   {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
                   {T.sendRecovery}
                 </Button>
@@ -326,7 +332,7 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
             transition={{ duration: 0.3 }}
             className="w-full max-w-md relative z-10"
           >
-            <div className="glass glass-border rounded-3xl p-8 shadow-gold">
+            <div className="rounded-3xl border border-white/[0.06] bg-card/50 p-8 sm:p-10">
               <div className="text-center mb-8">
                 <div className="flex justify-center mb-5">
                   {/* Logo do Vertal Dev em destaque acima do "Entrar com Google" (o botão mantém o "G" do Google, regra de marca do Google). */}
@@ -336,13 +342,13 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
                     width={112}
                     height={112}
                     data-testid="auth-brand-logo"
-                    className="h-28 w-28 rounded-2xl object-contain"
+                    className="h-20 w-20 rounded-2xl object-contain"
                   />
                 </div>
-                <h1 className="text-2xl font-display font-bold text-foreground">
+                <h1 className="text-3xl font-semibold tracking-[-0.02em] text-foreground">
                   {isLogin ? T.welcomeBack : T.createYourAccount}
                 </h1>
-                <p className="text-sm text-muted-foreground mt-2">
+                <p className="text-[15px] text-muted-foreground mt-2">
                   {isLogin ? T.accessProjects(APP_NAME) : T.startBuilding}
                 </p>
               </div>
@@ -405,7 +411,7 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Button
                   data-testid="auth-google"
                   variant="outline"
-                  className="w-full h-12 rounded-xl mb-3 gap-3 text-sm font-medium border-border/50 hover:bg-secondary/80"
+                  className="w-full h-12 rounded-full mb-3 gap-3 text-[15px] font-medium border-white/[0.12] bg-white/[0.03] hover:bg-white/[0.07]"
                   onClick={handleGoogleLogin}
                 >
                   <svg className="h-5 w-5" viewBox="0 0 24 24">
@@ -420,7 +426,7 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
 
               <Button
                 variant="outline"
-                className="w-full h-12 rounded-xl mb-4 gap-3 text-sm font-medium border-border/50 hover:bg-secondary/80"
+                className="w-full h-12 rounded-full mb-4 gap-3 text-[15px] font-medium border-white/[0.12] bg-white/[0.03] hover:bg-white/[0.07]"
                 onClick={handleGithubLogin}
                 disabled={githubLoading}
                 data-testid="auth-github"
@@ -441,10 +447,10 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
               </div>
 
               {/* Tab switcher */}
-              <div className="flex items-center bg-secondary/50 rounded-xl p-1 mb-6">
+              <div className="flex items-center bg-white/[0.05] rounded-full p-1 mb-6">
                 <button
                   onClick={() => setIsLogin(true)}
-                  className={`flex-1 py-2.5 text-sm font-medium rounded-lg transition-all duration-200 ${
+                  className={`flex-1 py-2 text-[13px] font-medium rounded-full transition-colors duration-200 ${
                     isLogin ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
@@ -452,7 +458,7 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
                 </button>
                 <button
                   onClick={() => setIsLogin(false)}
-                  className={`flex-1 py-2.5 text-sm font-medium rounded-lg transition-all duration-200 ${
+                  className={`flex-1 py-2 text-[13px] font-medium rounded-full transition-colors duration-200 ${
                     !isLogin ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
@@ -520,7 +526,7 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
                   </div>
                 )}
 
-                <Button type="submit" data-testid="auth-submit" variant="hero" className="w-full h-12 rounded-xl text-sm font-semibold gap-2" disabled={submitting}>
+                <Button type="submit" data-testid="auth-submit" className="w-full h-12 rounded-full text-[15px] font-medium gap-2" disabled={submitting}>
                   {submitting ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (

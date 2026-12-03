@@ -5,7 +5,7 @@
 import { corsHeaders } from "../_shared/cors.ts";
 import { getUser, deductCredits, recordAsset, sanitizeError, withRefundOnFailure } from "../_shared/creative.ts";
 import { EBOOK_ADDON_CREDITS } from "../_shared/ebookPricing.ts";
-import { coverPrompt, ebookChat as chat, ebookImage, mapLimit } from "../_shared/ebookAi.ts";
+import { coverPrompt, ebookChat as chat, ebookImage, ebookWarmImage, mapLimit } from "../_shared/ebookAi.ts";
 import { EBOOK_EDITOR_MAX_CHAPTERS, ebookToMarkdown, sanitizeEbookDoc, type EbookDoc } from "../_shared/ebookDoc.ts";
 
 const ACTIONS = {
@@ -22,6 +22,7 @@ const CONCURRENCY = 7;
 
 Deno.serve(withRefundOnFailure(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+  const startedAt = Date.now();
   const user = await getUser(req.headers.get("Authorization"));
   if (!user) return j(401, { error: "Unauthorized" });
 
@@ -43,6 +44,9 @@ Deno.serve(withRefundOnFailure(async (req) => {
     const credits = ACTIONS[action];
     const ded = await deductCredits(user.id, credits, `creative_ebook_${action}`, { title: doc.title, index: needsIndex ? index : undefined }, user.email, idempotencyKey);
     if (!ded.ok) return j(ded.status ?? 402, { error: ded.error });
+
+    // Capa / ilustração: acorda a GPU própria já (sem esperar) para encurtar a partida a frio.
+    if (action === "cover" || action === "illustration") ebookWarmImage();
 
     const toc = doc.chapters.map((c, i) => `${i + 1}. ${c.title}`).join("\n");
     const author = `Você é um autor profissional escrevendo o livro "${doc.title}" em ${doc.language}. Sumário:\n${toc}`;
@@ -70,7 +74,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
         return j(200, { ok: true, credits, chapter: { title: c.title, content }, model: r.model });
       }
       case "cover": {
-        const cover = await ebookImage(coverPrompt(doc.title, doc.subtitle ?? doc.chapters.map((c) => c.title).join(", "), instruction), user.id, "cover");
+        const cover = await ebookImage(coverPrompt(doc.title, doc.subtitle ?? doc.chapters.map((c) => c.title).join(", "), instruction), user.id, "cover", startedAt);
         if (!cover) return j(503, { error: "Falha ao gerar capa" });
         return j(200, { ok: true, credits, cover });
       }
@@ -78,7 +82,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
         const c = doc.chapters[index];
         const url = await ebookImage(
           `Editorial book illustration, landscape 16:9, no text, for the chapter "${c.title}" of the book "${doc.title}". ${instruction || `Scene summarizing: ${c.content.slice(0, 400)}`}`,
-          user.id, "illustration",
+          user.id, "illustration", startedAt,
         );
         if (!url) return j(503, { error: "Falha ao gerar ilustração" });
         return j(200, { ok: true, credits, image_url: url, index });

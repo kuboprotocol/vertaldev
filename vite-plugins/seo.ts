@@ -27,6 +27,8 @@ import {
 } from "../src/config/alternatives";
 import {
   DESCRIPTION_MAX,
+  DOCS_FAQ,
+  DOCS_OVERVIEW,
   HOME_SEO,
   ROUTE_SEO,
   TITLE_MAX,
@@ -35,6 +37,8 @@ import {
   type RouteSeo,
 } from "../src/config/seo";
 import { hreflangLinks, localizedUrls, renderLocalizedPages } from "./seoLocales";
+import { ROOT_LOCALE } from "../src/config/locales";
+import { isEnglishRoute } from "../src/config/siteLanguage";
 import { renderVibePayPages, vibePayUrls } from "./vibePay";
 import { VIBE_PAY, VIBE_PAY_COPY } from "../src/config/vibePay";
 // Vertal CRM grátis (landing + docs em vários idiomas). Interruptor: VERTAL_FREE_CRM_SEO=false.
@@ -44,6 +48,13 @@ import { freeCrmSitemapEntries, renderFreeCrmPages } from "./freeCrm";
 import { renderIntegrationPages } from "./integrations";
 // Mesmas páginas em 21 idiomas + sitemaps por idioma (índice em /sitemap_index.xml).
 import { renderIntegrationI18nPages, renderIntegrationSitemaps, renderSitemapIndex } from "./integrationsI18n";
+// Vertal Node ("ganhe créditos compartilhando internet", pt-BR + en). Interruptor: VERTAL_NODE_SEO=true (desligado por padrão).
+import { isVertalNodeSeoEnabled } from "../src/config/vertalNodeSeo";
+import { renderVertalNodeSeoPages, vertalNodeSeoUrls } from "./vertalNodeSeo";
+// "Comandos /, conectores guiados e memória que aprende" (en/pt-BR/es, HTML estático). Interruptor: VERTAL_AGENT_COMMANDS_SEO=false.
+import { agentCommandsLive, isAgentCommandsSeoEnabled } from "../src/config/agentCommandsDocs";
+import { agentDocsUrls, renderAgentDocsPages } from "./agentCommandsDocs";
+import { ADVERTISING_PRIVACY } from "../src/config/advertisingPrivacy";
 
 /** Rotas públicas indexáveis (sem login). */
 const PUBLIC_ROUTES = [
@@ -67,6 +78,8 @@ export function sitemapUrls(origin: string = SITE_ORIGIN): string[] {
     ...paths.map((p) => `${origin}${p === "/" ? "/" : p}`),
     ...vibePayUrls(origin),
     ...localizedUrls(origin),
+    ...(isVertalNodeSeoEnabled() ? vertalNodeSeoUrls(origin) : []),
+    ...(isAgentCommandsSeoEnabled() ? agentDocsUrls(origin) : []),
   ];
 }
 
@@ -232,15 +245,56 @@ ${groups}
 </main>`;
 }
 
+/** Conteúdo estático de /docs (o React troca ao carregar): buscadores leem sem JavaScript. */
+function renderDocsBody(origin: string): string {
+  const items = DOCS_OVERVIEW.map((d) => {
+    const href = d.id === "ai-agent-commands" && isAgentCommandsSeoEnabled() ? `${origin}/docs/ai-agent-commands` : `/docs#${d.id}`;
+    return `<li><a style="${LINK}" href="${href}">${esc(d.title)}</a> — <span style="${MUTED}">${esc(d.summary)}</span></li>`;
+  }).join("");
+  return `<main style="${PAGE_STYLE}">
+<nav><a style="${LINK}" href="/">${esc(APP_NAME)}</a> › Docs</nav>
+<h1>${esc(APP_NAME)} documentation</h1>
+<p style="${MUTED}">${esc(ROUTE_SEO["/docs"].description)}</p>
+<ul>${items}</ul>
+<h2>Questions</h2>
+<dl>${DOCS_FAQ.map((f) => `<dt><strong>${esc(f.q)}</strong></dt><dd style="${MUTED};margin:4px 0 16px">${esc(f.a)}</dd>`).join("")}</dl>
+<p><a style="${LINK}" href="/auth">Start building for free</a></p>
+</main>`;
+}
+
+/**
+ * Conteúdo estático de /privacy (o React troca ao carregar): a seção de cookies
+ * e publicidade vem de src/config/advertisingPrivacy.ts, o mesmo texto da página.
+ */
+function renderPrivacyBody(): string {
+  const ads = ADVERTISING_PRIVACY;
+  return `<main style="${PAGE_STYLE}">
+<nav><a style="${LINK}" href="/">${esc(APP_NAME)}</a> › Privacy Policy</nav>
+<h1>Privacy Policy</h1>
+<p style="${MUTED}">${esc(ROUTE_SEO["/privacy"].description)}</p>
+<h2>${esc(ads.heading)}</h2>
+${ads.paragraphs.map((p) => `<p style="${MUTED}">${esc(p)}</p>`).join("\n")}
+<ul>${ads.links.map((l) => `<li><a style="${LINK}" href="${esc(l.href)}" rel="noopener noreferrer">${esc(l.label)}</a></li>`).join("")}</ul>
+<p><a style="${LINK}" href="/terms">Terms of Service</a> · <a style="${LINK}" href="/support">Support</a> · <a style="${LINK}" href="/docs">Docs</a></p>
+</main>`;
+}
+
 /** Troca o "Loading…" de dentro de #root pelo conteúdo estático da página. */
 function withBody(html: string, body: string): string {
   return html.replace(/<div id="root">[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/, `<div id="root">${body}</div>`);
 }
 
-/** HTML de cada página pública em pt-BR (raiz), indexado pelo arquivo de saída. */
+/** HTML de cada página pública (inglês ou pt-BR, conforme siteLanguage), indexado pelo arquivo de saída. */
 export function prerenderPages(html: string, origin: string = SITE_ORIGIN): Map<string, string> {
   // O index.html traz o hreflang da home; cada página põe o seu.
-  const indexHtml = html.replace(/\s*<link rel="alternate" hreflang="[^"]*" href="[^"]*" \/>/g, "");
+  // A home ("/") é em inglês; as páginas pré-renderizadas aqui são em pt-BR.
+  // Páginas já convertidas para inglês (src/config/siteLanguage.ts) mantêm lang="en".
+  const englishHtml = html.replace(/\s*<link rel="alternate" hreflang="[^"]*" href="[^"]*" \/>/g, "");
+  const indexHtml = html
+    .replace(/\s*<link rel="alternate" hreflang="[^"]*" href="[^"]*" \/>/g, "")
+    .replace('<html lang="en">', `<html lang="${ROOT_LOCALE}">`)
+    .replace('<meta property="og:locale" content="en_US" />', '<meta property="og:locale" content="pt_BR" />')
+    .replace(/\s*<meta property="og:locale:alternate" content="pt_BR" \/>/, "");
   const pages = new Map<string, string>();
   const home = [APP_NAME, "/"] as [string, string];
 
@@ -248,8 +302,20 @@ export function prerenderPages(html: string, origin: string = SITE_ORIGIN): Map<
     if (path === "/") continue;
     const extra = [jsonLd(breadcrumb(origin, [home, [seo.title, path]]))];
     if (path === "/alternativas") extra.push(hreflangLinks(origin, path));
-    let html = applyHead(indexHtml, seo, `${origin}${path}`, extra.join("\n    "));
+    if (path === "/docs") {
+      extra.push(
+        jsonLd({
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: DOCS_FAQ.map((f) => ({ "@type": "Question", name: f.q, acceptedAnswer: { "@type": "Answer", text: f.a } })),
+        }),
+      );
+    }
+    const base = isEnglishRoute(path) ? englishHtml : indexHtml;
+    let html = applyHead(base, seo, `${origin}${path}`, extra.join("\n    "));
     if (path === "/alternativas") html = withBody(html, renderAlternativesIndexBody());
+    if (path === "/docs") html = withBody(html, renderDocsBody(origin));
+    if (path === "/privacy") html = withBody(html, renderPrivacyBody());
     pages.set(`${path.slice(1)}.html`, html);
   }
 
@@ -277,8 +343,13 @@ export function prerenderPages(html: string, origin: string = SITE_ORIGIN): Map<
 }
 
 export function seoPlugin(): Plugin {
+  // Selo "Coming soon" da página de comandos some quando o build liga VITE_VERTAL_COMMANDS.
+  let agentLive = false;
   return {
     name: "vertal-seo",
+    configResolved(cfg) {
+      agentLive = agentCommandsLive(cfg.env);
+    },
     // "pre" roda antes da substituição de %ENV% do próprio Vite, que avisaria
     // sobre %SITE_ORIGIN% por não ser variável de ambiente.
     transformIndexHtml: {
@@ -314,6 +385,8 @@ export function seoPlugin(): Plugin {
         ...renderVibePayPages(),
         ...renderIntegrationI18nPages(),
         ...(isFreeCrmSeoEnabled() ? renderFreeCrmPages() : []),
+        ...(isVertalNodeSeoEnabled() ? renderVertalNodeSeoPages() : []),
+        ...(isAgentCommandsSeoEnabled() ? renderAgentDocsPages({ live: agentLive }) : []),
       ]);
       for (const [file, html] of pages) {
         const out = join(dir, file);

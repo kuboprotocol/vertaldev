@@ -5,6 +5,7 @@
 //           a lip-sync job (Kling AI Avatar) on the fal.ai queue; POST { mode: "avatar", action: "status", asset_id }.
 import { corsHeaders } from "../_shared/cors.ts";
 import { getUser, deductCredits, recordAsset, sanitizeError, supaAdmin, withRefundOnFailure } from "../_shared/creative.ts";
+import { isOwnStorageUrl } from "../_shared/publicAssets.ts";
 import {
   AVATAR_LIMITS,
   AVATAR_TTS_MODEL,
@@ -356,17 +357,9 @@ async function rehost(url: string, path: string, contentType: string): Promise<s
   }
 }
 
-/** Only accept photos the user uploaded to their own folder (public or signed storage URL). */
+/** Only accept photos the user uploaded to their own folder (public `public-assets` or signed `uploads` URL). */
 function isOwnUpload(url: string, userId: string): boolean {
-  try {
-    const u = new URL(url);
-    const base = new URL(Deno.env.get("SUPABASE_URL")!);
-    return u.protocol === "https:" && u.host === base.host && !u.pathname.includes("..") &&
-      [`/storage/v1/object/public/uploads/${userId}/`, `/storage/v1/object/sign/uploads/${userId}/`]
-        .some((prefix) => u.pathname.startsWith(prefix));
-  } catch {
-    return false;
-  }
+  return isOwnStorageUrl(url, Deno.env.get("SUPABASE_URL") ?? "", userId);
 }
 
 function isFalQueueUrl(v: unknown): v is string {

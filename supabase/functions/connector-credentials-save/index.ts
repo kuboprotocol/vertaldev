@@ -1,7 +1,11 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders, sanitizeError } from '../_shared/cors.ts'
 import { z } from 'npm:zod@3'
+import { connectorEnvProblem } from '../_shared/connectorEnv.ts'
 import { encryptSecret } from '../_shared/connectorCrypto.ts'
+// Maria Pay: formato da chave + espelho no Cofre (kubo_secrets), de onde o servidor do app gerado lê.
+import { SNIPERPAY_SLUG, checkSniperPayKey, loadSniperPayConfig, sniperpayAllowed, sniperpayKeyProblem } from '../_shared/sniperpay.ts'
+import { mirrorSniperPayKeyToVault } from '../_shared/sniperpayStore.ts'
 
 const BodySchema = z.object({
   connector_slug: z.string().min(1).max(64).regex(/^[a-z0-9_-]+$/),
@@ -13,31 +17,23 @@ function maskHint(value: string): string {
   return `${value.slice(0, 4)}••••${value.slice(-4)}`
 }
 
-function validateEnv(): void {
-  const requiredKeys = ['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'CONNECTOR_ENC_KEY']
-  const missing: string[] = []
-  for (const key of requiredKeys) {
-    if (!Deno.env.get(key)) missing.push(key)
-  }
-  if (missing.length > 0) {
-    throw new Error(`FATAL: Missing environment variables: ${missing.join(', ')}`)
-  }
+// Sem validação no boot: um throw aqui derrubava o worker (WORKER_ERROR) até no OPTIONS.
+// A checagem roda por requisição, depois do preflight (ver _shared/connectorEnv.ts).
+const FN_NAME = 'connector-credentials-save'
 
-  const encKey = Deno.env.get('CONNECTOR_ENC_KEY')!
-  try {
-    const bytes = atob(encKey)
-    if (bytes.length !== 32) {
-      throw new Error('CONNECTOR_ENC_KEY must be exactly 32 bytes (base64-encoded)')
-    }
-  } catch (e) {
-    throw new Error(`FATAL: Invalid CONNECTOR_ENC_KEY: ${e instanceof Error ? e.message : 'Invalid base64'}`)
-  }
+function envErrorResponse(): Response | null {
+  const problem = connectorEnvProblem((k) => Deno.env.get(k))
+  if (!problem) return null
+  console.error(`[${FN_NAME}] config error: ${problem}`)
+  return new Response(JSON.stringify({ error: 'Connector service is not configured. Please try again later.' }), {
+    status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  })
 }
-
-validateEnv()
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
+  const envError = envErrorResponse()
+  if (envError) return envError
 
   try {
     const authHeader = req.headers.get('Authorization')
@@ -69,6 +65,22 @@ Deno.serve(async (req) => {
       })
     }
     const { connector_slug, api_key } = parsed.data
+
+    // Maria Pay: só com a flag ligada para a conta; chave no formato sp_test_/sp_live_ (nunca a pública).
+    const sniperpayCfg = loadSniperPayConfig(Deno.env.toObject())
+    if (connector_slug === SNIPERPAY_SLUG) {
+      if (!sniperpayAllowed(sniperpayCfg, userId)) {
+        return new Response(JSON.stringify({ error: 'O conector Maria Pay ainda não está disponível para esta conta.' }), {
+          status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+      const problem = sniperpayKeyProblem(checkSniperPayKey(api_key))
+      if (problem) {
+        return new Response(JSON.stringify({ error: problem }), {
+          status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
+    }
 
     // Encrypt
     const enc = await encryptSecret(api_key)
@@ -117,6 +129,16 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: 'Falha ao salvar credenciais' }), {
         status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
+    }
+
+    // Maria Pay: espelha no Cofre (SNIPERPAY_API_KEY/SNIPERPAY_BASE_URL) para o servidor do app gerado.
+    // Trocar teste → produção é colar a chave nova aqui: o espelho é regravado, nenhum código muda.
+    if (connector_slug === SNIPERPAY_SLUG) {
+      try {
+        await mirrorSniperPayKeyToVault(admin, userId, api_key.trim(), sniperpayCfg)
+      } catch (e) {
+        console.error('[connector-credentials-save] sniperpay vault mirror failed:', e instanceof Error ? e.message : 'erro')
+      }
     }
 
     // Vincula a conta GitHub usando o PAT (sem OAuth)

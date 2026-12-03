@@ -7,6 +7,9 @@ const config: CapacitorConfig = {
   // A `server.url` here makes Capacitor load a remote preview instead of `dist`,
   // which is why the mobile app showed stale or raw code.
   webDir: 'dist',
+  // Sem log do Capacitor no logcat (nem no APK debug de teste): o CapacitorCookies logava a URL de
+  // consentimento do SDK do Vertal Node com a developer key na query. Builds release já não logavam.
+  loggingBehavior: 'none',
   android: {
     allowMixedContent: true,
   },

@@ -56,6 +56,7 @@ import { VibeConversationList } from "./VibeConversationList";
 import { VibeRequirementsCard } from "./VibeRequirementsCard";
 import { VibeAuthKitButton } from "./VibeAuthKitButton";
 import { authKitRequestFromPrefs, loadAuthKitPrefs, saveAuthKitPrefs, type AuthKitPrefs } from "@/lib/vertalAuthKit";
+import { VertalAiOfferCard } from "@/components/vertal-ai/VertalAiOfferCard";
 import { VibeFixQueueCard } from "./VibeFixQueueCard";
 import { VibePlanPanel } from "./VibePlanPanel";
 import { VibeStagedChanges } from "./VibeStagedChanges";
@@ -80,6 +81,8 @@ import { currentTaskEvents, getNavigatorState, runNavigatorTask } from "@/lib/na
 import { NavigatorApprovalDialog } from "@/components/vertal-chat/NavigatorApprovalDialog";
 import { GithubConfirmDialog } from "@/components/vibe-code/GithubConfirmDialog";
 import { confirmGithubAction } from "@/lib/github/confirm";
+import { useVibeFilesAccess, vibeFilesAttachToPayload, vibeFilesWait } from "@/lib/vibeFiles/store"; // VIBE_FILES: "+" do Vibe Code (anexos; só a allowlist)
+import { VibeFilesBar } from "@/components/vibe-files/VibeFilesBar"; // VIBE_FILES
 
 const AGENT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/vibe-code-agent`;
 /** Ponte Vibe → Chat: o mesmo creative-router (agent_chat) do Vertal Chat, com origin 'vibe_code'. */
@@ -139,6 +142,7 @@ const STEP_ICON: Record<VibeStepKind, typeof Brain> = {
   delegate: MessagesSquare,
   navigator: Globe,
   auth_kit: ShieldCheck,
+  vertal_ai: Sparkles, // Vertal AI
   handoff: MessagesSquare,
   reply: MessageSquare,
   error: AlertCircle,
@@ -280,6 +284,7 @@ export function VibeCodeAgentChat({
   const [chatAskOpen, setChatAskOpen] = useState(false);
   const [chatQuestion, setChatQuestion] = useState("");
   const [chatAsking, setChatAsking] = useState(false);
+  const vibeFilesOn = useVibeFilesAccess(); // VIBE_FILES: conta fora da lista → false e nada muda na tela
   const [chatAnswers, setChatAnswers] = useState<Array<ChatDelegateResult & { id: string }>>([]);
   const [autoApply, setAutoApply] = useState(false);
   // Login com Google gerenciado pelo Vertal: escolha do Dev por projeto.
@@ -443,6 +448,7 @@ export function VibeCodeAgentChat({
       const controller = new AbortController();
       abortRef.current = controller;
 
+      vibeFilesAttachToPayload(payload); // VIBE_FILES: anexos do "+" vão com o pedido novo (sem anexos → nada muda)
       const resp = await fetch(AGENT_URL, {
         method: "POST",
         signal: controller.signal,
@@ -1033,6 +1039,7 @@ export function VibeCodeAgentChat({
       return;
     }
 
+    if (vibeFilesOn) await vibeFilesWait(); // VIBE_FILES: espera os anexos terminarem de enviar
     if (!override) setInput("");
     setRunning(true);
 
@@ -1308,6 +1315,9 @@ export function VibeCodeAgentChat({
                   </div>
                 )}
 
+                {/* Conector Vertal AI: cartão de um clique (só com VITE_VERTAL_AI_CONNECTOR e oferta do servidor). */}
+                {(m.steps ?? []).some((st) => st.kind === "vertal_ai" && st.vertalAi?.offer) && <VertalAiOfferCard projectId={projectId ?? null} needsVideo={(m.steps ?? []).some((st) => st.kind === "vertal_ai" && st.vertalAi?.needs?.video === true)} disabled={running} onActivated={(vertalAiFollowUp) => void send(vertalAiFollowUp)} />}
+
                 {requirementsStep?.requirements && (
                   <div className="pl-8">
                     <p className="flex items-center gap-1.5 text-xs font-medium text-amber-400">
@@ -1549,6 +1559,7 @@ export function VibeCodeAgentChat({
             )}
           </Button>
         </div>
+        {vibeFilesOn && <VibeFilesBar value={input} onChange={setInput} disabled={running} />}{/* VIBE_FILES */}
         <GlowPromptFrame active={running}>
         <div className="relative group">
           {slashHints.length > 0 && !running && (

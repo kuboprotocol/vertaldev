@@ -7,7 +7,7 @@ const { handleRequest, __setDeps } = await import("./index.ts");
 
 const BASE = "https://proj.supabase.co";
 const USER = "11111111-1111-1111-1111-111111111111";
-const img = (n: number, user = USER) => `${BASE}/storage/v1/object/public/uploads/${user}/${n}.png`;
+const img = (n: number, user = USER) => `${BASE}/storage/v1/object/public/public-assets/${user}/${n}.png`;
 
 function setup(opts: { falKey?: string | null; falStatus?: Record<string, string>; failSubmitFor?: string[]; failResultFor?: string[] } = {}) {
   const assets = new Map<string, any>();
@@ -52,7 +52,7 @@ function setup(opts: { falKey?: string | null; falStatus?: Record<string, string
     storage: {
       from: () => ({
         upload: async () => ({ error: null }),
-        getPublicUrl: (p: string) => ({ data: { publicUrl: `${BASE}/storage/v1/object/public/uploads/${p}` } }),
+        getPublicUrl: (p: string) => ({ data: { publicUrl: `${BASE}/storage/v1/object/public/public-assets/${p}` } }),
       }),
     },
   };
@@ -109,7 +109,7 @@ Deno.test("rejects unauthenticated requests", async () => {
 
 Deno.test("rejects images that are not the user's own uploads, without charging", async () => {
   const t = setup();
-  for (const bad of [img(1, "someone-else"), "https://evil.com/a.png", `${BASE}/storage/v1/object/public/uploads/${USER}/../x/a.png`]) {
+  for (const bad of [img(1, "someone-else"), "https://evil.com/a.png", `${BASE}/storage/v1/object/public/public-assets/${USER}/../x/a.png`, `${BASE}/storage/v1/object/public/uploads/${USER}/1.png`]) {
     assertEquals((await t.call(ai([bad]))).status, 400);
   }
   assertEquals(t.deductions.length, 0);

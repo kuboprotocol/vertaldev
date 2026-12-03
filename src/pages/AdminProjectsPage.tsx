@@ -1,3 +1,4 @@
+import { siteRoot } from '@/components/site/siteUi'
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, CalendarDays, FolderKanban, Hammer, Loader2, RefreshCw, Rocket, Search, Sparkles, Timer } from "lucide-react";
@@ -212,7 +213,7 @@ export default function AdminProjectsPage() {
   );
 
   return (
-    <div className="min-h-screen bg-background p-4 md:p-8">
+    <div className={`min-h-screen bg-background p-4 md:p-8 ${siteRoot}`}>
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">

@@ -1,5 +1,7 @@
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@^2";
 import Stripe from "npm:stripe@^14";
+import { passExpiry } from "../_shared/planCheckout.ts";
+import { trackServer } from "../_shared/vertalPixel.ts";
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!, {
   // Versão de API usada em produção; os tipos do stripe@14 só listam 2023-10-16.
@@ -52,8 +54,14 @@ Deno.serve(async (req: Request) => {
   const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
 
   try {
-    if (event.type === "checkout.session.completed") {
+    // Pix: "completed" chega com payment_status "unpaid" (código gerado, ainda
+    // não pago). O plano só ativa no "async_payment_succeeded".
+    if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
       const session = event.data.object as Stripe.Checkout.Session;
+      if (session.payment_status === "unpaid") {
+        console.log(`stripe-webhook: ${session.id} waiting for async payment (Pix)`);
+        return new Response(JSON.stringify({ received: true, pending: true }), { headers: { "Content-Type": "application/json" } });
+      }
       const userId = session.metadata?.supabase_user_id;
       const plan = session.metadata?.plan;
       const period = session.metadata?.period;
@@ -84,6 +92,8 @@ Deno.serve(async (req: Request) => {
         }
         console.log(`✅ Credit top-up: ${credits} credits for user ${userId}`);
         await recordAffiliateCommission(supabase, userId, "credit_topup", session.id, session.amount_total, session.currency);
+        // Pixel do Vertal DePIN (desligado por padrão): só valor e moeda; id do usuário em sha256.
+        if (event.livemode) await trackServer("Purchase", { userId, eventId: `topup_${session.id}`, amountMinor: session.amount_total, currency: session.currency, contentType: "credits", consent: session.metadata?.vertal_consent === "granted" });
         return new Response(JSON.stringify({ received: true }), { headers: { "Content-Type": "application/json" } });
       }
 
@@ -97,8 +107,23 @@ Deno.serve(async (req: Request) => {
 
 
       const now = new Date().toISOString();
-      const { data: existingSub } = await supabase.from("subscriptions").select("id").eq("user_id", userId).maybeSingle();
+      const { data: existingSub } = await supabase.from("subscriptions").select("*").eq("user_id", userId).maybeSingle();
+      // Mesmo evento reenviado (ou completed + async do mesmo Pix): aplica uma vez só.
+      if ((existingSub as any)?.stripe_session_id === session.id) {
+        return new Response(JSON.stringify({ received: true, duplicate: true }), { headers: { "Content-Type": "application/json" } });
+      }
+      const isPixPass = session.metadata?.kind === "plan_pass_pix";
       const subPayload: any = { plan, is_active: true, paid_at: now, stripe_session_id: session.id, stripe_subscription_id: (session.subscription as string) || null, updated_at: now };
+      if (isPixPass) {
+        // Passe Pix: 30/365 dias somados ao que resta, ou "lifetime" (sem prazo).
+        const raw = session.metadata?.pass_days;
+        const days = raw === "lifetime" ? null : (Number(raw) > 0 ? Number(raw) : 30);
+        subPayload.plan_expires_at = passExpiry(days, (existingSub as any)?.plan_expires_at, new Date());
+        subPayload.stripe_subscription_id = (existingSub as any)?.stripe_subscription_id ?? null;
+      } else if ((existingSub as any)?.plan_expires_at) {
+        // Assinou com cartão (ou vitalício) depois de um passe: tira o prazo.
+        subPayload.plan_expires_at = null;
+      }
 
       if (existingSub) {
         await supabase.from("subscriptions").update(subPayload).eq("id", existingSub.id);
@@ -116,13 +141,19 @@ Deno.serve(async (req: Request) => {
       }
       console.log(`✅ Plan activated: ${plan} (${period}) for user ${userId}`);
       await recordAffiliateCommission(supabase, userId, "subscription", session.id, session.amount_total, session.currency);
+      if (event.livemode) await trackServer("Subscribe", { userId, eventId: `plan_${session.id}`, amountMinor: session.amount_total, currency: session.currency, contentType: "plan" });
     }
 
     if (event.type === "customer.subscription.deleted") {
       const subscription = event.data.object as Stripe.Subscription;
       const userId = subscription.metadata?.supabase_user_id;
       if (userId) {
-        await supabase.from("subscriptions").update({ plan: "free", is_active: false, stripe_subscription_id: null, updated_at: new Date().toISOString() } as any).eq("user_id", userId);
+        // Passe Pix ainda válido: só solta a assinatura; a varredura expire_plan_passes() rebaixa no fim do passe.
+        const { data: cur } = await supabase.from("subscriptions").select("*").eq("user_id", userId).maybeSingle();
+        const passLeft = (cur as any)?.plan_expires_at && new Date((cur as any).plan_expires_at).getTime() > Date.now();
+        await supabase.from("subscriptions").update((passLeft
+          ? { stripe_subscription_id: null, updated_at: new Date().toISOString() }
+          : { plan: "free", is_active: false, stripe_subscription_id: null, updated_at: new Date().toISOString() }) as any).eq("user_id", userId);
       }
     }
 

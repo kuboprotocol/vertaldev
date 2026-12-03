@@ -1,0 +1,13 @@
+include ':app'
+include ':capacitor-cordova-android-plugins'
+project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')
+
+apply from: 'capacitor.settings.gradle'
+
+// Vertal Node embutido (Cash Raven SDK) — DESLIGADO por padrão. Liga com
+// -PVERTAL_NODE_EMBEDDED_SDK=1 (ou a env VERTAL_NODE_EMBEDDED_SDK=1). Desligado, o APK não leva o SDK.
+def vertalNodeEmbedded = (startParameter.projectProperties['VERTAL_NODE_EMBEDDED_SDK'] ?: System.getenv('VERTAL_NODE_EMBEDDED_SDK') ?: '').toString().trim().toLowerCase()
+if (vertalNodeEmbedded in ['1', 'true', 'on']) {
+    include ':vertal-node-capacitor'
+    project(':vertal-node-capacitor').projectDir = new File('../native/node-sdks/capacitor/android')
+}

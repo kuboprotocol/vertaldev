@@ -1,6 +1,14 @@
 import { Github, CreditCard, Globe, Figma, Server, Smartphone, Cloud, Database, Mail, MessageSquare, Shield, Container, Wallet, Zap, Leaf, Rocket, Terminal, TrendingUp, Instagram, MessageCircle, Music, Workflow, Radar } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { fluxosConnectors, FLUXOS_SHARED_APPS } from './fluxosConnectors'
+// Android Studio, iOS / Xcode e Google Play Console (flag VITE_VERTAL_MOBILE_STUDIO, padrão desligado).
+import { mobileStudioCatalog } from './mobileStudio/connectors'
+// MetaMask (Sign-In with Ethereum; flag VITE_VERTAL_METAMASK, padrão desligado).
+import { metamaskCatalog } from './vertalWallet/config'
+// AbacatePay (Pix transparente, API v2) para a Dona Maria Pix (flag VITE_DONA_MARIA_PIX, padrão desligado).
+import { donaMariaPixCatalog } from './donaMariaPix/config'
+// Maria Pay (Pix e boleto, padrão para apps brasileiros; servidor decide quem vê: VERTAL_SNIPERPAY_ENABLED).
+import { sniperpayConnector } from './sniperpay/config'
 
 export interface ConnectorSetupStep {
   title: string
@@ -624,10 +632,14 @@ export const connectors: ConnectorConfig[] = [
     return app ? { ...c, fluxosApp: app, features: [...c.features, 'Também no Vertal Fluxos'] } : c
   }),
   ...fluxosConnectors,
+  ...mobileStudioCatalog(),
+  ...metamaskCatalog(),
 ]
+// AbacatePay (Dona Maria Pix) NÃO entra na lista pública (catálogo, SEO, vitrine): só aparece no
+// /connectors para quem o servidor libera (withDonaMariaPixConnectors). A página direta de setup acha pelo slug.
 
 export function getConnectorBySlug(slug: string): ConnectorConfig | undefined {
-  return connectors.find(c => c.slug === slug)
+  return connectors.find(c => c.slug === slug) ?? donaMariaPixCatalog().find(c => c.slug === slug) ?? (slug === sniperpayConnector.slug ? sniperpayConnector : undefined)
 }
 
 export function getConnectorsByCategory(category: string): ConnectorConfig[] {

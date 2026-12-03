@@ -237,7 +237,39 @@ Deno.test("emptyOutputFallbackProvider: OpenRouter com outro modelo, desligável
   const { emptyOutputFallbackProvider } = await import("./aiGateway.ts");
   const env = (m: Record<string, string>) => (k: string) => m[k];
   const p = emptyOutputFallbackProvider(env({ NAVIGATOR_OPENROUTER_KEY: "k" }));
-  if (!p || p.name !== "openrouter_rescue" || p.model !== "google/gemini-2.5-flash") throw new Error("provedor de resgate errado");
+  if (!p || p.name !== "openrouter_rescue" || p.model !== "google/gemini-3.5-flash") throw new Error("provedor de resgate errado");
   if (emptyOutputFallbackProvider(env({ OPENROUTER_API_KEY: "k", CHAT_EMPTY_FALLBACK_MODEL: "off" })) !== null) throw new Error("off não desligou");
   if (emptyOutputFallbackProvider(env({})) !== null) throw new Error("sem chave deveria ser null");
+});
+
+Deno.test("emptyOutputFallbackProviders: lista sem o modelo aposentado e env com vários modelos", async () => {
+  const { emptyOutputFallbackProviders } = await import("./aiGateway.ts");
+  const env = (m: Record<string, string>) => (k: string) => m[k];
+  const list = emptyOutputFallbackProviders(env({ OPENROUTER_API_KEY: "k" })).map((p) => p.model);
+  assertEquals(list, ["google/gemini-3.5-flash", "~google/gemini-flash-latest"]);
+  const custom = emptyOutputFallbackProviders(env({ OPENROUTER_API_KEY: "k", CHAT_EMPTY_FALLBACK_MODEL: "a/b, c/d" })).map((p) => p.model);
+  assertEquals(custom, ["a/b", "c/d"]);
+  assertEquals(emptyOutputFallbackProviders(env({ OPENROUTER_API_KEY: "k", CHAT_EMPTY_FALLBACK_MODEL: "off" })), []);
+});
+
+Deno.test("deepseek oficial: chat sem raciocínio e reasoner com folga no max_tokens", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const fetchMock = ((_u: string, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return Promise.resolve(okResponse('{"ok":true}'));
+  }) as unknown as typeof fetch;
+  await runGateway(
+    { messages: [{ role: "user", content: "oi" }], kind: "code", tier: "pro", json: true, maxTokens: 6000, noCache: true,
+      providers: [{ name: "deepseek-reasoner", url: "https://api.deepseek.com/chat/completions", key: "k", model: "deepseek-reasoner" }] },
+    { fetch: fetchMock, env, sleep: noSleep },
+  );
+  assertEquals(bodies[0].max_tokens, 18000);
+  assertEquals(bodies[0].reasoning_effort, "low");
+  await runGateway(
+    { messages: [{ role: "user", content: "oi" }], kind: "chat", tier: "flash", json: true, maxTokens: 3500, noCache: true,
+      providers: [{ name: "deepseek_official", url: "https://api.deepseek.com/chat/completions", key: "k", model: "deepseek-chat" }] },
+    { fetch: fetchMock, env, sleep: noSleep },
+  );
+  assertEquals(bodies[1].thinking, { type: "disabled" });
+  assertEquals(bodies[1].max_tokens, 3500);
 });

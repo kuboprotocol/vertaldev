@@ -7,17 +7,20 @@
 // chat e pelo comando /github do Vibe Code. Ações de escrita SEMPRE pedem
 // confirmação do usuário no chat antes de chegar na função.
 
-export const GITHUB_OPS = ["list_repos", "create_repo", "create_issue", "create_branch", "create_pr"] as const;
+export const GITHUB_OPS = ["list_repos", "create_repo", "create_issue", "create_branch", "create_pr", "export_project"] as const;
 export type GithubOpName = (typeof GITHUB_OPS)[number];
 
-export const GITHUB_WRITE_OPS: ReadonlySet<GithubOpName> = new Set(["create_repo", "create_issue", "create_branch", "create_pr"]);
+export const GITHUB_WRITE_OPS: ReadonlySet<GithubOpName> = new Set(["create_repo", "create_issue", "create_branch", "create_pr", "export_project"]);
 
 export type GithubOp =
   | { op: "list_repos"; max: number }
   | { op: "create_repo"; name: string; description?: string; private: boolean }
   | { op: "create_issue"; repo: string; title: string; body?: string }
   | { op: "create_branch"; repo: string; branch: string; from?: string }
-  | { op: "create_pr"; repo: string; title: string; head: string; base?: string; body?: string; draft: boolean };
+  | { op: "create_pr"; repo: string; title: string; head: string; base?: string; body?: string; draft: boolean }
+  // Vertal Chat auto-continue (flag VERTAL_CHAT_AUTOCONTINUE_*): app/projeto do Vertal → repositório (github-repos).
+  // Sem "repo": cria (privado) o repositório "name" na conta conectada, ou usa o que já existe com esse nome.
+  | { op: "export_project"; projectId: string; name?: string; repo?: string; private: boolean; description?: string };
 
 export const GITHUB_LIMITS = { maxTitle: 256, maxBody: 20_000, maxDescription: 350, maxList: 50 } as const;
 
@@ -91,10 +94,28 @@ export function parseGithubOp(raw: unknown): GithubOp | null {
         ...(isValidBranch(a.base) ? { base: a.base } : {}), ...(body ? { body } : {}),
       };
     }
+    case "export_project": {
+      const rawId = String(a.projectId ?? a.project_id ?? "").trim().toLowerCase();
+      if (!PROJECT_ID_RE.test(rawId)) return null;
+      const hasRepo = a.repo !== undefined && a.repo !== null && a.repo !== "";
+      const repo = hasRepo ? normalizeRepo(a.repo) : null;
+      if (hasRepo && !repo) return null;
+      const name = text(a.name, 100);
+      if (!repo && (!REPO_NAME_RE.test(name) || name === "." || name === "..")) return null;
+      const description = text(a.description, GITHUB_LIMITS.maxDescription);
+      // Privado por padrão: público só se pedirem explicitamente.
+      const isPrivate = a.private === false || a.visibility === "public" ? false : true;
+      return {
+        op: "export_project", projectId: rawId, private: isPrivate,
+        ...(repo ? { repo } : { name }), ...(description ? { description } : {}),
+      };
+    }
     default:
       return null;
   }
 }
+
+const PROJECT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export const isGithubWrite = (op: GithubOp): boolean => GITHUB_WRITE_OPS.has(op.op);
 
@@ -106,6 +127,9 @@ export function describeGithubOp(op: GithubOp): string {
     case "create_issue": return `Abrir a issue "${op.title}" em ${op.repo}`;
     case "create_branch": return `Criar a branch "${op.branch}" em ${op.repo} a partir de ${op.from ?? "a branch padrão"}`;
     case "create_pr": return `Abrir PR${op.draft ? " em rascunho" : ""} "${op.title}" em ${op.repo}: ${op.head} → ${op.base ?? "branch padrão"}`;
+    case "export_project": return op.repo
+      ? `Enviar os arquivos do app (projeto ${op.projectId.slice(0, 8)}) para ${op.repo} num commit novo`
+      : `Criar o repositório ${op.private ? "privado" : "PÚBLICO"} "${op.name}" (ou usar o que já existe com esse nome) e enviar os arquivos do app (projeto ${op.projectId.slice(0, 8)})`;
   }
 }
 
@@ -118,6 +142,9 @@ export const GITHUB_ERROR_MESSAGES: Record<string, string> = {
   not_found: "Repositório ou branch não encontrado no GitHub.",
   conflict: "Já existe (repositório, branch ou PR) ou não há diferença entre as branches.",
   github_error: "O GitHub não respondeu como esperado.",
+  project_not_found: "Não encontrei esse app/projeto na sua conta Vertal.",
+  project_empty: "Esse projeto ainda não tem arquivos para enviar.",
+  not_enabled: "Enviar um projeto para o GitHub ainda não está liberado para a sua conta.",
 };
 
 /** Classifica a resposta HTTP do GitHub. */
