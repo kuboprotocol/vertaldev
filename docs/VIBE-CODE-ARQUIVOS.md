@@ -76,7 +76,7 @@ a origem fica em `meta.origin = "vibe_code"`).
 
 - **Imagem fica "Pronto" na hora.** No "+" do Vibe Code a imagem fica pronta assim que está guardada e indexada; a
   descrição da Vertal Visão termina em segundo plano e dá para enviar sem esperar. No servidor, o `vibe-code-agent`
-  espera a descrição de imagens ainda `pending` (até 45 s, `VISION_WAIT_MS`) antes de montar os dados do agente; se
+  espera a descrição de imagens ainda `pending` (até 75 s, `VISION_WAIT_MS`; a visão levou ~47 s no teste ao vivo) antes de montar os dados do agente; se
   não chegar a tempo, segue com o nome e a URL. O Vertal Chat continua como antes (espera a visão) — é só
   `backgroundVision: true` na instância do Vibe Code.
 - **Português por padrão.** Os textos do "+" (Vibe Code e Vertal Chat · Arquivos) não seguem mais o idioma do navegador:
