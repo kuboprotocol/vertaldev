@@ -11,6 +11,9 @@
 //   VERTAL_CHAT_FILES_MAX_TEXT_CHARS   texto guardado por arquivo para a IA consultar (padrão 400000)
 //   VERTAL_CHAT_FILES_VISION           leitura de imagens pela Vertal Visão (padrão ligado; "off" desliga)
 //   VERTAL_CHAT_FILES_VISION_MODEL     modelo multimodal da reserva (padrão o mesmo da Vertal Visão)
+//   VERTAL_CHAT_FILES_VISION_ORDER     "fast" (padrão) = reserva rápida primeiro, GPU própria só se ela falhar;
+//                                      "own" = própria primeiro (antigo; a própria fria levava ~45 s por imagem)
+//   VERTAL_CHAT_FILES_VISION_TIMEOUT_S prazo de cada tentativa da visão (padrão 20 s, 5–60)
 //   VERTAL_CHAT_FILES_ZIP_MAX_ENTRIES  arquivos lidos dentro de um compactado (padrão 500)
 //   VERTAL_CHAT_FILES_ZIP_MAX_MB       total descompactado lido de um compactado (padrão 200)
 //   VERTAL_CHAT_FILES_ZIP_MAX_DEPTH    compactado dentro de compactado (padrão 2)
@@ -54,6 +57,9 @@ export interface ChatFilesConfig {
   maxTextChars: number;
   vision: boolean;
   visionModel: string;
+  /** "fast" = reserva paga rápida primeiro; "own" = GPU própria primeiro. */
+  visionOrder: "fast" | "own";
+  visionTimeoutMs: number;
   zip: { maxEntries: number; maxTotalBytes: number; maxDepth: number; maxRatio: number };
 }
 
@@ -77,6 +83,8 @@ export function loadChatFilesConfig(envIn: Env): ChatFilesConfig {
     maxTextChars: int(env.VERTAL_CHAT_FILES_MAX_TEXT_CHARS, 400_000, 1_000, 2_000_000),
     vision: !FALSY.test((env.VERTAL_CHAT_FILES_VISION ?? "").trim()),
     visionModel: (env.VERTAL_CHAT_FILES_VISION_MODEL ?? "").trim(),
+    visionOrder: /^(own|propria|própria|own_first)$/i.test((env.VERTAL_CHAT_FILES_VISION_ORDER ?? "").trim()) ? "own" : "fast",
+    visionTimeoutMs: int(env.VERTAL_CHAT_FILES_VISION_TIMEOUT_S, 20, 5, 60) * 1000,
     zip: {
       maxEntries: int(env.VERTAL_CHAT_FILES_ZIP_MAX_ENTRIES, 500, 1, 5_000),
       maxTotalBytes: int(env.VERTAL_CHAT_FILES_ZIP_MAX_MB, 200, 1, 2_000) * MB,

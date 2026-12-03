@@ -43,6 +43,13 @@ export interface AttachmentStoreOptions {
    * termina em segundo plano (o servidor espera por ela antes de usar). O envio não espera a visão.
    */
   backgroundVision?: boolean;
+  /**
+   * Com `backgroundVision`: o envio (wait) também espera as descrições em andamento, até `visionWaitMs`.
+   * O Vertal Chat usa isso (o servidor do chat não espera a visão; o Vibe Code espera no servidor).
+   */
+  awaitVisionOnSend?: boolean;
+  /** Teto da espera pela visão no envio (padrão 30 s). */
+  visionWaitMs?: number;
 }
 
 function limitsFrom(cfg: ChatFilesPublicConfig | null): ExtractLimits {
@@ -209,8 +216,11 @@ export function createAttachmentStore(opts: AttachmentStoreOptions = {}) {
   /** Espera os anexos em andamento (até `timeoutMs`). */
   const wait = async (timeoutMs = 120_000): Promise<void> => {
     const pending = [...work.values()];
-    if (!pending.length) return;
-    await Promise.race([Promise.allSettled(pending), new Promise((r) => setTimeout(r, timeoutMs))]);
+    if (pending.length) await Promise.race([Promise.allSettled(pending), new Promise((r) => setTimeout(r, timeoutMs))]);
+    if (opts.backgroundVision && opts.awaitVisionOnSend && vision.size) {
+      const v = [...vision.values()];
+      await Promise.race([Promise.allSettled(v), new Promise((r) => setTimeout(r, Math.min(timeoutMs, opts.visionWaitMs ?? 30_000)))]);
+    }
   };
 
   const busy = (): boolean => items.some((a) => a.state === 'uploading' || a.state === 'reading');
@@ -238,7 +248,8 @@ export function createAttachmentStore(opts: AttachmentStoreOptions = {}) {
 export type AttachmentStore = ReturnType<typeof createAttachmentStore>;
 
 /** Instância do Vertal Chat (mesmos exports de antes). */
-const chatStore = createAttachmentStore();
+// Imagem "Pronto" assim que guardada (como no Vibe Code); a descrição termina em segundo plano e o envio a espera.
+const chatStore = createAttachmentStore({ backgroundVision: true, awaitVisionOnSend: true });
 
 export const subscribeAttachments = chatStore.subscribe;
 export const getAttachments = chatStore.get;
