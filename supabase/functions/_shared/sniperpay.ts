@@ -24,7 +24,7 @@ type Env = Record<string, string | undefined>;
 export const SNIPERPAY_SLUG = "sniperpay";
 /** Nome PÚBLICO (decisão do Laércio, 2026-11-29 17:31): "Maria Pay". API, rotas, base URL e variáveis seguem "sniperpay" por dentro. */
 export const SNIPERPAY_LABEL = "Maria Pay";
-export const SNIPERPAY_DEFAULT_BASE_URL = "https://sniperpay-api-production.up.railway.app";
+export const SNIPERPAY_DEFAULT_BASE_URL = "https://donamariapay.app";
 export const SNIPERPAY_DOCS_URL = `${SNIPERPAY_DEFAULT_BASE_URL}/docs`;
 /** Rotas compatíveis com a API v2 do conector AbacatePay. */
 export const SNIPERPAY_API_PATH = "/v2";

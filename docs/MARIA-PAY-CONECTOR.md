@@ -4,7 +4,7 @@
 
 Pedido do Laércio (2026-11-29): conector nativo **Maria Pay** em Conectores, ligado **por padrão** para apps brasileiros criados no Vertal Chat, no Vibe Code e no VERTAL Code AI. A AbacatePay deixa de ser padrão e vira conector secundário opcional (assim como a Stripe).
 
-- API: `https://sniperpay-api-production.up.railway.app` · documentação em `/docs`.
+- API: `https://donamariapay.app` · documentação em `/docs`.
 - Rotas `/v2` iguais às da API v2 do conector AbacatePay (mesmos caminhos, corpos e respostas; webhook com secret na URL e no header `X-Webhook-Secret`, corpo assinado em `X-Webhook-Signature` = base64(HMAC-SHA256(corpo cru, chave pública))). Por isso o código reaproveita o do conector AbacatePay e só troca a base URL e a chave.
 - Preço para o Dev: **Pix R$ 0,99** e **boleto R$ 3,49**, cobrados só quando o pagamento é pago.
 
@@ -38,7 +38,7 @@ O modo sai do prefixo da chave: `sp_test_` = Modo teste (nenhum dinheiro real; a
 |---|---|
 | `VERTAL_SNIPERPAY_ENABLED` | `true` liga tudo acima. Desligada: prompts, requisitos, arquivos, cartões e Dona Maria Pix iguais a antes (a AbacatePay volta a ser a primeira da Dona Maria Pix). |
 | `VERTAL_SNIPERPAY_USER_IDS` | `*` = todos; vazia = só a conta do Laércio; ou lista de ids. |
-| `VERTAL_SNIPERPAY_BASE_URL` | Opcional (padrão `https://sniperpay-api-production.up.railway.app`). |
+| `VERTAL_SNIPERPAY_BASE_URL` | Opcional (padrão `https://donamariapay.app`). |
 | `VERTAL_SNIPERPAY_PIX_FEE_CENTS` / `_BOLETO_FEE_CENTS` | Opcional: preço mostrado ao Dev (padrão 99 / 349). |
 
 **Desligar sem deploy:** `VERTAL_SNIPERPAY_ENABLED=false` no `VERTAL_GPU_CONFIG`.
