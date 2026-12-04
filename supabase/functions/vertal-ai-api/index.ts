@@ -23,7 +23,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { corsHeaders } from "../_shared/cors.ts";
 import { buildChain, estimateCostUsd, type VcaChatMessage as ChatMessage } from "../_shared/vertalCodeAi/router.ts";
-import { callMetered, GatewayError, estimateTokens } from "../_shared/vertalCodeAi/gateway.ts";
+import { callMetered, GatewayError, estimateTokens, type GatewayResult } from "../_shared/vertalCodeAi/gateway.ts";
+import { callMeteredTools, toolCapableChain, type ToolCall } from "../_shared/vertalCodeAi/tools.ts";
 import { apiCostMicro, apiMaxCostMicro, checkSpend, loadPricing, MICRO, worstClass } from "../_shared/vertalCodeAi/pricing.ts";
 import { assertOwner, bearerFrom, checkKeyRow, hashAiKey } from "../_shared/vertalCodeAi/apiKeys.ts";
 import { AI_KEY_COLS, createAiKeyRecord } from "../_shared/vertalCodeAi/apiKeysStore.ts";
@@ -162,13 +163,18 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
   const { data: prior } = await admin.from("vertal_ai_usage").select("response").eq("key_id", row.id).eq("request_id", requestId).maybeSingle();
   if (prior?.response) return json(200, prior.response, { "Idempotent-Replayed": "true" });
 
-  const promptEstimate = estimateTokens(parsed.messages.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n"));
-  const chain = buildChain(envObj(), {
+  // Tool calling (só com `tools` no pedido): cadeia só com alvos de function calling (tools.ts).
+  const toolReq = parsed.tools;
+  const promptEstimate =
+    estimateTokens(parsed.messages.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n")) +
+    (toolReq ? estimateTokens(JSON.stringify(toolReq.tools)) : 0);
+  const baseChain = buildChain(envObj(), {
     effort: parsed.effort,
     needsVision: parsed.hasImages || !!parsed.model.vision,
     promptTokens: promptEstimate,
     liveFreeIds: await liveFreeIds(),
   });
+  const chain = toolReq ? toolCapableChain(baseChain) : baseChain;
   if (!chain.length) return json(503, errorBody("Nenhum modelo disponível agora.", "model_unavailable", "api_error"));
 
   // 4) Saldo e teto ANTES de chamar o modelo (pior caso)
@@ -199,9 +205,11 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
 
   // 5) Modelo (grátis primeiro). O backend real nunca aparece na resposta.
   const messages: ChatMessage[] = [{ role: "system", content: BRAND_SYSTEM }, ...parsed.messages];
-  let res;
+  let res: GatewayResult<string> & { toolCalls?: ToolCall[] };
   try {
-    res = await callMetered({ chain, env: envObj(), messages, effort: parsed.effort, parse: (raw) => raw, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 120_000 });
+    res = toolReq
+      ? await callMeteredTools({ chain, env: envObj(), messages, tools: toolReq, effort: parsed.effort, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 120_000 })
+      : await callMetered({ chain, env: envObj(), messages, effort: parsed.effort, parse: (raw) => raw, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 120_000 });
   } catch (e) {
     if (e instanceof GatewayError) return json(503, errorBody("Os modelos estão ocupados. Tente de novo em instantes.", "model_unavailable", "api_error"), { "Retry-After": "20" });
     throw e;
@@ -223,6 +231,7 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
     promptTokens: res.usage.promptTokens,
     completionTokens: res.usage.completionTokens,
     costCredits: Math.round((costMicro / MICRO) * 1e6) / 1e6,
+    ...(res.toolCalls?.length ? { toolCalls: res.toolCalls } : {}),
   };
   const body = completionResponse(out);
   const { data: rec, error: recErr } = await admin.rpc("vertal_ai_record_usage", {
