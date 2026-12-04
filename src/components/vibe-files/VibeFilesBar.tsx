@@ -1,12 +1,12 @@
 // Vibe Code · Arquivos — botão "+" e faixa de anexos do compositor do Vibe Code (aba AGENTE).
 // Reusa o sistema de arquivos do Vertal Chat (envio, leitura, visualizador, "Meus arquivos"); só aparece com a
 // conta liberada (VERTAL_CHAT_FILES_* + VERTAL_VIBE_FILES_*). Fora disso o pai nem monta este componente.
-import { lazy, Suspense, useMemo, useRef, useState, type DragEvent } from 'react';
-import { FileUp, FolderOpen, FolderUp, Loader2, Plus, ShieldAlert, X } from 'lucide-react';
+// Seletor do aparelho: ver src/lib/vibeFiles/picker.ts (correção do Android, 2026-12-04).
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from 'react';
+import { FileUp, FolderOpen, FolderUp, Image as ImageIcon, Loader2, Plus, ShieldAlert, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ChatFileIcon } from '@/components/vertal-chat/files/ChatFileIcon';
 import { closeChatFile, openChatFile, useFilesUi } from '@/components/vertal-chat/files/events';
 import { cachedChatFilesConfig, type ChatFileRecord } from '@/lib/chatFiles/client';
@@ -15,6 +15,7 @@ import { filesText, formatBytes } from '@/lib/chatFiles/i18n';
 import { describeChatFile } from '../../../supabase/functions/_shared/chatFiles/catalog';
 import { zipFolder } from '@/lib/vibeFiles/archive';
 import { suggestedVibePrompt, vibeFilesText } from '@/lib/vibeFiles/i18n';
+import { MOBILE_MEDIA_ACCEPT, pickOptions, readDevice } from '@/lib/vibeFiles/picker';
 import { addVibeLibraryFile, useVibeAttachments, vibeFilesStore } from '@/lib/vibeFiles/store';
 
 const ChatFileViewer = lazy(() => import('@/components/vertal-chat/files/ChatFileViewer').then((m) => ({ default: m.ChatFileViewer })));
@@ -89,14 +90,35 @@ export function VibeFilesBar({ value, onChange, disabled }: { value: string; onC
   const { user } = useAuth();
   const items = useVibeAttachments();
   const ui = useFilesUi();
-  const filesRef = useRef<HTMLInputElement>(null);
-  const folderRef = useRef<HTMLInputElement>(null);
+  const uid = useId();
+  const filesId = `vibe-files-${uid}`;
+  const mediaId = `vibe-media-${uid}`;
+  const folderId = `vibe-folder-${uid}`;
+  const menuRef = useRef<HTMLDivElement>(null);
+  const options = useMemo(() => pickOptions(readDevice()), []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [zipping, setZipping] = useState(false);
   const [dragging, setDragging] = useState(false);
   const picked = useMemo(() => new Set(items.map((a) => a.record?.id).filter((x): x is string => !!x)), [items]);
   const tv = vibeFilesText();
+
+  // Fecha o menu ao tocar fora dele ou com Esc.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const down = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const esc = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', down);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', down);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [menuOpen]);
 
   const suggest = (cats: string[]) => {
     if (!value.trim() && cats.length) onChange(suggestedVibePrompt(cats));
@@ -142,9 +164,35 @@ export function VibeFilesBar({ value, onChange, disabled }: { value: string; onC
     void take(Array.from(e.dataTransfer.files ?? []));
   };
 
+  const pickerProps = (onFiles: (files: File[]) => void) => ({
+    type: 'file' as const,
+    multiple: true,
+    tabIndex: -1,
+    // Só visualmente escondido (nunca display:none): o <label htmlFor> abre o seletor do aparelho sozinho.
+    className: 'sr-only',
+    onChange: (e: ChangeEvent<HTMLInputElement>) => {
+      const list = Array.from(e.target.files ?? []);
+      e.target.value = '';
+      onFiles(list);
+    },
+  });
+
+  const afterPick = () => {
+    // Fecha depois do toque (o label precisa existir enquanto o navegador abre o seletor).
+    window.setTimeout(() => setMenuOpen(false), 0);
+  };
+
+  const itemClass = 'flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-secondary focus:bg-secondary focus:outline-none';
+  const keyOpen = (id: string) => (e: KeyboardEvent<HTMLLabelElement>) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    (document.getElementById(id) as HTMLInputElement | null)?.click();
+    afterPick();
+  };
+
   return (
     <div
-      className={cn('mb-2 flex items-center gap-2 rounded-xl', dragging && 'ring-2 ring-primary/50')}
+      className={cn('relative mb-2 flex items-center gap-2 rounded-xl', dragging && 'ring-2 ring-primary/50')}
       onDragOver={(e) => {
         if (Array.from(e.dataTransfer?.types ?? []).includes('Files')) {
           e.preventDefault();
@@ -155,87 +203,82 @@ export function VibeFilesBar({ value, onChange, disabled }: { value: string; onC
       onDrop={onDrop}
       data-testid="vibe-files-bar"
     >
-      <input
-        ref={filesRef}
-        type="file"
-        multiple
-        className="hidden"
-        aria-label={tv.send}
-        data-testid="vibe-files-input"
-        onChange={(e) => {
-          void take(Array.from(e.target.files ?? []));
-          e.target.value = '';
-        }}
-      />
-      <input
-        ref={folderRef}
-        type="file"
-        multiple
-        className="hidden"
-        aria-label={tv.folder}
-        data-testid="vibe-folder-input"
-        // webkitdirectory: escolher uma pasta inteira (projeto já extraído)
-        {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
-        onChange={(e) => {
-          void take(Array.from(e.target.files ?? []), true);
-          e.target.value = '';
-        }}
-      />
-      <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            disabled={disabled || zipping}
+      {/* Inputs sempre montados, fora do menu. */}
+      <input id={filesId} aria-label={tv.send} data-testid="vibe-files-input" {...pickerProps((f) => void take(f))} />
+      {options.includes('media') && (
+        <input id={mediaId} aria-label={tv.media} data-testid="vibe-media-input" accept={MOBILE_MEDIA_ACCEPT} {...pickerProps((f) => void take(f))} />
+      )}
+      {options.includes('folder') && (
+        <input
+          id={folderId}
+          aria-label={tv.folder}
+          data-testid="vibe-folder-input"
+          // webkitdirectory: escolher uma pasta inteira (projeto já extraído) — só no computador
+          {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
+          {...pickerProps((f) => void take(f, true))}
+        />
+      )}
+      <div ref={menuRef} className="relative shrink-0">
+        <button
+          type="button"
+          disabled={disabled || zipping}
+          aria-label={tv.plus}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          title={tv.plus}
+          data-testid="vibe-files-plus"
+          onClick={() => setMenuOpen((v) => !v)}
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border/30 bg-black/50 text-primary transition-colors hover:border-primary/50 hover:bg-primary/10 disabled:opacity-50"
+        >
+          {zipping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+        </button>
+        {menuOpen && (
+          <div
+            role="menu"
             aria-label={tv.plus}
-            title={tv.plus}
-            data-testid="vibe-files-plus"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border/30 bg-black/50 text-primary transition-colors hover:border-primary/50 hover:bg-primary/10 disabled:opacity-50"
+            data-testid="vibe-files-menu"
+            className="absolute bottom-full left-0 z-50 mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md"
           >
-            {zipping ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="start" side="top" className="w-72 p-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              // Clique síncrono: o seletor abre dentro do gesto do usuário (Android/iOS exigem).
-              filesRef.current?.click();
-              setMenuOpen(false);
-            }}
-            className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-secondary"
-          >
-            <FileUp className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
-            <span>
-              <span className="block font-medium">{tv.send}</span>
-              <span className="block text-xs text-muted-foreground">{tv.sendHint}</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              folderRef.current?.click();
-              setMenuOpen(false);
-            }}
-            className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-secondary"
-          >
-            <FolderUp className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-            <span>
-              <span className="block font-medium">{tv.folder}</span>
-              <span className="block text-xs text-muted-foreground">{tv.folderHint}</span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setLibraryOpen(true);
-              setMenuOpen(false);
-            }}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-secondary"
-          >
-            <FolderOpen className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden /> {tv.library}
-          </button>
-        </PopoverContent>
-      </Popover>
+            <label htmlFor={filesId} role="menuitem" tabIndex={0} className={itemClass} onClick={afterPick} onKeyDown={keyOpen(filesId)} data-testid="vibe-pick-files">
+              <FileUp className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+              <span>
+                <span className="block font-medium">{tv.send}</span>
+                <span className="block text-xs text-muted-foreground">{tv.sendHint}</span>
+              </span>
+            </label>
+            {options.includes('media') && (
+              <label htmlFor={mediaId} role="menuitem" tabIndex={0} className={itemClass} onClick={afterPick} onKeyDown={keyOpen(mediaId)} data-testid="vibe-pick-media">
+                <ImageIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                <span>
+                  <span className="block font-medium">{tv.media}</span>
+                  <span className="block text-xs text-muted-foreground">{tv.mediaHint}</span>
+                </span>
+              </label>
+            )}
+            {options.includes('folder') && (
+              <label htmlFor={folderId} role="menuitem" tabIndex={0} className={itemClass} onClick={afterPick} onKeyDown={keyOpen(folderId)} data-testid="vibe-pick-folder">
+                <FolderUp className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                <span>
+                  <span className="block font-medium">{tv.folder}</span>
+                  <span className="block text-xs text-muted-foreground">{tv.folderHint}</span>
+                </span>
+              </label>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              data-testid="vibe-pick-library"
+              onClick={() => {
+                setLibraryOpen(true);
+                setMenuOpen(false);
+              }}
+              className={cn(itemClass, 'items-center')}
+            >
+              <FolderOpen className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden /> {tv.library}
+            </button>
+          </div>
+        )}
+      </div>
       {items.length > 0 && (
         <ul className="flex min-w-0 flex-1 gap-2 overflow-x-auto pb-0.5" aria-label={tv.plus}>
           {items.map((a) => <Chip key={a.key} a={a} disabled={disabled} />)}
