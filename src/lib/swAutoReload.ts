@@ -1,3 +1,5 @@
+import { whenPageIdle } from './pageBusy'
+
 /**
  * Mostra a versão nova do site assim que ela é publicada.
  *
@@ -6,6 +8,10 @@
  * a próxima visita. Aqui a página recarrega uma vez quando o service worker novo assume o controle,
  * e pede uma verificação de atualização sempre que a aba volta a ficar visível (no celular a aba
  * fica aberta por dias).
+ *
+ * Nunca recarrega no meio de um pedido (chat ou builder esperando resposta): espera a página ficar
+ * livre (pageBusy.ts). Antes, uma versão nova publicada enquanto o chat trabalhava recarregava a página e
+ * a pessoa voltava para um chat vazio.
  */
 export function installServiceWorkerAutoReload(
   nav: Navigator = navigator,
@@ -26,7 +32,7 @@ export function installServiceWorkerAutoReload(
     }
     if (reloading) return
     reloading = true
-    reload()
+    whenPageIdle(reload)
   })
 
   doc.addEventListener('visibilitychange', () => {
