@@ -1,4 +1,19 @@
 import { supabase } from "@/integrations/supabase/client";
+import { beginPageBusy } from "@/lib/pageBusy";
+
+/**
+ * Enquanto o builder gera, a página não recarrega (versão nova do site espera; ver swAutoReload.ts).
+ * Libera um pouco depois do fim, para o projeto terminar de salvar (o builder salva no onDone).
+ */
+export const BUSY_GRACE_MS = 4000;
+async function whileBusy<T>(work: () => Promise<T>): Promise<T> {
+  const release = beginPageBusy();
+  try {
+    return await work();
+  } finally {
+    setTimeout(release, BUSY_GRACE_MS);
+  }
+}
 
 export type Msg = { role: "user" | "assistant"; content: string };
 
@@ -111,19 +126,21 @@ export async function streamChat({
   onError?: (error: string) => void;
   mode?: string;
 }) {
-  const headers = await getAuthHeaders().catch((e) => {
-    onError?.(e.message);
-    return null;
-  });
-  if (!headers) return;
+  return whileBusy(async () => {
+    const headers = await getAuthHeaders().catch((e) => {
+      onError?.(e.message);
+      return null;
+    });
+    if (!headers) return;
 
-  const resp = await fetch(CHAT_URL, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ messages, mode: mode || 'flow' }),
-  });
+    const resp = await fetch(CHAT_URL, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ messages, mode: mode || 'flow' }),
+    });
 
-  await processStream(resp, onDelta, onDone, onError);
+    await processStream(resp, onDelta, onDone, onError);
+  });
 }
 
 export async function streamClone({
@@ -137,17 +154,19 @@ export async function streamClone({
   onDone: () => void;
   onError?: (error: string) => void;
 }) {
-  const headers = await getAuthHeaders().catch((e) => {
-    onError?.(e.message);
-    return null;
-  });
-  if (!headers) return;
+  return whileBusy(async () => {
+    const headers = await getAuthHeaders().catch((e) => {
+      onError?.(e.message);
+      return null;
+    });
+    if (!headers) return;
 
-  const resp = await fetch(CLONE_URL, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({ url }),
-  });
+    const resp = await fetch(CLONE_URL, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ url }),
+    });
 
-  await processStream(resp, onDelta, onDone, onError);
+    await processStream(resp, onDelta, onDone, onError);
+  });
 }

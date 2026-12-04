@@ -9,6 +9,8 @@
 // tarefas do plano sem dependência entre si rodam juntas; e o usuário pode
 // parar o turno a qualquer momento (o que já saiu fica salvo).
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { beginPageBusy } from '@/lib/pageBusy';
+import { activeConversationKey, readActiveConversation, writeActiveConversation } from '@/lib/vertalChat/activeConversation';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { useSubscription } from '@/hooks/useSubscription';
@@ -179,6 +181,8 @@ export function useVertalChat(options: {
   agentContext?: () => Record<string, unknown> | undefined;
   /** Preset do chat: roda antes de cada ação do agente (ex.: salvar o catálogo da loja). Falhas não derrubam a ação. */
   beforeAction?: (action: AgentAction) => Promise<void> | void;
+  /** Escopo da conversa lembrada na aba. Padrão: o caminho da tela (cada chat lembra a sua). */
+  persistScope?: string;
 }) {
   const { user } = useAuth();
   const { subscription, canEdit, editsRemaining, incrementEdit, refetch: refetchCredits } = useSubscription();
@@ -231,7 +235,24 @@ export function useVertalChat(options: {
     void refreshConversations();
   }, [refreshConversations]);
 
+  // A conversa aberta fica lembrada na aba: recarregar/voltar reabre a mesma conversa, nunca um chat vazio.
+  // Escopo = tela do chat (/creative/chat, Dona Maria Pix…): cada chat lembra a sua conversa.
+  const persistScope = options.persistScope ?? (typeof window !== 'undefined' ? window.location.pathname : 'vertal');
+  const activeKey = user?.id ? activeConversationKey(user.id, persistScope) : null;
+  const activeKeyRef = useRef(activeKey);
+  activeKeyRef.current = activeKey;
+  useEffect(() => {
+    if (activeKey && conversationId) writeActiveConversation(activeKey, conversationId);
+  }, [activeKey, conversationId]);
+
+  // Enquanto o chat trabalha, a página não recarrega (versão nova do site espera o pedido terminar).
+  useEffect(() => {
+    if (!busy) return;
+    return beginPageBusy();
+  }, [busy]);
+
   const newConversation = useCallback(() => {
+    if (activeKeyRef.current) writeActiveConversation(activeKeyRef.current, null);
     setConversationId(null);
     setMessages([]);
     setError(null);
@@ -240,7 +261,7 @@ export function useVertalChat(options: {
     allowedHostsRef.current = new Set();
   }, []);
 
-  const openConversation = useCallback(async (id: string) => {
+  const openConversation = useCallback(async (id: string, opts: { restoring?: boolean } = {}) => {
     setLoadingConversation(true);
     setError(null);
     setVertalAiOffer(null);
@@ -256,11 +277,24 @@ export function useVertalChat(options: {
         }),
       );
     } catch {
-      setError('Não foi possível abrir esta conversa.');
+      // Reabrir sozinho (depois de recarregar) não mostra erro: a conversa pode ter sido apagada.
+      if (opts.restoring) {
+        if (activeKeyRef.current) writeActiveConversation(activeKeyRef.current, null);
+      } else setError('Não foi possível abrir esta conversa.');
     } finally {
       setLoadingConversation(false);
     }
   }, []);
+
+  // Ao montar (página recarregada, erro com "Tentar de novo", volta de outra tela): reabre a conversa da aba.
+  const restoredForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeKey || restoredForRef.current === activeKey) return;
+    restoredForRef.current = activeKey;
+    if (conversationRef.current || messagesRef.current.length) return;
+    const id = readActiveConversation(activeKey);
+    if (id) void openConversation(id, { restoring: true });
+  }, [activeKey, openConversation]);
 
   const removeConversation = useCallback(async (id: string) => {
     try {
