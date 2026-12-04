@@ -46,3 +46,8 @@ rule 5), behind `VERTAL_KARPATHY_RULES_ENABLED`.
   (no code, estimate, "Comprar domínio →" button; "cria um app de busca de domínios" still builds the app).
 - Vertal Chat, same day: the reply opened with "Não consigo registrar o domínio por você —" and the closing line said
   the same → same file › "sem repetir \"Não consigo registrar o domínio por você —\"".
+- VERTAL FLOW AI (/builder), 2026-12-04 (follow-up to #408): if the screen remounted or the page reloaded before
+  the project's first save, the conversation and code were gone (empty builder) and the initial prompt could be sent
+  again → `src/test/builder-draft-survives-remount.test.tsx` › "remonta no meio da resposta: mesma conversa, texto
+  parcial na tela, pedido inicial NÃO é reenviado" (also: new history entry starts empty; first save goes to
+  `/builder/<id>` without reloading from the DB; `/builder/<id>` reloaded mid-reply keeps the partial text).
