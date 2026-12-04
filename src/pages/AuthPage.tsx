@@ -39,6 +39,8 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
   const ALLOWED_REDIRECT_PREFIXES = [
     '/dashboard', '/connectors', '/builder', '/canvas', '/profile',
     '/agents', '/docs', '/game', '/oauth/consent', '/embed', '/m', '/',
+    // Vertal Chat "Comprar domínio" → /auth?redirect=/domains?tab=buy&domain=… volta para a compra.
+    '/domains',
   ]
   const isAllowedRedirect = (p: string): boolean => {
     if (typeof p !== 'string' || !p.startsWith('/') || p.startsWith('//')) return false

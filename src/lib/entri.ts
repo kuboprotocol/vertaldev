@@ -29,10 +29,52 @@ export function entriApplicationId(): string {
   return import.meta.env.PROD ? ENTRI_APPLICATION_IDS.production : ENTRI_APPLICATION_IDS.development;
 }
 
-/** Entri locale for the user's language: Portuguese speakers get "pt" (Brazilian), everyone else "en". */
-export function entriLocale(language?: string | null): "pt" | "en" {
+/** Time zones used in Brazil (IANA). A browser set to English in Brazil still gets the Brazilian flow. */
+const BRAZIL_TIME_ZONES = new Set([
+  "America/Sao_Paulo", "America/Bahia", "America/Fortaleza", "America/Recife", "America/Maceio",
+  "America/Belem", "America/Araguaina", "America/Santarem", "America/Manaus", "America/Cuiaba",
+  "America/Campo_Grande", "America/Porto_Velho", "America/Boa_Vista", "America/Rio_Branco",
+  "America/Eirunepe", "America/Noronha",
+]);
+
+function browserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Entri locale. Entri documents "pt-br" (and "pt", which defaults to Brazilian
+ * Portuguese): https://developers.entri.com/connect/configuration (locale).
+ * Portuguese speakers and anyone on a Brazilian time zone get "pt-br"; everyone else "en".
+ */
+export function entriLocale(language?: string | null, timeZone?: string | null): "pt-br" | "en" {
   const lang = (language ?? (typeof navigator !== "undefined" ? navigator.language : "") ?? "").toLowerCase();
-  return lang.startsWith("pt") ? "pt" : "en";
+  if (lang.startsWith("pt")) return "pt-br";
+  const tz = timeZone ?? browserTimeZone();
+  return BRAZIL_TIME_ZONES.has(tz) ? "pt-br" : "en";
+}
+
+/**
+ * Domains Entri sent back on the return URL (?domain=a.com&domain=a.com&result=success).
+ * Entri appends its own domain= to the page URL, so the same name can show up twice: dedupe.
+ */
+export function purchasedDomainsFromParams(params: URLSearchParams): string[] {
+  const out = new Set<string>();
+  for (const raw of params.getAll("domain")) {
+    for (const part of raw.split(",")) {
+      const d = normalizeDomainQuery(part);
+      if (d && d.includes(".")) out.add(d);
+    }
+  }
+  return [...out];
+}
+
+/** True when the page was opened by Entri's "Finish" button after a paid order. */
+export function isEntriSuccessReturn(params: URLSearchParams): boolean {
+  return params.getAll("result").some((r) => r.trim().toLowerCase() === "success");
 }
 
 /** Clean what the user typed into something Entri can prefill (example.com), or undefined. */
@@ -124,7 +166,9 @@ export async function fetchEntriToken(): Promise<string> {
 
 export type OpenEntriSellOptions = {
   prefilledDomain?: string;
-  locale?: "pt" | "en";
+  locale?: "pt-br" | "en";
+  /** Supabase user id. Entri stores it with the purchase so we can list it later (GET /sell/domains?userId=). */
+  userId?: string;
   onSuccess?: (detail: EntriSellSuccess) => void;
   onClose?: (detail: EntriCloseDetail) => void;
 };
@@ -140,7 +184,7 @@ export async function openEntriSell(opts: OpenEntriSellOptions = {}): Promise<vo
   const onClose = (e: Event) => {
     window.removeEventListener("onSuccess", onSuccess);
     window.removeEventListener("onEntriClose", onClose);
-    opts.onClose?.((e as CustomEvent<EntriCloseDetail>).detail);
+    opts.onClose?.((e as CustomEvent<EntriCloseDetail>).detail ?? { success: false });
   };
   window.addEventListener("onSuccess", onSuccess);
   window.addEventListener("onEntriClose", onClose);
@@ -153,6 +197,7 @@ export async function openEntriSell(opts: OpenEntriSellOptions = {}): Promise<vo
     dnsRecords: [],
   };
   if (opts.prefilledDomain) config.prefilledDomain = opts.prefilledDomain;
+  if (opts.userId) config.userId = opts.userId;
 
   try {
     entri.purchaseDomain(config);
@@ -160,5 +205,23 @@ export async function openEntriSell(opts: OpenEntriSellOptions = {}): Promise<vo
     window.removeEventListener("onSuccess", onSuccess);
     window.removeEventListener("onEntriClose", onClose);
     throw e;
+  }
+}
+
+export type EntriSyncResult = { domains: string[]; added: string[] };
+
+/**
+ * Ask the server to read this user's Entri purchases (GET /sell/domains?userId=…)
+ * and save any that are missing under Mine. Safe to call any time; never throws.
+ */
+export async function syncEntriPurchases(): Promise<EntriSyncResult | null> {
+  try {
+    const { data, error } = await supabase.functions.invoke("entri-token", { body: { action: "sync" } });
+    if (error) return null;
+    const d = data as Partial<EntriSyncResult> | null;
+    if (!d || !Array.isArray(d.domains)) return null;
+    return { domains: d.domains, added: Array.isArray(d.added) ? d.added : [] };
+  } catch {
+    return null;
   }
 }
