@@ -2,6 +2,7 @@
 // Os modelos públicos são só nomes VERTAL; cada um aponta para um perfil interno
 // (cadeia grátis primeiro). Módulo puro.
 import type { VcaChatMessage as ChatMessage, VcaEffort } from "./router.ts";
+import { parseToolRequest, parseToolTurnMessage, ToolParseError, type ToolCall, type ToolRequest } from "./tools.ts";
 
 export interface PublicModel {
   id: string;
@@ -33,6 +34,8 @@ export interface CompatRequest {
   effort: VcaEffort;
   hasImages: boolean;
   user?: string;
+  /** Só quando o pedido traz tools (lista não vazia); ausente = caminho de sempre. */
+  tools?: ToolRequest;
 }
 
 export class CompatError extends Error {
@@ -44,7 +47,7 @@ export class CompatError extends Error {
 const MAX_MESSAGES = 200;
 const MAX_CHARS = 400_000;
 
-/** Valida e normaliza o corpo de /v1/chat/completions. Tools/funções ficam para a fase 2. */
+/** Valida e normaliza o corpo de /v1/chat/completions. `tools` (formato OpenAI) entra em tools.ts; `functions` (antigo) não. */
 export function parseChatRequest(body: unknown, maxTokensCap: number): CompatRequest {
   if (!body || typeof body !== "object") throw new CompatError("Corpo JSON inválido.");
   const b = body as Record<string, unknown>;
@@ -52,11 +55,30 @@ export function parseChatRequest(body: unknown, maxTokensCap: number): CompatReq
   if (!model) throw new CompatError(`Modelo desconhecido. Use um de: ${PUBLIC_MODELS.map((m) => m.id).join(", ")}.`, 404, "model_not_found");
   if (!Array.isArray(b.messages) || b.messages.length === 0) throw new CompatError("messages é obrigatório.");
   if (b.messages.length > MAX_MESSAGES) throw new CompatError("Mensagens demais.");
-  if (b.tools !== undefined || b.functions !== undefined) throw new CompatError("tools/functions ainda não são suportados.", 400, "unsupported_parameter");
+  if (b.functions !== undefined) throw new CompatError("functions (formato antigo) não é suportado; use tools.", 400, "unsupported_parameter");
+  let tools: ToolRequest | null;
+  try {
+    tools = parseToolRequest(b);
+  } catch (e) {
+    throw new CompatError(e instanceof Error ? e.message : "tools inválido.");
+  }
   let chars = 0;
   let hasImages = false;
   const messages: ChatMessage[] = b.messages.map((m) => {
     const r = (m ?? {}) as Record<string, unknown>;
+    if (tools) {
+      // Round-trip de tools (role "tool" e assistant com tool_calls): só com tools no pedido.
+      let turn;
+      try {
+        turn = parseToolTurnMessage(r);
+      } catch (e) {
+        throw new CompatError(e instanceof ToolParseError ? e.message : "Mensagem inválida.");
+      }
+      if (turn) {
+        chars += (turn.content ?? "").length + JSON.stringify(turn.tool_calls ?? []).length;
+        return turn as unknown as ChatMessage;
+      }
+    }
     const role = r.role === "system" || r.role === "user" || r.role === "assistant" ? r.role : r.role === "developer" ? "system" : null;
     if (!role) throw new CompatError("role inválido (use system, user ou assistant).");
     if (typeof r.content === "string") {
@@ -100,6 +122,7 @@ export function parseChatRequest(body: unknown, maxTokensCap: number): CompatReq
     effort,
     hasImages,
     user: typeof b.user === "string" ? b.user.slice(0, 64) : undefined,
+    ...(tools ? { tools } : {}),
   };
 }
 
@@ -112,6 +135,8 @@ export interface CompletionOut {
   promptTokens: number;
   completionTokens: number;
   costCredits: number;
+  /** Só com tools: chamadas pedidas pelo modelo (finish_reason vira "tool_calls"). */
+  toolCalls?: ToolCall[];
 }
 
 /** Resposta no formato OpenAI. Nenhum dado do provedor real vaza (id, modelo, fingerprint). */
@@ -121,7 +146,11 @@ export function completionResponse(o: CompletionOut) {
     object: "chat.completion",
     created: o.created,
     model: o.model,
-    choices: [{ index: 0, message: { role: "assistant", content: o.content }, finish_reason: normalizeFinish(o.finishReason) }],
+    choices: [
+      o.toolCalls?.length
+        ? { index: 0, message: { role: "assistant", content: o.content || null, tool_calls: o.toolCalls }, finish_reason: "tool_calls" }
+        : { index: 0, message: { role: "assistant", content: o.content }, finish_reason: normalizeFinish(o.finishReason) },
+    ],
     usage: { prompt_tokens: o.promptTokens, completion_tokens: o.completionTokens, total_tokens: o.promptTokens + o.completionTokens },
     vertal: { cost_credits: o.costCredits },
   };
@@ -130,11 +159,17 @@ export function completionResponse(o: CompletionOut) {
 /** stream=true na fase 1: um único pedaço SSE com o texto inteiro + [DONE] (compatível com SDKs). */
 export function completionSse(o: CompletionOut): string {
   const base = { id: o.id, object: "chat.completion.chunk", created: o.created, model: o.model };
+  const calls = o.toolCalls?.length ? o.toolCalls : null;
   const chunks = [
-    { ...base, choices: [{ index: 0, delta: { role: "assistant", content: o.content }, finish_reason: null }] },
+    calls
+      ? {
+          ...base,
+          choices: [{ index: 0, delta: { role: "assistant", content: o.content || null, tool_calls: calls.map((c, index) => ({ index, ...c })) }, finish_reason: null }],
+        }
+      : { ...base, choices: [{ index: 0, delta: { role: "assistant", content: o.content }, finish_reason: null }] },
     {
       ...base,
-      choices: [{ index: 0, delta: {}, finish_reason: normalizeFinish(o.finishReason) }],
+      choices: [{ index: 0, delta: {}, finish_reason: calls ? "tool_calls" : normalizeFinish(o.finishReason) }],
       usage: { prompt_tokens: o.promptTokens, completion_tokens: o.completionTokens, total_tokens: o.promptTokens + o.completionTokens },
     },
   ];
