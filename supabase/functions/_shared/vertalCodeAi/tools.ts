@@ -51,11 +51,12 @@ export class ToolParseError extends Error {}
 const NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_TOOLS = 128;
 
-/** Lê tools/tool_choice/parallel_tool_calls. null = sem tools (lista ausente, null ou vazia). */
+/** Lê tools/tool_choice/parallel_tool_calls. null = sem tools (ausente ou null); lista vazia = erro. */
 export function parseToolRequest(b: Record<string, unknown>): ToolRequest | null {
   if (b.tools === undefined || b.tools === null) return null;
   if (!Array.isArray(b.tools)) throw new ToolParseError("tools deve ser uma lista.");
-  if (b.tools.length === 0) return null;
+  // Igual à OpenAI (e ao comportamento de antes desta mudança): lista vazia é recusada.
+  if (b.tools.length === 0) throw new ToolParseError("tools não pode ser uma lista vazia.");
   if (b.tools.length > MAX_TOOLS) throw new ToolParseError(`No máximo ${MAX_TOOLS} tools.`);
   const names = new Set<string>();
   const tools: ToolDef[] = b.tools.map((t) => {

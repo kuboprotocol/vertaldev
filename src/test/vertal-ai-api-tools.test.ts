@@ -102,10 +102,9 @@ describe("sem tools: comportamento inalterado", () => {
     expect(b).not.toHaveProperty("tool_choice");
   });
 
-  it("tools vazio ou null = sem tools", () => {
-    expect(parseToolRequest({ tools: [] })).toBeNull();
+  it("tools null = sem tools; tools [] continua recusado (como antes e como a OpenAI)", () => {
     expect(parseToolRequest({ tools: null })).toBeNull();
-    expect("tools" in parseChatRequest({ model: "vertal-code-ai", messages: [{ role: "user", content: "oi" }], tools: [] }, 4096)).toBe(false);
+    expect(() => parseChatRequest({ model: "vertal-code-ai", messages: [{ role: "user", content: "oi" }], tools: [] }, 4096)).toThrow(/tools/);
   });
 });
 
