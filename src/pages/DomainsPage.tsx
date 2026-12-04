@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { useSearchParams } from "react-router-dom";
-import { Globe, Search, ArrowLeftRight, Link2, ServerCog, Loader2, Check, X, Plus, Trash2, Shield, Zap, RefreshCw, Terminal, KeyRound, Rocket, Info, Ban, Download, Mail } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Globe, Search, ArrowLeftRight, Link2, ServerCog, Loader2, Check, X, Plus, Trash2, Shield, Zap, RefreshCw, Terminal, KeyRound, Rocket, Info, Ban, Download, Mail, CheckCircle2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +15,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { toast } from "sonner";
 import AppShell, { AppTopBar, PanelHeader } from "@/components/site/AppShell";
 import { Brand } from "@/components/site/siteUi";
-import { entriLocale, initialDomainsTab, normalizeDomainQuery, openEntriSell, type EntriSellSuccess } from "@/lib/entri";
+import { entriLocale, initialDomainsTab, isEntriSuccessReturn, normalizeDomainQuery, openEntriSell, purchasedDomainsFromParams, syncEntriPurchases } from "@/lib/entri";
 
 type Domain = {
   id: string; domain_name: string; tld: string; source: string;
@@ -56,11 +57,34 @@ export default function DomainsPage() {
 
   useEffect(() => { load(); }, []);
 
+  // Entri knows every domain this user bought (userId in the purchase config). Ask the
+  // server once per visit to save any purchase whose browser event was lost.
+  useEffect(() => {
+    let alive = true;
+    syncEntriPurchases().then((r) => { if (alive && r?.added.length) load(); });
+    return () => { alive = false; };
+  }, []);
+
   const showOnboarding = !loading && domains.length === 0 && transfers.length === 0;
   // Vertal Chat "Comprar domínio" → /domains?tab=buy&domain=nome.com.br (abre a aba Comprar com o nome).
-  const [params] = useSearchParams();
+  // Entri "Finish" → /domains?tab=buy&domain=…&result=success (pedido feito na GoDaddy).
+  const [params, setParams] = useSearchParams();
   const linkTab = initialDomainsTab(params.get("tab"));
-  const linkDomain = params.get("domain") ?? "";
+  const [returned] = useState(() => (isEntriSuccessReturn(params) ? purchasedDomainsFromParams(params) : null));
+  // Read once: the address bar is cleaned right after (see below).
+  const [linkDomain] = useState(() => (returned ? "" : (params.getAll("domain")[0] ?? "")));
+  const [tab, setTab] = useState<string | null>(returned ? "buy" : linkTab);
+
+  // Drop domain=/result= from the address bar: a reload must not replay the purchase,
+  // and Entri appends its own domain= on the way back (it used to show up twice).
+  useEffect(() => {
+    if (!params.has("domain") && !params.has("result")) return;
+    const next = new URLSearchParams(params);
+    next.delete("domain");
+    next.delete("result");
+    setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <AppShell width="wide" topBar={<AppTopBar back={{ to: "/dashboard", label: "Dashboard" }} title="Domains" />}>
@@ -71,9 +95,9 @@ export default function DomainsPage() {
       />
 
       <div className="space-y-6">
-        {showOnboarding && <OnboardingBanner />}
+        {showOnboarding && !returned && <OnboardingBanner />}
 
-        <Tabs key={linkTab ?? "auto"} defaultValue={linkTab ?? (showOnboarding ? "buy" : "mine")} className="space-y-6">
+        <Tabs value={tab ?? (showOnboarding ? "buy" : "mine")} onValueChange={setTab} className="space-y-6">
           <TabsList className="flex h-auto w-full max-w-4xl flex-wrap justify-start gap-1 rounded-xl border border-white/[0.06] bg-card/50 p-1">
             <TabsTrigger value="mine"><Globe className="w-4 h-4 mr-2" />Mine</TabsTrigger>
             <TabsTrigger value="buy"><Search className="w-4 h-4 mr-2" />Buy</TabsTrigger>
@@ -84,7 +108,14 @@ export default function DomainsPage() {
           </TabsList>
 
           <TabsContent value="mine"><MineTab domains={domains} loading={loading} onChange={load} /></TabsContent>
-          <TabsContent value="buy"><BuyTab onPurchased={load} initialQuery={linkDomain} /></TabsContent>
+          <TabsContent value="buy">
+            <BuyTab
+              onPurchased={load}
+              initialQuery={linkDomain}
+              returnedDomains={returned}
+              onShowMine={() => setTab("mine")}
+            />
+          </TabsContent>
           <TabsContent value="transfer"><TransferTab transfers={transfers} onTransferred={load} /></TabsContent>
           <TabsContent value="connect"><ConnectTab onConnected={load} /></TabsContent>
           <TabsContent value="dns"><DnsTab domains={domains} /></TabsContent>
@@ -149,8 +180,8 @@ function MineTab({ domains, loading, onChange }: { domains: Domain[]; loading: b
       <Card className="border-dashed border-border/40 bg-card/40">
         <CardContent className="py-16 text-center">
           <Globe className="w-12 h-12 mx-auto mb-4 text-muted-foreground/60" />
-          <p className="text-muted-foreground mb-2">No domains yet.</p>
-          <p className="text-sm text-muted-foreground/70">Go to <strong>Buy</strong> to register your brand.</p>
+          <p className="text-muted-foreground mb-2">Nenhum domínio ainda.</p>
+          <p className="text-sm text-muted-foreground/70">Compre um na aba <strong>Buy</strong>. Já comprou? Ele aparece aqui em alguns minutos.</p>
         </CardContent>
       </Card>
     );
@@ -205,71 +236,222 @@ function MineTab({ domains, loading, onChange }: { domains: Domain[]; loading: b
   );
 }
 
-function BuyTab({ onPurchased, initialQuery = "" }: { onPurchased: () => void; initialQuery?: string }) {
+type Purchased = { domains: string[]; confirmed: boolean };
+
+function BuyTab({
+  onPurchased,
+  initialQuery = "",
+  returnedDomains = null,
+  onShowMine,
+}: {
+  onPurchased: () => void;
+  initialQuery?: string;
+  /** Domains from Entri's return URL (result=success), or null. */
+  returnedDomains?: string[] | null;
+  onShowMine?: () => void;
+}) {
   const [query, setQuery] = useState(() => normalizeDomainQuery(initialQuery) ?? "");
   const [opening, setOpening] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [purchased, setPurchased] = useState<Purchased | null>(
+    returnedDomains ? { domains: returnedDomains, confirmed: false } : null,
+  );
+  const handled = useRef(new Set<string>());
+  const autoStarted = useRef(false);
 
   // Save what Entri sold so it shows under Mine right away. Registration
   // finishes at the registrar in the background (usually a few minutes).
-  const recordPurchase = async (detail: EntriSellSuccess) => {
+  const recordPurchase = async (names: string[], extra: Record<string, unknown> = {}) => {
     const { data: auth } = await supabase.auth.getUser();
     const userId = auth?.user?.id;
-    const names = (detail.domain ?? "").split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
-    if (!userId || !names.length) return;
-    const rows = names.map((name) => ({
+    const fresh = names.map((d) => d.trim().toLowerCase()).filter((d) => d && !handled.current.has(d));
+    if (!userId || !fresh.length) return;
+    fresh.forEach((d) => handled.current.add(d));
+    const rows = fresh.map((name) => ({
       user_id: userId,
       domain_name: name,
       tld: tldOf(name),
       source: "purchase" as const,
       status: "pending",
       credits_spent: 0,
-      metadata: { via: "entri", registrar: detail.provider ?? "godaddy", job_id: detail.jobId ?? null },
+      metadata: { via: "entri", registrar: "godaddy", ...extra },
     }));
     const { error } = await supabase.from("kubo_domains").upsert(rows, { onConflict: "user_id,domain_name", ignoreDuplicates: true });
     if (error) console.warn("[domains] could not save Entri purchase", error.message);
   };
 
-  const openSell = async () => {
+  // Ask Entri (through our server) what this user bought. Shows the confirmation when
+  // it finds something new, so a closed or blank GoDaddy window is not a dead end.
+  const checkPurchases = async (opts: { quiet?: boolean } = {}) => {
+    setChecking(true);
+    const r = await syncEntriPurchases();
+    setChecking(false);
+    if (r?.added.length) {
+      r.added.forEach((d) => handled.current.add(d));
+      setPurchased({ domains: r.added, confirmed: true });
+      onPurchased();
+      return;
+    }
+    if (r) {
+      setPurchased((p) => (p && p.domains.some((d) => r.domains.includes(d)) ? { ...p, confirmed: true } : p));
+    }
+    if (!opts.quiet) {
+      toast(r ? "Ainda não encontramos uma compra nova. Se você acabou de pagar, espere alguns minutos e confira de novo." : "Não deu para conferir agora. Tente de novo em instantes.");
+    }
+  };
+
+  // Back from Entri's "Finish" (result=success): save, confirm with Entri, refresh Mine.
+  useEffect(() => {
+    if (!returnedDomains) return;
+    (async () => {
+      if (returnedDomains.length) await recordPurchase(returnedDomains, { returned_from_entri: true });
+      onPurchased();
+      await checkPurchases({ quiet: true });
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const finish = async (names: string[], extra: Record<string, unknown>) => {
+    if (!names.length) return;
+    await recordPurchase(names, extra);
+    setPurchased({ domains: names, confirmed: false });
+    onPurchased();
+    checkPurchases({ quiet: true });
+  };
+
+  const openSell = async (raw: string = query) => {
     setOpening(true);
+    setPurchased(null);
     try {
+      const { data: auth } = await supabase.auth.getUser();
+      // Entri adds its own domain= to the current URL on the way back. Keep ours out of it.
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("domain") || url.searchParams.has("result")) {
+        url.searchParams.delete("domain");
+        url.searchParams.delete("result");
+        window.history.replaceState(window.history.state, "", url.toString());
+      }
       await openEntriSell({
-        prefilledDomain: normalizeDomainQuery(query),
+        prefilledDomain: normalizeDomainQuery(raw),
         locale: entriLocale(),
-        onSuccess: async (detail) => {
-          await recordPurchase(detail);
-          toast.success(`${detail.domain} is yours. It can take a few minutes to go live.`);
-          onPurchased();
+        userId: auth?.user?.id,
+        onSuccess: (detail) => {
+          const names = (detail?.domain ?? "").split(",").map((d) => d.trim()).filter(Boolean);
+          finish(names, { job_id: detail?.jobId ?? null, registrar: detail?.provider ?? "godaddy" });
+        },
+        onClose: (detail) => {
+          setCheckoutOpen(false);
+          if (detail?.success && detail.domain) {
+            finish(detail.domain.split(",").map((d) => d.trim()).filter(Boolean), { registrar: detail.provider ?? "godaddy" });
+          } else {
+            // Popup closed or left blank: the order may still have gone through.
+            checkPurchases({ quiet: true });
+          }
         },
       });
+      setCheckoutOpen(true);
     } catch (e) {
       console.warn("[domains] Entri checkout did not open", e instanceof Error ? e.message : e);
-      toast.error("Domain checkout isn't available right now. Try again in a moment.");
+      toast.error("A busca de domínios não abriu agora. Tente de novo em instantes.");
     } finally {
       setOpening(false);
     }
   };
 
+  // Opened from Vertal Chat with ?domain=: search right away.
+  useEffect(() => {
+    if (autoStarted.current || returnedDomains) return;
+    const d = normalizeDomainQuery(initialQuery);
+    if (!d) return;
+    autoStarted.current = true;
+    openSell(d);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (purchased) {
+    return (
+      <Card className="bg-card/60 backdrop-blur border-border/40">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <CheckCircle2 className="w-5 h-5 text-emerald-400" aria-hidden /> Pedido feito
+          </CardTitle>
+          <CardDescription>
+            {purchased.domains.length
+              ? <>Seu pedido de <strong className="text-foreground">{purchased.domains.join(", ")}</strong> foi para a GoDaddy.</>
+              : <>Seu pedido foi para a GoDaddy.</>}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm">
+          <ul className="space-y-2 text-muted-foreground">
+            <li>A GoDaddy manda a confirmação por e-mail.</li>
+            <li>O registro leva até 10 minutos. Enquanto isso, o domínio aparece como pendente em Mine.</li>
+            <li>Depois você liga o domínio ao seu app na aba Connect.</li>
+          </ul>
+          <div className="flex flex-wrap gap-2">
+            <Button className="rounded-full" onClick={() => onShowMine?.()}>Ver meus domínios</Button>
+            <Button variant="outline" className="rounded-full" onClick={() => { setPurchased(null); setQuery(""); }}>Buscar outro</Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const domainForLabel = normalizeDomainQuery(query);
+
   return (
     <Card className="bg-card/60 backdrop-blur border-border/40">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Search className="w-5 h-5 text-primary" /> Find your domain</CardTitle>
-        <CardDescription>Search, pick a name, and check out without leaving Vertal. Registered with GoDaddy.</CardDescription>
+        <CardTitle className="flex items-center gap-2"><Search className="w-5 h-5 text-primary" /> Encontre seu domínio</CardTitle>
+        <CardDescription>Busque, escolha e pague sem sair do Vertal. O registro é feito na GoDaddy.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex gap-2">
           <Input
-            placeholder="mybrand or mybrand.com"
+            placeholder="suamarca ou suamarca.com.br"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && !opening && openSell()}
             className="bg-background/60"
-            aria-label="Domain name"
+            aria-label="Nome do domínio"
           />
-          <Button onClick={openSell} disabled={opening} className="rounded-full">
-            {opening ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Search
+          <Button onClick={() => openSell()} disabled={opening} className="rounded-full">
+            {opening ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Buscar
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">You pay the registrar at checkout. Your new domain shows up under Mine.</p>
+
+        {opening && (
+          <div className="space-y-3 rounded-xl border border-white/[0.06] bg-background/40 p-4" role="status" aria-live="polite">
+            <p className="text-sm text-muted-foreground">
+              {domainForLabel ? <>Procurando <span className="text-foreground">{domainForLabel}</span>…</> : "Abrindo a busca…"}
+            </p>
+            <Skeleton className="h-5 w-2/3" />
+            <Skeleton className="h-4 w-1/3" />
+            <Skeleton className="h-10 w-full rounded-full" />
+          </div>
+        )}
+
+        <div className="flex gap-2 rounded-xl border border-white/[0.06] bg-background/40 p-3 text-xs text-muted-foreground">
+          <Info className="w-4 h-4 shrink-0 text-primary" aria-hidden />
+          <p>
+            Preços como US$ 0,01 no primeiro ano só valem no plano de 3 anos, pago de uma vez.
+            No carrinho da GoDaddy você pode trocar para 1 ano. Confira o total e o valor da renovação antes de pagar.
+            A cobrança é em dólar.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>{checkoutOpen ? "Termine a compra na janela da GoDaddy." : "Depois da compra, o domínio aparece em Mine."}</span>
+          <button
+            type="button"
+            onClick={() => checkPurchases()}
+            disabled={checking}
+            className="inline-flex items-center gap-1 underline-offset-4 hover:text-foreground hover:underline disabled:opacity-60"
+          >
+            {checking && <Loader2 className="w-3 h-3 animate-spin" aria-hidden />}
+            Já pagou e não apareceu? Conferir compra
+          </button>
+        </div>
       </CardContent>
     </Card>
   );

@@ -51,3 +51,7 @@ rule 5), behind `VERTAL_KARPATHY_RULES_ENABLED`.
   again → `src/test/builder-draft-survives-remount.test.tsx` › "remonta no meio da resposta: mesma conversa, texto
   parcial na tela, pedido inicial NÃO é reenviado" (also: new history entry starts empty; first save goes to
   `/builder/<id>` without reloading from the DB; `/builder/<id>` reloaded mid-reply keeps the partial text).
+- Vertal Domains, compra (Entri Sell → GoDaddy), 2026-12-04: login com `?redirect=/domains?...` caía em /dashboard;
+  a volta da Entri (`result=success`, `domain=` duplicado) mostrava a busca vazia; o domínio pago não aparecia em Mine
+  quando o onSuccess se perdia (janela da GoDaddy fechou em branco) → `src/test/entri-sync.test.ts` (sync com
+  `GET /sell/domains?userId=`, `/domains` liberado no login) e `src/test/entri-sell.test.ts` › "reads Entri's return URL".
