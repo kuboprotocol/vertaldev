@@ -118,7 +118,10 @@ describe("VibeFilesBar: o seletor do aparelho abre pelo toque", () => {
 
   it("computador: 'Enviar pasta' continua (input próprio com webkitdirectory); 'Enviar arquivos' sem webkitdirectory", () => {
     setUA(DESKTOP);
+    // Chrome/Firefox/Safari de computador têm webkitdirectory; o jsdom não.
+    Object.defineProperty(HTMLInputElement.prototype, "webkitdirectory", { configurable: true, value: false, writable: true });
     render(<VibeFilesBar value="" onChange={() => undefined} />);
+    delete (HTMLInputElement.prototype as unknown as { webkitdirectory?: boolean }).webkitdirectory;
     fireEvent.click(screen.getByTestId("vibe-files-plus"));
     const folder = document.getElementById(screen.getByTestId("vibe-pick-folder").getAttribute("for") ?? "") as HTMLInputElement;
     expect(folder.hasAttribute("webkitdirectory")).toBe(true);
