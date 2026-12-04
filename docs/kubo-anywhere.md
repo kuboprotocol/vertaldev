@@ -31,7 +31,7 @@ On the device:
 - Chat with Vibe Code / KUBO AI — same conversation and history as desktop.
 - Terminal *client*: sends commands and streams output; execution happens in a
   KUBO Cloud container over a WebSocket session.
-- Git through the GitMoom API (commit, push, branch, merge) — never a local
+- Git through the GitMoon API (commit, push, branch, merge) — never a local
   `git` binary.
 - Live preview rendered from the cloud build (WebView/iframe of the result).
 - Push notification when a build or deploy finishes, because iOS kills
@@ -67,7 +67,7 @@ once: the standalone app and an extension that works in both VS Code and Cursor
 one-click bridge.
 
 - Real terminal (PowerShell/zsh/bash), no intermediation.
-- Real local `git` binary, syncing with GitMoom via normal push/pull.
+- Real local `git` binary, syncing with GitMoon via normal push/pull.
 - File watcher on the approved workspace, persistent connection to KUBO Core AI.
 
 Requirements that cannot be skipped:
