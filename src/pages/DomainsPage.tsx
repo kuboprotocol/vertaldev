@@ -180,8 +180,8 @@ function MineTab({ domains, loading, onChange }: { domains: Domain[]; loading: b
       <Card className="border-dashed border-border/40 bg-card/40">
         <CardContent className="py-16 text-center">
           <Globe className="w-12 h-12 mx-auto mb-4 text-muted-foreground/60" />
-          <p className="text-muted-foreground mb-2">Nenhum domínio ainda.</p>
-          <p className="text-sm text-muted-foreground/70">Compre um na aba <strong>Buy</strong>. Já comprou? Ele aparece aqui em alguns minutos.</p>
+          <p className="text-muted-foreground mb-2">No domains yet.</p>
+          <p className="text-sm text-muted-foreground/70">Go to <strong>Buy</strong> to register your brand. Just bought one? It shows up here within a few minutes.</p>
         </CardContent>
       </Card>
     );
@@ -297,7 +297,7 @@ function BuyTab({
       setPurchased((p) => (p && p.domains.some((d) => r.domains.includes(d)) ? { ...p, confirmed: true } : p));
     }
     if (!opts.quiet) {
-      toast(r ? "Ainda não encontramos uma compra nova. Se você acabou de pagar, espere alguns minutos e confira de novo." : "Não deu para conferir agora. Tente de novo em instantes.");
+      toast(r ? "No new purchase found yet. If you just paid, wait a few minutes and check again." : "We couldn't check right now. Try again in a moment.");
     }
   };
 
@@ -353,7 +353,7 @@ function BuyTab({
       setCheckoutOpen(true);
     } catch (e) {
       console.warn("[domains] Entri checkout did not open", e instanceof Error ? e.message : e);
-      toast.error("A busca de domínios não abriu agora. Tente de novo em instantes.");
+      toast.error("Domain search isn't available right now. Try again in a moment.");
     } finally {
       setOpening(false);
     }
@@ -374,23 +374,23 @@ function BuyTab({
       <Card className="bg-card/60 backdrop-blur border-border/40">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-emerald-400" aria-hidden /> Pedido feito
+            <CheckCircle2 className="w-5 h-5 text-emerald-400" aria-hidden /> Order placed
           </CardTitle>
           <CardDescription>
             {purchased.domains.length
-              ? <>Seu pedido de <strong className="text-foreground">{purchased.domains.join(", ")}</strong> foi para a GoDaddy.</>
-              : <>Seu pedido foi para a GoDaddy.</>}
+              ? <>Your order for <strong className="text-foreground">{purchased.domains.join(", ")}</strong> went to GoDaddy.</>
+              : <>Your order went to GoDaddy.</>}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
           <ul className="space-y-2 text-muted-foreground">
-            <li>A GoDaddy manda a confirmação por e-mail.</li>
-            <li>O registro leva até 10 minutos. Enquanto isso, o domínio aparece como pendente em Mine.</li>
-            <li>Depois você liga o domínio ao seu app na aba Connect.</li>
+            <li>GoDaddy sends the confirmation by email.</li>
+            <li>Registration takes up to 10 minutes. Until then, the domain shows as pending under Mine.</li>
+            <li>When it is ready, connect it to your app in the Connect tab.</li>
           </ul>
           <div className="flex flex-wrap gap-2">
-            <Button className="rounded-full" onClick={() => onShowMine?.()}>Ver meus domínios</Button>
-            <Button variant="outline" className="rounded-full" onClick={() => { setPurchased(null); setQuery(""); }}>Buscar outro</Button>
+            <Button className="rounded-full" onClick={() => onShowMine?.()}>See my domains</Button>
+            <Button variant="outline" className="rounded-full" onClick={() => { setPurchased(null); setQuery(""); }}>Find another</Button>
           </div>
         </CardContent>
       </Card>
@@ -402,28 +402,28 @@ function BuyTab({
   return (
     <Card className="bg-card/60 backdrop-blur border-border/40">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Search className="w-5 h-5 text-primary" /> Encontre seu domínio</CardTitle>
-        <CardDescription>Busque, escolha e pague sem sair do Vertal. O registro é feito na GoDaddy.</CardDescription>
+        <CardTitle className="flex items-center gap-2"><Search className="w-5 h-5 text-primary" /> Find your domain</CardTitle>
+        <CardDescription>Search, pick a name, and check out without leaving Vertal. Registered with GoDaddy.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex gap-2">
           <Input
-            placeholder="suamarca ou suamarca.com.br"
+            placeholder="mybrand or mybrand.com"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && !opening && openSell()}
             className="bg-background/60"
-            aria-label="Nome do domínio"
+            aria-label="Domain name"
           />
           <Button onClick={() => openSell()} disabled={opening} className="rounded-full">
-            {opening ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Buscar
+            {opening ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Search
           </Button>
         </div>
 
         {opening && (
           <div className="space-y-3 rounded-xl border border-white/[0.06] bg-background/40 p-4" role="status" aria-live="polite">
             <p className="text-sm text-muted-foreground">
-              {domainForLabel ? <>Procurando <span className="text-foreground">{domainForLabel}</span>…</> : "Abrindo a busca…"}
+              {domainForLabel ? <>Looking up <span className="text-foreground">{domainForLabel}</span>…</> : "Opening search…"}
             </p>
             <Skeleton className="h-5 w-2/3" />
             <Skeleton className="h-4 w-1/3" />
@@ -434,14 +434,14 @@ function BuyTab({
         <div className="flex gap-2 rounded-xl border border-white/[0.06] bg-background/40 p-3 text-xs text-muted-foreground">
           <Info className="w-4 h-4 shrink-0 text-primary" aria-hidden />
           <p>
-            Preços como US$ 0,01 no primeiro ano só valem no plano de 3 anos, pago de uma vez.
-            No carrinho da GoDaddy você pode trocar para 1 ano. Confira o total e o valor da renovação antes de pagar.
-            A cobrança é em dólar.
+            Offers like $0.01 for the first year only apply to a 3-year term, paid up front.
+            You can switch to 1 year in the GoDaddy cart. Check the total and the renewal price before you pay.
+            Prices are in US dollars.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>{checkoutOpen ? "Termine a compra na janela da GoDaddy." : "Depois da compra, o domínio aparece em Mine."}</span>
+          <span>{checkoutOpen ? "Finish checkout in the GoDaddy window." : "After you buy, the domain shows up under Mine."}</span>
           <button
             type="button"
             onClick={() => checkPurchases()}
@@ -449,7 +449,7 @@ function BuyTab({
             className="inline-flex items-center gap-1 underline-offset-4 hover:text-foreground hover:underline disabled:opacity-60"
           >
             {checking && <Loader2 className="w-3 h-3 animate-spin" aria-hidden />}
-            Já pagou e não apareceu? Conferir compra
+            Paid but don't see it? Check purchase
           </button>
         </div>
       </CardContent>
