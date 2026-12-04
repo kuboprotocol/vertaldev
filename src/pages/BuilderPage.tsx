@@ -28,6 +28,7 @@ import BuilderChat from '@/components/builder/chat/BuilderChat'
 import { splitProseAndCode } from '@/lib/builderTurn'
 import { isBuilderDomainPurchase } from '../../supabase/functions/_shared/vertalBuilderDomain' // BUILDER_DOMAIN_DESK: compra de domínio não gasta edição (o servidor responde sem gerar app)
 import { VertalGrowthEntryButton } from '@/components/vertal-growth/VertalGrowthEntryButton' // Vertal Growth Team (não renderiza nada com VITE_VERTAL_GROWTH_TEAM desligado)
+import { BUILDER_DRAFT_INTERRUPTED, mergeSavedWithDraft, moveBuilderDraftToProject, readNewBuilderDraft, useBuilderDraftPersistence } from '@/lib/builderDraft' // BUILDER_DRAFT: o /builder não perde a conversa se a tela remontar/recarregar antes de salvar
 import { useVertalCrmGrowthShortcut } from '@/lib/vertalCrm/builderShortcut' // Atalhos "/crm" e "buscar clientes…" (só UI; desligado com VITE_VERTAL_BUILDER_SHORTCUTS e só para contas liberadas)
 
 
@@ -51,11 +52,13 @@ const BuilderPage = forwardRef<HTMLDivElement, any>((props, ref) => {
   const { user, isAdmin } = useAuth()
   const { subscription, canEdit, editsRemaining, incrementEdit } = useSubscription()
   const initialPrompt = (location.state as any)?.initialPrompt as string | undefined
+  // BUILDER_DRAFT: projeto ainda não salvo desta aba/entrada do histórico (remontou ou recarregou) volta como estava.
+  const [restoredDraft] = useState(() => (projectId ? null : readNewBuilderDraft(location.key))) // BUILDER_DRAFT
 
-  const [messages, setMessages] = useState<Msg[]>([])
+  const [messages, setMessages] = useState<Msg[]>(() => restoredDraft?.messages ?? []) // BUILDER_DRAFT
   const [input, setInput] = useState('')
   const [isLoading, setIsLoading] = useState(false)
-  const [generatedCode, setGeneratedCode] = useState('')
+  const [generatedCode, setGeneratedCode] = useState(() => restoredDraft?.generatedCode ?? '') // BUILDER_DRAFT
   const [activeTab, setActiveTab] = useState<'preview' | 'code'>('preview')
   // Layout mobile: chat e preview ocupam a tela inteira, um de cada vez,
   // trocados por uma barra de abas embaixo — o layout desktop (lado a
@@ -65,7 +68,7 @@ const BuilderPage = forwardRef<HTMLDivElement, any>((props, ref) => {
   // Versão nova pronta enquanto a pessoa está na conversa (ponto na aba Preview).
   const [previewUnseen, setPreviewUnseen] = useState(false)
   // Falha da última geração, mostrada dentro da conversa.
-  const [turnError, setTurnError] = useState<string | null>(null)
+  const [turnError, setTurnError] = useState<string | null>(() => (restoredDraft?.interrupted ? BUILDER_DRAFT_INTERRUPTED : null)) // BUILDER_DRAFT
   const inputRef = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (mobileView === 'preview' && activeTab === 'preview') setPreviewUnseen(false)
@@ -218,11 +221,15 @@ const BuilderPage = forwardRef<HTMLDivElement, any>((props, ref) => {
     }
   }, [flushPreviewHtml, isLoading, showLoading])
 
+  const justSavedIdRef = useRef<string | null>(null) // BUILDER_DRAFT: id recém-criado pelo primeiro salvar (a tela já tem tudo)
   useEffect(() => {
+    if (projectId && projectId === justSavedIdRef.current) return // BUILDER_DRAFT: não recarrega do banco o que acabou de salvar
     if (projectId) loadProject(projectId)
   }, [projectId])
 
-  const hasSentInitialPrompt = useRef(false)
+  // BUILDER_DRAFT: rascunho restaurado = o pedido inicial já foi enviado; não manda de novo (não gasta outra geração).
+  const hasSentInitialPrompt = useRef(!!restoredDraft) // BUILDER_DRAFT
+  useBuilderDraftPersistence({ projectId: currentProjectId, locationKey: location.key, userId: user?.id, messages, generatedCode, isLoading }) // BUILDER_DRAFT
   useEffect(() => {
     if (initialPrompt && !hasSentInitialPrompt.current && !projectId && user) {
       hasSentInitialPrompt.current = true
@@ -271,6 +278,8 @@ const BuilderPage = forwardRef<HTMLDivElement, any>((props, ref) => {
     setProjectTitle(data.title)
     setGeneratedCode(data.generated_code || '')
     setMessages((data.messages as Msg[]) || [])
+    const draft = mergeSavedWithDraft(id, { messages: (data.messages as Msg[]) || [], generatedCode: data.generated_code || '' }) // BUILDER_DRAFT: resposta que estava chegando nesta aba
+    if (draft.fromDraft) { setMessages(draft.messages); setGeneratedCode(draft.generatedCode); if (draft.interrupted) setTurnError(BUILDER_DRAFT_INTERRUPTED) } // BUILDER_DRAFT
     void import('@/lib/uploadsLinks').then(({ resignUploadsLinks }) => resignUploadsLinks((data.messages as Msg[]) || [])).then((m) => setMessages((cur) => (cur === data.messages && m !== cur ? m : cur))).catch(() => undefined) // UPLOADS_PRIVATE: refresh signed links of private files
     setCurrentProjectId(id)
     setIsPublished((data as any).is_published || false)
@@ -306,7 +315,9 @@ const BuilderPage = forwardRef<HTMLDivElement, any>((props, ref) => {
         if (error) throw error
         id = data.id
         setCurrentProjectId(data.id)
-        window.history.replaceState(null, '', `/builder/${data.id}`)
+        moveBuilderDraftToProject(data.id) // BUILDER_DRAFT: o rascunho passa a ser deste projeto
+        justSavedIdRef.current = data.id // BUILDER_DRAFT
+        navigate(`/builder/${data.id}`, { replace: true }) // BUILDER_DRAFT: o roteador também fica em /builder/<id> (antes só o endereço mudava), sem perder as mensagens
       }
       setProjectTitle(title)
       toast.success('Project saved!')
