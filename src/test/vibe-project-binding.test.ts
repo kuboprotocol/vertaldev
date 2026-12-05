@@ -40,6 +40,10 @@ describe("flag VERTAL_VIBE_PROJECT_BIND_*", () => {
     expect(vibeProjectBindFor(all, OTHER).enabled).toBe(true);
     expect(vibeProjectBindFor({ ...ON, VERTAL_VIBE_PROJECT_BIND_ENABLED: "false" }, OWNER).enabled).toBe(false);
   });
+  it('ENABLED="all" liga para todos (limite de 100 secrets)', () => {
+    expect(vibeProjectBindFor({ VERTAL_VIBE_PROJECT_BIND_ENABLED: "all" }, OTHER).enabled).toBe(true);
+    expect(vibeProjectBindFor({ VERTAL_VIBE_PROJECT_BIND_ENABLED: "all" }, null).enabled).toBe(false);
+  });
   it("config quebrada não derruba o motor", () => {
     expect(vibeProjectBindFor({ VERTAL_GPU_CONFIG: "{nope" }, OWNER).enabled).toBe(false);
   });

@@ -14,14 +14,23 @@ O agente respondeu "Projeto vazio", recriou um app Vite+React do zero e gravou o
 
 ## Flags
 
-- Servidor (`VERTAL_GPU_CONFIG` ou secret avulso): `VERTAL_VIBE_PROJECT_BIND_ENABLED` (desligada por padrão),
-  `VERTAL_VIBE_PROJECT_BIND_USER_IDS` (vazio = só a conta do Laércio; `"*"` = todos, decisão dele).
+- Servidor (`VERTAL_GPU_CONFIG` ou secret avulso): `VERTAL_VIBE_PROJECT_BIND_ENABLED` (desligada por padrão;
+  `true` = só a lista; `all`/`todos`/`*` = todos os usuários), `VERTAL_VIBE_PROJECT_BIND_USER_IDS` (vazio = só a
+  conta do Laércio; `"*"` = todos). O projeto Supabase está no limite de 100 secrets, por isso "todos" usa o valor
+  `all` no secret existente em vez de criar `_USER_IDS`.
 - Cliente (`.env.production`): `VITE_VIBE_INSTANT_PREVIEW=true`, `VITE_VIBE_INSTANT_PREVIEW_USER_IDS` (vazio = só ele; `"*"` = todos).
 
 ## Rollback
 
-- Servidor sem deploy: `VERTAL_VIBE_PROJECT_BIND_ENABLED=false` no `VERTAL_GPU_CONFIG`.
-- Cliente: `VITE_VIBE_INSTANT_PREVIEW=false` em `.env.production` (Workers Builds) — volta o Live Preview antigo.
+Liberado para TODOS em 05/12/2026 (~07:30 BRT, aprovado pelo Laércio): secret avulso
+`VERTAL_VIBE_PROJECT_BIND_ENABLED=all` + `VITE_VIBE_INSTANT_PREVIEW_USER_IDS=*` em `.env.production`.
+
+- Servidor, sem deploy (secret avulso no Supabase, vence o `VERTAL_GPU_CONFIG`):
+  - desligar para todos: `VERTAL_VIBE_PROJECT_BIND_ENABLED=false`;
+  - voltar só para a conta do Laércio: `VERTAL_VIBE_PROJECT_BIND_ENABLED=true` (sem `_USER_IDS` = só `5441b397-7be8-44fc-87e8-8057fdb79a0e`).
+- Cliente (`.env.production`, Workers Builds):
+  - voltar só para ele: `VITE_VIBE_INSTANT_PREVIEW_USER_IDS=5441b397-7be8-44fc-87e8-8057fdb79a0e`;
+  - desligar de vez: `VITE_VIBE_INSTANT_PREVIEW=false` — volta o Live Preview antigo.
 
 ## Motor (engine guard)
 
