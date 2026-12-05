@@ -1862,7 +1862,10 @@ async def kyc_file(request: web.Request) -> web.Response:
     p = S.pending.get(up["requestId"])
     if not p or p.get("kind") != "kyc":
         return j({"ok": False, "error": "not_pending"}, 404)
-    path = os.path.join(KYC.file_dir(), f"{uuid.uuid4().hex[:8]}-{up['name']}")
+    # Pasta aleatória por arquivo: o site recebe só o nome limpo (ex.: frente-rg.jpg), sem prefixo.
+    sub = os.path.join(KYC.file_dir(), uuid.uuid4().hex[:12])
+    os.mkdir(sub, 0o700)
+    path = os.path.join(sub, up["name"])
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as fh:
         fh.write(data)
