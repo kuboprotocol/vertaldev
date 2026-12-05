@@ -83,6 +83,50 @@ export function cleanCountry(v: unknown): string | null {
   return /^[A-Z]{2}$/.test(c) && c !== "XX" && c !== "T1" && c !== "ZZ" ? c : null;
 }
 
+/**
+ * País do pedido pelos cabeçalhos HTTP. No Supabase o `cf-ipcountry` aparece nos logs do gateway (edge_logs), mas não
+ * na lista do que chega à função (function_edge_logs) — não dá para contar com ele. Ordem: cabeçalhos de geolocalização
+ * (cf-ipcountry, x-vercel-ip-country, cloudfront-viewer-country, x-country-code) → região do Accept-Language do
+ * navegador ("pt-BR" → BR). Só o 1º idioma da lista conta, e só com região; "pt" sozinho não vira país.
+ */
+export const GEO_COUNTRY_HEADERS = ["cf-ipcountry", "x-vercel-ip-country", "cloudfront-viewer-country", "x-country-code"] as const;
+type HeaderGetter = { get(name: string): string | null } | null | undefined;
+export function countryFromHeaders(headers: HeaderGetter): string | null {
+  if (!headers || typeof headers.get !== "function") return null;
+  for (const h of GEO_COUNTRY_HEADERS) {
+    const c = cleanCountry(headers.get(h));
+    if (c) return c;
+  }
+  return countryFromLocale(String(headers.get("accept-language") ?? "").split(",")[0]);
+}
+
+/** "pt-BR" / "pt_BR" / "es-419" → país (só região de 2 letras). */
+export function countryFromLocale(locale: unknown): string | null {
+  const m = /^[a-z]{2,3}(?:[-_][A-Za-z]{4})?[-_]([A-Za-z]{2})(?:[-_;]|$)/i.exec(String(locale ?? "").trim());
+  return m ? cleanCountry(m[1]) : null;
+}
+
+/** Fuso do navegador (Intl) → país, para os fusos sem ambiguidade mais comuns. Fora da lista = null. */
+const TZ_COUNTRY: Record<string, string> = {
+  "America/Sao_Paulo": "BR", "America/Fortaleza": "BR", "America/Recife": "BR", "America/Bahia": "BR", "America/Belem": "BR",
+  "America/Maceio": "BR", "America/Araguaina": "BR", "America/Santarem": "BR", "America/Manaus": "BR", "America/Cuiaba": "BR",
+  "America/Campo_Grande": "BR", "America/Porto_Velho": "BR", "America/Boa_Vista": "BR", "America/Rio_Branco": "BR",
+  "America/Eirunepe": "BR", "America/Noronha": "BR", "Brazil/East": "BR",
+  "Europe/Lisbon": "PT", "Atlantic/Azores": "PT", "Atlantic/Madeira": "PT", "Europe/Madrid": "ES", "Europe/Paris": "FR",
+  "Europe/Berlin": "DE", "Europe/Rome": "IT", "Europe/London": "GB", "Europe/Dublin": "IE", "Europe/Amsterdam": "NL",
+  "America/Mexico_City": "MX", "America/Argentina/Buenos_Aires": "AR", "America/Buenos_Aires": "AR", "America/Santiago": "CL",
+  "America/Bogota": "CO", "America/Lima": "PE", "America/Montevideo": "UY", "America/Asuncion": "PY", "Asia/Tokyo": "JP",
+  "Asia/Kolkata": "IN", "Asia/Calcutta": "IN", "Australia/Sydney": "AU", "Pacific/Auckland": "NZ",
+};
+export function countryFromTimeZone(tz: unknown): string | null {
+  return TZ_COUNTRY[String(tz ?? "").trim()] ?? null;
+}
+
+/** País que o próprio navegador indica (fuso primeiro, depois a região do idioma). Só entra sem cartão/cliente/IP. */
+export function clientCountryHint(timeZone: unknown, browserLocale: unknown): string | null {
+  return countryFromTimeZone(timeZone) ?? countryFromLocale(browserLocale);
+}
+
 export type CountrySource = "card" | "customer" | "request" | "default";
 /** Por que a cobrança caiu em US$ (o cartão do pedido mostra o aviso). */
 export type CurrencyFallback = "unsupported" | "no_rate" | "below_minimum";

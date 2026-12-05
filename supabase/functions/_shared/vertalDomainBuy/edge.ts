@@ -21,7 +21,7 @@ import { MemoryLedger, type BuyLedger, type BuyOrder, type BuyOrderStatus } from
 import { SimulatedGateway, StripeGateway, type SavedCard } from "./payments.ts";
 import { SandboxRegistrar, VertalAppRegistrar, type Registrant, type RegistrarPartner } from "./registrar.ts";
 import { runDomainBuyRequest, type DomainBuyDeps } from "./server.ts";
-import { cleanCountry } from "./currency.ts";
+import { cleanCountry, countryFromHeaders } from "./currency.ts";
 import { rateFor, usdRates } from "./fx.ts";
 
 type Env = Record<string, string | undefined>;
@@ -149,6 +149,15 @@ export function domainBuyRememberCountry(userId: string, country: string | null 
   if (!userId || !c) return;
   if (requestCountries.size > 5000) requestCountries.clear();
   requestCountries.set(userId, { country: c, at: Date.now() });
+}
+
+/**
+ * País do pedido pelos cabeçalhos (geolocalização se o Supabase repassar; senão a região do Accept-Language).
+ * O motor chama numa linha nova (DOMAIN_BUY) e guarda com domainBuyRememberCountry: as linhas antigas, que só liam
+ * cf-ipcountry, ficam como estão.
+ */
+export function domainBuyCountryFromHeaders(headers: { get(name: string): string | null } | null | undefined): string | null {
+  return countryFromHeaders(headers);
 }
 
 function rememberedCountry(userId: string): string | null {
