@@ -113,6 +113,9 @@ import { DONA_MARIA_PAYMENT_PROVIDERS, DONA_MARIA_PERSONA, DONA_MARIA_PUBLISH_TA
 import { sniperpayChatBlockFor } from "../_shared/sniperpayStore.ts"; // SNIPERPAY: app brasileiro com pagamento → conector nativo (flag VERTAL_SNIPERPAY_ENABLED)
 import { chatFilesAllowedFor, handleChatFilesRequest } from "../_shared/chatFiles/server.ts"; // CHAT_FILES: arquivos do Vertal Chat (flag VERTAL_CHAT_FILES_*)
 import { wantsChatFiles } from "../_shared/chatFiles/prompt.ts"; // CHAT_FILES
+// DNS_TOOLS: DNS do cliente pelo Vertal Chat (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão; chave vt_ só no Cofre).
+import { DNS_KEY_SECRET, dnsSealSecretFrom, dnsToolsAllowed, loadDnsToolsConfig, wantsDns } from "../_shared/vertalDns/core.ts";
+import { runDnsRequest } from "../_shared/vertalDns/server.ts";
 
 const InputSchema = z.object({
   messages: z.array(z.object({
@@ -191,6 +194,8 @@ Deno.serve(withRefundOnFailure(async (req) => {
     if (body?.tool === "chat_files") return jsonResponse(...(await handleChatFilesRequest(user, body?.files ?? {}))); // CHAT_FILES: grátis, limite por usuário; fora da allowlist responde 404
     // Vertal Fluxos: conectar apps do catálogo por usuário e rodar ações/buscas (chat cobra por ação).
     if (body?.tool === "fluxos_apps") return await handleFluxosApps(user, body?.fluxos ?? {});
+    // DNS_TOOLS: ferramentas de DNS do Vertal Chat (grátis, limite por usuário). Fora da flag/allowlist responde 404.
+    if (body?.tool === "dns") return await handleDnsTools(user, body?.dns ?? {});
     const parsed = InputSchema.safeParse(body);
     if (!parsed.success) {
       return new Response(JSON.stringify({ error: "invalid_input", details: parsed.error.flatten() }), {
@@ -778,6 +783,9 @@ async function handleAgentChat(
   const mediaOn = wantsMedia([...all.slice(-6), ...results.slice(-4)]);
   const automatischOn = !delegated && wantsAutomatisch([...all.slice(-8), ...results.slice(-6)]);
   const huginnOn = !delegated && wantsHuginn([...all.slice(-8), ...results.slice(-6)]);
+  // DNS_TOOLS: só com a flag ligada para a conta E a conversa falando de DNS/apontar domínio; senão o prompt é o mesmo.
+  const dnsAllowed = !delegated && dnsToolsAllowed(loadDnsToolsConfig(Deno.env.toObject(), "chat"), user.id);
+  const dnsOn = dnsAllowed && wantsDns(all.filter((m) => m.role === "user").map((m) => m.content));
   // Login com Google gerenciado pelo Vertal: a oferta só entra quando o Dev fala de login.
   const authKitOn = !delegated && wantsAuthKit(all.filter((m) => m.role === "user").slice(-6));
   // Conector Vertal AI: só com a flag ligada para este usuário E a conversa falando de app com IA; senão o prompt é o mesmo.
@@ -840,6 +848,7 @@ async function handleAgentChat(
     media: mediaOn,
     automatisch: automatischOn,
     huginn: huginnOn,
+    ...(dnsOn ? { dns: true } : {}), // DNS_TOOLS
     authKit: authKitOn,
     ...(vertalAiOn ? { vertalAi: true } : {}),
     ...(vertalAiChat ? { vertalAi: vertalAiOn || vertalAiChat.ctx.mode !== "off", vertalAiConnectors: vertalAiChat.block } : {}),
@@ -1043,6 +1052,7 @@ async function handleAgentChat(
     // Clonador de voz: conta fora da lista nunca recebe a ação (o creative-music também recusa).
     if (!voiceCloneOk) actions = actions.filter((a) => a.tool !== "voice_clone");
     if (!chatFilesOk) actions = actions.filter((a) => a.tool !== "files"); // CHAT_FILES
+    if (!dnsAllowed) actions = actions.filter((a) => a.tool !== "dns"); // DNS_TOOLS: conta fora da lista nunca recebe a ação
     // Pedido do Vibe Code: só leitura/pesquisa/imagem, filtrado AQUI no servidor (nunca vibe_code).
     const originFilter = filterActionsForOrigin(actions, origin);
     actions = originFilter.actions;
@@ -1278,6 +1288,39 @@ async function handleAutomatisch(user: { id: string; email?: string | null }, ra
   }).then(({ error }) => { if (error) console.error("[creative-router] automatisch log failed:", error.message); });
 
   return jsonResponse(200, result);
+}
+
+// ─── Vertal Chat: DNS do cliente (DNS_TOOLS) ─────────────────────────────
+
+/**
+ * Ferramentas de DNS do balcão do Vertal.app (ns1/ns2.vertal.app). A chave vt_ do cliente vem do Cofre
+ * (VERTAL_APP_API_KEY) e só existe aqui. Mudança arriscada: a 1ª chamada devolve o resumo + um selo
+ * (o token do Vertal.app cifrado); a confirmação só sai com approved:true, que o navegador manda depois
+ * do clique do cliente no cartão. Detalhes: docs/VERTAL-CHAT-DNS.md.
+ */
+async function handleDnsTools(user: { id: string; email?: string | null }, raw: unknown): Promise<Response> {
+  const env = Deno.env.toObject();
+  const cfg = loadDnsToolsConfig(env, "chat");
+  if (!dnsToolsAllowed(cfg, user.id)) return jsonResponse(404, { error: "dns_tools_off" });
+  const limit = await enforceRateLimit(user.id, "vertal_dns", { max: 30, windowSeconds: 60, userEmail: user.email ?? null });
+  if (!limit.ok) return jsonResponse(429, { error: limit.error });
+  const out = await runDnsRequest({
+    cfg,
+    sealSecret: dnsSealSecretFrom(env),
+    fetch: (url, init) => fetch(url, init),
+    resolveKey: async (userId) => {
+      const resolved = await resolveEnvForRun(supaAdmin(), userId, [DNS_KEY_SECRET], { target: "vertal_dns" });
+      return resolved.missing.length ? null : resolved.env[DNS_KEY_SECRET] ?? null;
+    },
+    log: (e) => {
+      void supaAdmin().from("connector_activity_logs").insert({
+        user_id: e.userId, connector_slug: "vertal_dns", event_type: `dns_${e.tool}`,
+        message: `${e.tool} ${e.outcome}`.slice(0, 300), status: e.outcome.startsWith("error") ? "error" : "success",
+        metadata: { tool: e.tool, outcome: e.outcome, surface: "chat" },
+      }).then(({ error }: { error: { message: string } | null }) => { if (error) console.error("[creative-router] dns log failed:", error.message); });
+    },
+  }, "chat", user.id, raw);
+  return jsonResponse(out.status, out.body);
 }
 
 // ─── Vertal Fluxos: corretor "Conta do Vertal" ───────────────────────────
