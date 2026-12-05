@@ -7,7 +7,6 @@ import {
 } from '../../supabase/functions/_shared/vertalDns/core';
 import { runDnsRequest, type DnsServerDeps } from '../../supabase/functions/_shared/vertalDns/server';
 import { dnsCodePromptBlock, findPendingDns, MAX_DNS_CALLS_PER_REQUEST, parseDnsActionsFromRaw } from '../../supabase/functions/_shared/vertalDns/code';
-// @ts-expect-error módulo .mjs sem tipos (guarda do motor)
 import { DNS_TOOLS_LINE, dnsToolsAllow } from '../../scripts/vertal-code-ai/engine-guard.mjs';
 import { buildAgentSystemPrompt, parseAgentAction } from '../../supabase/functions/_shared/chatAgent';
 import { parseAgentTurn } from '../../supabase/functions/_shared/vibeAgentCore';
