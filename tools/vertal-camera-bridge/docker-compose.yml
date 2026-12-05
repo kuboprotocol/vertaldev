@@ -1,0 +1,22 @@
+# Vertal Camera Bridge com Docker (Linux, Raspberry Pi 4/5, NAS, servidor).
+# Rede "host" para achar câmeras ONVIF na rede local e para o WebRTC furar o NAT sem abrir porta no roteador.
+# Primeiro uso:
+#   docker compose run --rm agent discover
+#   docker compose run --rm agent add "Portão" --brand intelbras --ip 192.168.0.20 --user admin --pass SENHA
+#   docker compose run --rm agent pair ABCD-EFGH --server https://... --key ...   (comando pronto no painel)
+#   docker compose up -d
+services:
+  go2rtc:
+    image: alexxit/go2rtc:1.10.0
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./data:/config
+    command: ["-config", "/config/go2rtc.yaml"]
+  agent:
+    build: .
+    network_mode: host
+    restart: unless-stopped
+    depends_on: [go2rtc]
+    volumes:
+      - ./data:/data

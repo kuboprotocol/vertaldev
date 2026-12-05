@@ -49,6 +49,7 @@ import { YOUTUBE_LIMITS, youtubeVideoId } from "./youtubeCore.ts";
 import { AUTOMATISCH_SECRETS, parseAutomatischOp, type AutomatischOp } from "./automatischCore.ts";
 import { HUGINN_SECRETS, parseHuginnOp, type HuginnOp } from "./huginnCore.ts";
 import { DNS_CHAT_RULES, DNS_CHAT_TOOL_LINE, parseDnsAgentAction, type DnsToolName } from "./vertalDns/core.ts"; // DNS_TOOLS (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
+import { CAMERAS_PRICE_LABEL, CAMERAS_RULES, CAMERAS_TOOL_PROMPT, parseCamerasAction, type CamerasAction } from "./vertalCameras/chatTool.ts"; // VERTAL_CAMERAS (flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG, desligada por padrão)
 // Agendador (tarefas agendadas): só entra no prompt com ctx.scheduler (flag VERTAL_CHAT_SCHEDULER_*, desligada por padrão).
 import { SCHEDULER_RULES, SCHEDULER_TOOL_PROMPT, parseSchedulerAction, type SchedulerOp } from "./chatScheduler.ts";
 // Clonador de voz (flag VERTAL_OWN_VOICE_ENABLED, só contas liberadas): a ferramenta só entra no prompt com ctx.voiceClone.
@@ -191,6 +192,7 @@ export type AgentAction =
   | ({ tool: "automatisch" } & AutomatischOp)
   // Huginn do cliente (agentes que vigiam a web e reagem a eventos): login pelo Cofre, só no servidor; o usuário aprova cada chamada.
   | ({ tool: "huginn" } & HuginnOp)
+  | CamerasAction // VERTAL_CAMERAS: câmeras conectadas (listar, foto, descrever, gravar, regras); executa no navegador do dono
   | { tool: "dns"; name: DnsToolName; args: Record<string, unknown> } // DNS_TOOLS: DNS do domínio do cliente; mudança arriscada só com o "sim" do cliente no cartão
   // Apps do Vertal Fluxos que o próprio usuário conectou em Conectores (Notion, Airbrake…).
   // actions: lista ações/buscas e campos (grátis); options: opções de um campo; run: executa (cobra; ação pede aprovação).
@@ -292,6 +294,7 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   automatisch: "grátis (você aprova cada chamada)",
   huginn: "grátis (você aprova cada chamada)",
   dns: "grátis (mudança arriscada só com a confirmação do cliente)", // DNS_TOOLS
+  cameras: CAMERAS_PRICE_LABEL, // VERTAL_CAMERAS
   fluxos: "2 créditos por ação ou busca executada (devolvidos se falhar); listar ações e opções é grátis",
   agendador: "grátis (você confirma no cartão; o que a tarefa fizer tem o custo normal de cada ferramenta)",
   voice_clone: "salvar a voz é grátis; falar 1 crédito; cantar uma música 3 créditos (devolvidos se falhar)",
@@ -341,6 +344,7 @@ export interface AgentPromptContext {
   vertalAiConnectors?: string;
   /** A conversa fala de Huginn: inclui a ferramenta huginn (ver wantsHuginn). */
   huginn?: boolean;
+  cameras?: boolean; // VERTAL_CAMERAS: flag do servidor ligada para a conta E a conversa falando de câmera/gravar/vigiar (wantsCameras). Ausente = prompt igual ao de antes.
   dns?: boolean; // DNS_TOOLS: flag VERTAL_CHAT_DNS_TOOLS_* ligada para o usuário E a conversa falando de DNS/apontar domínio (wantsDns)
   /** Pedido sobre o e-mail do usuário (ver emailRoute): "gmail" inclui as regras do conector. */
   email?: EmailRoute | null;
@@ -591,6 +595,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.automatisch ? AUTOMATISCH_TOOL : "",
     ctx.huginn ? HUGINN_TOOL : "",
     ctx.dns ? DNS_CHAT_TOOL_LINE : "", // DNS_TOOLS
+    ctx.cameras ? CAMERAS_TOOL_PROMPT : "", // VERTAL_CAMERAS
     ctx.fluxosApps?.length ? fluxosTool(ctx.fluxosApps) : "",
     ctx.scheduler ? SCHEDULER_TOOL_PROMPT : "",
     ctx.voiceClone ? voiceCloneToolPrompt(ctx.voiceClone) : "",
@@ -642,6 +647,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.automatisch ? `${AUTOMATISCH_RULES}\n` : "",
     ctx.huginn ? `${HUGINN_RULES}\n` : "",
     ctx.dns ? `${DNS_CHAT_RULES}\n` : "", // DNS_TOOLS
+    ctx.cameras ? `${CAMERAS_RULES}\n` : "", // VERTAL_CAMERAS
     ctx.automatisch || ctx.huginn ? `${BRAND_RULES}\n` : "",
     ctx.authKit ? `${AUTH_KIT_RULES}\n` : "",
     ctx.vertalAi ? `${VERTAL_AI_RULES}\n` : "",
@@ -1080,6 +1086,7 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
     }
     case "fluxos":
       return parseFluxosAgentAction(a);
+    case "cameras": return parseCamerasAction(a); // VERTAL_CAMERAS
     case "dns": return parseDnsAgentAction(a); // DNS_TOOLS: confirmationToken do modelo é descartado
     case "agendador":
       return parseSchedulerAction(a);

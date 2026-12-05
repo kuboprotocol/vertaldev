@@ -1,0 +1,50 @@
+{
+  "intelbras": {
+    "name": "Intelbras (DVR/NVR/IP)",
+    "template": "rtsp://{user}:{pass}@{ip}:{port}/cam/realmonitor?channel={channel}&subtype={stream}",
+    "defaultPort": 554,
+    "defaultUser": "admin",
+    "channels": true,
+    "notePt": "Mesmo padrão da Dahua. No DVR/NVR, o canal é o número da câmera. Use o sub-stream (leve) para ver pelo celular."
+  },
+  "hikvision": {
+    "name": "Hikvision / HiLook",
+    "template": "rtsp://{user}:{pass}@{ip}:{port}/Streaming/Channels/{channel}0{streamPlus1}",
+    "defaultPort": 554,
+    "defaultUser": "admin",
+    "channels": true,
+    "notePt": "Canal 1 principal = 101, secundário = 102. Ative o RTSP no menu Rede > Avançado se estiver desligado."
+  },
+  "dahua": {
+    "name": "Dahua / Imou",
+    "template": "rtsp://{user}:{pass}@{ip}:{port}/cam/realmonitor?channel={channel}&subtype={stream}",
+    "defaultPort": 554,
+    "defaultUser": "admin",
+    "channels": true,
+    "notePt": "Câmeras Imou podem exigir o código de segurança da etiqueta como senha."
+  },
+  "tapo": {
+    "name": "TP-Link Tapo",
+    "template": "rtsp://{user}:{pass}@{ip}:{port}/stream{streamPlus1}",
+    "defaultPort": 554,
+    "defaultUser": "",
+    "channels": false,
+    "notePt": "Crie uma \"Conta da câmera\" no app Tapo (Configurações avançadas) e use esse usuário e senha, não os da sua conta TP-Link."
+  },
+  "onvif": {
+    "name": "ONVIF (qualquer marca compatível)",
+    "template": "onvif://{user}:{pass}@{ip}:{port}",
+    "defaultPort": 80,
+    "defaultUser": "admin",
+    "channels": false,
+    "notePt": "A Ponte procura câmeras ONVIF na rede e pega o endereço do vídeo sozinha."
+  },
+  "rtsp": {
+    "name": "RTSP genérico (colar a URL)",
+    "template": "{url}",
+    "defaultPort": 554,
+    "defaultUser": "",
+    "channels": false,
+    "notePt": "Cole a URL rtsp:// que o manual ou o app da câmera mostra."
+  }
+}

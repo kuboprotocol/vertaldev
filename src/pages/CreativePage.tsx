@@ -28,6 +28,7 @@ import { VibePayPromo } from "@/components/vibepay/VibePayPromo";
 // Dona Maria Pix: cartão da subpágina (não renderiza com VITE_DONA_MARIA_PIX desligado).
 import { DonaMariaPixPromo } from "@/components/dona-maria-pix/DonaMariaPixPromo";
 import { VigiaMesasPromo } from "@/components/vigia-mesas/VigiaMesasPromo";
+import { CamerasPromo } from "@/components/vertal-cameras/CamerasPromo"; // VERTAL_CAMERAS: não desenha nada com a flag desligada
 // O Notebook (pdf.js, leitor de fontes, estúdio) só carrega quando é aberto.
 const VertalNotebook = React.lazy(() => import("@/components/notebook/VertalNotebook").then((m) => ({ default: m.VertalNotebook })));
 // O Clock (relógio, alarmes, cronômetro, timer) carrega quando a aba é aberta.
@@ -1082,6 +1083,7 @@ export default function CreativePage() {
                </button>
                <DonaMariaPixPromo />
                <VigiaMesasPromo />
+               <CamerasPromo />
                <VibePayPromo variant="compact" />
                <ApiStatusPanel />
                <ManusLauncher setActive={(k) => { setActive(k); navigate(k === "dashboard" ? "/creative" : `/creative/${MOVED_TO_DESIGN[k] ? "design" : k}`); }} />

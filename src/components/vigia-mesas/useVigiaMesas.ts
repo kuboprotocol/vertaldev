@@ -135,8 +135,8 @@ export function useVigiaMesas(userId: string | null | undefined, media: MediaRef
     stopMedia()
   }, [stopMedia])
 
-  /** Liga a fonte escolhida. `fileUrl`/`ipUrl` só para essas fontes; nada disso é salvo. */
-  const start = useCallback(async (kind: SourceKind, opts: { fileUrl?: string; ipUrl?: string } = {}) => {
+  /** Liga a fonte escolhida. `fileUrl`/`ipUrl` só para essas fontes; nada disso é salvo. `stream` (Vertal Câmeras): câmera conectada, no lugar da câmera do aparelho. */
+  const start = useCallback(async (kind: SourceKind, opts: { fileUrl?: string; ipUrl?: string; stream?: MediaStream } = {}) => {
     stopMedia()
     setError(null)
     setSource(kind)
@@ -161,7 +161,7 @@ export function useVigiaMesas(userId: string | null | undefined, media: MediaRef
       const v = media.video.current
       if (kind === 'webcam') {
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+          const stream = opts.stream ?? await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
           streamRef.current = stream
           if (v) {
             v.srcObject = stream
