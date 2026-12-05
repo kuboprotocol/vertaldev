@@ -146,3 +146,20 @@ era tentada primeiro com prazo de 45 s e, fria, estourava o prazo; só então a 
 reserva rápida vai primeiro (prazo de 20 s por tentativa), a própria fica de reserva, e o tempo de cada tentativa
 aparece no log (`[chat-files] visão tentativas …`) e em `meta.vision.ms`. No Vertal Chat o chip da imagem fica
 "Pronto" assim que o arquivo está guardado (como no Vibe Code); o envio espera a descrição por no máximo 30 s.
+
+## Android: upload que não segurava (correção 2026-12-05)
+
+Sintoma (Realme/Android, Chrome e app Vertal Dev): no Vertal Chat o "+" → Enviar arquivos não abria o seletor, ou
+a foto escolhida sumia do compositor. Causas e correção (`src/lib/chatFiles/pickerGuard.ts`):
+
+1. O menu "+" era um Popover (portal) que chamava `input.click()` num `<input type=file>` com `display:none` e
+   fechava no mesmo toque. Agora o menu é próprio (sem portal), as opções são `<label htmlFor>` de inputs sempre
+   montados e só visualmente escondidos (`sr-only`), e o menu fecha depois do toque. No celular há também
+   "Fotos e vídeos" (`accept="image/*,video/*"`). Mesmo padrão do Vibe Code (PR #411).
+2. Ao voltar do seletor, `swAutoReload` pedia atualização do service worker e, com deploy novo, recarregava a página
+   na hora: os anexos (só na memória) sumiam. Agora a página fica ocupada (`pageBusy`) com o seletor aberto (até
+   `change`/`cancel` ou 3 min) e enquanto houver anexo no compositor; a versão nova entra depois do envio.
+3. Foto sem extensão no nome (ex.: `1000012345`, vinda de `content://`) com tipo conhecido ganha a extensão do tipo
+   (`image/jpeg` → `.jpg`) para ter prévia e leitura.
+
+Teste: `src/test/vertal-chat-files-android-upload.test.tsx`. Sem migração, sem flag nova, sem mudança no servidor.
