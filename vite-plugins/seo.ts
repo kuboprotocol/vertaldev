@@ -58,6 +58,10 @@ import { renderVigiaMesasSeoPages, vigiaMesasSitemapEntries } from "./vigiaMesas
 import { agentCommandsLive, isAgentCommandsSeoEnabled } from "../src/config/agentCommandsDocs";
 import { agentDocsUrls, renderAgentDocsPages } from "./agentCommandsDocs";
 import { ADVERTISING_PRIVACY } from "../src/config/advertisingPrivacy";
+// Vertal Chat: landing /chat (en), /chat-ia (pt-BR), /es/chat-ia e comparações (ChatGPT, Claude, Codex,
+// DeepSeek, Hermes Agent, Adaptive) em HTML estático. Interruptor: VERTAL_CHAT_SEO=false.
+import { CHAT_COMPARISONS, CHAT_LANDING_PATHS, isVertalChatSeoEnabled } from "../src/config/vertalChatSeo";
+import { renderVertalChatSeoPages, vertalChatSeoUrls } from "./vertalChatSeo";
 
 /** Rotas públicas indexáveis (sem login). */
 const PUBLIC_ROUTES = [
@@ -83,6 +87,7 @@ export function sitemapUrls(origin: string = SITE_ORIGIN): string[] {
     ...localizedUrls(origin),
     ...(isVertalNodeSeoEnabled() ? vertalNodeSeoUrls(origin) : []),
     ...(isAgentCommandsSeoEnabled() ? agentDocsUrls(origin) : []),
+    ...(isVertalChatSeoEnabled() ? vertalChatSeoUrls(origin) : []),
   ];
 }
 
@@ -206,6 +211,13 @@ const PAGE_STYLE =
 const MUTED = "color:#a1a1aa";
 const LINK = "color:#d5a329";
 
+/** Link para a comparação de chat (Vertal Chat vs Claude/Codex) a partir de /alternativas/<slug>. */
+function chatLinkFor(slug: string): string {
+  if (!isVertalChatSeoEnabled()) return "";
+  const c = CHAT_COMPARISONS.find((o) => o.id === slug);
+  return c ? `<p style="${MUTED}">Comparando como chat de IA? <a style="${LINK}" href="${c.paths["pt-BR"]}">Vertal Chat vs ${esc(c.name)}</a></p>` : "";
+}
+
 function renderAlternativeBody(alt: Alternative): string {
   const seo = alternativeSeo(alt);
   const faq = alternativeFaq(alt, APP_NAME);
@@ -221,6 +233,7 @@ ${alt.aliases?.length ? `<p style="${MUTED}">Também pesquisado como: ${esc(alt.
 <p style="${MUTED}">${esc(alt.summary)}</p>
 <h2>Quando escolher o ${esc(APP_NAME)}</h2>
 <ul>${li(alt.whyVertal)}</ul>
+${chatLinkFor(alt.slug)}
 ${alt.together ? `<h2>Usando os dois juntos</h2><p style="${MUTED}">${esc(alt.together)}</p>` : ""}
 <h2>O que vem no ${esc(APP_NAME)}</h2>
 <ul>${li(VERTAL_FEATURES)}</ul>
@@ -231,6 +244,16 @@ ${alt.together ? `<h2>Usando os dois juntos</h2><p style="${MUTED}">${esc(alt.to
 <p>${others}</p>
 <p style="${MUTED};font-size:12px">Todas as marcas citadas pertencem aos respectivos donos. O ${esc(APP_NAME)} não tem afiliação com essas empresas.</p>
 </main>`;
+}
+
+/** Bloco "Vertal Chat vs ChatGPT, Claude…" no índice /alternativas (páginas estáticas do Vertal Chat). */
+function renderChatComparisonsBlock(): string {
+  if (!isVertalChatSeoEnabled()) return "";
+  const links = CHAT_COMPARISONS.map(
+    (c) =>
+      `<li><a style="${LINK}" href="${c.paths["pt-BR"]}">Vertal Chat vs ${esc(c.name)}</a> · <a style="${LINK}" href="${c.paths.en}" hreflang="en">English</a></li>`,
+  ).join("");
+  return `<h2>Vertal Chat e outros chats de IA</h2><p style="${MUTED}">Para quem procura ChatGPT, Claude, Codex, DeepSeek, Hermes ou Adaptive: o <a style="${LINK}" href="${CHAT_LANDING_PATHS["pt-BR"]}">Vertal Chat</a> conversa e cria o app.</p><ul>${links}</ul>`;
 }
 
 function renderAlternativesIndexBody(): string {
@@ -249,6 +272,7 @@ function renderAlternativesIndexBody(): string {
 <h1>${esc(APP_NAME)} e as outras ferramentas</h1>
 <p style="${MUTED}">${esc(ROUTE_SEO["/alternativas"].description)}</p>
 ${groups}
+${renderChatComparisonsBlock()}
 <p><a style="${LINK}" href="/auth">Começar grátis no ${esc(APP_NAME)}</a></p>
 </main>`;
 }
@@ -368,6 +392,7 @@ export function renderAllStaticPages(
     ...(isVertalNodeSeoEnabled() ? renderVertalNodeSeoPages() : []),
     ...(isVigiaMesasSeoEnabled() ? renderVigiaMesasSeoPages() : []),
     ...(isAgentCommandsSeoEnabled() ? renderAgentDocsPages({ live: agentLive }) : []),
+    ...(isVertalChatSeoEnabled() ? renderVertalChatSeoPages() : []),
   ]);
 }
 
