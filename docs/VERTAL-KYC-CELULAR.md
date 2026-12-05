@@ -1,0 +1,119 @@
+# KYC no celular (Vertal Navigator) — "Continuar no celular"
+
+Quando o Vertal Navigator (navegador na nuvem, E2B) chega numa etapa de **verificação de identidade** — selfie,
+prova de vida, "envie seu documento", campo de arquivo para RG/CNH/passaporte, pedido de permissão de câmera ou
+um iframe de fornecedor de KYC (Unico, idwall, Onfido, Veriff, Sumsub, Persona, Jumio, CAF) — o agente **pausa** e
+o cartão ao vivo (Vertal Chat e Vibe Code) mostra **"Continuar no celular"**: QR code + link curto assinado, de
+**uso único**, que **expira em 10 min** e está **preso à sessão**, mais "Abrir aqui" para quem já está no celular.
+A etapa é feita no aparelho do próprio usuário, com a câmera real dele.
+
+## Regra dura: nada de câmera falsa
+
+**Nunca** injetamos, transmitimos ou emulamos câmera no navegador remoto: sem câmera virtual, sem MediaStream
+falso, sem `--use-fake-device-for-media-stream`, sem v4l2loopback. Prova de vida detecta isso e seria um vetor de
+injeção. Um teste do navd garante que essas flags não aparecem e que a sonda da página nunca toca em `getUserMedia`.
+
+O que acontece, por tipo de etapa:
+
+| Etapa | No celular |
+|---|---|
+| Fornecedor oferece o próprio "continuar no celular" (sessão cross-device oficial, ou link visível na página) | Botão para o **link oficial do fornecedor** + "Terminei". |
+| Upload comum (`<input type=file>`) | Selfie (oval + dicas) ou documento (retângulo + bordas) com a câmera do celular, ou "Escolher do celular". Mostra exatamente o que vai, só envia no toque, e o Navigator coloca o arquivo no campo do site (`DOM.setFileInputFiles`). |
+| Só câmera ao vivo, sem link do fornecedor | "Abrir o site neste celular" (URL sem query/fragmento) + "Terminei". Nada é enviado ao navegador remoto. |
+
+O envio do formulário no site continua passando pela **aprovação de escrita** que o Navigator já tem.
+
+## Selfie e documento (só nas nossas páginas)
+
+`src/components/kyc/KycCamera.tsx` + guias puros `src/lib/kyc/faceGuide.ts` e `src/lib/kyc/docGuide.ts`:
+
+- **Selfie:** câmera frontal, oval, MediaPipe Tasks Vision (BlazeFace short range, Apache-2.0, carregado do CDN só
+  quando a câmera abre, como no Vigia de Mesas). Dicas ao vivo: centralize, aproxime/afaste, mais luz, luz forte,
+  tire os óculos (heurística de armação, só depois de vários quadros), olhe para a câmera (yaw/roll pelos olhos e
+  nariz). Tira sozinha quando alinhado e parado por 10 quadros; "Tirar agora" sempre disponível.
+- **Documento:** câmera traseira, retângulo na proporção ID-1, bordas por gradiente nas 4 faixas, nitidez
+  (variância do Laplaciano), luz e reflexo; tira sozinha com 8 quadros alinhados.
+- **Sem retoque:** a foto é o quadro da câmera no tamanho nativo, sem filtro, sem suavização, sem espelho (o espelho
+  da selfie é só no CSS da prévia). PNG sem perda quando cabe em 4 MB; senão JPEG qualidade 1.0. Reduzir/recortar
+  só se a pessoa tocar em "Reduzir o tamanho" — e ela vê a versão nova antes de enviar. Padrão: original.
+- Nenhum quadro sai do aparelho para análise: a detecção roda no navegador do celular.
+
+## Arquivos e privacidade
+
+- O arquivo **não é guardado no banco**: o celular envia, o Worker confere tipo (assinatura do arquivo) e tamanho
+  (≤ 4 MB) e repassa **na mesma requisição, em memória**, ao navd, em pedaços.
+- No sandbox ele existe só como arquivo temporário (`/tmp/vtl-kyc-*`, 0600) para a página consumir; é apagado ao fim
+  da tarefa, ao encerrar a sessão ou em 15 min (o sandbox inteiro morre em ≤ 60 min).
+- O registro da passagem guarda **só metadados** (tipo, campos, status, nome/tamanho do arquivo enviado), cifrado com
+  AES-256-GCM (`NAVIGATOR_ENC_KEY`/`CONNECTOR_ENC_KEY`) em `ai_gateway_cache` (só service role), validade de 30 min,
+  limpeza dos vencidos a cada passagem nova. Nunca vai para log, evento ou auditoria em claro.
+- O link curto (32 caracteres = id + HMAC) vale para **um aparelho**: o primeiro que abre recebe uma chave de
+  aparelho (guardada só naquela aba); outro aparelho recebe "já foi aberto em outro aparelho".
+- A página `/k/<token>` é a **única** com `Permissions-Policy: camera=(self)` (o resto do site continua `camera=()`),
+  `Referrer-Policy: no-referrer`, `noindex`, e fica fora do fallback do service worker.
+
+## Retomada e fim
+
+- Todos os campos preenchidos ou "Terminei" → o navd recebe `done`/`uploaded`, o agente retoma e observa a página de novo.
+- Cancelar (no cartão ou no celular), link vencido (10 min) ou falha → o agente **para** com uma frase clara
+  ("Parei: …. Nada foi enviado.") e o cartão mostra o status final; nada fica girando.
+- O passo do browser-use tem teto de 180 s, por isso o navd **não bloqueia o passo**: abre o pedido, pausa o agente
+  (`agent.pause()`, que não conta no teto) e recusa as ações planejadas para aquela página.
+
+## Idioma e visual
+
+pt-BR (padrão), en e es (`src/lib/kyc/i18n.ts`), pela mesma ordem do resto do Vertal (idioma salvo → navegador →
+pt-BR). Visual sóbrio (Hallmark): uma superfície, texto curto, um botão principal, sem gradiente nem brilho.
+
+## Peças
+
+| Arquivo | O quê |
+|---|---|
+| `supabase/functions/_shared/kycHandoff.ts` | Núcleo puro: flag, fornecedores, detecção, link assinado, estado, arquivo, idioma. |
+| `infra/vertal-browser/navd_kyc.py` + trechos em `navd.py` | Sonda fixa e só leitura, pausa, ferramenta `request_kyc_handoff`, `/kyc/arm`, `/kyc/probe`, `/kyc/file`. |
+| `infra/vertal-browser/kyc_cases.json` | Casos de detecção compartilhados (vitest + unittest). |
+| `worker/kycRoutes.ts` | `/api/kyc/access|watch|cancel` (dono) e `/api/kyc/h/<token>/open|upload|done|cancel` (celular). |
+| `worker/index.ts` | Rota `/api/kyc/*` e Permissions-Policy só em `/k/`. |
+| `supabase/functions/creative-router/index.ts` | 1 linha: `tool: "kyc_access"` (lê a flag; fora da allowlist = 404). |
+| `src/components/kyc/*`, `src/lib/kyc/*`, `src/pages/KycPhonePage.tsx` | Cartão, câmera, página do celular. |
+| `src/components/vertal-chat/VertalNavigatorCard.tsx`, `src/components/vibe-code/VibeNavigatorCard.tsx` | 1 linha cada: `<KycNavigatorSlot …/>` (null com a flag desligada). |
+
+## Flags (tudo desligado por padrão)
+
+| Onde | Chave | Valor |
+|---|---|---|
+| `VERTAL_GPU_CONFIG` (servidor) | `VERTAL_KYC_HANDOFF_ENABLED` | `"true"` liga. Ausente/qualquer outro = desligado. |
+| `VERTAL_GPU_CONFIG` (servidor) | `VERTAL_KYC_HANDOFF_USER_IDS` | Vazio = só a conta do Laércio. `"*"` = todos (decisão dele). |
+| `.env.production` (cliente) | `VITE_VERTAL_KYC_HANDOFF` | `false` neste PR. `true` registra `/k/:token` e monta o cartão. |
+| `.env.production` (cliente) | `VITE_VERTAL_KYC_HANDOFF_USER_IDS` | Vazio = só a conta do Laércio. |
+
+Desligado: o cartão não monta (nenhuma chamada), `/k/:token` não existe, `/api/kyc/*` do dono responde 404, o navd
+nunca recebe `/kyc/arm` — então nenhuma sonda, pausa ou ferramenta nova roda. O Navigator, a persona v3, o
+preview/vínculo do Vibe Code e o Agendador ficam exatamente como estão.
+
+**Rollback sem deploy:** `VERTAL_KYC_HANDOFF_ENABLED` = `"false"` no `VERTAL_GPU_CONFIG` (o Worker deixa de armar em
+até 60 s; sessões já armadas só pausam até o fim da tarefa atual). Cliente: `VITE_VERTAL_KYC_HANDOFF=false`.
+
+## Para ligar (precisa do OK do Laércio)
+
+1. Merge deste PR (Workers Builds + Supabase GitHub integration redeploya `creative-router`). Sem migração.
+2. **Rebuild do template E2B `vertal-browser`** (leva `navd_kyc.py` e o `navd.py` novo) — mesmo comando da fase 1 em
+   `docs/VERTAL_NAVIGATOR.md`, na VM `ubuntu@132.226.249.211`. Sem o rebuild o Worker responde `supported:false`
+   (template antigo) e nada aparece.
+3. `VERTAL_GPU_CONFIG`: `VERTAL_KYC_HANDOFF_ENABLED="true"` (sem `_USER_IDS` = só a conta dele). Comparar o digest
+   vivo antes de editar (outros projetos mexem neste segredo).
+4. `.env.production`: `VITE_VERTAL_KYC_HANDOFF=true` (lista vazia) → deploy do front.
+5. Teste: página pública de teste com `<input type=file accept="image/*">` e o texto "Envie seu documento" →
+   cartão → QR no celular → foto → "Enviar ao site" → o arquivo aparece no campo; cancelar e deixar expirar.
+
+Opcional (não aplicado): limpeza agendada dos registros vencidos, se quiser garantia além da limpeza por uso:
+`select cron.schedule('kyc-handoff-sweep', '*/30 * * * *', $$delete from public.ai_gateway_cache where key like 'kyc:%' and expires_at < now()$$);`
+
+## Limites conhecidos
+
+- Detecção por palavras (pt/en/es) + domínios de fornecedor + campos de arquivo + vídeo ao vivo: conservadora (frase
+  sozinha não pausa). Iframes de outra origem não são lidos por dentro; campos de arquivo dentro deles não são preenchidos.
+- "Abrir o site neste celular" pode pedir login de novo no celular (os cookies da nuvem não vão para o aparelho).
+- A heurística de óculos é só uma dica; o oval é aproximado quando a câmera entrega proporção diferente da tela.
+- Não há sessão de emulador Android hoje; o Vibe Code preview roda no aparelho do próprio usuário (câmera real dele),
+  então não precisa de passagem. Quando existir sessão de emulador, ela usa o mesmo `/api/kyc/*`.
