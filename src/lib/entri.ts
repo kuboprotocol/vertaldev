@@ -100,6 +100,21 @@ export function initialDomainsTab(tab: string | null | undefined): DomainsTab | 
   return (DOMAINS_TABS as readonly string[]).includes(t) ? (t as DomainsTab) : null;
 }
 
+/**
+ * Query string for /domains after the user picks a tab: one tab=, with domain= and result=
+ * dropped (they are read once on load, for the auto-search and Entri's success return, and
+ * must not replay on reload). Other params are kept. Unknown tab = tab= removed.
+ */
+export function domainsTabSearch(current: URLSearchParams | string, tab: string): URLSearchParams {
+  const next = new URLSearchParams(current);
+  next.delete("tab");
+  next.delete("domain");
+  next.delete("result");
+  const t = initialDomainsTab(tab);
+  if (t) next.set("tab", t);
+  return next;
+}
+
 export type EntriSellSuccess = {
   domain: string;
   success: boolean;
