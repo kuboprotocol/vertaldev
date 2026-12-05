@@ -62,8 +62,17 @@ O envio do formulário no site continua passando pela **aprovação de escrita**
 
 ## Idioma e visual
 
-pt-BR (padrão), en e es (`src/lib/kyc/i18n.ts`), pela mesma ordem do resto do Vertal (idioma salvo → navegador →
-pt-BR). Visual sóbrio (Hallmark): uma superfície, texto curto, um botão principal, sem gradiente nem brilho.
+pt-BR (padrão), en e es (`src/lib/kyc/i18n.ts`). O idioma segue a **conversa**: o idioma em que o usuário escreve
+no Vertal Chat / Vibe Code (`src/lib/kyc/chatLangDetect.ts`, mesmo detector do Agendador; links não contam; mensagem
+curta como "ok" não decide) → idioma salvo da conta (`vertal-ui-lang`) → navegador (só reserva) → pt-BR
+(`pickKycLang`). O chat avisa o idioma só com a flag do cliente (`useKycChatLangSync`); fica na aba
+(`sessionStorage`), então vale depois de recarregar. O idioma vai no `/api/kyc/watch` e fica **gravado com a passagem**:
+o cartão, a página `/k/<token>` (inclusive erros sem `view`, como "aberto em outro aparelho", e `<html lang>`), as
+frases de fim ("Parei: …" do navd, sempre pt-BR, trocadas inteiras no cliente por `localizeKycStopText`) e a aprovação
+de envio que vem logo depois (até 30 min depois da passagem; sem passagem os textos do Navigator são os de sempre)
+saem no mesmo idioma. As frases pt de `KYC_STOP_TEXTS` têm de ser iguais às de `kyc_stop_text()` no navd (teste).
+Ainda em pt: o resto do cartão do Navigator ("Trabalhando…", "Passos do agente") e o cartão de pagamento.
+Visual sóbrio (Hallmark): uma superfície, texto curto, um botão principal, sem gradiente nem brilho.
 
 ## Peças
 

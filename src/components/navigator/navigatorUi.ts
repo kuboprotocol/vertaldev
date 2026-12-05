@@ -22,8 +22,55 @@ export function hostOf(url?: string | null): string {
   }
 }
 
+/**
+ * KYC no celular: a aprovação de envio que vem logo depois do "Continuar no celular" sai no idioma da passagem
+ * (o da conversa). Sem `lang` (ou pt), os textos são exatamente os de sempre.
+ */
+export interface WriteDetailsCopy { content: string; field: string; noFields: string; button: string; warn: string; shotAlt: string }
+export const WRITE_DETAILS_PT: WriteDetailsCopy = {
+  content: 'Conteúdo que será enviado (lido dos campos da página)', field: 'Campo',
+  noFields: 'Não consegui ler os campos desta página: confira o conteúdo na captura.', button: 'Botão',
+  warn: 'Só aprove se o destinatário e o texto estiverem certos. Se tiver dúvida, recuse e assuma o controle.',
+  shotAlt: 'Página no momento do pedido de aprovação',
+};
+const WRITE_DETAILS: Record<'en' | 'es', WriteDetailsCopy> = {
+  en: {
+    content: 'Content that will be sent (read from the page fields)', field: 'Field',
+    noFields: "I couldn't read the fields on this page: check the content in the screenshot.", button: 'Button',
+    warn: "Only approve if the recipient and the text are right. If in doubt, decline and take control.",
+    shotAlt: 'Page when approval was requested',
+  },
+  es: {
+    content: 'Contenido que se enviará (leído de los campos de la página)', field: 'Campo',
+    noFields: 'No pude leer los campos de esta página: revisa el contenido en la captura.', button: 'Botón',
+    warn: 'Aprueba solo si el destinatario y el texto son correctos. Si tienes dudas, rechaza y toma el control.',
+    shotAlt: 'Página en el momento de la solicitud de aprobación',
+  },
+};
+/** Rótulos dos detalhes da aprovação de envio (pt = os de sempre). */
+export function writeDetailsCopy(lang?: 'pt' | 'en' | 'es' | null): WriteDetailsCopy {
+  return lang === 'en' || lang === 'es' ? WRITE_DETAILS[lang] : WRITE_DETAILS_PT;
+}
+
+const WRITE_APPROVAL_COPY: Record<'en' | 'es', { title: string; description: string; approveLabel: string; rejectLabel: string; pageLabel: string }> = {
+  en: {
+    title: 'Approve sending/confirming?',
+    description: 'The browser stopped before sending or confirming something on your behalf (email, invite reply, post, deletion or form). Check the exact content below. Nothing has been sent yet.',
+    approveLabel: 'Approve and send', rejectLabel: 'Decline', pageLabel: 'Page:',
+  },
+  es: {
+    title: '¿Aprobar envío/confirmación?',
+    description: 'El navegador se detuvo antes de enviar o confirmar algo en tu nombre (correo, respuesta a invitación, publicación, eliminación o formulario). Revisa abajo el contenido exacto. Todavía no se envió nada.',
+    approveLabel: 'Aprobar y enviar', rejectLabel: 'Rechazar', pageLabel: 'Página:',
+  },
+};
+
 /** Textos do cartão de aprovação: pagamento (padrão) ou ação de escrita (enviar, responder, convite, publicar, excluir). */
-export function approvalCopy(approval: { category?: string; url?: string }): { isWrite: boolean; title: string; description: string; approveLabel: string } {
+export function approvalCopy(
+  approval: { category?: string; url?: string },
+  lang?: 'pt' | 'en' | 'es' | null,
+): { isWrite: boolean; title: string; description: string; approveLabel: string; rejectLabel?: string; pageLabel?: string } {
+  if (approval.category === 'write' && (lang === 'en' || lang === 'es')) return { isWrite: true, ...WRITE_APPROVAL_COPY[lang] };
   if (approval.category === 'write') {
     return {
       isWrite: true,

@@ -303,15 +303,16 @@ async function phoneRoute(request: Request, env: KycEnv, token: string, op: 'ope
   if (op === 'open') {
     const deviceKey = given ?? newDeviceKey();
     const t = transitionHandoff(rec, { type: 'open', deviceHash: await deviceHash(key, id, deviceKey) }, now);
-    if (!t.ok) return fail(request, t.error, t.error === 'used_elsewhere' ? 409 : 410);
+    // lang: a página do celular mostra o erro no idioma da conversa (gravado com a passagem), não no do aparelho.
+    if (!t.ok) return fail(request, t.error, t.error === 'used_elsewhere' ? 409 : 410, { lang: rec.lang });
     if (t.record.status !== rec.status || t.record.deviceHash !== rec.deviceHash) await saveRecord(env, t.record);
     return json(request, { ok: true, ...(given ? {} : { deviceKey }), view: phoneView(t.record, now) });
   }
-  if (!given) return fail(request, 'used_elsewhere', 409);
+  if (!given) return fail(request, 'used_elsewhere', 409, { lang: rec.lang });
   const dh = await deviceHash(key, id, given);
-  if (rec.deviceHash !== dh) return fail(request, 'used_elsewhere', 409);
+  if (rec.deviceHash !== dh) return fail(request, 'used_elsewhere', 409, { lang: rec.lang });
   const t = transitionHandoff(rec, op === 'done' ? { type: 'phone_done', deviceHash: dh } : { type: 'cancel', by: 'phone' }, now);
-  if (!t.ok) return fail(request, t.error, t.error === 'used_elsewhere' ? 409 : 410);
+  if (!t.ok) return fail(request, t.error, t.error === 'used_elsewhere' ? 409 : 410, { lang: rec.lang });
   await saveRecord(env, t.record);
   await answerNavd(env, t.record);
   return json(request, { ok: true, view: phoneView(t.record, now) });
