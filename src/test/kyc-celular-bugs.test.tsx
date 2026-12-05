@@ -84,6 +84,13 @@ describe('bug 4: chat oferece o "Continuar no celular" em vez de recusar', () =>
     expect(KYC_CHAT_RULE).toMatch(/Continuar no celular/);
     expect(KYC_CHAT_RULE).toMatch(/Nunca gere, invente, edite ou baixe documento/);
     expect(KYC_CHAT_RULE).toMatch(/NÃO repita a tarefa sozinho/);
+    expect(KYC_CHAT_RULE).toMatch(/Nunca comece com \"não consigo\"/);
+  });
+  it('página do celular: sem texto misturado ("goes to o site")', () => {
+    expect(KYC_TEXTS.en.reviewBody(null)).toBe('This image goes to the site exactly as it is. Nothing was edited.');
+    expect(KYC_TEXTS.pt.reviewBody(null)).toContain('vai para o site');
+    expect(KYC_TEXTS.es.reviewBody(null)).toContain('va al sitio');
+    expect(KYC_TEXTS.en.reviewBody('x.dev')).toContain('goes to x.dev');
   });
   it('creative-router: regra e rota do navegador só com a flag do servidor (kycAllowed)', () => {
     const src = readFileSync('supabase/functions/creative-router/index.ts', 'utf8');

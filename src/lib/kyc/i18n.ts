@@ -34,7 +34,7 @@ export interface KycTexts {
   phoneSlot: Record<'front' | 'back' | 'selfie' | 'any', string>;
   phoneSent: string;
   reviewTitle: string;
-  reviewBody: (site: string) => string;
+  reviewBody: (site: string | null) => string;
   reviewSend: string;
   reviewRetake: string;
   reviewTooBig: (mb: string) => string;
@@ -99,7 +99,7 @@ const pt: KycTexts = {
   phoneSlot: { front: 'Frente do documento', back: 'Verso do documento', selfie: 'Selfie', any: 'Documento' },
   phoneSent: 'Enviado',
   reviewTitle: 'Confira antes de enviar',
-  reviewBody: (site) => `Esta imagem vai para ${site}, do jeito que está. Nada foi editado.`,
+  reviewBody: (site) => `Esta imagem vai para ${site ?? 'o site'}, do jeito que está. Nada foi editado.`,
   reviewSend: 'Enviar ao site',
   reviewRetake: 'Tirar outra',
   reviewTooBig: (mb) => `O arquivo tem ${mb} MB. O limite é 4 MB.`,
@@ -196,7 +196,7 @@ const en: KycTexts = {
   phoneSlot: { front: 'Front of ID', back: 'Back of ID', selfie: 'Selfie', any: 'Document' },
   phoneSent: 'Sent',
   reviewTitle: 'Check before sending',
-  reviewBody: (site) => `This image goes to ${site} exactly as it is. Nothing was edited.`,
+  reviewBody: (site) => `This image goes to ${site ?? 'the site'} exactly as it is. Nothing was edited.`,
   reviewSend: 'Send to the site',
   reviewRetake: 'Take another',
   reviewTooBig: (mb) => `The file is ${mb} MB. The limit is 4 MB.`,
@@ -293,7 +293,7 @@ const es: KycTexts = {
   phoneSlot: { front: 'Frente del documento', back: 'Reverso del documento', selfie: 'Selfie', any: 'Documento' },
   phoneSent: 'Enviado',
   reviewTitle: 'Revisa antes de enviar',
-  reviewBody: (site) => `Esta imagen va a ${site} tal como está. No se editó nada.`,
+  reviewBody: (site) => `Esta imagen va ${site ? `a ${site}` : 'al sitio'} tal como está. No se editó nada.`,
   reviewSend: 'Enviar al sitio',
   reviewRetake: 'Tomar otra',
   reviewTooBig: (mb) => `El archivo tiene ${mb} MB. El límite es 4 MB.`,
