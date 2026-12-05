@@ -12,6 +12,7 @@ import {
   NavigatorApprovalInline, NavigatorControls, NavigatorFilling, NavigatorLiveFrame, NavigatorStepList,
 } from '@/components/navigator/NavigatorParts';
 import { NavigatorRequestCard } from '@/components/navigator/NavigatorSecureForms';
+import { KycNavigatorSlot } from '@/components/kyc/KycNavigatorSlot'; // KYC no celular (flag VITE_VERTAL_KYC_HANDOFF; desligada = null)
 import { isRequestCardKind } from '@/components/navigator/navigatorUi';
 import { hostOf, NAV_STATUS_LABEL, navBtnSm, navigatorSessionPath, navigatorStepLines, navPrimarySm } from '@/components/navigator/navigatorUi';
 import { useNavigatorFullscreen } from '@/components/navigator/useNavigatorFullscreen';
@@ -128,6 +129,7 @@ function LiveBody({ card }: { card: NavigatorCardData }) {
           {nav.error && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-[11px]">{nav.error}</p>}
           {approval && <NavigatorApprovalInline approval={approval} screenshot={nav.screenshot} />}
           {inputs.map((p) => <NavigatorRequestCard key={p.id} pending={p} compact />)}
+          <KycNavigatorSlot sessionId={nav.sessionId} agentStatus={nav.agentStatus} />
           <NavigatorFilling nav={nav} />
           <NavigatorControls nav={nav} compact allowOpen={false} />
           <div>

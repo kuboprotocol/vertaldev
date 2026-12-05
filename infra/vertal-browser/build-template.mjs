@@ -11,6 +11,7 @@ const here = process.env.TEMPLATE_DIR || dirname(fileURLToPath(import.meta.url))
 const b64 = (f) => readFileSync(join(here, f)).toString('base64')
 const dockerfile = readFileSync(join(here, 'e2b.Dockerfile'), 'utf8')
   .replace('__NAVD_B64__', b64('navd.py'))
+  .replace('__NAVD_KYC_B64__', b64('navd_kyc.py'))
   .replace('__START_B64__', b64('start.sh'))
   .replace('__POLICY_B64__', b64('chromium-policy.json'))
 

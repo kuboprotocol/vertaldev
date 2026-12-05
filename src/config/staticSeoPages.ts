@@ -62,6 +62,9 @@ export function pwaNavigateFallbackDenylist(staticPaths: readonly string[]): Reg
     /^\/figcraft(\/|$)/,
     // API do Worker (ex.: /api/spotify/callback, volta do OAuth do Spotify): precisa chegar ao servidor.
     /^\/api(\/|$)/,
+    // "KYC no celular" (/k/<token>): sempre da rede, para valer o Permissions-Policy camera=(self) do Worker
+    // (o index.html do cache do service worker traz camera=() e a câmera do celular não abriria).
+    /^\/k\//,
     // Páginas de SEO estáticas na raiz (/monitoramento-de-mesas-restaurante, /crm-gratis…), geradas
     // pelo build. Sem isso o React abria o endereço e mostrava o 404.
     ...(staticRe ? [staticRe] : []),

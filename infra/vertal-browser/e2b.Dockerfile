@@ -33,14 +33,15 @@ RUN PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers DEBIAN_FRONTEND=noninteractive \
 RUN (id user >/dev/null 2>&1 || useradd --create-home --shell /bin/bash user) && \
   mkdir -p /opt/navigator /etc/chromium/policies/managed /etc/opt/chrome/policies/managed /etc/opt/chrome_for_testing/policies/managed /home/user/.vertal-profile && \
   echo '__NAVD_B64__' | base64 -d > /opt/navigator/navd.py && \
+  echo '__NAVD_KYC_B64__' | base64 -d > /opt/navigator/navd_kyc.py && \
   echo '__START_B64__' | base64 -d > /opt/navigator/start.sh && \
   echo '__POLICY_B64__' | base64 -d > /etc/chromium/policies/managed/vertal.json && \
   cp /etc/chromium/policies/managed/vertal.json /etc/opt/chrome/policies/managed/vertal.json && \
   cp /etc/chromium/policies/managed/vertal.json /etc/opt/chrome_for_testing/policies/managed/vertal.json && \
   chmod 755 /opt/navigator/start.sh && \
-  chmod 644 /opt/navigator/navd.py /etc/chromium/policies/managed/vertal.json /etc/opt/chrome/policies/managed/vertal.json \
+  chmod 644 /opt/navigator/navd.py /opt/navigator/navd_kyc.py /etc/chromium/policies/managed/vertal.json /etc/opt/chrome/policies/managed/vertal.json \
     /etc/opt/chrome_for_testing/policies/managed/vertal.json && \
-  chown -R user:user /home/user && /usr/local/bin/python3 -m py_compile /opt/navigator/navd.py
+  chown -R user:user /home/user && /usr/local/bin/python3 -m py_compile /opt/navigator/navd.py /opt/navigator/navd_kyc.py
 
 USER user
 WORKDIR /home/user
