@@ -22,6 +22,7 @@ import { VibeConnectorPanel } from "./VibeConnectorPanel";
 import { VibeDomainsPanel } from "./VibeDomainsPanel";
 import { VibeCloudSessionPanel } from "./VibeCloudSessionPanel";
 import { VibeLivePreview } from "./VibeLivePreview";
+import { VibeInstantPreviewContext, useVibeInstantPreviewState } from "@/lib/vibePreview/context"; // VIBE_INSTANT_PREVIEW: aba Preview mostra o projeto da conversa no navegador (flag VITE_VIBE_INSTANT_PREVIEW)
 import { VibePreviewConsole } from "./VibePreviewConsole";
 import { VibeCheckpointTimeline } from "./VibeCheckpointTimeline";
 import { VibeAgentActivityPanel } from "./VibeAgentActivityPanel";
@@ -41,6 +42,7 @@ export default function VibeCodeLayout() {
   const [isMobile, setIsMobile] = useState(false);
   const { projectId, loadProjects } = useWorkspaceProject();
   const conversations = useVibeConversations(projectId || undefined);
+  const vibeInstantPreview = useVibeInstantPreviewState(projectId, conversations); // VIBE_INSTANT_PREVIEW: projeto da conversa > projeto ativo do navegador
   // Arquivo aberto a partir de uma caixinha de código do chat.
   const [openedFile, setOpenedFile] = useState<CodeFile | null>(null);
   const [centerTab, setCenterTab] = useState("preview");
@@ -88,6 +90,7 @@ export default function VibeCodeLayout() {
   }, []);
 
   return (
+    <VibeInstantPreviewContext.Provider value={vibeInstantPreview}>
     <div className="flex min-h-screen bg-[#030303] text-foreground font-sans selection:bg-primary/30 selection:text-primary-foreground">
       {/* Rail Sidebar (Desktop) */}
       {!isMobile && <VibeSidebar activeTab={activeTab} onTabChange={setActiveTab} />}
@@ -164,6 +167,7 @@ export default function VibeCodeLayout() {
         )}
       </div>
     </div>
+    </VibeInstantPreviewContext.Provider>
   );
 }
 

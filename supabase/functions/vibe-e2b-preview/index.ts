@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
     { auth: { persistSession: false } },
   );
 
-  let body: { action?: "start" | "stop" | "heartbeat"; sessionId?: string };
+  let body: { action?: "start" | "stop" | "heartbeat" | "status"; sessionId?: string };
   try {
     body = await req.json();
   } catch {
@@ -68,6 +68,9 @@ Deno.serve(async (req) => {
   const branch = Deno.env.get("GITHUB_BRANCH") ?? "main";
 
   try {
+    // Preview instantâneo pergunta se o sandbox completo existe antes de oferecer o botão "Avançado".
+    if (body.action === "status") return json({ available: !!(e2bKey && repo && ghToken) });
+
     if (body.action === "stop") {
       if (!body.sessionId) throw new Error("missing_session_id");
       const { data: session, error } = await admin

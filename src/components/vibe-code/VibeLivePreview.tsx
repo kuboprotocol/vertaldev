@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { normalizePreviewMessage, previewErrorStore } from "@/lib/vibeReview/previewErrors";
+import { useVibeInstantPreview, VIBE_INSTANT_PREVIEW_NO_URL } from "@/lib/vibePreview/context"; // VIBE_INSTANT_PREVIEW
+import { VibeInstantPreview } from "@/components/vibe-preview/VibeInstantPreview"; // VIBE_INSTANT_PREVIEW
 
 const E2B_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/vibe-e2b-preview`;
 const HEARTBEAT_MS = 60_000;
@@ -40,6 +42,7 @@ async function callE2b(body: Record<string, unknown>) {
  * para o fluxo separado de Cloud Sessions).
  */
 export function VibeLivePreview() {
+  const vibeInstantPreview = useVibeInstantPreview(); // VIBE_INSTANT_PREVIEW: ligado → preview no navegador (sem E2B)
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "starting" | "running" | "stopping">("idle");
@@ -70,6 +73,7 @@ export function VibeLivePreview() {
     setIframeLoaded(false);
     try {
       const res = await callE2b({ action: "start" });
+      if (typeof res.previewUrl !== "string" || !res.previewUrl) { if (res.sessionId) void callE2b({ action: "stop", sessionId: res.sessionId }).catch(() => {}); throw new Error(VIBE_INSTANT_PREVIEW_NO_URL); } // VIBE_INSTANT_PREVIEW: nunca "rodando" sem endereço
       setSessionId(res.sessionId ?? null);
       setPreviewUrl(res.previewUrl ?? null);
       setStatus("running");
@@ -102,6 +106,7 @@ export function VibeLivePreview() {
     }
   };
 
+  if (vibeInstantPreview.enabled) return <VibeInstantPreview projectId={vibeInstantPreview.projectId} refreshKey={vibeInstantPreview.refreshKey} />; // VIBE_INSTANT_PREVIEW
   return (
     <div className="flex h-full flex-col overflow-hidden bg-[#050505]">
       <div className="flex items-center justify-between border-b border-border/30 px-3 py-2">

@@ -144,6 +144,8 @@ export function checkEngine(base = 'origin/main') {
   vibeFastAllow(violations); // VIBE_FAST: Vibe Code rápido, só as próprias linhas novas na lista fechada (ver abaixo)
   uploadsPrivateAllow(violations); // UPLOADS_PRIVATE: bucket uploads privado, só as 2 linhas da lista fechada (ver abaixo)
   vibeFilesAllow(violations); // VIBE_FILES: "+" do Vibe Code (anexos), só as próprias linhas novas na lista fechada (ver abaixo)
+  vibeProjectBindAllow(violations); // VIBE_PROJECT_BIND: projeto da conversa + app salvo como ponto de partida (ver abaixo)
+  vibeInstantPreviewAllow(violations, mergeBase); // VIBE_INSTANT_PREVIEW: preview no navegador na aba Preview (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -312,6 +314,58 @@ export function vibeFilesAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
     if (m && VIBE_FILES_FLAGGED.includes(m[1]) && VIBE_FILES_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Vibe Code · projeto da conversa + app salvo como ponto de partida (VERTAL_VIBE_PROJECT_BIND_*, 2026-12-05,
+ * aprovado pelo Laércio: "Sim e arrume a causa também"; ver docs/VIBE-CODE-PROJETO-E-PREVIEW.md).
+ * Novas linhas do motor só com a marca VIBE_PROJECT_BIND, e UMA linha existente trocada (lista fechada):
+ * a condição do ponto de partida, que antes só valia para pedidos vindos do Vertal Chat.
+ * Coberta por src/test/vibe-project-binding.test.ts ("engine guard").
+ */
+export const VIBE_PROJECT_BIND_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
+export const VIBE_PROJECT_BIND_LINE = /VIBE_PROJECT_BIND|vibeProjectBind|projectBind|adoptConversationProject|shouldSeedFromProjectApp/;
+export const VIBE_PROJECT_BIND_REMOVED = {
+  'supabase/functions/vibe-code-agent/index.ts': 'const chatAppSeed = origin === "vertal_chat" && projectId && !tree.length',
+};
+export function vibeProjectBindAllow(violations) {
+  const usedRemoved = new Set();
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const add = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (add && VIBE_PROJECT_BIND_FLAGGED.includes(add[1]) && VIBE_PROJECT_BIND_LINE.test(add[2])) {
+      violations.splice(i, 1);
+      continue;
+    }
+    const rem = /^(.+?): linha existente removida\/alterada: (.*)$/.exec(violations[i]);
+    if (rem && VIBE_PROJECT_BIND_REMOVED[rem[1]] && VIBE_PROJECT_BIND_REMOVED[rem[1]].slice(0, 120) === rem[2] && !usedRemoved.has(rem[1])) {
+      usedRemoved.add(rem[1]);
+      violations.splice(i, 1);
+    }
+  }
+  return violations;
+}
+
+/**
+ * Vibe Code · Preview instantâneo (VITE_VIBE_INSTANT_PREVIEW, só a allowlist; ver docs/VIBE-CODE-PROJETO-E-PREVIEW.md).
+ * Mesma regra: nestes dois arquivos do Vibe Code só ENTRAM linhas novas, todas marcadas (VIBE_INSTANT_PREVIEW_LINE);
+ * nenhuma linha existente sai ou muda. Coberta por src/test/vibe-instant-preview.test.ts ("engine guard").
+ */
+export const VIBE_INSTANT_PREVIEW_FLAGGED = ['src/components/vibe-code/VibeCodeLayout.tsx', 'src/components/vibe-code/VibeLivePreview.tsx'];
+export const VIBE_INSTANT_PREVIEW_LINE = /VIBE_INSTANT_PREVIEW|vibeInstantPreview|VibeInstantPreview/;
+export function vibeInstantPreviewAllow(violations, mergeBase) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (!whole || !VIBE_INSTANT_PREVIEW_FLAGGED.includes(whole[1]) || !mergeBase) continue;
+    const f = whole[1];
+    const own = [];
+    for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+      if (l.startsWith('+++') || l.startsWith('---')) continue;
+      if (l.startsWith('-')) own.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+      else if (l.startsWith('+') && l.slice(1).trim() && !VIBE_INSTANT_PREVIEW_LINE.test(l)) own.push(`${f}: linha nova fora do Preview instantâneo: ${l.slice(1).trim().slice(0, 120)}`);
+    }
+    violations.splice(i, 1, ...own);
   }
   return violations;
 }
