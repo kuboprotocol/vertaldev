@@ -1,6 +1,7 @@
 // Vertal CRM · tela principal (/crm, carregada sob demanda). CRM grátis; só a IA custa (1 crédito por uso).
 // White-label "Vertal CRM". Base adaptada do Atomic CRM (MIT, Marmelab) — ver src/components/vertal-crm/LICENSE.atomic-crm.md.
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
+import { lazy } from '@/lib/lazyWithRetry';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Building2, Handshake, LayoutDashboard, ListChecks, Loader2, Settings2, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';

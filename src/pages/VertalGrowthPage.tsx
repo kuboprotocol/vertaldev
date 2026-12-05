@@ -3,7 +3,8 @@
 // painel por etapa (Captação / Conversão / Retenção ou a variante de doadores), aprovações, contatos,
 // equipe de agentes (Vertal Agentes + apps do Vertal Fluxos) e configurações.
 // Nada sai para um contato sem aprovação aqui (ou no Prospector); o piloto automático só o dev liga.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy } from '@/lib/lazyWithRetry';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Check, Loader2, Mail, MessageCircle, RefreshCw, Rocket, Send, Settings2, Trash2, Users, X } from 'lucide-react';
 import { toast } from 'sonner';

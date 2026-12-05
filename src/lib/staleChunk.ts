@@ -1,0 +1,136 @@
+// Versão nova publicada com a aba aberta: os pedaços (chunks) antigos do JS somem do servidor.
+//
+// Bug 2026-12-05 (vertal.dev, Vibe Code / Vertal Chat "Meus arquivos"): abrir o visualizador de arquivos numa aba
+// aberta antes de um deploy derrubava a tela com
+//   "Failed to fetch dynamically imported module …/js/ChatFileViewer-DO2X5L3Q.js".
+// A aba ainda aponta para os nomes com hash da versão anterior; o Cloudflare (Workers static assets) só serve os
+// arquivos do deploy atual e o service worker novo já limpou o precache antigo. Recarregar resolvia.
+//
+// Correção (geral, para todo `lazy()` e todo `import()` do app):
+//  - `lazy` de `@/lib/lazyWithRetry` no lugar do `lazy` do React;
+//  - `installStaleChunkRecovery()` (main.tsx) ouve o `vite:preloadError`;
+//  - pedaço sumiu e a página está livre → recarrega UMA vez (marca no sessionStorage; não recarrega de novo dentro
+//    de STALE_RELOAD_WINDOW_MS, para nunca entrar em loop);
+//  - página ocupada (seletor de arquivo aberto, anexo no compositor, Vibe Code respondendo, chat esperando — mesma
+//    trava dos PRs #428/#432, `pageBusy.ts`) ou já recarregou há pouco → NÃO recarrega: tenta o import de novo uma
+//    vez (com o cache HTTP daquele arquivo renovado) e, se ainda falhar, mostra "Nova versão disponível — recarregar"
+//    em vez da tela de erro.
+import { isPageBusy } from './pageBusy';
+
+export const STALE_RELOAD_KEY = 'vertal:stale-chunk-reload-at';
+/** Depois de recarregar por causa de um pedaço velho, não recarrega de novo sozinho por este tempo. */
+export const STALE_RELOAD_WINDOW_MS = 5 * 60_000;
+
+const CHUNK_ERROR_PATTERNS = [
+  /Failed to fetch dynamically imported module/i, // Chrome / Edge
+  /error loading dynamically imported module/i, // Firefox
+  /Importing a module script failed/i, // Safari
+  /Unable to preload CSS/i, // Vite (CSS do pedaço)
+  /Loading (CSS )?chunk [\w-]+ failed/i,
+  /ChunkLoadError/i,
+  /'text\/html' is not a valid JavaScript MIME type/i, // pedaço que virou index.html
+];
+
+/** O erro é "o arquivo JS/CSS de um pedaço não carregou" (e não um erro dentro do componente)? */
+export function isChunkLoadError(err: unknown): boolean {
+  if (!err) return false;
+  const e = err as { name?: unknown; message?: unknown };
+  const text = `${typeof e.name === 'string' ? e.name : ''} ${typeof e.message === 'string' ? e.message : String(err)}`;
+  return CHUNK_ERROR_PATTERNS.some((re) => re.test(text));
+}
+
+/** URL do pedaço que falhou, quando a mensagem do navegador traz. */
+export function chunkUrlFromError(err: unknown): string | null {
+  const msg = String((err as { message?: unknown })?.message ?? err ?? '');
+  const m = msg.match(/(https?:\/\/[^\s'"`)]+|\/[^\s'"`)]+)\.(m?js|css)\b/);
+  return m ? `${m[1]}.${m[2]}` : null;
+}
+
+let reloading = false;
+
+/** Já pedimos o reload (a página está indo embora): quem esperava o pedaço só espera. */
+export function isStaleReloadPending(): boolean {
+  return reloading;
+}
+
+function lastReloadAt(): number {
+  try {
+    return Number(sessionStorage.getItem(STALE_RELOAD_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Pode recarregar sozinho agora? Só com a página livre e sem ter recarregado por isso há pouco. */
+export function canAutoReloadForStaleChunk(now = Date.now()): boolean {
+  if (reloading) return false;
+  if (isPageBusy()) return false;
+  const last = lastReloadAt();
+  return !(last && now - last < STALE_RELOAD_WINDOW_MS);
+}
+
+let doReload: () => void = () => window.location.reload();
+
+/**
+ * Recarrega uma vez para pegar a versão nova, se a trava deixar. Devolve true quando o reload foi pedido.
+ * Não recarrega com a página ocupada (seletor aberto, anexos, agente respondendo) nem em loop.
+ */
+export function reloadForStaleChunk(now = Date.now()): boolean {
+  if (reloading) return true;
+  if (!canAutoReloadForStaleChunk(now)) return false;
+  try {
+    sessionStorage.setItem(STALE_RELOAD_KEY, String(now));
+  } catch {
+    // Sem sessionStorage não há como evitar o loop: não recarrega sozinho.
+    return false;
+  }
+  reloading = true;
+  doReload();
+  return true;
+}
+
+/** Recarregar pedido pela pessoa (botão "recarregar"): sempre recarrega. */
+export function reloadNowForNewVersion(): void {
+  try {
+    sessionStorage.setItem(STALE_RELOAD_KEY, String(Date.now()));
+  } catch {
+    /* ok */
+  }
+  reloading = true;
+  doReload();
+}
+
+/**
+ * Renova o cache HTTP do arquivo que falhou (cache-busting do mesmo endereço), para a nova tentativa não reaproveitar
+ * uma resposta ruim guardada. Devolve false quando o arquivo claramente não existe mais (404 ou HTML no lugar do JS).
+ */
+export async function refreshChunkCache(url: string | null): Promise<boolean> {
+  if (!url || typeof fetch !== 'function') return true;
+  try {
+    const res = await fetch(url, { cache: 'reload', credentials: 'same-origin' });
+    if (!res.ok) return false;
+    const type = res.headers.get('content-type') ?? '';
+    return !/text\/html/i.test(type);
+  } catch {
+    return true; // rede instável: deixa a nova tentativa decidir
+  }
+}
+
+/**
+ * `vite:preloadError`: o Vite avisa quando um `import()` (ou o CSS dele) não carregou. Com a página livre recarrega
+ * uma vez (e segura o erro, a página está indo embora); senão deixa o erro seguir para quem fez o import (o `lazy`
+ * do app tenta de novo e mostra o aviso de versão nova).
+ */
+export function installStaleChunkRecovery(win: Window = window): void {
+  win.addEventListener('vite:preloadError', (event: Event) => {
+    const payload = (event as Event & { payload?: unknown }).payload;
+    if (payload !== undefined && !isChunkLoadError(payload)) return;
+    if (reloadForStaleChunk()) event.preventDefault();
+  });
+}
+
+/** Só para testes. */
+export function __setStaleReloadForTests(fn: () => void): void {
+  doReload = fn;
+  reloading = false;
+}

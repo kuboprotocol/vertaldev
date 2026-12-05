@@ -1,5 +1,6 @@
 // Conteúdo do painel aberto dentro do Vertal Chat. Cada painel só é baixado quando abre.
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
+import { lazy } from '@/lib/lazyWithRetry';
 import type { PanelKey } from '@/lib/chatAgent/contract';
 import type { PanelRequest } from './panelList';
 import { HistoryPanel } from './HistoryPanel';

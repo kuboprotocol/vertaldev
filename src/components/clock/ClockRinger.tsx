@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
+import { lazy } from '@/lib/lazyWithRetry';
 import { CLOCK_CHANGE_EVENT, CLOCK_STORAGE_KEY } from '@/lib/clock/keys';
 
 const ClockRingerActive = lazy(() => import('./ClockRingerActive'));

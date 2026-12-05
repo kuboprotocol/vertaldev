@@ -4,7 +4,8 @@
 // Seletor do aparelho: ver src/lib/vibeFiles/picker.ts (correção do Android, 2026-12-04).
 // Versão nova do site não recarrega a página com o seletor aberto, com anexo na faixa ou com o agente respondendo:
 // mesma trava do Vertal Chat (src/lib/chatFiles/pickerGuard.ts, PR #428), aplicada aqui em 2026-12-05.
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from 'react';
+import { Suspense, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from 'react';
+import { lazy } from '@/lib/lazyWithRetry';
 import { FileUp, FolderOpen, FolderUp, Image as ImageIcon, Loader2, Plus, ShieldAlert, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
