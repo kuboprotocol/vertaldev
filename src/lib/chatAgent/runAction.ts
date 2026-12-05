@@ -36,6 +36,7 @@ import type { GithubOp } from '../../../supabase/functions/_shared/githubOps';
 import { searchYoutube, youtubeVideoId } from '@/lib/media/youtube';
 import { callAutomatischOp } from '@/lib/automatisch/client';
 import { runDns } from '@/lib/vertalDns/runDns'; // DNS_TOOLS
+import { domainBuyActionLabel, runDomainBuyAction, type DomainBuyAction } from '@/lib/domainBuy/runDomainBuy'; // DOMAIN_BUY: cartão "compro o domínio pra você"
 import { callFluxosApps, type FluxosDescribe } from '@/lib/fluxos/apps';
 import {
   AUTOMATISCH_SECRETS, describeAutomatischOp, isAutomatischWrite, type AutomatischOp,
@@ -1306,6 +1307,7 @@ async function runMcp(action: Extract<AgentAction, { tool: 'mcp_call' }>, ctx: A
 /** Executa uma ação. Nunca lança: falhas voltam em `error`. */
 export async function runAction(action: AgentAction, ctx: ActionContext): Promise<ActionOutcome> {
   try {
+    if ((action as { tool: string }).tool === 'domain_buy') return await runDomainBuyAction(action as unknown as DomainBuyAction); // DOMAIN_BUY: só abre o cartão (cobra só no "Aprovar" do cliente)
     switch (action.tool) {
       case 'image': {
         const { data, error } = await supabase.functions.invoke('creative-router', {
@@ -1641,6 +1643,7 @@ async function runFigcraft(action: Extract<AgentAction, { tool: 'figcraft' }>, c
 
 /** Texto curto do que o agente está fazendo (cartão de progresso). */
 export function actionLabel(action: AgentAction): string {
+  if ((action as { tool: string }).tool === 'domain_buy') return domainBuyActionLabel(action as unknown as DomainBuyAction); // DOMAIN_BUY
   switch (action.tool) {
     case 'image': return 'Criando imagem';
     case 'design': return 'Criando design no Design Premium';
