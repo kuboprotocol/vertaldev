@@ -6,18 +6,23 @@
  *   op "confirm" {pending, approved}  → Vertal Chat: só com approved === true (clique do cliente no cartão)
  *   op "confirm" {pending, userText}  → Vertal Code: só com "sim" explícito digitado pelo cliente
  *
+ * Identidade: chamada assinada servidor-a-servidor (VERTAL_APP_SERVICE_SECRET) com o id do usuário e o e-mail
+ * CONFIRMADO dele, lido no servidor. O cliente não tem chave nenhuma para criar ou colar.
+ *
  * `pending` é o selo AES-GCM (core.sealPending) com o token do Vertal.app: preso ao usuário, à superfície,
  * à ferramenta e aos argumentos, e vence em até 10 minutos. O modelo nunca recebe o selo nem o token.
  */
 import {
-  callDnsEndpoint, DNS_ERROR_MESSAGES, DNS_KEY_SECRET, dnsToolsAllowed, isExplicitYes, openPending,
+  callDnsEndpoint, DNS_ERROR_MESSAGES, dnsToolsAllowed, isExplicitYes, openPending,
   parseDnsCall, sealPending, type DnsCall, type DnsCallResult, type DnsSurface, type DnsToolsConfig,
 } from "./core.ts";
 
 export interface DnsServerDeps {
   cfg: DnsToolsConfig;
-  /** Chave vt_ do cliente no Cofre (VERTAL_APP_API_KEY) — null se não houver. Só existe dentro do servidor. */
-  resolveKey: (userId: string) => Promise<string | null>;
+  /** E-mail CONFIRMADO do usuário logado (lido no servidor). null = sem e-mail confirmado → nada é chamado. */
+  resolveIdentity: (userId: string) => Promise<{ email: string } | null>;
+  /** Segredo compartilhado com a vertal.app (VERTAL_APP_SERVICE_SECRET). null = DNS indisponível. */
+  serviceSecret: string | null;
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   sealSecret: string | null;
   now?: () => number;
@@ -46,9 +51,13 @@ export async function runDnsRequest(deps: DnsServerDeps, surface: DnsSurface, us
   if (!op) return fail(400, "invalid_input");
   const now = deps.now ?? (() => Date.now());
 
-  const apiKey = await deps.resolveKey(userId).catch(() => null);
-  if (!apiKey) return fail(400, "missing_secrets", { missing: [DNS_KEY_SECRET], message: `Falta salvar no Cofre a chave do Vertal.app (${DNS_KEY_SECRET}, uma chave vt_ com project:read e project:write).` });
-  const fetchDeps = { fetch: deps.fetch, baseUrl: deps.cfg.baseUrl, apiKey, timeoutMs: deps.cfg.timeoutMs };
+  if (!deps.serviceSecret) return fail(503, "dns_unavailable", { message: DNS_ERROR_MESSAGES.dns_unavailable });
+  const who = await deps.resolveIdentity(userId).catch(() => null);
+  if (!who?.email) return fail(403, "email_not_verified", { message: DNS_ERROR_MESSAGES.email_not_verified });
+  const fetchDeps = {
+    fetch: deps.fetch, baseUrl: deps.cfg.baseUrl, serviceSecret: deps.serviceSecret,
+    identity: { userId, email: who.email }, timeoutMs: deps.cfg.timeoutMs, ...(deps.now ? { now: deps.now } : {}),
+  };
 
   if (op === "call") {
     const call = parseDnsCall(body);

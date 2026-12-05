@@ -2,9 +2,8 @@
  * Ligação das ferramentas de DNS nas edge functions (Deno). Fica fora dos arquivos do motor (creative-router,
  * vibe-code-agent): lá entra só uma linha que chama estas funções. Ver docs/VERTAL-CHAT-DNS.md.
  */
-import { resolveEnvForRun } from "../kuboSecrets.ts";
 import {
-  DNS_KEY_SECRET, dnsSealSecretFrom, dnsToolsAllowed, formatDnsResultForModel, loadDnsToolsConfig,
+  dnsSealSecretFrom, dnsServiceSecretFrom, dnsToolsAllowed, formatDnsResultForModel, loadDnsToolsConfig,
   wantsDns, type DnsCall, type DnsSurface,
 } from "./core.ts";
 import { runDnsRequest, type DnsServerDeps } from "./server.ts";
@@ -18,10 +17,14 @@ function depsFor(env: Env, admin: Admin, surface: DnsSurface, log?: DnsServerDep
   return {
     cfg: loadDnsToolsConfig(env, surface),
     sealSecret: dnsSealSecretFrom(env),
+    serviceSecret: dnsServiceSecretFrom(env),
     fetch: (url, init) => fetch(url, init),
-    resolveKey: async (userId) => {
-      const resolved = await resolveEnvForRun(admin, userId, [DNS_KEY_SECRET], { target: "vertal_dns" });
-      return resolved.missing.length ? null : resolved.env[DNS_KEY_SECRET] ?? null;
+    // E-mail lido no Auth (service role), nunca do navegador: só segue com e-mail CONFIRMADO.
+    resolveIdentity: async (userId) => {
+      const { data, error } = await admin.auth.admin.getUserById(userId);
+      const u = data?.user;
+      if (error || !u?.email || !u.email_confirmed_at) return null;
+      return { email: String(u.email) };
     },
     ...(log ? { log } : {}),
   };
@@ -133,7 +136,7 @@ export async function dnsVibeSetup(input: {
         return;
       }
       if (b.ok === false || b.status === "error") {
-        const msg = typeof b.message === "string" ? b.message : b.error === "missing_secrets" ? `Falta salvar no Cofre a chave do Vertal.app (${DNS_KEY_SECRET}).` : "O DNS da Vertal não respondeu.";
+        const msg = typeof b.message === "string" ? b.message : "O DNS da Vertal não respondeu.";
         input.send({ kind: "dns", status: "failed", title: "DNS falhou", detail: msg });
         out.chatAnswers.push(formatDnsResultForModel(call, { status: "error", code: "dns_unavailable", message: msg, httpStatus: r.status }));
         return;
