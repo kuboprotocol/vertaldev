@@ -4,13 +4,7 @@
 // pelo vite:preloadError + ErrorBoundary).
 import { lazy as reactLazy, type ComponentType, type LazyExoticComponent } from 'react';
 import { StaleVersionNotice } from '@/components/StaleVersionNotice';
-import {
-  chunkUrlFromError,
-  isChunkLoadError,
-  isStaleReloadPending,
-  refreshChunkCache,
-  reloadForStaleChunk,
-} from './staleChunk';
+import { isChunkLoadError, isPageLeaving, isStaleReloadPending, recoverFromStaleChunk } from './staleChunk';
 
 /** A página está recarregando: quem esperava o pedaço fica no fallback do Suspense até ela ir embora. */
 function waitForReload<T>(): Promise<T> {
@@ -18,11 +12,12 @@ function waitForReload<T>(): Promise<T> {
 }
 
 /**
- * Carrega o módulo; se o pedaço sumiu (deploy novo):
- *  1. página livre → recarrega uma vez (sem loop);
- *  2. página ocupada ou já recarregou há pouco → renova o cache do arquivo e tenta UMA vez de novo;
- *  3. ainda falhando → devolve o aviso "Nova versão disponível — recarregar" no lugar do componente.
- * Erros que não são de carregamento (bug dentro do módulo) seguem para o ErrorBoundary como antes.
+ * Carrega o módulo; se um pedaço não carregou:
+ *  1. confere no servidor se ele sumiu (deploy novo) — com a página livre recarrega uma vez (sem loop);
+ *  2. página ocupada, já recarregou há pouco, ou o arquivo ainda existe (falha passageira) → tenta UMA vez de novo
+ *     (o cache HTTP do arquivo acabou de ser renovado);
+ *  3. ainda falhando, ou o arquivo sumiu e não dá para recarregar → aviso "Nova versão disponível — recarregar".
+ * Página saindo (pagehide) → só espera. Erros que não são de carregamento seguem para o ErrorBoundary como antes.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadWithRetry<T extends ComponentType<any>>(
@@ -30,25 +25,21 @@ export async function loadWithRetry<T extends ComponentType<any>>(
 ): Promise<{ default: T }> {
   let firstError: unknown;
   try {
-    const mod = await factory();
-    if (mod == null && isStaleReloadPending()) return waitForReload();
-    return mod;
+    return await factory();
   } catch (err) {
-    if (isStaleReloadPending()) return waitForReload();
+    if (isStaleReloadPending() || isPageLeaving()) return waitForReload();
     if (!isChunkLoadError(err)) throw err;
     firstError = err;
   }
 
-  if (reloadForStaleChunk()) return waitForReload();
+  const { action, probe } = await recoverFromStaleChunk(firstError);
+  if (action === 'reloading' || action === 'leaving') return waitForReload();
 
-  const stillThere = await refreshChunkCache(chunkUrlFromError(firstError));
-  if (stillThere) {
+  if (probe !== 'gone') {
     try {
-      const mod = await factory();
-      if (mod != null) return mod;
-      if (isStaleReloadPending()) return waitForReload();
+      return await factory();
     } catch (err) {
-      if (isStaleReloadPending()) return waitForReload();
+      if (isStaleReloadPending() || isPageLeaving()) return waitForReload();
       if (!isChunkLoadError(err)) throw err;
     }
   }

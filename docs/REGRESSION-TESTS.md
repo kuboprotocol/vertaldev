@@ -67,3 +67,8 @@ rule 5), behind `VERTAL_KARPATHY_RULES_ENABLED`.
   recarregou; com seletor aberto / anexo / Vibe Code respondendo não recarrega, tenta de novo uma vez e mostra
   "Nova versão disponível — recarregar"; erro real ainda vai ao ErrorBoundary; nenhum arquivo usa o `lazy` do React
   direto). Código: `src/lib/staleChunk.ts`, `src/lib/lazyWithRetry.ts`, `src/components/StaleVersionNotice.tsx`.
+- Mesmo dia, depois do PR #433: no Firefox um reload da página cortava os imports em andamento ("error loading
+  dynamically imported module") e o novo handler recarregava de novo, abortando o reload (e2e
+  `redirect-loop.spec.ts` › NS_BINDING_ABORTED) → `src/test/stale-chunk-after-deploy.test.tsx` › "reload/navegação
+  corta o import (pedaço ainda existe): NÃO recarrega de novo" e "página saindo (pagehide)…". Agora só recarrega
+  quando o servidor confirma que o pedaço sumiu (404/HTML).

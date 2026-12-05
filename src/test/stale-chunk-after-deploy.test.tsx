@@ -130,13 +130,15 @@ describe('pedaço velho depois de um deploy (ChatFileViewer, 2026-12-05)', () =>
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it('vite:preloadError: página livre recarrega e segura o erro; página ocupada deixa o erro seguir', () => {
+  it('vite:preloadError: recarrega só se o pedaço sumiu e a página está livre; não segura o erro', async () => {
     const win = new EventTarget() as unknown as Window;
     installStaleChunkRecovery(win);
 
     syncAttachmentsBusy(1);
     const busyEvent = Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload: staleError() });
     win.dispatchEvent(busyEvent);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
     expect(busyEvent.defaultPrevented).toBe(false);
     expect(reload).not.toHaveBeenCalled();
 
@@ -144,8 +146,48 @@ describe('pedaço velho depois de um deploy (ChatFileViewer, 2026-12-05)', () =>
     __resetPageBusyForTests();
     const freeEvent = Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload: staleError() });
     win.dispatchEvent(freeEvent);
-    expect(freeEvent.defaultPrevented).toBe(true);
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(freeEvent.defaultPrevented).toBe(false);
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+
+  // Regressão do próprio PR #433 (e2e redirect-loop no Firefox, 2026-12-05): o reload do navegador corta os imports
+  // em andamento; o Firefox rejeita com "error loading dynamically imported module" e o handler recarregava de novo,
+  // abortando o reload (NS_BINDING_ABORTED).
+  it('reload/navegação corta o import (pedaço ainda existe): NÃO recarrega de novo', async () => {
+    fetchMock.mockImplementation(async () => fakeResponse(true, 'text/javascript'));
+    const win = new EventTarget() as unknown as Window;
+    installStaleChunkRecovery(win);
+    const ev = Object.assign(new Event('vite:preloadError', { cancelable: true }), {
+      payload: new TypeError(`error loading dynamically imported module: ${CHUNK_URL}`),
+    });
+    win.dispatchEvent(ev);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('página saindo (pagehide): nenhum reload, mesmo com o pedaço sumido', async () => {
+    const win = new EventTarget() as unknown as Window;
+    installStaleChunkRecovery(win);
+    win.dispatchEvent(new Event('pagehide'));
+    win.dispatchEvent(Object.assign(new Event('vite:preloadError', { cancelable: true }), { payload: staleError() }));
+    const factory = vi.fn(() => Promise.reject(staleError()));
+    renderLazy(factory);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(reload).not.toHaveBeenCalled();
+    expect(screen.queryByText('Algo deu errado')).toBeNull();
+    expect(screen.getByText('carregando')).toBeInTheDocument();
+  });
+
+  it('pedaço ainda existe (falha passageira) com a página livre: tenta de novo e abre, sem recarregar', async () => {
+    fetchMock.mockImplementation(async () => fakeResponse(true, 'text/javascript'));
+    const factory = vi
+      .fn<() => Promise<{ default: ComponentType }>>()
+      .mockRejectedValueOnce(staleError())
+      .mockResolvedValueOnce({ default: Viewer });
+    renderLazy(factory);
+    expect(await screen.findByText('visualizador aberto')).toBeInTheDocument();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('reconhece o erro de pedaço em cada navegador e acha a URL', () => {
