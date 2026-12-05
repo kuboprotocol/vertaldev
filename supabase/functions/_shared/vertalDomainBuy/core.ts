@@ -246,7 +246,7 @@ export function usdPricing(lang: BuyLang, browserLocale?: unknown): Pricing {
 
 /** Monta o preço pela moeda do país. `rateOf` devolve a cotação (ao vivo ou override); null = sem cotação → US$. */
 export async function pricingFor(input: {
-  lang: BuyLang; hints: { cardCountry?: string | null; customerCountry?: string | null; requestCountry?: string | null };
+  lang: BuyLang; hints: { cardCountry?: string | null; customerCountry?: string | null; requestCountry?: string | null; timeZoneCountry?: string | null };
   currencies: readonly string[]; bufferPercent: number; browserLocale?: unknown;
   rateOf: (currency: string) => Promise<{ rate: number; source: string } | null>;
 }): Promise<Pricing> {

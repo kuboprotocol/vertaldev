@@ -152,7 +152,8 @@ export function domainBuyRememberCountry(userId: string, country: string | null 
 }
 
 /**
- * País do pedido pelos cabeçalhos (geolocalização se o Supabase repassar; senão a região do Accept-Language).
+ * País do pedido pelos cabeçalhos de geolocalização (se o Supabase repassar). O Accept-Language não conta (o idioma não
+ * decide a moeda); sem geolocalização quem resolve é o fuso do navegador (domainBuyRememberTimeZone).
  * O motor chama numa linha nova (DOMAIN_BUY) e guarda com domainBuyRememberCountry: as linhas antigas, que só liam
  * cf-ipcountry, ficam como estão.
  */
@@ -163,6 +164,23 @@ export function domainBuyCountryFromHeaders(headers: { get(name: string): string
 function rememberedCountry(userId: string): string | null {
   const r = requestCountries.get(userId);
   return r && Date.now() - r.at < REQUEST_COUNTRY_TTL_MS ? r.country : null;
+}
+
+// Fuso IANA do navegador (Intl.DateTimeFormat().resolvedOptions().timeZone) — 4º na ordem da moeda, depois da
+// geolocalização. O turno do chat/Vibe Code/builder não recebe o corpo do cartão: o motor guarda numa linha DOMAIN_BUY.
+const clientTimeZones = new Map<string, { tz: string; at: number }>();
+
+/** Guarda o fuso do navegador do usuário (só nome IANA plausível; some em 2 min). */
+export function domainBuyRememberTimeZone(userId: string, timeZone: unknown): void {
+  const tz = typeof timeZone === "string" ? timeZone.trim() : "";
+  if (!userId || !tz || tz.length > 64 || !/^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(tz)) return;
+  if (clientTimeZones.size > 5000) clientTimeZones.clear();
+  clientTimeZones.set(userId, { tz, at: Date.now() });
+}
+
+function rememberedTimeZone(userId: string): string | null {
+  const r = clientTimeZones.get(userId);
+  return r && Date.now() - r.at < REQUEST_COUNTRY_TTL_MS ? r.tz : null;
 }
 
 /** Monta as dependências da porta de servidor. `null` = flag desligada para a conta (nada é lido). */
@@ -204,6 +222,7 @@ export async function domainBuyDeps(env: Env, admin: Admin, userId: string, surf
   return {
     cfg, live, partner, ledger,
     requestCountry: cleanCountry(opts.requestCountry) ?? rememberedCountry(userId),
+    clientTimeZone: rememberedTimeZone(userId),
     fxRate: async (c) => rateFor(c, await usdRates((u, i) => fetch(u, i), Date.now()).catch(() => null), cfg.fxOverrides),
     getCustomerCountry: async () => {
       const cus = stripeKey ? await customerId().catch(() => null) : null;

@@ -37,6 +37,7 @@ import {
 import { listVisibleSecrets } from "../_shared/kuboSecrets.ts";
 import { domainBuyVibeTurn } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: "compro o domínio pra você" no Vibe Code (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
 import { domainBuyCountryFromHeaders, domainBuyRememberCountry } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: país do pedido pelos cabeçalhos (cf-ipcountry pode não chegar no Supabase → Accept-Language)
+import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
 import { dnsVibeSetup } from "../_shared/vertalDns/edge.ts"; // DNS_TOOLS: DNS do domínio do cliente pelo Vertal Code (flag VERTAL_CODE_DNS_TOOLS_*, desligada por padrão)
 import { parseVibeRecord } from "../_shared/vibeRecord.ts";
 import { recordGatewayFailure, recordGatewayRun, supabaseGatewayCache } from "../_shared/aiGatewayStore.ts";
@@ -1234,6 +1235,7 @@ Deno.serve(async (req) => {
           : { data: [] };
         const history = buildHistory([...(lastMessages ?? [])].reverse());
         domainBuyRememberCountry(userId, domainBuyCountryFromHeaders(req.headers)); // DOMAIN_BUY: moeda da oferta no Vibe Code sem cf-ipcountry (só guarda o país; flag off → nada usa)
+        domainBuyRememberTimeZone(userId, (body as { domainBuyTimeZone?: unknown }).domainBuyTimeZone); // DOMAIN_BUY: fuso do navegador mandado pelo Vibe Code → país da moeda da oferta (só guarda; flag off → nada usa)
         const domainBuyReply = await domainBuyVibeTurn({ env: Deno.env.toObject(), admin, userId, origin, prompt, projectId, lastMessages: lastMessages ?? [], send, requestCountry: req.headers.get("cf-ipcountry") }).catch(() => null); if (domainBuyReply !== null) { replyText = domainBuyReply; return; } // DOMAIN_BUY: compra de domínio responde sem modelo e sem custo (flag off → null, nada muda)
         const dnsVibe = await dnsVibeSetup({ env: Deno.env.toObject(), admin, userId, origin, prompt, lastMessages: lastMessages ?? [], historyUserTexts: history.filter((m) => m.role === "user").map((m) => m.content), send }); // DNS_TOOLS: off → nada muda
         const [tree, connected] = await Promise.all([

@@ -57,6 +57,7 @@ import { VibeRequirementsCard } from "./VibeRequirementsCard";
 import { VibeAuthKitButton } from "./VibeAuthKitButton";
 import { authKitRequestFromPrefs, loadAuthKitPrefs, saveAuthKitPrefs, type AuthKitPrefs } from "@/lib/vertalAuthKit";
 import { DomainBuyStepCard } from "@/components/domain-buy/DomainBuySlots"; // DOMAIN_BUY: cartão "compro o domínio pra você"
+import { domainBuyAttachTimeZone } from "@/lib/domainBuy/timeZone"; // DOMAIN_BUY: fuso do navegador → moeda do país na oferta (o idioma não decide a moeda)
 import { VertalAiOfferCard } from "@/components/vertal-ai/VertalAiOfferCard";
 import { VibeFixQueueCard } from "./VibeFixQueueCard";
 import { VibePlanPanel } from "./VibePlanPanel";
@@ -450,6 +451,7 @@ export function VibeCodeAgentChat({
       abortRef.current = controller;
 
       vibeFilesAttachToPayload(payload); // VIBE_FILES: anexos do "+" vão com o pedido novo (sem anexos → nada muda)
+      domainBuyAttachTimeZone(payload); // DOMAIN_BUY: fuso IANA do navegador vai com o pedido (moeda da oferta "compro pra você" pelo país)
       const resp = await fetch(AGENT_URL, {
         method: "POST",
         signal: controller.signal,
