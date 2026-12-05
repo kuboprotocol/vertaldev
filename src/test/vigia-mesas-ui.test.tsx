@@ -14,6 +14,9 @@ vi.mock('@/components/vertal-chat/VertalChat', () => ({
 }))
 
 import { VigiaMesasGate } from '@/pages/creative/VigiaMesasPage'
+
+// O jsdom diz "en-US"; os textos testados são os do pt-BR (padrão da página).
+Object.defineProperty(window.navigator, 'language', { value: 'pt-BR', configurable: true })
 import { VigiaMesasPromo } from '@/components/vigia-mesas/VigiaMesasPromo'
 
 function renderAt(path: string, el: JSX.Element) {
@@ -49,6 +52,10 @@ describe('Vigia de Mesas: portão e cartão', () => {
   it('?chat=1 abre o Vertal Chat com o pedido do app de mesas', () => {
     renderAt('/creative/vigia-mesas?chat=1', <VigiaMesasGate allowedOverride />)
     expect(screen.getByTestId('vertal-chat')).toHaveTextContent('Vigia de Mesas|Crie um app de monitoramento de mesas para o meu restaurante')
+  })
+  it('?lang=en usa o inglês de reserva', () => {
+    renderAt('/creative/vigia-mesas?chat=1&lang=en', <VigiaMesasGate allowedOverride />)
+    expect(screen.getByTestId('vertal-chat')).toHaveTextContent('Table Watch|')
   })
 })
 

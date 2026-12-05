@@ -125,7 +125,7 @@ export function useVigiaMesas(userId: string | null | undefined, media: MediaRef
     streamRef.current = null
     const v = media.video.current
     if (v) {
-      v.pause?.()
+      if (!v.paused) v.pause()
       if (v.srcObject) v.srcObject = null
     }
   }, [media.video])

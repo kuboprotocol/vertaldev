@@ -152,3 +152,13 @@ SOFTWARE.
   Coding, Simplicity First, Surgical Changes, Goal-Driven Execution) → `supabase/functions/_shared/vertalKarpathyRules.ts`,
   the coding-rules guide for Vibe Code / Vertal Chat behind `VERTAL_KARPATHY_RULES_ENABLED`
   (see `docs/VERTAL-KARPATHY-RULES.md`)
+
+## MediaPipe Tasks Vision + EfficientDet-Lite0 (Vigia de Mesas)
+
+- Projeto: MediaPipe (Google) — https://github.com/google-ai-edge/mediapipe, pacote `@mediapipe/tasks-vision@1.3.0`
+- Licença: Apache-2.0
+- Modelo: EfficientDet-Lite0 (float16) do MediaPipe Object Detector, classes do COCO, Apache-2.0
+  (https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite)
+- Uso: carregado do CDN (jsDelivr) só no navegador, quando a pessoa liga uma câmera em `/creative/vigia-mesas`
+  (flag `VITE_VERTAL_VIGIA_MESAS`). Não entra no `package.json` nem no bundle. Nenhum quadro sai do aparelho.
+  Ver `docs/vigia-mesas/README.md`.
