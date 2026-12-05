@@ -17,8 +17,7 @@ import {
   resolvePath,
 } from "@/lib/vibePreview/buildPreview";
 import { bundleProject, cdnUrl, packageVersions, splitBare, usesTailwind } from "@/lib/vibePreview/bundle";
-import { vibeInstantPreviewAllowed, VIBE_INSTANT_PREVIEW_OWNER_IDS } from "@/lib/vibePreview/flags";
-import { effectivePreviewProject } from "@/lib/vibePreview/context";
+import { effectivePreviewProject, vibeInstantPreviewAllowed, VIBE_INSTANT_PREVIEW_OWNER_IDS } from "@/lib/vibePreview/flags";
 import { checkEngine, VIBE_INSTANT_PREVIEW_FLAGGED, VIBE_INSTANT_PREVIEW_LINE } from "../../scripts/vertal-code-ai/engine-guard.mjs";
 
 const ROOT = path.resolve(__dirname, "../..");

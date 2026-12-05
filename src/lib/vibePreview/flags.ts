@@ -15,3 +15,14 @@ export function vibeInstantPreviewAllowed(
   const ids = (raw || VIBE_INSTANT_PREVIEW_OWNER_IDS.join(",")).split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
   return ids.includes("*") || ids.includes(String(userId).toLowerCase());
 }
+
+export interface ConversationsLike {
+  activeId: string | null;
+  activeProjectId?: string | null;
+  messages: Array<{ steps?: unknown[] }>;
+}
+
+/** Projeto da conversa vence o "projeto ativo" velho guardado no navegador (caso SunkAI, 2026-12-05). */
+export function effectivePreviewProject(workspaceProjectId: string | null | undefined, conversations: ConversationsLike): string | null {
+  return conversations.activeProjectId || workspaceProjectId || null;
+}

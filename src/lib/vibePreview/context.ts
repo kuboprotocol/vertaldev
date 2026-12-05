@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo } from "react";
 import { useAuth } from "@/hooks/useAuth";
-import { vibeInstantPreviewAllowed } from "./flags";
+import { effectivePreviewProject, vibeInstantPreviewAllowed, type ConversationsLike } from "./flags";
 
 /**
  * Liga o preview instantâneo dentro do Vibe Code sem mexer nas linhas existentes do motor:
@@ -18,17 +18,6 @@ export const VIBE_INSTANT_PREVIEW_OFF: VibeInstantPreviewState = { enabled: fals
 export const VibeInstantPreviewContext = createContext<VibeInstantPreviewState>(VIBE_INSTANT_PREVIEW_OFF);
 export const useVibeInstantPreview = () => useContext(VibeInstantPreviewContext);
 export const VIBE_INSTANT_PREVIEW_NO_URL = "O sandbox não devolveu um endereço de preview.";
-
-interface ConversationsLike {
-  activeId: string | null;
-  activeProjectId?: string | null;
-  messages: Array<{ steps?: unknown[] }>;
-}
-
-/** Projeto da conversa vence o "projeto ativo" velho guardado no navegador (caso SunkAI, 2026-12-05). */
-export function effectivePreviewProject(workspaceProjectId: string | null | undefined, conversations: ConversationsLike): string | null {
-  return conversations.activeProjectId || workspaceProjectId || null;
-}
 
 export function useVibeInstantPreviewState(workspaceProjectId: string | null | undefined, conversations: ConversationsLike): VibeInstantPreviewState {
   const { user } = useAuth();
