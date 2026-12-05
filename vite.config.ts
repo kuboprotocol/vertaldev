@@ -2,12 +2,12 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react-swc';
 import { VitePWA } from 'vite-plugin-pwa';
 import { envCheckPlugin } from './vite-plugins/env-check';
-import { seoPlugin } from './vite-plugins/seo';
+import { seoPlugin, staticSeoPagePaths } from './vite-plugins/seo';
 import { pdfjsAssetsPlugin } from './vite-plugins/pdfjs-assets';
 // import clockEmbedPlugin from './vite-plugins/clock-embed'; // TODO: add esbuild to package.json
 import path from 'path';
 import { BRAND } from './src/config/brand';
-import { LOCALE_CODES } from './src/config/locales';
+import { pwaNavigateFallbackDenylist, rootLevelStaticPaths } from './src/config/staticSeoPages';
 
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -16,6 +16,10 @@ export default defineConfig(({ command, mode }) => {
   for (const key of ['VERTAL_NODE_SEO']) {
     if (process.env[key] === undefined && env[key] !== undefined) process.env[key] = env[key];
   }
+  // Páginas de SEO em HTML estático na raiz (/crm-gratis, /monitoramento-de-mesas-restaurante…), da
+  // mesma fonte que as grava no build: ficam fora do fallback do service worker (abaixo) e vão para o
+  // app (NotFound) para quem ainda está com um service worker antigo.
+  const staticSeoPaths = rootLevelStaticPaths(staticSeoPagePaths());
   const isDev = command === 'serve';
   const isProd = !isDev && mode === 'production';
 
@@ -34,6 +38,9 @@ export default defineConfig(({ command, mode }) => {
           ws: true,
         },
       },
+    },
+    define: {
+      __VERTAL_STATIC_SEO_PATHS__: JSON.stringify(staticSeoPaths),
     },
     preview: {
       port: 4173,
@@ -72,27 +79,9 @@ export default defineConfig(({ command, mode }) => {
             'placeholders/*.svg',
           ],
           globIgnores: ['**/*.map', '**/vendor-tldraw-*.js'],
-          // Navegações que NÃO devem cair no index.html do app: arquivos com
-          // extensão (verificação do Naver, sitemap.xml, robots.txt) e as
-          // páginas de SEO traduzidas (/es, /ja/alternativas/...), que são
-          // HTML estático servido pelo Worker. Sem isso, quem já tem o
-          // service worker instalado via o 404 do React nesses endereços.
-          // /photocraft/ é o editor WebAssembly (public/photocraft), não uma rota do app:
-          // sem isso, o iframe do Design Premium recebe o index.html do React e o app carrega dentro dele.
-          navigateFallbackDenylist: [
-            /\/[^/]+\.[a-z0-9]+$/i,
-            new RegExp(`^/(${LOCALE_CODES.join('|')})(/|$)`),
-            /^\/photocraft(\/|$)/,
-            // Landing estática do Vertal Vibe Pay (vibe-pay.html, gerada no build).
-            /^\/vibe-pay(\/|$)/,
-            // URLs antigas (/vibe-bank, /vertal-vibe-bank): o Worker responde 301 para /vibe-pay.
-            /^\/(vertal-)?vibe-bank(\/|$)/,
-            // figCraft: mesmo motivo do photocraft (editor WebAssembly em public/figcraft).
-            /^\/figcraft(\/|$)/,
-            // API do Worker (ex.: /api/spotify/callback, volta do OAuth do Spotify): precisa
-            // chegar ao servidor. Com o index.html do cache o React mostrava 404 e a conexão não terminava.
-            /^\/api(\/|$)/,
-          ],
+          // Navegações que NÃO devem cair no index.html do app (arquivos, páginas traduzidas, editores
+          // WebAssembly, API do Worker e as páginas de SEO estáticas na raiz): src/config/staticSeoPages.ts.
+          navigateFallbackDenylist: pwaNavigateFallbackDenylist(staticSeoPaths),
           runtimeCaching: [
             {
               // Toques do Vertal Clock: depois da primeira vez, tocam mesmo sem internet.

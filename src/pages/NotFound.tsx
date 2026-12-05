@@ -1,13 +1,25 @@
 import { useLocation } from "react-router-dom";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { SITE_FONT, MoreLink } from "@/components/site/siteUi";
+import { escapeToStaticPage, shouldEscapeToStaticPage } from "@/lib/staticSeoEscape";
 
 const NotFound = () => {
   const location = useLocation();
+  // Página de SEO estática aberta por um service worker antigo: recarrega pela rede (uma vez por sessão)
+  // em vez de mostrar o 404. Ver src/lib/staticSeoEscape.ts.
+  const [escaping] = useState(() => shouldEscapeToStaticPage(location.pathname));
 
   useEffect(() => {
+    if (escaping) {
+      void escapeToStaticPage(location.pathname, location.search);
+      return;
+    }
     console.error("404 Error: User attempted to access non-existent route:", location.pathname);
-  }, [location.pathname]);
+  }, [escaping, location.pathname, location.search]);
+
+  if (escaping) {
+    return <div style={SITE_FONT} className="vtl-hm min-h-screen bg-background" aria-busy="true" data-testid="static-seo-escape" />;
+  }
 
   return (
     <div style={SITE_FONT} className="vtl-hm flex min-h-screen items-center justify-center bg-background px-6 antialiased">
