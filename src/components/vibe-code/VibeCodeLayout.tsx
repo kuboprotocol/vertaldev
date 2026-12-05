@@ -22,6 +22,9 @@ import { VibeConnectorPanel } from "./VibeConnectorPanel";
 import { VibeDomainsPanel } from "./VibeDomainsPanel";
 import { VibeCloudSessionPanel } from "./VibeCloudSessionPanel";
 import { VibeLivePreview } from "./VibeLivePreview";
+import { VibeInstantPreview } from "./VibeInstantPreview";
+import { useAuth } from "@/hooks/useAuth";
+import { vibeInstantPreviewAllowed } from "@/lib/vibePreview/flags";
 import { VibePreviewConsole } from "./VibePreviewConsole";
 import { VibeCheckpointTimeline } from "./VibeCheckpointTimeline";
 import { VibeAgentActivityPanel } from "./VibeAgentActivityPanel";
@@ -39,8 +42,15 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 export default function VibeCodeLayout() {
   const [activeTab, setActiveTab] = useState("agent");
   const [isMobile, setIsMobile] = useState(false);
-  const { projectId, loadProjects } = useWorkspaceProject();
-  const conversations = useVibeConversations(projectId || undefined);
+  const { projectId: workspaceProjectId, loadProjects } = useWorkspaceProject();
+  const conversations = useVibeConversations(workspaceProjectId || undefined);
+  // Preview instantâneo + projeto da conversa (flag VITE_VIBE_INSTANT_PREVIEW, só a allowlist):
+  // conversa aberta de outro projeto → chat, preview e painéis usam o projeto DA CONVERSA, não o "ativo" velho do navegador.
+  const { user } = useAuth();
+  const instantPreview = vibeInstantPreviewAllowed(user?.id);
+  const projectId = (instantPreview && conversations.activeProjectId) || workspaceProjectId;
+  const lastMsg = conversations.messages[conversations.messages.length - 1];
+  const previewRefreshKey = `${conversations.activeId ?? ""}:${conversations.messages.length}:${lastMsg?.steps?.length ?? 0}`;
   // Arquivo aberto a partir de uma caixinha de código do chat.
   const [openedFile, setOpenedFile] = useState<CodeFile | null>(null);
   const [centerTab, setCenterTab] = useState("preview");
@@ -53,14 +63,14 @@ export default function VibeCodeLayout() {
   const openConversation = conversations.open;
   useEffect(() => {
     if (!linkedConversation) return;
-    const key = `${linkedConversation}|${projectId ?? ""}`;
+    const key = `${linkedConversation}|${workspaceProjectId ?? ""}`;
     if (openedFromLink.current === key) return;
     openedFromLink.current = key;
     setActiveTab("agent");
     void openConversation(linkedConversation).catch(() => {
       /* conversa apagada ou de outra conta: fica na tela inicial */
     });
-  }, [linkedConversation, projectId, openConversation]);
+  }, [linkedConversation, workspaceProjectId, openConversation]);
 
   // Trocar de conversa fecha o arquivo da conversa anterior.
   useEffect(() => {
@@ -105,6 +115,8 @@ export default function VibeCodeLayout() {
                 conversations={conversations}
                 openedFile={openedFile}
                 onOpenFile={openFile}
+                instantPreview={instantPreview}
+                previewRefreshKey={previewRefreshKey}
               />
             ) : (
               <DesktopView
@@ -116,6 +128,8 @@ export default function VibeCodeLayout() {
                 onOpenFile={openFile}
                 centerTab={centerTab}
                 setCenterTab={setCenterTab}
+                instantPreview={instantPreview}
+                previewRefreshKey={previewRefreshKey}
               />
             )}
           </div>
@@ -175,7 +189,11 @@ function DesktopView({
   onOpenFile,
   centerTab,
   setCenterTab,
+  instantPreview = false,
+  previewRefreshKey,
 }: {
+  instantPreview?: boolean;
+  previewRefreshKey?: string;
   activeTab: string;
   setActiveTab: (t: string) => void;
   projectId: string;
@@ -206,7 +224,7 @@ function DesktopView({
               <VibeCodeViewer file={openedFile} />
             </TabsContent>
             <TabsContent value="preview" className="mt-4 flex-1 rounded-2xl border border-border/40 bg-card/20 backdrop-blur-sm relative overflow-hidden">
-              <VibeLivePreview />
+              {instantPreview ? <VibeInstantPreview projectId={projectId || null} refreshKey={previewRefreshKey} /> : <VibeLivePreview />}
             </TabsContent>
             <TabsContent value="console" className="mt-4 min-h-0 flex-1 overflow-hidden rounded-2xl border border-border/40 bg-card/20">
               <VibePreviewConsole />
@@ -266,6 +284,8 @@ function MobileView({
   conversations,
   openedFile,
   onOpenFile,
+  instantPreview = false,
+  previewRefreshKey,
 }: {
   activeTab: string;
   setActiveTab: (t: string) => void;
@@ -273,6 +293,8 @@ function MobileView({
   conversations: VibeConversationsApi;
   openedFile: CodeFile | null;
   onOpenFile: (file: CodeFile) => void;
+  instantPreview?: boolean;
+  previewRefreshKey?: string;
 }) {
   switch (activeTab) {
     case 'agent':
@@ -306,8 +328,8 @@ function MobileView({
       return <VibePrimeMemoryPanel projectId={projectId || undefined} />;
     case 'files':
       return (
-        <div className="h-[calc(100vh-12rem)] overflow-hidden rounded-2xl border border-border/40 bg-card/20">
-          <VibeLivePreview />
+        <div className={instantPreview ? "h-[calc(100dvh-10rem)] min-h-[420px] overflow-hidden rounded-2xl border border-border/40 bg-card/20" : "h-[calc(100vh-12rem)] overflow-hidden rounded-2xl border border-border/40 bg-card/20"}>
+          {instantPreview ? <VibeInstantPreview projectId={projectId || null} refreshKey={previewRefreshKey} /> : <VibeLivePreview />}
         </div>
       );
     default:

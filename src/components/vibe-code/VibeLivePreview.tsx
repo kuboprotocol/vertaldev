@@ -70,6 +70,11 @@ export function VibeLivePreview() {
     setIframeLoaded(false);
     try {
       const res = await callE2b({ action: "start" });
+      // Sem endereço de preview não há o que mostrar: nada de estado "rodando" falso.
+      if (typeof res.previewUrl !== "string" || !res.previewUrl) {
+        if (res.sessionId) void callE2b({ action: "stop", sessionId: res.sessionId }).catch(() => {});
+        throw new Error("O sandbox não devolveu um endereço de preview.");
+      }
       setSessionId(res.sessionId ?? null);
       setPreviewUrl(res.previewUrl ?? null);
       setStatus("running");
@@ -82,7 +87,8 @@ export function VibeLivePreview() {
       }, HEARTBEAT_MS);
     } catch (e) {
       setStatus("idle");
-      toast.error(e instanceof Error ? e.message : "Falha ao iniciar o preview");
+      const msg = e instanceof Error ? e.message : "";
+      toast.error(/missing_secret/.test(msg) ? "O sandbox completo (E2B) não está configurado neste servidor." : msg || "Falha ao iniciar o preview");
     }
   };
 

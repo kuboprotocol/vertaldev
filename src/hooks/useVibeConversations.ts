@@ -13,10 +13,14 @@ const MESSAGES = "vibe_messages" as never;
 export function useVibeConversations(projectId?: string) {
   const [conversations, setConversations] = useState<VibeConversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  /** Projeto da conversa aberta (pode ser outro que o "projeto ativo" guardado no navegador). */
+  const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
   const [messages, setMessages] = useState<VibeChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = activeId;
+  const conversationsRef = useRef<VibeConversation[]>([]);
+  conversationsRef.current = conversations;
 
   const refresh = useCallback(async () => {
     let query = supabase
@@ -37,6 +41,7 @@ export function useVibeConversations(projectId?: string) {
 
   useEffect(() => {
     setActiveId(null);
+    setActiveProjectId(null);
     setMessages([]);
     void refresh();
   }, [refresh]);
@@ -72,7 +77,15 @@ export function useVibeConversations(projectId?: string) {
   const open = useCallback(
     async (id: string) => {
       setActiveId(id);
-      setMessages(await loadMessages(id));
+      const known = conversationsRef.current.find((c) => c.id === id);
+      const projectLookup = known
+        ? Promise.resolve((known as { project_id?: string | null }).project_id ?? null)
+        : Promise.resolve(supabase.from(CONVERSATIONS).select("project_id").eq("id", id).maybeSingle())
+          .then(({ data }) => ((data as { project_id?: string | null } | null)?.project_id ?? null))
+          .catch(() => null);
+      const [msgs, pid] = await Promise.all([loadMessages(id), projectLookup]);
+      if (activeIdRef.current === id) setActiveProjectId(pid);
+      setMessages(msgs);
     },
     [loadMessages],
   );
@@ -80,6 +93,7 @@ export function useVibeConversations(projectId?: string) {
   /** Volta para a tela inicial; o agente cria a conversa no primeiro pedido. */
   const startNew = useCallback(() => {
     setActiveId(null);
+    setActiveProjectId(null);
     setMessages([]);
   }, []);
 
@@ -105,7 +119,7 @@ export function useVibeConversations(projectId?: string) {
     [refresh],
   );
 
-  return { conversations, activeId, setActiveId, messages, setMessages, loading, refresh, loadMessages, open, startNew, rename, remove };
+  return { conversations, activeId, activeProjectId, setActiveId, messages, setMessages, loading, refresh, loadMessages, open, startNew, rename, remove };
 }
 
 export type VibeConversationsApi = ReturnType<typeof useVibeConversations>;
