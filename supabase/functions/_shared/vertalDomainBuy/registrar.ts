@@ -64,17 +64,65 @@ export function rdapUrl(domain: string): string {
     : `https://rdap.org/domain/${domain}`;
 }
 
-/** 404 = livre; 200 = ocupado; resto (429, 5xx, rede) = não deu para conferir. */
-export async function rdapAvailable(fetchFn: FetchFn, domain: string, timeoutMs = 4000): Promise<boolean | null> {
+/** Resposta 200 do RDAP é mesmo o registro deste domínio? (algumas bordas devolvem 200 com página de erro/HTML). */
+function isRdapDomainRecord(body: unknown, domain: string): boolean {
+  const b = body as { objectClassName?: unknown; ldhName?: unknown; handle?: unknown } | null;
+  if (!b || typeof b !== "object") return false;
+  const name = String(b.ldhName ?? b.handle ?? "").toLowerCase().replace(/\.$/, "");
+  return b.objectClassName === "domain" && (!name || name === domain);
+}
+
+async function rdapOnce(fetchFn: FetchFn, url: string, domain: string, timeoutMs: number): Promise<boolean | null> {
   try {
-    const res = await fetchFn(rdapUrl(domain), { headers: { accept: "application/rdap+json, application/json" }, signal: AbortSignal.timeout(timeoutMs) });
+    const res = await fetchFn(url, { headers: { accept: "application/rdap+json, application/json" }, signal: AbortSignal.timeout(timeoutMs) });
+    if (res.status === 404) {
+      await res.body?.cancel().catch(() => {});
+      return true;
+    }
+    if (res.status === 200) {
+      const body = await res.json().catch(() => null);
+      return isRdapDomainRecord(body, domain) ? false : null;
+    }
     await res.body?.cancel().catch(() => {});
-    if (res.status === 404) return true;
-    if (res.status === 200) return false;
     return null;
   } catch {
     return null;
   }
+}
+
+/** Consulta pública de disponibilidade do Registro.br (a mesma da busca do site). status 0 = livre; 2/3 = ocupado/indisponível. */
+export const REGISTRO_BR_AVAIL_URL = "https://registro.br/v2/ajax/avail/raw/";
+export async function registroBrAvailable(fetchFn: FetchFn, domain: string, timeoutMs = 4000): Promise<boolean | null> {
+  try {
+    const res = await fetchFn(`${REGISTRO_BR_AVAIL_URL}${encodeURIComponent(domain)}`, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
+    const body = await res.json().catch(() => null) as { status?: unknown; fqdn?: unknown } | null;
+    if (!body || typeof body !== "object" || typeof body.status !== "number") return null;
+    if (typeof body.fqdn === "string" && body.fqdn.toLowerCase() !== domain) return null;
+    if (body.status === 0) return true;
+    if (body.status === 2 || body.status === 3) return false;
+    return null; // 1/5/6/7…: em disputa, liberação ou consulta inválida — não dá para prometer
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 404 = livre; 200 (registro do domínio) = ocupado; resto (429, 5xx, rede, corpo estranho) = não deu para conferir.
+ * .br: o RDAP do Registro.br às vezes não responde para IPs de nuvem (limite por IP); aí tenta a consulta pública
+ * de disponibilidade do próprio Registro.br antes de desistir (smoke 05/12/2026: .com.br ficava "sem confirmação").
+ */
+export async function rdapAvailable(fetchFn: FetchFn, domain: string, timeoutMs = 4000): Promise<boolean | null> {
+  const first = await rdapOnce(fetchFn, rdapUrl(domain), domain, timeoutMs);
+  if (first !== null || !isBrDomain(domain)) return first;
+  return await registroBrAvailable(fetchFn, domain, timeoutMs);
+}
+
+export function isBrDomain(domain: string): boolean {
+  return RDAP_BR.has(tldOf(domain)) || domain.endsWith(".br");
 }
 
 export class SandboxRegistrar implements RegistrarPartner {
