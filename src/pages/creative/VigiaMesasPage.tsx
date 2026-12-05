@@ -19,6 +19,7 @@ import { useVigiaMesas, type SourceKind } from '@/components/vigia-mesas/useVigi
 import { Stage } from '@/components/vigia-mesas/Stage'
 import { ZoneDrawLayer, ZoneList, newZoneId, nextZoneName, type DrawMode } from '@/components/vigia-mesas/ZoneEditor'
 import { AlertsBlock, LogBlock, QueueBlock, ReportPanel, SettingsPanel, TablesBlock } from '@/components/vigia-mesas/Panels'
+import { VigiaCameraSource } from '@/components/vertal-cameras/VigiaCameraSource' // VERTAL_CAMERAS: não desenha nada com a flag desligada
 
 type Tab = 'live' | 'zones' | 'report' | 'settings'
 const TABS: Tab[] = ['live', 'zones', 'report', 'settings']
@@ -187,6 +188,7 @@ export function VigiaMesasTool({ userId }: { userId: string | null }) {
                 </div>
               )}
               {pick === 'demo' && <p className="text-xs text-muted-foreground">{t.source.demoNote}</p>}
+              <VigiaCameraSource disabled={vm.running || vm.loading} onStream={(stream) => { setPick('webcam'); void vm.start('webcam', { stream }) }} />{/* VERTAL_CAMERAS */}
               <div className="flex flex-wrap items-center gap-2">
                 {vm.running ? (
                   <button type="button" className={secondaryButton} onClick={vm.stop}>{t.source.stop}</button>

@@ -117,6 +117,8 @@ import { wantsChatFiles } from "../_shared/chatFiles/prompt.ts"; // CHAT_FILES
 import { kycAccessResponse } from "../_shared/kycHandoff.ts"; // KYC_HANDOFF: "Continuar no celular" (flag VERTAL_KYC_HANDOFF_*)
 import { dnsToolsAllowed, loadDnsToolsConfig, wantsDns } from "../_shared/vertalDns/core.ts"; // DNS_TOOLS: DNS do cliente (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
 import { dnsToolsEdge } from "../_shared/vertalDns/edge.ts"; // DNS_TOOLS: chave vt_ só no Cofre, lida no servidor
+import { camerasAllowedFor, camerasEdge } from "../_shared/vertalCameras/edge.ts"; // VERTAL_CAMERAS: flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG (desligada por padrão)
+import { wantsCameras } from "../_shared/vertalCameras/chatTool.ts"; // VERTAL_CAMERAS
 import { domainBuyChatTurn, domainBuyEdge, domainBuyRememberCountry } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: "compro o domínio pra você" (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
 
 const InputSchema = z.object({
@@ -197,6 +199,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     if (body?.tool === "kyc_access") return jsonResponse(...kycAccessResponse(user?.id, Deno.env.toObject())); // KYC_HANDOFF: só lê a flag; fora da allowlist responde 404
     // Vertal Fluxos: conectar apps do catálogo por usuário e rodar ações/buscas (chat cobra por ação).
     if (body?.tool === "fluxos_apps") return await handleFluxosApps(user, body?.fluxos ?? {});
+    if (body?.tool === "cameras") return await camerasEdge(user, body?.cameras ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // VERTAL_CAMERAS: fora da flag/allowlist → 404
     if (body?.tool === "dns") return await dnsToolsEdge(user, body?.dns ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // DNS_TOOLS: fora da flag/allowlist → 404
     if (body?.tool === "domain_buy") return await domainBuyEdge(user, body?.domain_buy ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, requestCountry: req.headers.get("cf-ipcountry") }); // DOMAIN_BUY: cartão do pedido; fora da flag/allowlist → 404 (grátis, cobra só o domínio depois do "Aprovar")
     const parsed = InputSchema.safeParse(body);
@@ -791,6 +794,8 @@ async function handleAgentChat(
   const automatischOn = !delegated && wantsAutomatisch([...all.slice(-8), ...results.slice(-6)]);
   const huginnOn = !delegated && wantsHuginn([...all.slice(-8), ...results.slice(-6)]);
   const dnsAllowed = !delegated && dnsToolsAllowed(loadDnsToolsConfig(Deno.env.toObject(), "chat"), user.id); // DNS_TOOLS
+  const camerasOk = !delegated && camerasAllowedFor(Deno.env.toObject(), user.id); // VERTAL_CAMERAS (fora da allowlist nada muda)
+  const camerasOn = camerasOk && wantsCameras(all.filter((m) => m.role === "user").map((m) => m.content).slice(-6)); // VERTAL_CAMERAS: senão o prompt é o mesmo
   const dnsOn = dnsAllowed && wantsDns(all.filter((m) => m.role === "user").map((m) => m.content)); // DNS_TOOLS: senão o prompt é o mesmo
   // Login com Google gerenciado pelo Vertal: a oferta só entra quando o Dev fala de login.
   const authKitOn = !delegated && wantsAuthKit(all.filter((m) => m.role === "user").slice(-6));
@@ -855,6 +860,7 @@ async function handleAgentChat(
     automatisch: automatischOn,
     huginn: huginnOn,
     ...(dnsOn ? { dns: true } : {}), // DNS_TOOLS
+    ...(camerasOn ? { cameras: true } : {}), // VERTAL_CAMERAS
     authKit: authKitOn,
     ...(vertalAiOn ? { vertalAi: true } : {}),
     ...(vertalAiChat ? { vertalAi: vertalAiOn || vertalAiChat.ctx.mode !== "off", vertalAiConnectors: vertalAiChat.block } : {}),
@@ -1058,6 +1064,7 @@ async function handleAgentChat(
     // Clonador de voz: conta fora da lista nunca recebe a ação (o creative-music também recusa).
     if (!voiceCloneOk) actions = actions.filter((a) => a.tool !== "voice_clone");
     if (!chatFilesOk) actions = actions.filter((a) => a.tool !== "files"); // CHAT_FILES
+    if (!camerasOk) actions = actions.filter((a) => a.tool !== "cameras"); // VERTAL_CAMERAS: conta fora da lista nunca recebe a ação
     if (!dnsAllowed) actions = actions.filter((a) => a.tool !== "dns"); // DNS_TOOLS: conta fora da lista nunca recebe a ação
     // Pedido do Vibe Code: só leitura/pesquisa/imagem, filtrado AQUI no servidor (nunca vibe_code).
     const originFilter = filterActionsForOrigin(actions, origin);

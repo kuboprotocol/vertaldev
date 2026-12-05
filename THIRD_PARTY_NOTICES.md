@@ -162,3 +162,14 @@ SOFTWARE.
 - Uso: carregado do CDN (jsDelivr) só no navegador, quando a pessoa liga uma câmera em `/creative/vigia-mesas`
   (flag `VITE_VERTAL_VIGIA_MESAS`). Não entra no `package.json` nem no bundle. Nenhum quadro sai do aparelho.
   Ver `docs/vigia-mesas/README.md`.
+
+## go2rtc (Vertal Camera Bridge)
+
+- Projeto: go2rtc por Alexey Khit (AlexxIT) — https://github.com/AlexxIT/go2rtc, versão de referência `v1.10.0`
+- Licença: MIT (verificada no repositório em 05/12/2026)
+- Uso: **não é copiado para este repositório.** Os instaladores de `tools/vertal-camera-bridge/` (`install.sh`,
+  `install.ps1`) baixam o binário oficial da página de releases do projeto, e o `docker-compose.yml` usa a imagem
+  oficial `alexxit/go2rtc:1.10.0`. O agente da Ponte só fala com a API local do go2rtc (`/api/webrtc`, `/api/streams`,
+  `/api/onvif`). Ver `tools/vertal-camera-bridge/README.md`. Uma distribuição empacotada da Ponte (fase 2) deve levar
+  o texto da licença MIT do go2rtc junto do binário.
+- O detector de pessoas do "Mapear" (Vertal Câmeras) é o mesmo MediaPipe + EfficientDet-Lite0 do Vigia de Mesas (acima).

@@ -36,6 +36,7 @@ import type { GithubOp } from '../../../supabase/functions/_shared/githubOps';
 import { searchYoutube, youtubeVideoId } from '@/lib/media/youtube';
 import { callAutomatischOp } from '@/lib/automatisch/client';
 import { runDns } from '@/lib/vertalDns/runDns'; // DNS_TOOLS
+import { runCameras } from '@/lib/vertalCameras/runCameras'; // VERTAL_CAMERAS (flag do servidor; executa no navegador do dono)
 import { domainBuyActionLabel, runDomainBuyAction, type DomainBuyAction } from '@/lib/domainBuy/runDomainBuy'; // DOMAIN_BUY: cartão "compro o domínio pra você"
 import { callFluxosApps, type FluxosDescribe } from '@/lib/fluxos/apps';
 import {
@@ -1479,6 +1480,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
       case 'automatisch':
         return await runAutomatisch(action, ctx);
       case 'dns': return await runDns(action, ctx); // DNS_TOOLS
+      case 'cameras': return await runCameras(action, { userId: ctx.userId }); // VERTAL_CAMERAS
       case 'huginn':
         return await runHuginn(action, ctx);
       case 'fluxos':
@@ -1676,6 +1678,7 @@ export function actionLabel(action: AgentAction): string {
     case 'github': return action.op === 'list_repos' ? 'Lendo seus repositórios no GitHub' : 'Preparando ação no GitHub (você confirma antes)';
     case 'youtube': return action.url ? 'Abrindo o vídeo no player' : 'Buscando no YouTube';
     case 'automatisch': return 'Falando com o seu Vertal Fluxos (você aprova cada chamada)';
+    case 'cameras': return action.op === 'list' || action.op === 'status' || action.op === 'rule_list' ? 'Consultando suas câmeras' : action.op === 'record_start' ? 'Pedindo ao painel de câmeras para gravar' : action.op === 'describe' ? 'Olhando a câmera agora' : 'Falando com o painel de câmeras'; // VERTAL_CAMERAS
     case 'dns': return action.name === 'dns_list_records' || action.name === 'dns_check_delegation' ? 'Consultando o DNS do seu domínio' : 'Preparando a mudança no DNS (você confirma antes)'; // DNS_TOOLS
     case 'fluxos': return action.op === 'run' ? (action.kind === 'action' ? `Executando no ${action.app} pelo Vertal Fluxos (você aprova antes)` : `Buscando no ${action.app} pelo Vertal Fluxos`) : `Consultando o ${action.app} no Vertal Fluxos`;
     case 'huginn': return action.op === 'create_fluxos_agent' ? `Criando um agente que usa o ${action.app} pelo Vertal Fluxos (você aprova antes)` : action.op.startsWith('connect_') ? 'Ligando o Vertal Agentes ao Vertal Fluxos (você aprova antes)' : 'Falando com o seu Vertal Agentes (você aprova cada chamada)';

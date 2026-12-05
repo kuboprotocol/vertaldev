@@ -1,0 +1,15 @@
+{
+  "name": "vertal-camera-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Liga câmeras de segurança/DVR/NVR (RTSP/ONVIF) ao painel de câmeras do Vertal Dev, só com conexões de saída.",
+  "type": "module",
+  "bin": { "vertal-camera-bridge": "bin/vertal-camera-bridge.mjs" },
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test test/bridge.test.mjs" },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.98.0",
+    "ws": "^8.18.0"
+  },
+  "license": "UNLICENSED"
+}
