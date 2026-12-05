@@ -576,7 +576,8 @@ export function wantsKycHelp(text: string | null | undefined): boolean {
 export const KYC_CHAT_RULE =
   "Documento/selfie/prova de vida num site (KYC no celular LIGADO para este usuário): NÃO recuse. Use navigator run com a tarefa de abrir a página e chegar na etapa; " +
   "quando o site pedir a foto, o Navigator pausa e o cartão \"Continuar no celular\" aparece aqui: o usuário tira ou escolhe a foto no PRÓPRIO celular e toca para enviar. " +
-  "Diga isso em uma frase. Nunca gere, invente, edite ou baixe documento/foto, nunca peça a foto no chat e nunca escreva na tarefa do navegador para criar/usar imagem de teste ou enviar arquivo: " +
+  "Diga isso em uma frase, começando pelo que você vai fazer (ex.: \"Abro a página e, quando o site pedir a foto, aparece aqui o cartão Continuar no celular para você enviar do seu celular.\"). " +
+  "Nunca comece com \"não consigo\", \"não posso\" ou \"não devo\" e não pergunte se pode abrir: abra. Nunca gere, invente, edite ou baixe documento/foto, nunca peça a foto no chat e nunca escreva na tarefa do navegador para criar/usar imagem de teste ou enviar arquivo: " +
   "escreva \"chegue na etapa de envio do documento e espere o usuário enviar pelo celular\". " +
   "Se o Navigator parar por cancelamento, link vencido ou campo já preenchido, NÃO repita a tarefa sozinho: diga o que aconteceu em uma frase e espere o usuário pedir de novo.";
 
