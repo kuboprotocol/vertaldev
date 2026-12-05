@@ -350,6 +350,44 @@ export function prerenderPages(html: string, origin: string = SITE_ORIGIN): Map<
   return pages;
 }
 
+/**
+ * Todas as páginas de HTML estático que o build grava em `dist/`, indexadas pelo arquivo de saída
+ * (`crm-gratis.html`, `alternativas/lovable.html`, `es/vibe-pay.html`…). Fonte única: o `writeBundle`
+ * grava estas páginas e o service worker (vite.config.ts) tira os mesmos endereços do fallback do SPA.
+ */
+export function renderAllStaticPages(
+  indexHtml: string,
+  { agentLive = false }: { agentLive?: boolean } = {},
+): Map<string, string> {
+  return new Map([
+    ...prerenderPages(indexHtml),
+    ...renderLocalizedPages(),
+    ...renderVibePayPages(),
+    ...renderIntegrationI18nPages(),
+    ...(isFreeCrmSeoEnabled() ? renderFreeCrmPages() : []),
+    ...(isVertalNodeSeoEnabled() ? renderVertalNodeSeoPages() : []),
+    ...(isVigiaMesasSeoEnabled() ? renderVigiaMesasSeoPages() : []),
+    ...(isAgentCommandsSeoEnabled() ? renderAgentDocsPages({ live: agentLive }) : []),
+  ]);
+}
+
+/** Arquivo de saída → endereço público: `alternativas/lovable.html` → `/alternativas/lovable`. */
+export const staticFileToPath = (file: string): string => `/${file.replace(/\.html$/, "")}`;
+
+/** HTML mínimo só para listar os endereços (o conteúdo das páginas não importa aqui). */
+const STUB_INDEX_HTML = '<!doctype html><html lang="en"><head><title>x</title></head><body><div id="root"></div></body></html>';
+
+/**
+ * Endereços de todas as páginas estáticas do build (`/crm-gratis`, `/monitoramento-de-mesas-restaurante`,
+ * `/en/free-crm`…), com os mesmos interruptores de ambiente do build. Sem a home (`/`).
+ */
+export function staticSeoPagePaths(): string[] {
+  return [...renderAllStaticPages(STUB_INDEX_HTML).keys()]
+    .map(staticFileToPath)
+    .filter((p) => p !== "/" && p !== "/index")
+    .sort();
+}
+
 export function seoPlugin(): Plugin {
   // Selo "Coming soon" da página de comandos some quando o build liga VITE_VERTAL_COMMANDS.
   let agentLive = false;
@@ -387,16 +425,7 @@ export function seoPlugin(): Plugin {
       } catch {
         return; // build sem index.html (ex.: bibliotecas, testes)
       }
-      const pages = new Map([
-        ...prerenderPages(indexHtml),
-        ...renderLocalizedPages(),
-        ...renderVibePayPages(),
-        ...renderIntegrationI18nPages(),
-        ...(isFreeCrmSeoEnabled() ? renderFreeCrmPages() : []),
-        ...(isVertalNodeSeoEnabled() ? renderVertalNodeSeoPages() : []),
-        ...(isVigiaMesasSeoEnabled() ? renderVigiaMesasSeoPages() : []),
-        ...(isAgentCommandsSeoEnabled() ? renderAgentDocsPages({ live: agentLive }) : []),
-      ]);
+      const pages = renderAllStaticPages(indexHtml, { agentLive });
       for (const [file, html] of pages) {
         const out = join(dir, file);
         mkdirSync(dirname(out), { recursive: true });
