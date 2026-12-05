@@ -24,9 +24,21 @@
  *   VERTAL_DOMAIN_BUY_MAX_ORDER_USD  teto por pedido (padrão 60; domínio premium nunca entra).
  *   VERTAL_DOMAIN_BUY_CODE_TYPED_YES "true" = no Vibe Code um "sim" digitado também aprova. Padrão: só o toque em Aprovar.
  *   VERTAL_DOMAIN_BUY_SEAL_SECRET    opcional (32+); sem ele a chave do selo é derivada da service role.
- *   VERTAL_DOMAIN_BUY_USD_BRL / _FX_BUFFER_PERCENT / _MARGIN_PERCENT / _MARGIN_MIN_USD   só no modo sandbox
- *                                    (no parceiro o preço vem do balcão). Padrões iguais ao balcão: 5.60 / 3 / 25 / 3.
+ *   VERTAL_DOMAIN_BUY_MARGIN_PERCENT / _MARGIN_MIN_USD   só no modo sandbox (no parceiro o preço vem do balcão). 25 / 3.
+ *   VERTAL_DOMAIN_BUY_FX_BUFFER_PERCENT  folga sobre o câmbio em toda moeda fora do dólar (padrão 3).
+ *   VERTAL_DOMAIN_BUY_USD_<MOEDA>    câmbio manual de reserva (unidades por US$ 1) quando a cotação ao vivo falha:
+ *                                    VERTAL_DOMAIN_BUY_USD_BRL (padrão 5.60), VERTAL_DOMAIN_BUY_USD_EUR, _USD_JPY…
+ *   VERTAL_DOMAIN_BUY_CURRENCIES     moedas que o Stripe da Vertal aceita (padrão: lista do Stripe para conta BR).
+ *
+ * Moeda (regra do Laércio, 05/12/2026 14:36): preço e cobrança na moeda do PAÍS do cliente (currency.ts), não do idioma.
  */
+import {
+  chooseCurrency, clientLocale, convertUsdCents, currencyNote, effectiveRate, fallbackToUsd, formatMoney, meetsStripeMinimum,
+  STRIPE_BR_PRESENTMENT, type CurrencyChoice,
+} from "./currency.ts";
+import { fxOverridesFrom } from "./fx.ts";
+
+export { formatMoney } from "./currency.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -73,6 +85,10 @@ export interface DomainBuyConfig {
   codeTypedYes: boolean;
   usdBrl: number;
   fxBufferPercent: number;
+  /** Câmbio manual por moeda (reserva da cotação ao vivo). BRL sempre tem (VERTAL_DOMAIN_BUY_USD_BRL, padrão 5.60). */
+  fxOverrides: Record<string, number>;
+  /** Moedas que o Stripe da Vertal aceita cobrar (maiúsculas). */
+  currencies: string[];
   marginPercent: number;
   marginMinUsd: number;
 }
@@ -99,6 +115,9 @@ export function loadDomainBuyConfig(envIn: Env): DomainBuyConfig {
       if (u.protocol === "https:" && !u.username && !u.password) partnerUrl = u.origin;
     } catch { /* inválida: padrão */ }
   }
+  const usdBrl = num(env.VERTAL_DOMAIN_BUY_USD_BRL, 5.6, 1, 50);
+  const rawCur = String(env.VERTAL_DOMAIN_BUY_CURRENCIES ?? "").trim().toUpperCase();
+  const currencies = rawCur ? [...new Set(["USD", ...rawCur.split(/[\s,;]+/).filter((c) => /^[A-Z]{3}$/.test(c))])] : [...STRIPE_BR_PRESENTMENT];
   const registrar = String(env.VERTAL_DOMAIN_BUY_REGISTRAR ?? "").trim().toLowerCase() === "vertal_app" ? "vertal_app" : "sandbox";
   return {
     enabled: TRUTHY.test(String(env.VERTAL_DOMAIN_BUY_ENABLED ?? "").trim()),
@@ -112,10 +131,12 @@ export function loadDomainBuyConfig(envIn: Env): DomainBuyConfig {
     spendCapUsdCents: Math.round(num(env.VERTAL_DOMAIN_BUY_SPEND_CAP_USD, 150, 0, 100_000) * 100),
     maxOrderUsdCents: Math.round(num(env.VERTAL_DOMAIN_BUY_MAX_ORDER_USD, 60, 1, 5_000) * 100),
     codeTypedYes: TRUTHY.test(String(env.VERTAL_DOMAIN_BUY_CODE_TYPED_YES ?? "").trim()),
-    usdBrl: num(env.VERTAL_DOMAIN_BUY_USD_BRL, 5.6, 1, 50),
+    usdBrl,
     fxBufferPercent: num(env.VERTAL_DOMAIN_BUY_FX_BUFFER_PERCENT, 3, 0, 50),
     marginPercent: num(env.VERTAL_DOMAIN_BUY_MARGIN_PERCENT, 25, 0, 300),
     marginMinUsd: num(env.VERTAL_DOMAIN_BUY_MARGIN_MIN_USD, 3, 0, 100),
+    fxOverrides: { ...fxOverridesFrom(env), BRL: usdBrl },
+    currencies,
   };
 }
 
@@ -202,10 +223,66 @@ export function candidateDomains(input: { domain?: string | null; name?: string 
 // Preço
 // ---------------------------------------------------------------------------
 
-export type BuyCurrency = "BRL" | "USD";
+/** Moeda ISO 4217 (maiúsculas): a do país do cliente, ou USD (ver currency.ts). O idioma não decide a moeda. */
+export type BuyCurrency = string;
 
-export function currencyFor(lang: BuyLang): BuyCurrency {
-  return lang === "pt" ? "BRL" : "USD";
+/** Moeda escolhida + câmbio usado + locale do cliente (formatação). */
+export interface Pricing {
+  choice: CurrencyChoice;
+  /** Unidades locais por US$ 1 (sem a folga). */
+  rate: number;
+  rateSource: string;
+  bufferPercent: number;
+  locale: string;
+}
+
+/** Sem país conhecido: US$. */
+export function usdPricing(lang: BuyLang, browserLocale?: unknown): Pricing {
+  return {
+    choice: { currency: "USD", country: null, source: "default", native: "USD", fallback: null },
+    rate: 1, rateSource: "usd", bufferPercent: 0, locale: clientLocale(lang, null, browserLocale),
+  };
+}
+
+/** Monta o preço pela moeda do país. `rateOf` devolve a cotação (ao vivo ou override); null = sem cotação → US$. */
+export async function pricingFor(input: {
+  lang: BuyLang; hints: { cardCountry?: string | null; customerCountry?: string | null; requestCountry?: string | null };
+  currencies: readonly string[]; bufferPercent: number; browserLocale?: unknown;
+  rateOf: (currency: string) => Promise<{ rate: number; source: string } | null>;
+}): Promise<Pricing> {
+  let choice = chooseCurrency(input.hints, input.currencies);
+  let fx: { rate: number; source: string } | null = { rate: 1, source: "usd" };
+  if (choice.currency !== "USD") {
+    fx = await input.rateOf(choice.currency).catch(() => null);
+    if (!fx || !(fx.rate > 0)) {
+      choice = fallbackToUsd(choice, "no_rate");
+      fx = { rate: 1, source: "usd" };
+    }
+  }
+  return {
+    choice, rate: fx.rate, rateSource: fx.source,
+    bufferPercent: choice.currency === "USD" ? 0 : input.bufferPercent,
+    locale: clientLocale(input.lang, choice.country, input.browserLocale),
+  };
+}
+
+/** Preço em US$ (centavos) → `amount` do Stripe na moeda escolhida. */
+export function priceIn(p: Pricing, usdCents: number): number {
+  return convertUsdCents(usdCents, p.choice.currency, p.rate, p.bufferPercent);
+}
+
+/** Abaixo do mínimo do Stripe na moeda local → recua para US$ (com aviso). */
+export function ensureMinimum(p: Pricing, usdCents: number): Pricing {
+  if (p.choice.currency === "USD" || meetsStripeMinimum(priceIn(p, usdCents), p.choice.currency, usdCents)) return p;
+  return { ...p, choice: fallbackToUsd(p.choice, "below_minimum"), rate: 1, rateSource: "usd", bufferPercent: 0 };
+}
+
+export function pricingNote(lang: BuyLang, p: Pricing): string | null {
+  return currencyNote(lang, p.choice);
+}
+
+export function pricingRate(p: Pricing): number {
+  return effectiveRate(p.rate, p.bufferPercent);
 }
 
 /** Mesma conta do balcão (vertal: src/lib/domains/pricing.ts): atacado + margem, câmbio com folga, real inteiro para cima. */
@@ -216,11 +293,6 @@ export function sandboxSellPrice(wholesaleUsdCents: number, cfg: Pick<DomainBuyC
   return { usdCents, brlCents: Math.ceil((usdCents * fx) / 100) * 100 };
 }
 
-export function formatMoney(minor: number, currency: BuyCurrency, lang: BuyLang): string {
-  const v = (minor / 100).toFixed(2);
-  if (currency === "BRL") return `R$ ${v.replace(".", ",")}`;
-  return lang === "pt" ? `US$ ${v.replace(".", ",")}` : `US$ ${v}`;
-}
 
 // ---------------------------------------------------------------------------
 // Cotação (vinda do registrador)
@@ -256,21 +328,27 @@ export interface DomainBuyOffer {
   guideUrl: string | null;
   /** Projeto da conversa (para o próximo passo: apontar o DNS). */
   projectName: string | null;
-}
-
-function minorOf(p: { brlCents: number; usdCents: number } | null, c: BuyCurrency): number | null {
-  return p ? (c === "BRL" ? p.brlCents : p.usdCents) : null;
+  /** Locale do cliente para formatar os valores (Intl.NumberFormat). */
+  locale: string;
+  /** País que decidiu a moeda (null = desconhecido → US$). */
+  country: string | null;
+  /** Aviso quando a cobrança caiu em US$ (moeda do país não aceita, sem cotação, abaixo do mínimo). */
+  currencyNote: string | null;
 }
 
 export function buildOffer(input: {
   quotes: DomainQuote[]; asked: string | null; lang: BuyLang; guideUrl: string | null; projectName: string | null; maxOrderUsdCents: number;
+  /** Moeda do país do cliente + câmbio. Sem ela: US$. */
+  pricing?: Pricing;
 }): DomainBuyOffer {
-  const currency = currencyFor(input.lang);
+  const pricing = input.pricing ?? usdPricing(input.lang);
+  const currency = pricing.choice.currency;
+  const minorOf = (p: { usdCents: number } | null) => (p ? priceIn(pricing, p.usdCents) : null);
   const options: OfferOption[] = input.quotes.map((q) => ({
     domain: q.domain,
     available: q.premium ? false : q.available,
-    amountMinor: minorOf(q.price, currency),
-    renewalMinor: minorOf(q.renewal ?? q.price, currency),
+    amountMinor: minorOf(q.price),
+    renewalMinor: minorOf(q.renewal ?? q.price),
     currency,
   }));
   const buyable = (o: OfferOption, q: DomainQuote) => o.available === true && o.amountMinor != null && (q.price?.usdCents ?? Infinity) <= input.maxOrderUsdCents;
@@ -285,6 +363,9 @@ export function buildOffer(input: {
     sandbox: input.quotes.some((q) => q.sandbox),
     guideUrl: input.guideUrl,
     projectName: input.projectName,
+    locale: pricing.locale,
+    country: pricing.choice.country,
+    currencyNote: pricingNote(input.lang, pricing),
   };
 }
 
@@ -362,7 +443,7 @@ export function offerReply(offer: DomainBuyOffer, opts: { buyForMeLink?: string 
   const lines: string[] = [];
   if (!offer.options.length) return [t.noName, offer.guideUrl ? t.guide(offer.guideUrl) : ""].filter(Boolean).join("\n\n");
   const first = offer.options[0];
-  const money = (m: number | null) => (m == null ? "—" : formatMoney(m, offer.currency, offer.lang));
+  const money = (m: number | null) => (m == null ? "—" : formatMoney(m, offer.currency, offer.locale || offer.lang));
   if (first.available === true && first.amountMinor != null) lines.push(t.free(first.domain, money(first.amountMinor), money(first.renewalMinor)));
   else if (first.available === false) lines.push(t.taken(first.domain));
   else lines.push(t.unknown(first.domain));
@@ -372,6 +453,7 @@ export function offerReply(offer: DomainBuyOffer, opts: { buyForMeLink?: string 
     lines.push(t.suggest(offer.suggested));
     if (opts.buyForMeLink) lines.push(`[${BUY_FOR_ME_LABEL[offer.lang]} →](${opts.buyForMeLink})`);
   } else lines.push(t.none);
+  if (offer.suggested && offer.currencyNote) lines.push(`_${offer.currencyNote}_`);
   if (offer.guideUrl) lines.push(t.guide(offer.guideUrl));
   if (offer.sandbox) lines.push(t.sandbox);
   return lines.join("\n\n");
@@ -399,10 +481,18 @@ export interface BuyPending {
   surface: DomainBuySurface;
   domain: string;
   years: number;
+  /** Valor no `amount` do Stripe, na moeda abaixo — travado: é o que o cliente viu e o que é cobrado. */
   amountMinor: number;
   currency: BuyCurrency;
+  /** Mesmo pedido em US$ (tetos de gasto e conferência de preço são sempre em dólar). */
   usdCents: number;
   renewalMinor: number | null;
+  /** País que decidiu a moeda, câmbio efetivo (com a folga) e fonte da cotação — auditoria. */
+  country?: string | null;
+  fxRate?: number;
+  fxSource?: string;
+  /** Locale do cliente (formatação da linha de confirmação). */
+  locale?: string;
   paymentMethodId: string;
   cardId: string;
   sandbox: boolean;
@@ -457,6 +547,7 @@ export async function openBuyPending(secret: string, sealed: unknown, userId: st
     if (p?.v !== 1 || p.userId !== userId || p.surface !== surface) return null;
     if (!allowExpired && !(p.exp > nowMs)) return null;
     if (!normalizeBuyDomain(p.domain) || !Number.isInteger(p.amountMinor) || p.amountMinor <= 0 || typeof p.nonce !== "string") return null;
+    if (typeof p.currency !== "string" || !/^[A-Z]{3}$/.test(p.currency)) return null;
     return p;
   } catch {
     return null;
@@ -564,9 +655,9 @@ const DONE: Record<BuyLang, (d: string, amount: string, card: string, sandbox: b
   es: (d, a, c, s) => s ? `Listo (modo de prueba): **${d}** sería tuyo por ${a} en ${c}. No se cobró ni se registró nada.` : `Listo: **${d}** es tuyo. Cobré ${a} en ${c}.`,
 };
 
-export function doneLine(lang: BuyLang, input: { domain: string; amountMinor: number; currency: BuyCurrency; cardBrand: string; cardLast4: string; sandbox: boolean }): string {
+export function doneLine(lang: BuyLang, input: { domain: string; amountMinor: number; currency: BuyCurrency; cardBrand: string; cardLast4: string; sandbox: boolean; locale?: string | null }): string {
   const card = `${brandName(input.cardBrand)} •••• ${input.cardLast4}`;
-  return DONE[lang](input.domain, formatMoney(input.amountMinor, input.currency, lang), card, input.sandbox);
+  return DONE[lang](input.domain, formatMoney(input.amountMinor, input.currency, input.locale || clientLocale(lang, null)), card, input.sandbox);
 }
 
 const NEXT: Record<BuyLang, (d: string, project: string | null) => string> = {

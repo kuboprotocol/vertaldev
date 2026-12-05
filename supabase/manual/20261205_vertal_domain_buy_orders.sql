@@ -5,6 +5,7 @@
 -- Serve para: idempotência (a mesma aprovação nunca cobra duas vezes), tetos de gasto (por cliente e geral, 30 dias)
 -- e auditoria (cobrança, registro, estorno). Sem esta tabela o modo REAL recusa a compra (fail closed); o modo teste
 -- usa memória. Nenhum dado de cartão aqui: só a referência do pagamento (pi_…) e o valor.
+-- amount_minor está nas casas do Stripe para a moeda (JPY sem casas; BRL/EUR duas); os tetos usam amount_usd_cents.
 
 CREATE TABLE IF NOT EXISTS public.vertal_domain_buy_orders (
   id                 uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -13,7 +14,7 @@ CREATE TABLE IF NOT EXISTS public.vertal_domain_buy_orders (
   domain             text NOT NULL CHECK (char_length(domain) BETWEEN 3 AND 253),
   years              smallint NOT NULL DEFAULT 1 CHECK (years BETWEEN 1 AND 10),
   amount_minor       integer NOT NULL CHECK (amount_minor > 0),
-  currency           text NOT NULL CHECK (currency IN ('BRL', 'USD')),
+  currency           text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),  -- moeda do país do cliente (BRL, EUR, JPY…) ou USD
   amount_usd_cents   integer NOT NULL CHECK (amount_usd_cents >= 0),
   status             text NOT NULL CHECK (status IN ('charging', 'needs_authentication', 'charged', 'registering', 'registered', 'refunded', 'failed')),
   payment_reference  text,

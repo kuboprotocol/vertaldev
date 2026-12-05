@@ -203,7 +203,7 @@ serve(async (req) => {
       return jsonResponse(400, "No valid messages provided.");
     }
 
-    { const domainBuyBuilder = await domainBuyBuilderTurn(Deno.env.toObject(), createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!), data.user.id, [...messages].reverse().find((m) => m.role === "user")?.content ?? "").catch(() => null); if (domainBuyBuilder) return new Response(builderDomainSse(domainBuyBuilder), { headers: { ...corsHeaders, "Content-Type": "text/event-stream" } }); } // DOMAIN_BUY: oferta com "Comprar pra mim →" (flag off → segue igual)
+    { const domainBuyBuilder = await domainBuyBuilderTurn(Deno.env.toObject(), createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!), data.user.id, [...messages].reverse().find((m) => m.role === "user")?.content ?? "", req.headers.get("cf-ipcountry")).catch(() => null); if (domainBuyBuilder) return new Response(builderDomainSse(domainBuyBuilder), { headers: { ...corsHeaders, "Content-Type": "text/event-stream" } }); } // DOMAIN_BUY: oferta com "Comprar pra mim →" (flag off → segue igual)
     // BUILDER_DOMAIN_DESK (30/11): pedido de COMPRA de domínio não gera app falso de registro. Resposta pronta,
     // sem chamar modelo (sem custo): estimativa + "quem compra é você" + botão "Comprar domínio →".
     {

@@ -1229,7 +1229,7 @@ Deno.serve(async (req) => {
             .limit(12)
           : { data: [] };
         const history = buildHistory([...(lastMessages ?? [])].reverse());
-        const domainBuyReply = await domainBuyVibeTurn({ env: Deno.env.toObject(), admin, userId, origin, prompt, projectId, lastMessages: lastMessages ?? [], send }).catch(() => null); if (domainBuyReply !== null) { replyText = domainBuyReply; return; } // DOMAIN_BUY: compra de domínio responde sem modelo e sem custo (flag off → null, nada muda)
+        const domainBuyReply = await domainBuyVibeTurn({ env: Deno.env.toObject(), admin, userId, origin, prompt, projectId, lastMessages: lastMessages ?? [], send, requestCountry: req.headers.get("cf-ipcountry") }).catch(() => null); if (domainBuyReply !== null) { replyText = domainBuyReply; return; } // DOMAIN_BUY: compra de domínio responde sem modelo e sem custo (flag off → null, nada muda)
         const dnsVibe = await dnsVibeSetup({ env: Deno.env.toObject(), admin, userId, origin, prompt, lastMessages: lastMessages ?? [], historyUserTexts: history.filter((m) => m.role === "user").map((m) => m.content), send }); // DNS_TOOLS: off → nada muda
         const [tree, connected] = await Promise.all([
           store.list().then(filterRepoTree).catch((e) => {

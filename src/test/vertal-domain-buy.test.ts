@@ -15,6 +15,10 @@ import { SimulatedGateway, StripeGateway, type PaymentGateway } from '../../supa
 import { PartnerError, SandboxRegistrar, VertalAppRegistrar, rdapUrl, type RegistrarPartner } from '../../supabase/functions/_shared/vertalDomainBuy/registrar';
 import { domainBuyChatTurn, domainBuyIntent, domainBuyVibeTurn, domainBuyBuilderTurn, chatBuyLink } from '../../supabase/functions/_shared/vertalDomainBuy/edge';
 import { builderDomainTurn } from '../../supabase/functions/_shared/vertalBuilderDomain';
+import {
+  chooseCurrency, clientLocale, convertUsdCents, formatMoney, meetsStripeMinimum, minorExponent, STRIPE_BR_PRESENTMENT,
+} from '../../supabase/functions/_shared/vertalDomainBuy/currency';
+import { fxOverridesFrom, rateFor, resetFxCache, usdRates } from '../../supabase/functions/_shared/vertalDomainBuy/fx';
 import { DOMAIN_BUY_FLAGGED, DOMAIN_BUY_LINE, domainBuyAllow } from '../../scripts/vertal-code-ai/engine-guard.mjs';
 
 const OWNER = DOMAIN_BUY_OWNER_IDS[0];
@@ -58,7 +62,7 @@ function deps(over: Partial<DomainBuyDeps> = {}): DomainBuyDeps & { payments: Re
     payments: gateway(),
     ledger: new MemoryLedger(),
     sealSecret: SEAL,
-    getCard: async () => ({ id: 'c1', paymentMethodId: 'pm_1', brand: 'visa', last4: '4242', expMonth: 12, expYear: 2099 }),
+    getCard: async () => ({ id: 'c1', paymentMethodId: 'pm_1', brand: 'visa', last4: '4242', expMonth: 12, expYear: 2099, country: 'BR' }),
     getCustomerId: async () => 'cus_1',
     getRegistrant: async () => ({ name: 'Laércio Borges', email: 'k@vertal.dev' }),
     guideUrl: (d) => `https://vertal.dev/domains?tab=buy&domain=${d}`,
@@ -120,7 +124,8 @@ describe('pedido e oferta (resposta curta, uma opção sugerida, guia como alter
   });
   it('inglês e espanhol no idioma do cliente', () => {
     const en = offerReply(buildOffer({ quotes: [quote('sunkai.com', true)], asked: 'sunkai.com', lang: 'en', guideUrl: null, projectName: null, maxOrderUsdCents: 6000 }));
-    expect(en).toMatch(/^\*\*sunkai\.com\*\* is available: US\$ 14\.00/);
+    // Sem país conhecido → US$ (o idioma não decide a moeda), formatado no locale do cliente (en-US).
+    expect(en).toMatch(/^\*\*sunkai\.com\*\* is available: \$14\.00/);
     const es = offerReply(buildOffer({ quotes: [quote('sunkai.com', true)], asked: 'sunkai.com', lang: 'es', guideUrl: null, projectName: null, maxOrderUsdCents: 6000 }));
     expect(es).toContain('Cómpralo por mí');
   });
@@ -142,10 +147,12 @@ describe('servidor: cartão salvo, titular, pedido e Aprovar', () => {
     expect(r.body).toMatchObject({ status: 'needs_registrant', fields: ['phone', 'taxId'] });
   });
   it('cartão do pedido: domínio, 1 ano, total na moeda do cliente, renovação, titular e bandeira + final (sem pm_)', async () => {
+    // Cartão emitido no Brasil → R$. US$ 14,00 × 5,60 (override padrão, sem cotação ao vivo no teste) × 1,03 = 80,75 → R$ 81,00.
     const r = await runDomainBuyRequest(deps(), 'chat', OWNER, { op: 'prepare', domain: 'sunkai.com', lang: 'pt' });
     expect(r.body.order).toEqual({
-      domain: 'sunkai.com', years: 1, amountMinor: 8400, currency: 'BRL', renewalMinor: 8400, autoRenew: false,
+      domain: 'sunkai.com', years: 1, amountMinor: 8100, currency: 'BRL', renewalMinor: 8100, autoRenew: false,
       registrant: { name: 'Laércio Borges', email: 'k@vertal.dev' }, card: { brand: 'visa', last4: '4242' }, sandbox: true,
+      locale: 'pt-BR', country: 'BR', currencyNote: null,
     });
     expect(JSON.stringify(r.body.order)).not.toContain('pm_');
   });
@@ -167,13 +174,13 @@ describe('servidor: cartão salvo, titular, pedido e Aprovar', () => {
     const pending = await ready(d);
     const r = await runDomainBuyRequest(d, 'chat', OWNER, { op: 'confirm', pending, approved: true, lang: 'pt' });
     expect(r.body.status).toBe('registered');
-    expect(r.body.message).toBe('Pronto (modo teste): **sunkai.com** seria seu por R$ 84,00 no Visa •••• 4242. Nada foi cobrado nem registrado.');
+    expect(r.body.message).toBe('Pronto (modo teste): **sunkai.com** seria seu por R$ 81,00 no Visa •••• 4242. Nada foi cobrado nem registrado.');
     expect(r.body.next).toContain('aponte **sunkai.com**');
     expect(d.payments.charge).toHaveBeenCalledTimes(1);
     const chargeOrder = d.payments.charge.mock.invocationCallOrder[0];
     const registerOrder = d.partner.register.mock.invocationCallOrder[0];
     expect(chargeOrder).toBeLessThan(registerOrder);
-    expect(d.payments.charge.mock.calls[0][0]).toMatchObject({ paymentMethodId: 'pm_1', amountMinor: 8400, currency: 'BRL' });
+    expect(d.payments.charge.mock.calls[0][0]).toMatchObject({ paymentMethodId: 'pm_1', amountMinor: 8100, currency: 'BRL' });
     expect(d.partner.register.mock.calls[0][0].registrant).toMatchObject({ name: 'Laércio Borges', email: 'k@vertal.dev' });
   });
   it('idempotente: o mesmo pedido aprovado de novo (clique duplo) não cobra outra vez', async () => {
@@ -362,5 +369,169 @@ describe('segurança e guarda do motor', () => {
       'supabase/functions/agent-chat/index.ts: linha nova fora do X: // DOMAIN_BUY',
     ];
     expect(domainBuyAllow([...v], null)).toEqual(v.slice(1));
+  });
+});
+
+describe('moeda do país do cliente (regra 05/12/2026 14:36: o idioma não decide a moeda)', () => {
+  const card = (country: string | null) => async () => ({ id: 'c1', paymentMethodId: 'pm_1', brand: 'visa', last4: '4242', expMonth: 12, expYear: 2099, country });
+  const RATES: Record<string, number> = { BRL: 5.5, JPY: 150, EUR: 0.92, MXN: 19.8, KWD: 0.307 };
+  const fx = (rates: Record<string, number> = RATES) => vi.fn(async (c: string) => (rates[c] ? { rate: rates[c], source: 'open.er-api.com' } : null));
+  async function prep(d: DomainBuyDeps, lang: 'pt' | 'en' | 'es' = 'pt', extra: Record<string, unknown> = {}) {
+    const r = await runDomainBuyRequest(d, 'chat', OWNER, { op: 'prepare', domain: 'sunkai.com', lang, ...extra });
+    expect(r.body.status).toBe('ready');
+    return r.body as { pending: string; order: { amountMinor: number; currency: string; locale: string; country: string | null; currencyNote: string | null; renewalMinor: number } };
+  }
+
+  it('BR → BRL: cartão brasileiro, câmbio ao vivo com folga, valor inteiro; formatado em pt-BR', async () => {
+    const b = await prep(deps({ getCard: card('BR'), fxRate: fx() }));
+    // 14 × 5,5 × 1,03 = 79,31 → R$ 80,00
+    expect(b.order).toMatchObject({ currency: 'BRL', amountMinor: 8000, locale: 'pt-BR', country: 'BR', currencyNote: null });
+    expect(formatMoney(b.order.amountMinor, b.order.currency, b.order.locale)).toBe('R$ 80,00');
+  });
+
+  it('JP → JPY (zero casas): amount em ienes inteiros na cobrança do Stripe', async () => {
+    const d = deps({ getCard: card('JP'), fxRate: fx() });
+    const b = await prep(d, 'en');
+    // 14 × 150 × 1,03 = 2163 → ¥2.163 (amount 2163, sem ×100)
+    expect(b.order).toMatchObject({ currency: 'JPY', amountMinor: 2163, country: 'JP', locale: 'en-JP' });
+    expect(minorExponent('JPY')).toBe(0);
+    expect(formatMoney(2163, 'JPY', 'ja-JP')).toMatch(/2,163$/);
+    expect(formatMoney(2163, 'JPY', 'ja-JP')).not.toMatch(/\.\d/);
+    const r = await runDomainBuyRequest(d, 'chat', OWNER, { op: 'confirm', pending: b.pending, approved: true, lang: 'en' });
+    expect(r.body.status).toBe('registered');
+    expect(d.payments.charge.mock.calls[0][0]).toMatchObject({ amountMinor: 2163, currency: 'JPY' });
+    expect(d.payments.charge.mock.calls[0][0].metadata).toMatchObject({ usd_cents: '1400', country: 'JP', fx_source: 'open.er-api.com' });
+    const calls: string[] = [];
+    const g = new StripeGateway('sk_test_x', (async (_u: string, init?: RequestInit) => { calls.push(String(init?.body)); return new Response(JSON.stringify({ id: 'pi_1', status: 'succeeded' }), { status: 200 }); }) as never);
+    await g.charge({ customerId: 'cus_1', paymentMethodId: 'pm_1', amountMinor: 2163, currency: 'JPY', idempotencyKey: 'k', description: 'd', metadata: {} });
+    expect(calls[0]).toContain('amount=2163');
+    expect(calls[0]).toContain('currency=jpy');
+  });
+
+  it('moeda que o Stripe da Vertal (BR) não aceita → US$, com aviso no cartão do pedido (ex.: Kuwait, KWD de 3 casas)', async () => {
+    const b = await prep(deps({ getCard: card('KW'), fxRate: fx() }));
+    expect(b.order).toMatchObject({ currency: 'USD', amountMinor: 1400, country: 'KW' });
+    expect(b.order.currencyNote).toBe('Cobrança em dólar (US$): o pagamento da Vertal ainda não aceita KWD.');
+    expect(STRIPE_BR_PRESENTMENT).not.toContain('KWD');
+    expect(chooseCurrency({ requestCountry: 'VE' })).toMatchObject({ currency: 'USD', native: 'VES', fallback: 'unsupported' });
+  });
+
+  it('idioma pt mas país PT → EUR (não BRL), formatado em pt-PT', async () => {
+    const b = await prep(deps({ getCard: card(null), requestCountry: 'PT', fxRate: fx() }), 'pt');
+    // 14 × 0,92 × 1,03 = 13,27 → 14,00 €
+    expect(b.order).toMatchObject({ currency: 'EUR', amountMinor: 1400, country: 'PT', locale: 'pt-PT', currencyNote: null });
+    expect(formatMoney(1400, 'EUR', 'pt-PT')).toBe('14,00 €');
+  });
+
+  it('o idioma não decide: inglês com cartão brasileiro paga em R$; português sem país nenhum paga em US$', async () => {
+    expect((await prep(deps({ getCard: card('BR'), fxRate: fx() }), 'en')).order.currency).toBe('BRL');
+    const noCountry = await prep(deps({ getCard: card(null), fxRate: fx() }), 'pt');
+    expect(noCountry.order).toMatchObject({ currency: 'USD', amountMinor: 1400, country: null, currencyNote: null });
+    expect(formatMoney(1400, 'USD', noCountry.order.locale)).toBe('US$ 14,00');
+  });
+
+  it('ordem do país: cartão → cliente no Stripe/perfil/cobrança → pedido (cf-ipcountry) → US$', async () => {
+    expect(chooseCurrency({ cardCountry: 'JP', customerCountry: 'MX', requestCountry: 'PT' })).toMatchObject({ currency: 'JPY', source: 'card' });
+    expect(chooseCurrency({ customerCountry: 'MX', requestCountry: 'PT' })).toMatchObject({ currency: 'MXN', source: 'customer' });
+    expect(chooseCurrency({ requestCountry: 'pt' })).toMatchObject({ currency: 'EUR', source: 'request' });
+    expect(chooseCurrency({ requestCountry: 'XX' })).toMatchObject({ currency: 'USD', source: 'default' });
+    expect(chooseCurrency({ requestCountry: 'T1' })).toMatchObject({ currency: 'USD', source: 'default' });
+    // Stripe: cartão emitido no Brasil só pode ser cobrado em BRL, mesmo com pedido vindo de fora.
+    expect(chooseCurrency({ cardCountry: 'BR', requestCountry: 'US' })).toMatchObject({ currency: 'BRL' });
+    const getCustomerCountry = vi.fn(async () => 'MX');
+    const b = await prep(deps({ getCard: card(null), getCustomerCountry, requestCountry: 'PT', fxRate: fx() }));
+    expect(b.order).toMatchObject({ currency: 'MXN', country: 'MX' });
+    // Cartão com país: nem consulta o cliente.
+    const g2 = vi.fn(async () => 'MX');
+    await prep(deps({ getCard: card('JP'), getCustomerCountry: g2, fxRate: fx() }));
+    expect(g2).not.toHaveBeenCalled();
+  });
+
+  it('sem cotação (ao vivo nem override) → US$ com aviso; override VERTAL_DOMAIN_BUY_USD_<MOEDA> cobre a falta', async () => {
+    const b = await prep(deps({ getCard: card('MX'), fxRate: fx({}) }), 'es');
+    expect(b.order).toMatchObject({ currency: 'USD', amountMinor: 1400, country: 'MX' });
+    expect(b.order.currencyNote).toBe('Cobro en dólares (US$): no pude obtener la cotización de MXN ahora.');
+    const cfg = loadDomainBuyConfig({ ...ON, VERTAL_DOMAIN_BUY_USD_MXN: '20' });
+    const o = await prep(deps({ cfg, getCard: card('MX') }), 'es');
+    // 14 × 20 × 1,03 = 288,4 → MX$ 289,00
+    expect(o.order).toMatchObject({ currency: 'MXN', amountMinor: 28900, locale: 'es-MX' });
+  });
+
+  it('o preço fica travado no selo: o câmbio mudar depois não muda o valor cobrado', async () => {
+    const rates = { ...RATES };
+    const d = deps({ getCard: card('JP'), fxRate: vi.fn(async (c: string) => ({ rate: rates[c], source: 'live' })) });
+    const b = await prep(d, 'en');
+    rates.JPY = 200;
+    await runDomainBuyRequest(d, 'chat', OWNER, { op: 'confirm', pending: b.pending, approved: true });
+    expect(d.payments.charge.mock.calls[0][0]).toMatchObject({ amountMinor: b.order.amountMinor, currency: 'JPY' });
+    expect(b.order.amountMinor).toBe(2163);
+  });
+
+  it('estorno na mesma moeda: devolve o PaymentIntent da cobrança (JPY) e o livro guarda JPY + valor em US$', async () => {
+    const ledger = new MemoryLedger();
+    const d = deps({ ledger, getCard: card('JP'), fxRate: fx(), partner: partner({ register: vi.fn(async () => ({ status: 'failed' as const, orderId: null, reason: 'needs_funds' })) }) });
+    const b = await prep(d, 'en');
+    const r = await runDomainBuyRequest(d, 'chat', OWNER, { op: 'confirm', pending: b.pending, approved: true });
+    expect(r.body).toMatchObject({ error: 'registration_failed', refunded: true });
+    const chargeRef = `sim_${d.payments.charge.mock.calls[0][0].idempotencyKey}`;
+    expect(d.payments.refund.mock.calls[0][0].reference).toBe(chargeRef);
+    expect(ledger.rows[0]).toMatchObject({ currency: 'JPY', amountMinor: 2163, usdCents: 1400, status: 'refunded' });
+  });
+
+  it('tetos continuam em US$, qualquer que seja a moeda', async () => {
+    const ledger = new MemoryLedger();
+    await ledger.insert({ userId: OWNER, idempotencyKey: 'old', domain: 'old.com', years: 1, amountMinor: 1_000_000, currency: 'JPY', usdCents: 9900, status: 'registered', paymentReference: null, partnerOrderId: null, sandbox: false, error: null });
+    const d = deps({ ledger, getCard: card('JP'), fxRate: fx() });
+    const b = await prep(d, 'en');
+    expect((await runDomainBuyRequest(d, 'chat', OWNER, { op: 'confirm', pending: b.pending, approved: true })).body.error).toBe('user_cap');
+    expect(d.payments.charge).not.toHaveBeenCalled();
+  });
+
+  it('casas do Stripe: zero (JPY/KRW/CLP), três (KWD, final 0), ISK/UGX com 2 casas só em inteiros; mínimos', () => {
+    expect(convertUsdCents(1400, 'KRW', 1319.85, 3)).toBe(19033);
+    expect(convertUsdCents(1400, 'CLP', 950, 0)).toBe(13300);
+    expect(convertUsdCents(1400, 'KWD', 0.307, 0)).toBe(5000);
+    expect(minorExponent('KWD')).toBe(3);
+    expect(convertUsdCents(1400, 'ISK', 126.84, 0)).toBe(177600);
+    expect(convertUsdCents(1400, 'UGX', 3700, 0) % 100).toBe(0);
+    expect(convertUsdCents(1399, 'USD', 1, 3)).toBe(1399);
+    expect(meetsStripeMinimum(40, 'JPY', 30)).toBe(false);
+    expect(meetsStripeMinimum(2163, 'JPY', 1400)).toBe(true);
+    expect(meetsStripeMinimum(900, 'MXN', 1400)).toBe(false);
+  });
+
+  it('locale do cliente: navegador quando bate com o idioma; senão idioma + país', () => {
+    expect(clientLocale('pt', 'PT')).toBe('pt-PT');
+    expect(clientLocale('es', 'MX')).toBe('es-MX');
+    expect(clientLocale('pt', 'BR', 'pt-PT')).toBe('pt-PT');
+    expect(clientLocale('pt', 'BR', 'en-US')).toBe('pt-BR');
+    expect(clientLocale('en', null)).toBe('en-US');
+    expect(formatMoney(28900, 'MXN', 'es-MX')).toBe('$289.00');
+  });
+
+  it('câmbio: open.er-api.com primeiro, cache de 1 h, frankfurter de reserva; overrides por moeda', async () => {
+    resetFxCache();
+    const hits: string[] = [];
+    const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+    const fetchFn = vi.fn(async (u: string) => { hits.push(u); return u.includes('er-api') ? ok({ result: 'success', base_code: 'USD', rates: { BRL: 5.7, JPY: 155 } }) : ok({ base: 'USD', rates: { BRL: 5.6 } }); });
+    const t0 = 1_000_000;
+    expect((await usdRates(fetchFn as never, t0))?.rates.JPY).toBe(155);
+    await usdRates(fetchFn as never, t0 + 30 * 60_000);
+    expect(hits.length).toBe(1);
+    resetFxCache();
+    const down = vi.fn(async (u: string) => (u.includes('er-api') ? new Response('x', { status: 503 }) : ok({ base: 'USD', rates: { BRL: 5.6, EUR: 0.93 } })));
+    const r = await usdRates(down as never, t0);
+    expect(r).toMatchObject({ source: 'api.frankfurter.dev', rates: { EUR: 0.93 } });
+    expect(rateFor('EUR', r, { EUR: 0.5 })).toEqual({ rate: 0.93, source: 'api.frankfurter.dev' });
+    expect(rateFor('JPY', r, { JPY: 150 })).toEqual({ rate: 150, source: 'override' });
+    expect(rateFor('JPY', r, {})).toBeNull();
+    expect(fxOverridesFrom({ VERTAL_DOMAIN_BUY_USD_EUR: '0,93', VERTAL_DOMAIN_BUY_USD_brl: '9', OTHER: '1' })).toEqual({ EUR: 0.93 });
+    expect(loadDomainBuyConfig(ON).fxOverrides.BRL).toBe(5.6);
+    resetFxCache();
+  });
+
+  it('selo com moeda inválida é recusado', async () => {
+    const sealed = await sealBuyPending(SEAL, { userId: OWNER, surface: 'chat', domain: 'a.com', years: 1, amountMinor: 100, currency: 'brl', usdCents: 20, renewalMinor: null, paymentMethodId: 'pm', cardId: 'c', sandbox: true, nonce: 'n'.repeat(24) }, Date.now());
+    expect(await openBuyPending(SEAL, sealed, OWNER, 'chat', Date.now())).toBeNull();
   });
 });

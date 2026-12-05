@@ -573,7 +573,7 @@ Deno.serve(async (req) => {
     return json(out.status, out.body);
   }
 
-  if (action === "domain_buy") { const out = await domainBuyCodeAiEdge(userId, body, Deno.env.toObject(), admin); return json(out.status, out.body); } // DOMAIN_BUY: quote/prepare/confirm (cobra só com approved:true; "sim" digitado só com VERTAL_DOMAIN_BUY_CODE_TYPED_YES)
+  if (action === "domain_buy") { const out = await domainBuyCodeAiEdge(userId, body, Deno.env.toObject(), admin, req.headers.get("cf-ipcountry")); return json(out.status, out.body); } // DOMAIN_BUY: quote/prepare/confirm (cobra só com approved:true; "sim" digitado só com VERTAL_DOMAIN_BUY_CODE_TYPED_YES)
 
   // Vertal Mail: desligado (404) se VERTAL_MAILBOX (dentro de VERTAL_GPU_CONFIG) não liberar este usuário. Não muda nada do resto.
   if (action === "mailbox") {

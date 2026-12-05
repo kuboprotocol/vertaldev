@@ -21,6 +21,8 @@ import { MemoryLedger, type BuyLedger, type BuyOrder, type BuyOrderStatus } from
 import { SimulatedGateway, StripeGateway, type SavedCard } from "./payments.ts";
 import { SandboxRegistrar, VertalAppRegistrar, type Registrant, type RegistrarPartner } from "./registrar.ts";
 import { runDomainBuyRequest, type DomainBuyDeps } from "./server.ts";
+import { cleanCountry } from "./currency.ts";
+import { rateFor, usdRates } from "./fx.ts";
 
 type Env = Record<string, string | undefined>;
 // deno-lint-ignore no-explicit-any
@@ -43,7 +45,7 @@ const memoryLedger = new MemoryLedger();
 function toOrder(r: Row): BuyOrder {
   return {
     id: String(r.id), userId: String(r.user_id), idempotencyKey: String(r.idempotency_key), domain: String(r.domain),
-    years: Number(r.years ?? 1), amountMinor: Number(r.amount_minor), currency: r.currency === "USD" ? "USD" : "BRL",
+    years: Number(r.years ?? 1), amountMinor: Number(r.amount_minor), currency: /^[A-Z]{3}$/.test(String(r.currency)) ? String(r.currency) : "BRL",
     usdCents: Number(r.amount_usd_cents ?? 0), status: String(r.status) as BuyOrderStatus,
     paymentReference: (r.payment_reference as string | null) ?? null, partnerOrderId: (r.partner_order_id as string | null) ?? null,
     sandbox: r.sandbox === true, error: (r.error as string | null) ?? null, createdAt: Date.parse(String(r.created_at ?? "")) || 0,
@@ -134,8 +136,28 @@ async function stripePost(key: string, path: string, params: URLSearchParams): P
   return res.ok;
 }
 
+// ---------------------------------------------------------------------------
+// País do pedido (cf-ipcountry) para a moeda — 3º na ordem (cartão → cliente → pedido → US$)
+// ---------------------------------------------------------------------------
+
+const requestCountries = new Map<string, { country: string; at: number }>();
+const REQUEST_COUNTRY_TTL_MS = 2 * 60_000;
+
+/** Guarda o país do pedido atual do usuário (o turno do chat não recebe o Request). Só país válido; some em 2 min. */
+export function domainBuyRememberCountry(userId: string, country: string | null | undefined): void {
+  const c = cleanCountry(country);
+  if (!userId || !c) return;
+  if (requestCountries.size > 5000) requestCountries.clear();
+  requestCountries.set(userId, { country: c, at: Date.now() });
+}
+
+function rememberedCountry(userId: string): string | null {
+  const r = requestCountries.get(userId);
+  return r && Date.now() - r.at < REQUEST_COUNTRY_TTL_MS ? r.country : null;
+}
+
 /** Monta as dependências da porta de servidor. `null` = flag desligada para a conta (nada é lido). */
-export async function domainBuyDeps(env: Env, admin: Admin, userId: string, surface: DomainBuySurface): Promise<DomainBuyDeps | null> {
+export async function domainBuyDeps(env: Env, admin: Admin, userId: string, surface: DomainBuySurface, opts: { requestCountry?: string | null } = {}): Promise<DomainBuyDeps | null> {
   const cfg = loadDomainBuyConfig(env);
   if (!domainBuyAllowed(cfg, userId, surface)) return null;
   const stripeKey = String(env.STRIPE_SECRET_KEY ?? "").trim();
@@ -162,19 +184,42 @@ export async function domainBuyDeps(env: Env, admin: Admin, userId: string, surf
     const { data } = await admin.from("profiles").select("stripe_customer_id").eq("id", userId).maybeSingle();
     return typeof data?.stripe_customer_id === "string" && data.stripe_customer_id ? data.stripe_customer_id : null;
   };
+  // País do cartão: coluna card_country do cofre; sem ela, o PaymentMethod no Stripe (card.country + país de cobrança).
+  const pmInfo = new Map<string, Promise<Row | null>>();
+  const paymentMethod = (pm: string): Promise<Row | null> => {
+    if (!stripeKey || !/^pm_[A-Za-z0-9]+$/.test(pm)) return Promise.resolve(null);
+    if (!pmInfo.has(pm)) pmInfo.set(pm, stripeGet(stripeKey, `/payment_methods/${pm}`).catch(() => null));
+    return pmInfo.get(pm)!;
+  };
+  let lastPm: string | null = null;
   return {
     cfg, live, partner, ledger,
+    requestCountry: cleanCountry(opts.requestCountry) ?? rememberedCountry(userId),
+    fxRate: async (c) => rateFor(c, await usdRates((u, i) => fetch(u, i), Date.now()).catch(() => null), cfg.fxOverrides),
+    getCustomerCountry: async () => {
+      const cus = stripeKey ? await customerId().catch(() => null) : null;
+      if (cus) {
+        const c = await stripeGet(stripeKey, `/customers/${cus}`).catch(() => null);
+        const country = cleanCountry((c?.address as Row | undefined)?.country) ?? cleanCountry(((c?.shipping as Row | undefined)?.address as Row | undefined)?.country);
+        if (country) return country;
+      }
+      const pm = lastPm ? await paymentMethod(lastPm) : null;
+      return cleanCountry(((pm?.billing_details as Row | undefined)?.address as Row | undefined)?.country);
+    },
     payments: live ? new StripeGateway(stripeKey, (u, i) => fetch(u, i)) : new SimulatedGateway(),
     sealSecret: domainBuySealSecretFrom(env),
     // Cofre de cartões do Vertal Dev (Vertal Vibe Pay): o padrão primeiro, depois o mais novo.
     getCard: async (): Promise<SavedCard | null> => {
       const { data, error } = await admin.from("wallet_payment_methods")
-        .select("id, stripe_payment_method_id, card_brand, card_last4, card_exp_month, card_exp_year")
+        .select("id, stripe_payment_method_id, card_brand, card_last4, card_exp_month, card_exp_year, card_country")
         .eq("user_id", userId).eq("kind", "card")
         .order("is_default", { ascending: false }).order("created_at", { ascending: false }).limit(1);
       const r = !error ? data?.[0] : null;
       if (!r?.stripe_payment_method_id) return null;
-      return { id: String(r.id), paymentMethodId: String(r.stripe_payment_method_id), brand: String(r.card_brand ?? ""), last4: String(r.card_last4 ?? ""), expMonth: r.card_exp_month ?? null, expYear: r.card_exp_year ?? null };
+      const pmId = String(r.stripe_payment_method_id);
+      lastPm = pmId;
+      const country = cleanCountry(r.card_country) ?? cleanCountry(((await paymentMethod(pmId))?.card as Row | undefined)?.country);
+      return { id: String(r.id), paymentMethodId: pmId, brand: String(r.card_brand ?? ""), last4: String(r.card_last4 ?? ""), expMonth: r.card_exp_month ?? null, expYear: r.card_exp_year ?? null, country };
     },
     getCustomerId: customerId,
     // Titular = o próprio cliente: e-mail confirmado do Auth + dados do Customer do Stripe (nome, telefone, endereço, CPF/CNPJ).
@@ -236,11 +281,13 @@ export async function domainBuyEdge(
     env: Env; admin: Admin;
     rateLimit: (userId: string, bucket: string, opts: { max: number; windowSeconds: number; userEmail: string | null }) => Promise<{ ok: boolean; error?: string }>;
     json: (status: number, body: unknown) => Response;
+    /** Cabeçalho cf-ipcountry do pedido (moeda: 3º na ordem). */
+    requestCountry?: string | null;
   },
 ): Promise<Response> {
   const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const surface = SURFACES.includes(body.surface as DomainBuySurface) ? body.surface as DomainBuySurface : "chat";
-  const deps = await domainBuyDeps(ctx.env, ctx.admin, user.id, surface);
+  const deps = await domainBuyDeps(ctx.env, ctx.admin, user.id, surface, { requestCountry: ctx.requestCountry });
   if (!deps) return ctx.json(404, { error: "off" });
   const limit = await ctx.rateLimit(user.id, "vertal_domain_buy", { max: 20, windowSeconds: 60, userEmail: user.email ?? null });
   if (!limit.ok) return ctx.json(429, { error: limit.error ?? "rate_limit_exceeded" });
@@ -276,13 +323,13 @@ async function quoteOffer(deps: DomainBuyDeps, userId: string, surface: DomainBu
 }
 
 /** Vertal Chat (creative-router, 1ª rodada). null = segue o fluxo de sempre. */
-export async function domainBuyChatTurn(input: { env: Env; admin: Admin; userId: string; messages: Array<{ role: string; content: string }> }): Promise<{ reply: string; actions: Array<Record<string, unknown>> } | null> {
+export async function domainBuyChatTurn(input: { env: Env; admin: Admin; userId: string; messages: Array<{ role: string; content: string }>; requestCountry?: string | null }): Promise<{ reply: string; actions: Array<Record<string, unknown>> } | null> {
   const users = input.messages.filter((m) => m.role === "user");
   const last = users[users.length - 1]?.content ?? "";
   const prevAssistant = [...input.messages].reverse().find((m) => m.role === "assistant")?.content ?? "";
   const intent = domainBuyIntent(last, prevAssistant);
   if (!intent) return null;
-  const deps = await domainBuyDeps(input.env, input.admin, input.userId, "chat");
+  const deps = await domainBuyDeps(input.env, input.admin, input.userId, "chat", { requestCountry: input.requestCountry });
   if (!deps) return null;
   const lang = detectLang(last) as BuyLang;
   if (intent.kind === "prepare") {
@@ -299,6 +346,8 @@ type Send = (event: Record<string, unknown>) => void;
 export async function domainBuyVibeTurn(input: {
   env: Env; admin: Admin; userId: string; origin: string; prompt: string; projectId: string | null;
   lastMessages: Array<{ role?: unknown; content?: unknown; steps?: unknown }>; send: Send;
+  /** Cabeçalho cf-ipcountry (moeda: 3º na ordem). */
+  requestCountry?: string | null;
 }): Promise<string | null> {
   if (input.origin === "vertal_chat") return null; // pedido delegado pelo chat: o chat cuida do domínio
   const prevAssistant = input.lastMessages.find((m) => m?.role === "assistant"); // mais nova primeiro
@@ -311,7 +360,7 @@ export async function domainBuyVibeTurn(input: {
     ? { kind: "prepare" as const, domain: normalizeBuyDomain(((pendingStep!.domainBuy ?? {}) as Row).domain) ?? normalizeBuyDomain(SUGGESTED_RE.exec(prevText)?.[1]) ?? "" }
     : domainBuyIntent(input.prompt, prevText);
   if (!intent || (intent.kind === "prepare" && !intent.domain)) return null;
-  const deps = await domainBuyDeps(input.env, input.admin, input.userId, "code");
+  const deps = await domainBuyDeps(input.env, input.admin, input.userId, "code", { requestCountry: input.requestCountry });
   if (!deps) return null;
   const lang = detectLang(input.prompt) as BuyLang;
   let projectName: string | null = null;
@@ -341,10 +390,10 @@ export async function domainBuyVibeTurn(input: {
 }
 
 /** /builder (generate-code): oferta em texto, com "Comprar pra mim →" abrindo o cartão no Vertal Chat. */
-export async function domainBuyBuilderTurn(env: Env, admin: Admin, userId: string, lastUserText: string): Promise<string | null> {
+export async function domainBuyBuilderTurn(env: Env, admin: Admin, userId: string, lastUserText: string, requestCountry?: string | null): Promise<string | null> {
   const text = String(lastUserText ?? "").split(/\n\nAttached files:/)[0];
   if (!isDomainPurchase(text)) return null;
-  const deps = await domainBuyDeps(env, admin, userId, "builder");
+  const deps = await domainBuyDeps(env, admin, userId, "builder", { requestCountry });
   if (!deps) return null;
   const lang = detectLang(text) as BuyLang;
   const offer = await quoteOffer(deps, userId, "builder", text, lang, null);
@@ -354,8 +403,8 @@ export async function domainBuyBuilderTurn(env: Env, admin: Admin, userId: strin
 }
 
 /** VERTAL Code AI (vertal-code-ai): {action:"domain_buy", op, …}. Cobrança só com approved:true (ou "sim" digitado com VERTAL_DOMAIN_BUY_CODE_TYPED_YES). */
-export async function domainBuyCodeAiEdge(userId: string, body: unknown, env: Env, admin: Admin): Promise<{ status: number; body: Record<string, unknown> }> {
-  const deps = await domainBuyDeps(env, admin, userId, "code");
+export async function domainBuyCodeAiEdge(userId: string, body: unknown, env: Env, admin: Admin, requestCountry?: string | null): Promise<{ status: number; body: Record<string, unknown> }> {
+  const deps = await domainBuyDeps(env, admin, userId, "code", { requestCountry });
   if (!deps) return { status: 404, body: { ok: false, error: "off" } };
   return await runDomainBuyRequest(deps, "code", userId, body).catch(() => ({ status: 500, body: { ok: false, error: "unavailable" } }));
 }

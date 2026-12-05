@@ -11,7 +11,7 @@ export interface OfferOption {
   available: boolean | null;
   amountMinor: number | null;
   renewalMinor: number | null;
-  currency: 'BRL' | 'USD';
+  currency: string;
 }
 
 export interface DomainBuyOffer {
@@ -19,30 +19,37 @@ export interface DomainBuyOffer {
   asked: string | null;
   suggested: string | null;
   options: OfferOption[];
-  currency: 'BRL' | 'USD';
+  /** Moeda do país do cliente (ISO 4217) ou USD. */
+  currency: string;
   lang: BuyLang;
   sandbox: boolean;
   guideUrl: string | null;
   projectName: string | null;
+  locale?: string;
+  country?: string | null;
+  currencyNote?: string | null;
 }
 
 export interface OrderCard {
   domain: string;
   years: number;
   amountMinor: number;
-  currency: 'BRL' | 'USD';
+  currency: string;
   renewalMinor: number | null;
   autoRenew: boolean;
   registrant: { name: string; email: string };
   card: { brand: string; last4: string };
   sandbox: boolean;
+  locale?: string;
+  country?: string | null;
+  currencyNote?: string | null;
 }
 
 export type DomainBuyReply = Record<string, unknown> & { ok?: boolean; status?: string; error?: string; message?: string };
 
 /** Chama a porta do servidor. Erros HTTP voltam como { ok:false, error, message } (nunca lança). */
 export async function callDomainBuy(surface: DomainBuySurface, payload: Record<string, unknown>): Promise<DomainBuyReply> {
-  const { data, error } = await supabase.functions.invoke('creative-router', { body: { tool: 'domain_buy', domain_buy: { surface, ...payload } } });
+  const { data, error } = await supabase.functions.invoke('creative-router', { body: { tool: 'domain_buy', domain_buy: { surface, locale: browserLocale(), ...payload } } });
   if (error) {
     const ctx = (error as { context?: Response }).context;
     try {
@@ -52,6 +59,11 @@ export async function callDomainBuy(surface: DomainBuySurface, payload: Record<s
     return { ok: false, error: 'unavailable' };
   }
   return (data ?? { ok: false, error: 'unavailable' }) as DomainBuyReply;
+}
+
+/** Locale do navegador (só formata o valor; a MOEDA vem do país, no servidor). */
+export function browserLocale(): string | undefined {
+  return typeof navigator !== 'undefined' && navigator.language ? navigator.language : undefined;
 }
 
 export function guessLang(): BuyLang {

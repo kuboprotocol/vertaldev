@@ -7,6 +7,8 @@
  * pelo modelo ou por este código.
  *
  *  - StripeGateway: PaymentIntent off_session (confirm=true) com chave de idempotência; estorno com chave própria.
+ *    A cobrança vai na moeda do país do cliente (`amount` nas casas do Stripe: JPY sem casas, KWD três…); o estorno é
+ *    do PaymentIntent inteiro, então sai na MESMA moeda da cobrança.
  *  - SimulatedGateway (modo teste): não chama o Stripe; devolve uma referência sim_… — nada é cobrado.
  */
 
@@ -18,6 +20,8 @@ export interface SavedCard {
   last4: string;
   expMonth: number | null;
   expYear: number | null;
+  /** País de emissão do cartão (Stripe PaymentMethod card.country) — 1º na escolha da moeda. */
+  country?: string | null;
 }
 
 export type ChargeOutcome =

@@ -156,7 +156,7 @@ export function DomainBuyCard({ surface, start, autoStart = true, onFollowUp, on
                     <input type="radio" name={`domain-buy-${offer.suggested}`} disabled={!free} checked={choice === o.domain} onChange={() => setChoice(o.domain)} />
                     {o.domain}
                   </span>
-                  <span className="text-muted-foreground">{free ? `${formatMoney(o.amountMinor!, o.currency, lang)} · ${t.firstYear}` : o.available === false ? t.taken : t.unknown}</span>
+                  <span className="text-muted-foreground">{free ? `${formatMoney(o.amountMinor!, o.currency, offer.locale || lang)} · ${t.firstYear}` : o.available === false ? t.taken : t.unknown}</span>
                 </label>
               </li>
             );
@@ -167,6 +167,7 @@ export function DomainBuyCard({ surface, start, autoStart = true, onFollowUp, on
           {offer.guideUrl && <a className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground" href={offer.guideUrl} target="_blank" rel="noreferrer">{t.diy}</a>}
           {onDismiss && <button type="button" className="ml-auto text-muted-foreground hover:text-foreground" aria-label={t.close} onClick={onDismiss}><X className="h-4 w-4" /></button>}
         </div>
+        {offer.currencyNote && <p className="mt-3 text-xs text-muted-foreground" data-testid="domain-buy-currency-note">{offer.currencyNote}</p>}
         <p className="mt-3 text-xs text-muted-foreground">{offer.sandbox ? t.sandbox : t.nothingYet}</p>
       </div>
     );
@@ -209,8 +210,8 @@ export function DomainBuyCard({ surface, start, autoStart = true, onFollowUp, on
         <div className="mb-2 font-medium">{t.order}</div>
         <div className="divide-y divide-border/40">
           <div className={row}><span className="text-muted-foreground">{o.domain}</span><span>{t.years(o.years)}</span></div>
-          <div className={row}><span className="text-muted-foreground">{t.total}</span><span className="text-base font-semibold">{formatMoney(o.amountMinor, o.currency, lang)}</span></div>
-          {o.renewalMinor != null && <div className={row}><span className="text-muted-foreground">{t.renewal}</span><span>{t.renewalNote(formatMoney(o.renewalMinor, o.currency, lang))}</span></div>}
+          <div className={row}><span className="text-muted-foreground">{t.total}</span><span className="text-base font-semibold">{formatMoney(o.amountMinor, o.currency, o.locale || lang)}</span></div>
+          {o.renewalMinor != null && <div className={row}><span className="text-muted-foreground">{t.renewal}</span><span>{t.renewalNote(formatMoney(o.renewalMinor, o.currency, o.locale || lang))}</span></div>}
           <div className={row}><span className="text-muted-foreground">{t.owner}</span><span className="truncate">{[o.registrant.name, o.registrant.email].filter(Boolean).join(' · ')}</span></div>
           <div className={row}><span className="text-muted-foreground">{t.card}</span><span className="flex items-center gap-1.5"><CreditCard className="h-3.5 w-3.5" aria-hidden />{brandName(o.card.brand)} •••• {o.card.last4}</span></div>
         </div>
@@ -218,6 +219,7 @@ export function DomainBuyCard({ surface, start, autoStart = true, onFollowUp, on
           <Button size="sm" onClick={() => void approve(o, phase.pending)} data-testid="domain-buy-approve">{t.approve}</Button>
           <Button size="sm" variant="ghost" onClick={() => (offer ? setPhase({ k: 'offer' }) : onDismiss?.())}>{t.cancel}</Button>
         </div>
+        {o.currencyNote && <p className="mt-3 text-xs text-muted-foreground" data-testid="domain-buy-currency-note">{o.currencyNote}</p>}
         <p className="mt-3 text-xs text-muted-foreground">{o.sandbox ? t.sandbox : t.nothingYet}</p>
       </div>
     );

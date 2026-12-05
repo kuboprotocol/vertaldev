@@ -17,12 +17,13 @@
 import { isExplicitYes } from "../vertalDns/core.ts";
 import {
   buildOffer, buyError, candidateDomains, capCheck, doneLine, domainBuyAllowed, newNonce, nextStepLine, normalizeBuyDomain,
-  openBuyPending, pointDnsPrompt, projectNameFromText, sealBuyPending, currencyFor,
-  type BuyErrorCode, type BuyLang, type BuyPending, type DomainBuyConfig, type DomainBuySurface,
+  openBuyPending, pointDnsPrompt, projectNameFromText, sealBuyPending, ensureMinimum, priceIn, pricingFor, pricingNote, pricingRate,
+  type BuyErrorCode, type Pricing, type BuyLang, type BuyPending, type DomainBuyConfig, type DomainBuySurface,
 } from "./core.ts";
 import type { BuyLedger, BuyOrder } from "./ledger.ts";
 import { cardExpired, type PaymentGateway, type SavedCard } from "./payments.ts";
 import { PartnerError, type RegisterOutcome, type Registrant, type RegistrarPartner } from "./registrar.ts";
+import { rateFor } from "./fx.ts";
 
 export interface DomainBuyDeps {
   cfg: DomainBuyConfig;
@@ -37,6 +38,12 @@ export interface DomainBuyDeps {
   getRegistrant: (userId: string) => Promise<Partial<Registrant>>;
   saveRegistrant?: (userId: string, fields: Partial<Registrant>) => Promise<boolean>;
   guideUrl: (domain: string | null) => string | null;
+  /** País do pedido (cabeçalho cf-ipcountry), 3º na ordem da moeda. */
+  requestCountry?: string | null;
+  /** País do cliente no Stripe / perfil / cobrança, 2º na ordem da moeda. */
+  getCustomerCountry?: (userId: string) => Promise<string | null>;
+  /** Cotação (unidades por US$ 1) ao vivo com override de reserva. Sem ela: só os overrides do config. */
+  fxRate?: (currency: string) => Promise<{ rate: number; source: string } | null>;
   now?: () => number;
   log?: (e: { userId: string; op: string; outcome: string; domain?: string }) => void;
 }
@@ -97,6 +104,20 @@ function publicCard(c: SavedCard) {
   return { brand: c.brand, last4: c.last4 };
 }
 
+/**
+ * Moeda pelo PAÍS do cliente (regra do Laércio, 05/12/2026 14:36): país do cartão salvo → país do cliente no Stripe /
+ * perfil / cobrança → país do pedido (cf-ipcountry) → US$. O idioma não decide a moeda.
+ */
+async function pricingOf(deps: DomainBuyDeps, userId: string, lang: BuyLang, card: SavedCard | null, browserLocale: unknown): Promise<Pricing> {
+  const cardCountry = card?.country ?? null;
+  const customerCountry = !cardCountry && deps.getCustomerCountry ? await deps.getCustomerCountry(userId).catch(() => null) : null;
+  return await pricingFor({
+    lang, browserLocale, currencies: deps.cfg.currencies, bufferPercent: deps.cfg.fxBufferPercent,
+    hints: { cardCountry, customerCountry, requestCountry: deps.requestCountry ?? null },
+    rateOf: deps.fxRate ?? (async (c) => rateFor(c, null, deps.cfg.fxOverrides)),
+  });
+}
+
 export async function runDomainBuyRequest(deps: DomainBuyDeps, surface: DomainBuySurface, userId: string, raw: unknown): Promise<DomainBuyResponse> {
   const body = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const lang = langOf(body.lang);
@@ -112,7 +133,9 @@ export async function runDomainBuyRequest(deps: DomainBuyDeps, surface: DomainBu
     if (!list.length) return ok({ status: "ok", offer: buildOffer({ quotes: [], asked: null, lang, guideUrl: deps.guideUrl(null), projectName: str(body.projectName, 80) || null, maxOrderUsdCents: deps.cfg.maxOrderUsdCents }) });
     const quotes = await deps.partner.quote(list).catch(() => null);
     if (!quotes) return fail(502, lang, "unavailable");
-    const draft = buildOffer({ quotes, asked: domain, lang, guideUrl: null, projectName: str(body.projectName, 80) || null, maxOrderUsdCents: deps.cfg.maxOrderUsdCents });
+    const card = await deps.getCard(userId).catch(() => null);
+    const pricing = await pricingOf(deps, userId, lang, card, body.locale);
+    const draft = buildOffer({ quotes, asked: domain, lang, guideUrl: null, projectName: str(body.projectName, 80) || null, maxOrderUsdCents: deps.cfg.maxOrderUsdCents, pricing });
     const offer = { ...draft, guideUrl: deps.guideUrl(draft.suggested ?? domain ?? list[0]) };
     log(offer.suggested ? "offered" : "none_free", offer.suggested ?? list[0]);
     return ok({ status: "ok", offer: { ...offer, sandbox: offer.sandbox || !deps.live } });
@@ -143,12 +166,15 @@ export async function runDomainBuyRequest(deps: DomainBuyDeps, surface: DomainBu
       });
     }
     if (!deps.sealSecret) return fail(503, lang, "unavailable");
-    const currency = currencyFor(lang);
-    const amountMinor = currency === "BRL" ? q.price.brlCents : q.price.usdCents;
-    const renewalMinor = q.renewal ? (currency === "BRL" ? q.renewal.brlCents : q.renewal.usdCents) : null;
+    // Preço na moeda do país do cliente, convertido aqui (câmbio real) e TRAVADO no selo: o cobrado é o mostrado.
+    const pricing = ensureMinimum(await pricingOf(deps, userId, lang, card, body.locale), q.price.usdCents);
+    const currency = pricing.choice.currency;
+    const amountMinor = priceIn(pricing, q.price.usdCents);
+    const renewalMinor = q.renewal ? priceIn(pricing, q.renewal.usdCents) : null;
     const sandbox = !deps.live || q.sandbox;
     const pending = await sealBuyPending(deps.sealSecret, {
       userId, surface, domain, years, amountMinor, currency, usdCents: q.price.usdCents, renewalMinor,
+      country: pricing.choice.country, fxRate: pricingRate(pricing), fxSource: pricing.rateSource, locale: pricing.locale,
       paymentMethodId: card.paymentMethodId, cardId: card.id, sandbox, nonce: newNonce(),
     }, now());
     log("ready", domain);
@@ -159,6 +185,7 @@ export async function runDomainBuyRequest(deps: DomainBuyDeps, surface: DomainBu
         domain, years, amountMinor, currency, renewalMinor, autoRenew: false,
         registrant: { name: registrant.name ?? "", email: registrant.email ?? "" },
         card: publicCard(card), sandbox,
+        locale: pricing.locale, country: pricing.choice.country, currencyNote: pricingNote(lang, pricing),
       },
     });
   }
@@ -222,7 +249,10 @@ export async function runDomainBuyRequest(deps: DomainBuyDeps, surface: DomainBu
       customerId, paymentMethodId: p.paymentMethodId, amountMinor: p.amountMinor, currency: p.currency,
       idempotencyKey: `vdb_${p.nonce}_charge`,
       description: `Domínio ${p.domain} (1 ano)`,
-      metadata: { product: "vertal_domain_buy", vertal_user_id: userId, domain: p.domain, vdb_nonce: p.nonce, surface },
+      metadata: {
+        product: "vertal_domain_buy", vertal_user_id: userId, domain: p.domain, vdb_nonce: p.nonce, surface,
+        usd_cents: String(p.usdCents), fx_rate: String(p.fxRate ?? 1), fx_source: p.fxSource ?? "", country: p.country ?? "",
+      },
     }).catch(() => ({ status: "declined" as const, reference: null, code: "network" }));
     if (charge.status === "declined") {
       await deps.ledger.update(order.id, { status: "failed", paymentReference: charge.reference, error: `charge:${charge.code}` });
@@ -311,7 +341,7 @@ function doneBody(p: BuyPending, card: SavedCard | null, lang: BuyLang, o: Pick<
     amountMinor: p.amountMinor,
     currency: p.currency,
     sandbox: o.sandbox,
-    message: doneLine(lang, { domain: p.domain, amountMinor: p.amountMinor, currency: p.currency, cardBrand: card?.brand ?? "", cardLast4: card?.last4 ?? "····", sandbox: o.sandbox }),
+    message: doneLine(lang, { domain: p.domain, amountMinor: p.amountMinor, currency: p.currency, cardBrand: card?.brand ?? "", cardLast4: card?.last4 ?? "····", sandbox: o.sandbox, locale: p.locale }),
   };
 }
 

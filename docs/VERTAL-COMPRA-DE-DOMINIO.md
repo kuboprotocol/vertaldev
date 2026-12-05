@@ -31,7 +31,7 @@ e o cartão do pedido diz isso).
    cartão do pedido (não recomeça). O número nunca passa pelo chat, pelo modelo nem pelo nosso servidor.
 3. **Dados do titular** (só quando o registrador exige — .br pede CPF/CNPJ e endereço): um formulário curto com os campos que
    faltam; grava no Customer do Stripe do cliente (nome, telefone, endereço, CPF/CNPJ como tax id). O titular é sempre o cliente.
-4. **Cartão do pedido**: domínio · 1 ano · **Total** na moeda do cliente (R$ para pt, US$ para en/es) · Renovação (valor/ano,
+4. **Cartão do pedido**: domínio · 1 ano · **Total** na moeda do **país** do cliente (R$, €, ¥, MX$…; ver "Moeda do cliente") · Renovação (valor/ano,
    renovação automática desligada) · Titular (nome · e-mail confirmado) · Cartão (bandeira •••• final) · **Aprovar** / Cancelar.
 5. **Aprovar** → cobra o cartão salvo (off_session) → **depois** registra no parceiro → uma linha:
    "Pronto: **sunkai.com** é seu. Cobrei R$ 82,00 no Visa •••• 4242." + o próximo passo natural:
@@ -50,6 +50,35 @@ e o cartão do pedido diz isso).
 
 Pedido delegado do Vertal Chat ao Vibe Code não entra (o chat cuida do domínio). "Cria um app de busca de domínios" continua
 construindo o app. Com a flag desligada, chat, Vibe Code e builder ficam **exatamente** como antes (testes de regressão).
+
+## Moeda do cliente (regra do Laércio, 05/12/2026 14:36)
+
+Preço no cartão do pedido e cobrança no Stripe saem na moeda do **país** do cliente — R$ no Brasil, € em Portugal, ¥ no
+Japão, MX$ no México, AR$ na Argentina, £ no Reino Unido, ₹ na Índia… O **idioma não decide a moeda** (pt + Portugal = €;
+en + cartão brasileiro = R$). Código: `supabase/functions/_shared/vertalDomainBuy/currency.ts` e `fx.ts`.
+
+1. **País**, nesta ordem: país do cartão salvo (`wallet_payment_methods.card_country`; sem ela, Stripe PaymentMethod
+   `card.country`) → país do cliente (Stripe Customer `address`/`shipping`, depois o país de cobrança do cartão) → país do
+   pedido (cabeçalho `cf-ipcountry`; `XX`/`T1` ignorados) → sem país = **US$**.
+2. **Moeda do país** (tabela ISO 3166 → ISO 4217). Cartão emitido no Brasil é sempre cobrado em BRL (regra do Stripe).
+3. **A conta Stripe da Vertal Company (BR) aceita a moeda?** Lista "supported presentment currencies" do Stripe para o
+   Brasil (docs.stripe.com/currencies, lida em 05/12/2026). Não aceita → US$ e o cartão do pedido avisa
+   ("Cobrança em dólar (US$): o pagamento da Vertal ainda não aceita KWD."). Caem em US$ hoje: **BHD, JOD, KWD, OMR, TND**
+   (as de 3 casas), **VES, CUP, IRR, KPW, SYP, SDG, SSP, LYD, IQD, GHS, ERN, MRU, STN, TMT, BTN** e qualquer país fora da tabela.
+4. **Câmbio real no servidor**: open.er-api.com (≈160 moedas) → reserva api.frankfurter.dev (BCE) → reserva
+   `VERTAL_DOMAIN_BUY_USD_<MOEDA>`. Cache de 1 h por instância. Sem cotação nenhuma → US$ com aviso.
+5. **Conversão**: preço em US$ × câmbio × (1 + 3% de folga), arredondado para cima à unidade inteira (R$ 81,00; ¥ 2.163;
+   14,00 €). Casas do Stripe respeitadas: JPY/KRW/CLP/VND… sem casas; ISK/UGX com 2 casas só em inteiros; 3 casas (KWD…) com
+   final 0. Mínimo do Stripe por moeda (e nunca abaixo de US$ 0,50) → se não atingir, US$ com aviso.
+6. **Travado no selo**: moeda, valor, câmbio efetivo, fonte e país vão no selo do pedido (AES-GCM, 10 min). O que o cliente
+   vê é o que é cobrado, mesmo se o câmbio mudar entre o cartão e o "Aprovar". A conferência de preço e os **tetos continuam
+   em US$** (`amount_usd_cents`).
+7. **Formato**: `Intl.NumberFormat` no locale do cliente (o do navegador quando bate com o idioma da conversa; senão
+   idioma + país, ex.: pt-PT, es-MX).
+8. **Estorno**: devolve o PaymentIntent inteiro → sai na mesma moeda da cobrança. A metadata do PaymentIntent guarda
+   `usd_cents`, `fx_rate`, `fx_source` e `country`.
+
+Com a flag desligada nada muda (as funções nem leem o país).
 
 ## Segurança
 
@@ -92,7 +121,10 @@ construindo o app. Com a flag desligada, chat, Vibe Code e builder ficam **exata
 | `VERTAL_DOMAIN_BUY_MAX_ORDER_USD` / `_USER_CAP_USD` / `_SPEND_CAP_USD` | 60 / 100 / 150 | tetos |
 | `VERTAL_DOMAIN_BUY_CODE_TYPED_YES` | desligado | só a API do VERTAL Code AI: "sim" digitado aprova. O Vibe Code sempre pede o toque |
 | `VERTAL_DOMAIN_BUY_SEAL_SECRET` | derivado da service role | chave do selo (32+) |
-| `VERTAL_DOMAIN_BUY_USD_BRL` / `_FX_BUFFER_PERCENT` / `_MARGIN_PERCENT` / `_MARGIN_MIN_USD` | 5.60 / 3 / 25 / 3 | preço no modo sandbox (no parceiro o preço vem do balcão) |
+| `VERTAL_DOMAIN_BUY_MARGIN_PERCENT` / `_MARGIN_MIN_USD` | 25 / 3 | margem no modo sandbox (no parceiro o preço vem do balcão) |
+| `VERTAL_DOMAIN_BUY_FX_BUFFER_PERCENT` | 3 | folga sobre o câmbio em toda moeda fora do dólar |
+| `VERTAL_DOMAIN_BUY_USD_<MOEDA>` | BRL = 5.60; outras sem padrão | câmbio de reserva (unidades por US$ 1) quando a cotação ao vivo falha, ex.: `VERTAL_DOMAIN_BUY_USD_EUR=0.93`, `_USD_JPY=150` |
+| `VERTAL_DOMAIN_BUY_CURRENCIES` | lista do Stripe para conta BR | moedas que a Vertal aceita cobrar (ex.: `brl,usd,eur`); fora dela → US$ |
 
 **Ligar em modo teste só para o Laércio**: acrescentar `"VERTAL_DOMAIN_BUY_ENABLED": "true"` ao `VERTAL_GPU_CONFIG` (comparar o
 digest ao vivo antes, guardar backup — o Supabase está no limite de 100 secrets, então nada de secret novo). Desligar:
