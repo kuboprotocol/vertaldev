@@ -128,7 +128,6 @@ import { anticloneTrap } from "../_shared/anticlone/edge.ts";
 // DNS_TOOLS: ferramentas de DNS do cliente no VERTAL Code AI (flag VERTAL_CODE_DNS_TOOLS_*, desligada por padrão).
 import { DNS_KEY_SECRET, dnsSealSecretFrom, dnsToolsAllowed, loadDnsToolsConfig } from "../_shared/vertalDns/core.ts";
 import { runDnsRequest } from "../_shared/vertalDns/server.ts";
-import { resolveEnvForRun } from "../_shared/kuboSecrets.ts";
 
 // Cliente do Supabase e módulo TypeScript sem tipos gerados (mesmo padrão do vibe-code-agent).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
