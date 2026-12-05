@@ -459,6 +459,18 @@ export function offerReply(offer: DomainBuyOffer, opts: { buyForMeLink?: string 
   return lines.join("\n\n");
 }
 
+/**
+ * Texto da oferta sem marcação, para telas que mostram texto puro (Vibe Code: o balão da resposta não interpreta
+ * markdown e mostrava ** e [rótulo](link) crus — smoke 05/12/2026). Links viram "rótulo: https://…" (o Vibe Code
+ * deixa https clicável); negrito e itálico de linha inteira saem; o resto do texto fica igual.
+ */
+export function plainBuyText(md: string): string {
+  return String(md ?? "")
+    .replace(/\[([^\]\n]+?)\s*→?\]\((https?:\/\/[^\s)]+)\)/g, (_m, label: string, url: string) => `${label.trim()}: ${url}`)
+    .replace(/\*\*([^*\n]+)\*\*/g, "$1")
+    .replace(/^_([^_\n].*?)_$/gm, "$1");
+}
+
 // ---------------------------------------------------------------------------
 // Intenção
 // ---------------------------------------------------------------------------

@@ -14,7 +14,7 @@ import { domainFromText } from "../vertalDomainDesk.ts";
 import { dnsServiceSecretFrom, isExplicitYes } from "../vertalDns/core.ts";
 import {
   BUY_FOR_ME_LABEL, buyText, domainBuyAllowed, domainBuySealSecretFrom, guideLink, isBuyForMeReply, isLiveMode, loadDomainBuyConfig,
-  normalizeBuyDomain, offerReply, OFFER_MARK_RE, projectNameFromText,
+  normalizeBuyDomain, offerReply, OFFER_MARK_RE, plainBuyText, projectNameFromText,
   type BuyLang, type DomainBuyOffer, type DomainBuySurface,
 } from "./core.ts";
 import { MemoryLedger, type BuyLedger, type BuyOrder, type BuyOrderStatus } from "./ledger.ts";
@@ -303,6 +303,7 @@ export async function domainBuyEdge(
 // ---------------------------------------------------------------------------
 
 const SUGGESTED_RE = /(?:Sugiro|I suggest|Te sugiero)\s+\*\*([a-z0-9.-]+\.[a-z.]{2,})\*\*/i;
+const PLAIN_SUGGESTED_RE = /(?:Sugiro|I suggest|Te sugiero)\s+([a-z0-9.-]+\.[a-z.]{2,}):/i;
 
 /** Qual pedido de domínio é este? offer = cotar e oferecer; prepare = o cliente disse "compre" à oferta anterior. */
 export function domainBuyIntent(lastUserText: string, previousAssistant: string): { kind: "offer" } | { kind: "prepare"; domain: string } | null {
@@ -355,9 +356,11 @@ export async function domainBuyVibeTurn(input: {
   const pendingStep = Array.isArray(prevAssistant?.steps)
     ? (prevAssistant!.steps as Array<Record<string, unknown>>).find((s) => s?.kind === "domain_buy")
     : null;
-  const typedYes = !!pendingStep && isExplicitYes(input.prompt);
+  // "sim" ou "compre" depois do cartão: a resposta agora é texto puro (sem a marca **Comprar pra mim**), então o passo
+  // domain_buy da mensagem anterior é o que diz que havia uma oferta aberta.
+  const typedYes = !!pendingStep && (isExplicitYes(input.prompt) || isBuyForMeReply(String(input.prompt ?? "").split(/\n\nAttached files:/)[0]));
   const intent = typedYes
-    ? { kind: "prepare" as const, domain: normalizeBuyDomain(((pendingStep!.domainBuy ?? {}) as Row).domain) ?? normalizeBuyDomain(SUGGESTED_RE.exec(prevText)?.[1]) ?? "" }
+    ? { kind: "prepare" as const, domain: normalizeBuyDomain(domainFromText(input.prompt)) ?? normalizeBuyDomain(((pendingStep!.domainBuy ?? {}) as Row).domain) ?? normalizeBuyDomain(SUGGESTED_RE.exec(prevText)?.[1]) ?? normalizeBuyDomain(PLAIN_SUGGESTED_RE.exec(prevText)?.[1]) ?? "" }
     : domainBuyIntent(input.prompt, prevText);
   if (!intent || (intent.kind === "prepare" && !intent.domain)) return null;
   const deps = await domainBuyDeps(input.env, input.admin, input.userId, "code", { requestCountry: input.requestCountry });
@@ -372,8 +375,8 @@ export async function domainBuyVibeTurn(input: {
   let reply: string;
   if (intent.kind === "prepare") {
     // "compre"/"sim" digitado só reabre o cartão do pedido: quem cobra é o toque em Aprovar (pedido do Laércio, 14:02).
-    input.send({ kind: "domain_buy", status: "success", title: `Pedido de ${intent.domain}`, detail: t.tapToApprove(intent.domain), domainBuy: { op: "prepare", domain: intent.domain, lang, projectName } });
-    reply = typedYes ? t.tapToApprove(intent.domain) : t.opened(intent.domain);
+    input.send({ kind: "domain_buy", status: "success", title: `Pedido de ${intent.domain}`, detail: plainBuyText(t.tapToApprove(intent.domain)), domainBuy: { op: "prepare", domain: intent.domain, lang, projectName } });
+    reply = plainBuyText(typedYes ? t.tapToApprove(intent.domain) : t.opened(intent.domain)); // Vibe Code mostra texto puro
   } else {
     const offer = await quoteOffer(deps, input.userId, "code", input.prompt, lang, projectName);
     if (!offer) return null;
@@ -382,7 +385,7 @@ export async function domainBuyVibeTurn(input: {
       title: offer.suggested ? `Domínio livre: ${offer.suggested}` : "Nenhuma variação livre",
       detail: offer.suggested ?? "", domainBuy: { op: "offer", offer, domain: offer.suggested, lang, projectName },
     });
-    reply = offerReply(offer);
+    reply = plainBuyText(offerReply(offer)); // Vibe Code mostra texto puro (sem ** nem [rótulo](link) crus)
   }
   input.send({ kind: "reply", status: "success", title: "Resposta do agente", detail: reply });
   input.send({ kind: "done", status: "success", title: "Concluído" });
