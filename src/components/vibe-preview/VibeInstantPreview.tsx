@@ -5,7 +5,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { normalizePreviewMessage, previewErrorStore } from "@/lib/vibeReview/previewErrors";
 import { applyBundle, planPreview } from "@/lib/vibePreview/buildPreview";
 import { loadProjectSnapshot } from "@/lib/vibePreview/loadProject";
-import { VibeLivePreview } from "./VibeLivePreview";
+import { VibeLivePreview } from "@/components/vibe-code/VibeLivePreview";
+import { VIBE_INSTANT_PREVIEW_OFF, VibeInstantPreviewContext } from "@/lib/vibePreview/context";
 
 type State =
   | { kind: "no-project" }
@@ -130,7 +131,9 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
           </Button>
         </div>
         <div className="min-h-0 flex-1">
-          <VibeLivePreview />
+          <VibeInstantPreviewContext.Provider value={VIBE_INSTANT_PREVIEW_OFF}>
+            <VibeLivePreview />
+          </VibeInstantPreviewContext.Provider>
         </div>
       </div>
     );

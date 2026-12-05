@@ -18,6 +18,8 @@ import {
 } from "@/lib/vibePreview/buildPreview";
 import { bundleProject, cdnUrl, packageVersions, splitBare, usesTailwind } from "@/lib/vibePreview/bundle";
 import { vibeInstantPreviewAllowed, VIBE_INSTANT_PREVIEW_OWNER_IDS } from "@/lib/vibePreview/flags";
+import { effectivePreviewProject } from "@/lib/vibePreview/context";
+import { checkEngine, VIBE_INSTANT_PREVIEW_FLAGGED, VIBE_INSTANT_PREVIEW_LINE } from "../../scripts/vertal-code-ai/engine-guard.mjs";
 
 const ROOT = path.resolve(__dirname, "../..");
 const OWNER = VIBE_INSTANT_PREVIEW_OWNER_IDS[0];
@@ -136,7 +138,7 @@ describe("flag e segurança", () => {
     expect(vibeInstantPreviewAllowed("11111111-2222-4333-8444-555555555555", { VITE_VIBE_INSTANT_PREVIEW: "true", VITE_VIBE_INSTANT_PREVIEW_USER_IDS: "*" })).toBe(true);
   });
   it("iframe sem allow-same-origin (o app não lê a sessão do Vertal Dev)", () => {
-    const src = readFileSync(path.join(ROOT, "src/components/vibe-code/VibeInstantPreview.tsx"), "utf8");
+    const src = readFileSync(path.join(ROOT, "src/components/vibe-preview/VibeInstantPreview.tsx"), "utf8");
     const m = /INSTANT_PREVIEW_SANDBOX = "([^"]+)"/.exec(src);
     expect(m?.[1]).toContain("allow-scripts");
     expect(m?.[1]).not.toContain("allow-same-origin");
@@ -144,10 +146,28 @@ describe("flag e segurança", () => {
   it("Live Preview antigo nunca fica 'rodando' sem endereço", () => {
     const src = readFileSync(path.join(ROOT, "src/components/vibe-code/VibeLivePreview.tsx"), "utf8");
     expect(src).toContain('typeof res.previewUrl !== "string"');
+    expect(src).toContain("if (vibeInstantPreview.enabled) return <VibeInstantPreview");
   });
-  it("aba Preview usa o projeto da conversa quando a flag está ligada", () => {
+  it("aba Preview usa o projeto da conversa (o 'projeto ativo' velho do navegador perde)", () => {
+    const STRAY = "36519244-4541-4fe2-98a3-bdac1630d624";
+    const REAL = "6c8b09cb-1f5f-46c3-929b-1c3a4532cf22";
+    expect(effectivePreviewProject(STRAY, { activeId: "c", activeProjectId: REAL, messages: [] })).toBe(REAL);
+    expect(effectivePreviewProject(STRAY, { activeId: null, activeProjectId: null, messages: [] })).toBe(STRAY);
     const src = readFileSync(path.join(ROOT, "src/components/vibe-code/VibeCodeLayout.tsx"), "utf8");
-    expect(src).toContain("(instantPreview && conversations.activeProjectId) || workspaceProjectId");
-    expect(src).toContain("<VibeInstantPreview projectId={projectId || null}");
+    expect(src).toContain("<VibeInstantPreviewContext.Provider value={vibeInstantPreview}>");
+  });
+  it("engine guard: só linhas novas marcadas nos arquivos do Vibe Code", () => {
+    expect(VIBE_INSTANT_PREVIEW_FLAGGED).toEqual(["src/components/vibe-code/VibeCodeLayout.tsx", "src/components/vibe-code/VibeLivePreview.tsx"]);
+    for (const f of VIBE_INSTANT_PREVIEW_FLAGGED) {
+      const src = readFileSync(path.join(ROOT, f), "utf8");
+      for (const line of src.split("\n").filter((l) => /instantPreview|InstantPreview/.test(l))) expect(line).toMatch(VIBE_INSTANT_PREVIEW_LINE);
+    }
+    let res: { violations: string[] } | null = null;
+    try {
+      res = checkEngine("origin/main");
+    } catch {
+      return; // checkout raso sem origin/main: o workflow "VERTAL Code AI guard" cobre
+    }
+    expect(res!.violations).toEqual([]);
   });
 });
