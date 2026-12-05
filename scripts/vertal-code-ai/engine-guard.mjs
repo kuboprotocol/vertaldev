@@ -144,6 +144,7 @@ export function checkEngine(base = 'origin/main') {
   vibeFastAllow(violations); // VIBE_FAST: Vibe Code rápido, só as próprias linhas novas na lista fechada (ver abaixo)
   uploadsPrivateAllow(violations); // UPLOADS_PRIVATE: bucket uploads privado, só as 2 linhas da lista fechada (ver abaixo)
   vibeFilesAllow(violations); // VIBE_FILES: "+" do Vibe Code (anexos), só as próprias linhas novas na lista fechada (ver abaixo)
+  vibeProjectBindAllow(violations); // VIBE_PROJECT_BIND: projeto da conversa + app salvo como ponto de partida (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -312,6 +313,35 @@ export function vibeFilesAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
     if (m && VIBE_FILES_FLAGGED.includes(m[1]) && VIBE_FILES_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Vibe Code · projeto da conversa + app salvo como ponto de partida (VERTAL_VIBE_PROJECT_BIND_*, 2026-12-05,
+ * aprovado pelo Laércio: "Sim e arrume a causa também"; ver docs/VIBE-CODE-PROJETO-E-PREVIEW.md).
+ * Novas linhas do motor só com a marca VIBE_PROJECT_BIND, e UMA linha existente trocada (lista fechada):
+ * a condição do ponto de partida, que antes só valia para pedidos vindos do Vertal Chat.
+ * Coberta por src/test/vibe-project-binding.test.ts ("engine guard").
+ */
+export const VIBE_PROJECT_BIND_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
+export const VIBE_PROJECT_BIND_LINE = /VIBE_PROJECT_BIND/;
+export const VIBE_PROJECT_BIND_REMOVED = {
+  'supabase/functions/vibe-code-agent/index.ts': 'const chatAppSeed = origin === "vertal_chat" && projectId && !tree.length',
+};
+export function vibeProjectBindAllow(violations) {
+  const usedRemoved = new Set();
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const add = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (add && VIBE_PROJECT_BIND_FLAGGED.includes(add[1]) && VIBE_PROJECT_BIND_LINE.test(add[2])) {
+      violations.splice(i, 1);
+      continue;
+    }
+    const rem = /^(.+?): linha existente removida\/alterada: (.*)$/.exec(violations[i]);
+    if (rem && VIBE_PROJECT_BIND_REMOVED[rem[1]] && VIBE_PROJECT_BIND_REMOVED[rem[1]].slice(0, 120) === rem[2] && !usedRemoved.has(rem[1])) {
+      usedRemoved.add(rem[1]);
+      violations.splice(i, 1);
+    }
   }
   return violations;
 }

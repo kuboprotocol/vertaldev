@@ -114,6 +114,7 @@ import { vibeWebDocsForRequest } from "../_shared/vibeWebDocsStore.ts"; // VIBE_
 import { vibeWebDocsMessages } from "../_shared/vibeWebDocs.ts"; // VIBE_WEB_SEARCH: docs entram como DADOS, em mensagem separada
 import { VIBE_FINAL_NUDGE, autoContinueAllowed, loadAutoContinueConfig } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: 1 volta extra para entregar em vez de parar no limite de leituras (flag + allowlist)
 import { isFastBuildCandidate, loadVibeFastConfig, runVibeFastBuild, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep } from "../_shared/vibeFastBuild.ts"; // VIBE_FAST: app novo em paralelo, sem raciocínio no volume de código (flag desligada por padrão)
+import { adoptConversationProject, shouldSeedFromProjectApp, vibeProjectBindFor } from "../_shared/vibeProjectBinding.ts"; // VIBE_PROJECT_BIND: projeto da conversa vence + app salvo como ponto de partida (flag desligada por padrão)
 import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibePatchEditMessages, vibePatchEditObservations, vibePatchEditRepairHint, vibePatchEditSeed } from "../_shared/vibePatchEdit.ts"; // VIBE_PATCH_EDIT: edição por trechos de arquivo grande (flag desligada por padrão)
 import { VIBE_FILES_OFF, vibeFilesDropVirtual, vibeFilesForRequest, vibeFilesMessages, vibeFilesPatchStore, vibeFilesSeedImport } from "../_shared/vibeFiles/server.ts"; // VIBE_FILES: "+" do Vibe Code (anexos do pedido; só a allowlist)
 import { vibeFilesCleanActions } from "../_shared/vibeFiles/core.ts"; // VIBE_FILES: tira "message" que é só rótulo (ex.: "observação sobre a imagem")
@@ -679,6 +680,7 @@ Deno.serve(async (req) => {
             .eq("id", body.conversationId)
             .eq("user_id", userId)
             .maybeSingle();
+          if (data && projectBind.enabled) projectId = await adoptConversationProject(projectBind, { requestProjectId: projectId, conversationProjectId: (data as { project_id: string | null }).project_id, ownsProject: async (id) => !!(await userClient.from("projects").select("id").eq("id", id).maybeSingle()).data?.id, send }); // VIBE_PROJECT_BIND: conversa de um projeto → esse projeto vale (o do cliente pode ser o "ativo" velho do navegador)
           if (data) return data as { id: string; title: string; summary: string | null; message_count: number; project_id: string | null };
         }
         if (!create) return null;
@@ -698,6 +700,7 @@ Deno.serve(async (req) => {
       };
 
       const knobs = readKnobs((k) => Deno.env.get(k));
+      const projectBind = vibeProjectBindFor(Deno.env.toObject(), userId); // VIBE_PROJECT_BIND: flag off → { enabled: false } e nada muda
       let releaseLock: () => Promise<void> = async () => {};
       /** false = não grava esta troca na conversa (ex.: só carregar o estado do plano). */
       let persist = true;
@@ -1305,7 +1308,7 @@ Deno.serve(async (req) => {
 
         // Vindo do Vertal Chat com o projeto de um app já gerado (Dev Code) e cofre vazio: o app atual
         // entra como DADOS, para o agente continuar dele em vez de tratar como "projeto vazio".
-        const chatAppSeed = origin === "vertal_chat" && projectId && !tree.length
+        const chatAppSeed = shouldSeedFromProjectApp(projectBind, { origin, projectId, treeLength: tree.length }) && projectId // VIBE_PROJECT_BIND: desligada = só origin "vertal_chat", como antes
           ? await chatAppSeedBlock(userClient, projectId).catch(() => "")
           : "";
         const treeBlock = tree.length
