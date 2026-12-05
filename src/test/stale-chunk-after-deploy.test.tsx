@@ -158,6 +158,26 @@ describe('pedaço velho depois de um deploy (ChatFileViewer, 2026-12-05)', () =>
     expect(chunkUrlFromError(new TypeError('Importing a module script failed.'))).toBeNull();
   });
 
+  // src/App.tsx (rotas) é arquivo travado pelo guarda do VERTAL Code AI (scripts/vertal-code-ai/engine-guard.mjs): as
+  // rotas ficam com o lazy do React e são cobertas pelo vite:preloadError (main.tsx) e pelo ErrorBoundary, que
+  // recarrega com a mesma trava e mostra "Nova versão disponível — recarregar" no lugar da tela de erro.
+  const ALLOWED_REACT_LAZY = ['App.tsx'];
+
+  it('ErrorBoundary: rota com pedaço velho e página ocupada mostra o aviso, não "Algo deu errado"', async () => {
+    syncAttachmentsBusy(1);
+    function Thrower(): never {
+      throw staleError();
+    }
+    render(
+      <ErrorBoundary resourceName="App">
+        <Thrower />
+      </ErrorBoundary>,
+    );
+    expect(await screen.findByText('Nova versão disponível — recarregar')).toBeInTheDocument();
+    expect(screen.queryByText('Algo deu errado')).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('nenhum arquivo do app usa o lazy do React direto (todos passam pelo lazyWithRetry)', () => {
     const root = path.resolve(process.cwd(), 'src');
     const offenders: string[] = [];
@@ -169,6 +189,7 @@ describe('pedaço velho depois de um deploy (ChatFileViewer, 2026-12-05)', () =>
           walk(full);
         } else if (/\.(ts|tsx)$/.test(entry.name) && !/\.(test|spec)\.tsx?$/.test(entry.name)) {
           if (full.endsWith(path.join('lib', 'lazyWithRetry.ts'))) continue;
+          if (ALLOWED_REACT_LAZY.includes(path.relative(root, full))) continue;
           const src = fs.readFileSync(full, 'utf8');
           if (/React\.lazy\s*\(/.test(src) || /import\s*\{[^}]*\blazy\b[^}]*\}\s*from\s*['"]react['"]/.test(src)) {
             offenders.push(path.relative(root, full));

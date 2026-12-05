@@ -7,8 +7,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { AuthProvider } from "@/hooks/useAuth";
 import ReferralTracker from "@/components/affiliates/ReferralTracker";
 import ProtectedRoute from "@/components/ProtectedRoute";
-import { Suspense, forwardRef } from "react";
-import { lazy } from "@/lib/lazyWithRetry";
+import { lazy, Suspense, forwardRef } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ClockRinger } from "@/components/clock/ClockRinger";
 import { WelcomeEmailTrigger } from "@/components/vertal-welcome/WelcomeEmailTrigger";

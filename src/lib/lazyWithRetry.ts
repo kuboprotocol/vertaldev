@@ -1,6 +1,7 @@
 // `lazy` do app: o `React.lazy` com recuperação de pedaço velho depois de um deploy (ver staleChunk.ts).
 // Use `import { lazy } from '@/lib/lazyWithRetry'` em vez do `lazy` do React (src/test/stale-chunk-after-deploy.test.tsx
-// confere que nenhum arquivo volta a usar o do React).
+// confere que nenhum arquivo volta a usar o do React; exceção: src/App.tsx, travado pelo guarda do VERTAL Code AI e coberto
+// pelo vite:preloadError + ErrorBoundary).
 import { lazy as reactLazy, type ComponentType, type LazyExoticComponent } from 'react';
 import { StaleVersionNotice } from '@/components/StaleVersionNotice';
 import {
