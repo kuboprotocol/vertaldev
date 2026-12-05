@@ -8,6 +8,7 @@
 // e a busca de vídeos do YouTube do chat em /api/media/* (docs/VERTAL_NAVIGATOR.md, fase 3)
 // e o callback OAuth do conector Gmail em /oauth/gmail/callback (worker/gmailOAuthCallback.ts)
 // e o recebimento do Vertal Mail (handler `email`, worker/mailboxInbound.ts; só com Email Routing apontado para cá).
+// e o "KYC no celular" do Navigator em /api/kyc/* + página /k/<token> (docs/VERTAL-KYC-CELULAR.md; flag VERTAL_KYC_HANDOFF_*).
 import { crawlPriceFor, formatCrawlerPrice, isInBandPricing } from './payPerCrawl';
 import { isPaidPath, parsePaidPrefixes, verifyPaymentContext } from './monetizationGateway';
 import { siteVerificationResponse } from './siteVerification';
@@ -22,6 +23,7 @@ import { handleGmailOAuthCallback, isGmailOAuthCallback, type GmailOAuthEnv } fr
 import { handleInboundEmail, type InboundEmail, type MailboxInboundEnv } from './mailboxInbound';
 import { handleVertalPixelConfig, vertalGatewayOrigin, VERTAL_PIXEL_CONFIG_PATH, type VertalPixelEnv } from './vertalPixel';
 import { isVertalProxyPath, proxyVertal } from './vertalProxy';
+import { KYC_API_PREFIX, KYC_PHONE_PATH, handleKyc } from './kycRoutes';
 
 export interface Env extends SpotifyRoutesEnv, BrowserFormEnv, NavigatorEnv, MediaEnv, GmailOAuthEnv, EmbedSessionEnv, VertalPixelEnv, MailboxInboundEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -45,6 +47,11 @@ const SECURITY_HEADERS: Record<string, string> = {
   'Permissions-Policy': 'camera=(), microphone=(self), geolocation=(self), payment=()',
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
 };
+
+/** Mesmo Permissions-Policy do site, só com a câmera liberada para a própria origem. */
+export function kycPermissionsPolicy(base = SECURITY_HEADERS['Permissions-Policy']): string {
+  return base.replace('camera=()', 'camera=(self)');
+}
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -106,6 +113,10 @@ export default {
       return handleMedia(request, env, url);
     }
 
+    if (url.pathname === KYC_API_PREFIX || url.pathname.startsWith(`${KYC_API_PREFIX}/`)) {
+      return handleKyc(request, env, url);
+    }
+
     const paid = isPaidPath(url.pathname, parsePaidPrefixes(env.MONETIZATION_GATEWAY_PATHS));
     if (paid) {
       const check = await verifyPaymentContext(request);
@@ -125,6 +136,14 @@ export default {
       response.headers.delete('X-Frame-Options');
     }
     if (paid) response.headers.set('Cache-Control', 'private, no-store');
+    if (url.pathname.startsWith(KYC_PHONE_PATH)) {
+      // Página do celular do "KYC no celular": a câmera do PRÓPRIO aparelho (selfie/documento) só aqui.
+      // O resto do site continua com camera=(). O token fica fora de qualquer Referer.
+      response.headers.set('Permissions-Policy', kycPermissionsPolicy());
+      response.headers.set('Referrer-Policy', 'no-referrer');
+      response.headers.set('Cache-Control', 'no-store');
+      response.headers.set('X-Robots-Tag', 'noindex');
+    }
 
     if (isInBandPricing(request)) {
       const price = crawlPriceFor(url.pathname);

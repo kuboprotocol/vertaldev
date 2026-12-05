@@ -1,7 +1,7 @@
 // Vertal Chat: layout único que envolve o Painel Criativo.
 // Barra lateral (conversas e painéis), conversa no centro e, ao lado, o que o agente
 // criou ou o painel aberto (Office, Design Premium, Canvas, Notebook…).
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle, ArrowLeft, ArrowUp, Check, ChevronDown, Coins, Columns2, ExternalLink, LayoutGrid, Loader2,
@@ -12,7 +12,6 @@ import { useVertalChat, type VertalMessage } from '@/hooks/useVertalChat';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { LOGO_SRC } from '@/components/branding/AnimatedLogo';
 import { PANELS, type PanelKey } from '@/lib/chatAgent/contract';
 import { KIND_LABEL, type Artifact } from '@/lib/chatAgent/artifacts';
@@ -26,6 +25,7 @@ import { FormApprovalDialog } from './FormApprovalDialog';
 import { NavigatorApprovalDialog } from './NavigatorApprovalDialog';
 import { VertalNavigatorInline } from './VertalNavigatorCard';
 import { previewHtml } from '@/lib/chatAgent/previewHtml';
+import { DomainBuyChatSlot } from '@/components/domain-buy/DomainBuySlots'; // DOMAIN_BUY: cartão "compro o domínio pra você"
 import { VertalAiOfferCard } from '@/components/vertal-ai/VertalAiOfferCard'; // Vertal AI: cartão de um clique no chat
 import { toast } from 'sonner';
 import { DICTATION_ERROR_TEXT, useDictation } from '@/lib/voice/useDictation';
@@ -46,7 +46,7 @@ import { VertalWalletEntryButton } from '@/components/vertal-wallet/VertalWallet
 // Preset do chat (marca, textos e contexto do agente): a mesma tela vira outro produto sem duplicar código (ex.: Dona Maria Pix).
 import type { VertalChatPreset } from './chatPreset';
 import { isVertalTraderCommand as isVertalWalletTraderCommand, useVertalWalletAccess, vertalTraderHrefFromChat as vertalWalletTraderHref } from '@/lib/vertalWallet/client'; // VERTAL Code AI · ação wallet
-import { ChatFilesBar, ChatFilesMenuItems } from './files/ChatFilesComposer'; // CHAT_FILES: + → Enviar arquivos (flag VERTAL_CHAT_FILES_*)
+import { ChatFilesBar, ChatFilesMenuItems, chatFilesPickerIds } from './files/ChatFilesComposer'; // CHAT_FILES: + → Enviar arquivos (flag VERTAL_CHAT_FILES_*)
 import { ChatFilesUserMessage } from './files/ChatFilesUserMessage'; // CHAT_FILES
 
 const SIDEBAR_KEY = 'vertal-chat-sidebar';
@@ -479,6 +479,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
                   />
                 ))}
                 {chat.vertalAiOffer && <VertalAiOfferCard projectId={null} needsVideo={chat.vertalAiOffer.video} disabled={chat.busy} onActivated={(vertalAiPrompt) => void chat.send(vertalAiPrompt)} />}
+                <DomainBuyChatSlot onFollowUp={(domainBuyText) => void chat.send(domainBuyText)} /> {/* DOMAIN_BUY: só aparece com a ação domain_buy (flag no servidor) ou ?buy_domain= */}
                 <div ref={endRef} />
               </div>
             </div>
@@ -887,9 +888,40 @@ function Composer({
   listening?: boolean;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // Onde o menu cabe (o compositor fica no meio da tela vazia ou no rodapé da conversa; no celular a tela é baixa).
+  const [menuPlace, setMenuPlace] = useState<{ below: boolean; maxH: number }>({ below: false, maxH: 448 });
+  const toggleMenu = (btn: HTMLElement) => {
+    if (!menuOpen) {
+      const r = btn.getBoundingClientRect();
+      const above = r.top - 72;
+      const below = window.innerHeight - r.bottom - 16;
+      const placeBelow = below > above;
+      setMenuPlace({ below: placeBelow, maxH: Math.max(160, Math.min(448, placeBelow ? below : above)) });
+    }
+    setMenuOpen((v) => !v);
+  };
+  const reactId = useId();
+  const pickerIds = useMemo(() => chatFilesPickerIds(reactId), [reactId]);
+  // Fecha o menu "+" ao tocar fora dele ou com Esc.
+  useEffect(() => {
+    if (!menuOpen) return;
+    const down = (e: PointerEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', down);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('pointerdown', down);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [menuOpen]);
   return (
     <div className="rounded-3xl border border-border/70 bg-card shadow-[0_8px_30px_-12px_rgba(0,0,0,0.6)] transition focus-within:border-primary/50">
-      <ChatFilesBar value={value} onChange={onChange} />{/* CHAT_FILES */}
+      <ChatFilesBar value={value} onChange={onChange} ids={pickerIds} />{/* CHAT_FILES */}
       <textarea
         ref={inputRef}
         value={value}
@@ -906,37 +938,53 @@ function Composer({
         className="block max-h-[220px] w-full resize-none bg-transparent px-5 pb-1 pt-4 text-[15px] leading-relaxed outline-none placeholder:text-muted-foreground/70"
       />
       <div className="flex items-center gap-2 px-3 pb-3 pt-1">
-        <Popover open={menuOpen} onOpenChange={setMenuOpen}>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
+        {/* Menu próprio (sem portal): as opções de envio são <label htmlFor> dos inputs da ChatFilesBar e o seletor do
+            celular só abre se o menu continuar montado durante o toque (bug do Android, 2026-12-05). */}
+        <div ref={menuRef} className="relative">
+          <button
+            type="button"
+            aria-label="O que o chat pode criar"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            data-testid="chat-plus"
+            onClick={(e) => toggleMenu(e.currentTarget)}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/60 text-muted-foreground transition hover:border-primary/50 hover:text-foreground"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+          {menuOpen && (
+            <div
+              role="menu"
               aria-label="O que o chat pode criar"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/60 text-muted-foreground transition hover:border-primary/50 hover:text-foreground"
+              data-testid="chat-plus-menu"
+              style={{ maxHeight: menuPlace.maxH }}
+              className={cn(
+                'absolute left-0 z-50 w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-md border bg-popover p-1.5 text-popover-foreground shadow-md',
+                menuPlace.below ? 'top-full mt-2' : 'bottom-full mb-2',
+              )}
             >
-              <Plus className="h-4 w-4" />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-64 p-1.5">
-            <ChatFilesMenuItems onDone={() => setMenuOpen(false)} />{/* CHAT_FILES */}
-            <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Pedir ao chat</p>
-            <ul>
-              {starters.map((s) => (
-                <li key={s.label}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onFill(s.text);
-                    }}
-                    className="w-full rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-secondary"
-                  >
-                    {s.label}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </PopoverContent>
-        </Popover>
+              <ChatFilesMenuItems ids={pickerIds} onDone={() => setMenuOpen(false)} />{/* CHAT_FILES */}
+              <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Pedir ao chat</p>
+              <ul>
+                {starters.map((s) => (
+                  <li key={s.label}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onFill(s.text);
+                      }}
+                      className="w-full rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-secondary"
+                    >
+                      {s.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
         <button
           type="button"
           onClick={() => onVoice?.()}

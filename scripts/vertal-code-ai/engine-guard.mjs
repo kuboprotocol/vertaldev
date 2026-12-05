@@ -147,6 +147,7 @@ export function checkEngine(base = 'origin/main') {
   vibeProjectBindAllow(violations); // VIBE_PROJECT_BIND: projeto da conversa + app salvo como ponto de partida (ver abaixo)
   vibeInstantPreviewAllow(violations, mergeBase); // VIBE_INSTANT_PREVIEW: preview no navegador na aba Preview (ver abaixo)
   dnsToolsAllow(violations, mergeBase); // DNS_TOOLS: DNS do cliente no Vertal Chat/Vertal Code, só as próprias linhas novas (ver abaixo)
+  domainBuyAllow(violations, mergeBase); // DOMAIN_BUY: "compro o domínio pra você", só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -399,6 +400,44 @@ export function dnsToolsAllow(violations, mergeBase) {
         if (l.startsWith('+++') || l.startsWith('---')) continue;
         if (l.startsWith('-')) own.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
         else if (l.startsWith('+') && l.slice(1).trim() && !DNS_TOOLS_LINE.test(l)) own.push(`${f}: linha nova fora do DNS do cliente: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...own);
+    }
+  }
+  return violations;
+}
+
+/**
+ * Compra de domínio "compro pra você" no Vertal Chat, Vibe Code e /builder (VERTAL_DOMAIN_BUY_*, desligado por padrão;
+ * ver docs/VERTAL-COMPRA-DE-DOMINIO.md). Mesma regra: só linhas NOVAS no motor, e toda linha nova nestes arquivos tem que
+ * ser da compra de domínio (DOMAIN_BUY_LINE). A lógica fica em supabase/functions/_shared/vertalDomainBuy,
+ * src/lib/domainBuy e src/components/domain-buy; no motor entra uma linha por ponto de ligação.
+ * Lista fechada; coberta por src/test/vertal-domain-buy.test.ts ("engine guard").
+ */
+export const DOMAIN_BUY_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/vibe-code-agent/index.ts',
+  'supabase/functions/generate-code/index.ts',
+  'src/lib/chatAgent/runAction.ts',
+  'src/components/vertal-chat/VertalChat.tsx',
+  'src/components/vibe-code/VibeCodeAgentChat.tsx',
+];
+export const DOMAIN_BUY_LINE = /DOMAIN_BUY|domainBuy|DomainBuy|vertalDomainBuy/;
+export function domainBuyAllow(violations, mergeBase) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && DOMAIN_BUY_FLAGGED.includes(m[1]) && DOMAIN_BUY_LINE.test(m[2])) {
+      violations.splice(i, 1);
+      continue;
+    }
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && DOMAIN_BUY_FLAGGED.includes(whole[1]) && mergeBase) {
+      const f = whole[1];
+      const own = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) own.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !DOMAIN_BUY_LINE.test(l)) own.push(`${f}: linha nova fora da compra de domínio: ${l.slice(1).trim().slice(0, 120)}`);
       }
       violations.splice(i, 1, ...own);
     }

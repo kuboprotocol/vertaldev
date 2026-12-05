@@ -114,10 +114,12 @@ import { DONA_MARIA_PAYMENT_PROVIDERS, DONA_MARIA_PERSONA, DONA_MARIA_PUBLISH_TA
 import { sniperpayChatBlockFor } from "../_shared/sniperpayStore.ts"; // SNIPERPAY: app brasileiro com pagamento → conector nativo (flag VERTAL_SNIPERPAY_ENABLED)
 import { chatFilesAllowedFor, handleChatFilesRequest } from "../_shared/chatFiles/server.ts"; // CHAT_FILES: arquivos do Vertal Chat (flag VERTAL_CHAT_FILES_*)
 import { wantsChatFiles } from "../_shared/chatFiles/prompt.ts"; // CHAT_FILES
+import { kycAccessResponse } from "../_shared/kycHandoff.ts"; // KYC_HANDOFF: "Continuar no celular" (flag VERTAL_KYC_HANDOFF_*)
 import { dnsToolsAllowed, loadDnsToolsConfig, wantsDns } from "../_shared/vertalDns/core.ts"; // DNS_TOOLS: DNS do cliente (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
 import { dnsToolsEdge } from "../_shared/vertalDns/edge.ts"; // DNS_TOOLS: chave vt_ só no Cofre, lida no servidor
 import { camerasAllowedFor, camerasEdge } from "../_shared/vertalCameras/edge.ts"; // VERTAL_CAMERAS: flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG (desligada por padrão)
 import { wantsCameras } from "../_shared/vertalCameras/chatTool.ts"; // VERTAL_CAMERAS
+import { domainBuyChatTurn, domainBuyEdge, domainBuyRememberCountry } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: "compro o domínio pra você" (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
 
 const InputSchema = z.object({
   messages: z.array(z.object({
@@ -194,10 +196,12 @@ Deno.serve(withRefundOnFailure(async (req) => {
     // limite próprio por usuário; fica aqui porque o projeto está no teto de edge functions.
     if (body?.tool === "agent_op") return jsonResponse(...(await handleChatBrainOp(user, body?.op_input ?? {})));
     if (body?.tool === "chat_files") return jsonResponse(...(await handleChatFilesRequest(user, body?.files ?? {}))); // CHAT_FILES: grátis, limite por usuário; fora da allowlist responde 404
+    if (body?.tool === "kyc_access") return jsonResponse(...kycAccessResponse(user?.id, Deno.env.toObject())); // KYC_HANDOFF: só lê a flag; fora da allowlist responde 404
     // Vertal Fluxos: conectar apps do catálogo por usuário e rodar ações/buscas (chat cobra por ação).
     if (body?.tool === "fluxos_apps") return await handleFluxosApps(user, body?.fluxos ?? {});
     if (body?.tool === "cameras") return await camerasEdge(user, body?.cameras ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // VERTAL_CAMERAS: fora da flag/allowlist → 404
     if (body?.tool === "dns") return await dnsToolsEdge(user, body?.dns ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // DNS_TOOLS: fora da flag/allowlist → 404
+    if (body?.tool === "domain_buy") return await domainBuyEdge(user, body?.domain_buy ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, requestCountry: req.headers.get("cf-ipcountry") }); // DOMAIN_BUY: cartão do pedido; fora da flag/allowlist → 404 (grátis, cobra só o domínio depois do "Aprovar")
     const parsed = InputSchema.safeParse(body);
     if (!parsed.success) {
       return new Response(JSON.stringify({ error: "invalid_input", details: parsed.error.flatten() }), {
@@ -249,6 +253,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     } else if (tool === "chat_json") {
       return await handleChatJson(user, messages ?? [], temperature, max_tokens, cost === 0, whiteLabel);
     } else if (tool === "agent_chat") {
+      domainBuyRememberCountry(user.id, req.headers.get("cf-ipcountry")); // DOMAIN_BUY: país do pedido (cf-ipcountry) para a moeda da oferta no chat (só guarda; flag off → nada usa)
       return await handleAgentChat(user, messages ?? [], agent ?? {}, cost);
     } else if (tool === "api_request") {
       return await handleApiRequest(user, api ?? {});
@@ -728,6 +733,8 @@ async function handleAgentChat(
   if (all.length === 0 || (results.length === 0 && all[all.length - 1].role !== "user")) {
     return fail(400, "invalid_messages");
   }
+  const domainBuyChat = !delegated && results.length === 0 && agent.data.context?.persona !== DONA_MARIA_PERSONA ? await domainBuyChatTurn({ env: Deno.env.toObject(), admin: supaAdmin(), userId: user.id, messages: all }).catch(() => null) : null; // DOMAIN_BUY: pedido de compra de domínio responde sem modelo (flag off → null, nada muda)
+  if (domainBuyChat) return jsonResponse(200, { reply: domainBuyChat.reply, actions: domainBuyChat.actions, creditsCharged: cost }); // DOMAIN_BUY: oferta + cartão "compro pra você" (só cobra no "Aprovar")
   // PROJECT_RECALL: projetos do usuário (nome aproximado, código salvo, GitMoon, histórico) entre conversas.
   // Só para a allowlist (VERTAL_CHAT_PROJECT_RECALL_*); fora dela nada muda.
   const recallOn = !delegated && agent.data.context?.persona !== DONA_MARIA_PERSONA &&

@@ -31,16 +31,23 @@ RUN PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers DEBIAN_FRONTEND=noninteractive \
   chmod -R a+rX /opt/pw-browsers && /usr/local/bin/vertal-chromium --version
 
 RUN (id user >/dev/null 2>&1 || useradd --create-home --shell /bin/bash user) && \
-  mkdir -p /opt/navigator /etc/chromium/policies/managed /etc/opt/chrome/policies/managed /etc/opt/chrome_for_testing/policies/managed /home/user/.vertal-profile && \
-  echo '__NAVD_B64__' | base64 -d > /opt/navigator/navd.py && \
-  echo '__START_B64__' | base64 -d > /opt/navigator/start.sh && \
-  echo '__POLICY_B64__' | base64 -d > /etc/chromium/policies/managed/vertal.json && \
+  mkdir -p /opt/navigator /etc/chromium/policies/managed /etc/opt/chrome/policies/managed /etc/opt/chrome_for_testing/policies/managed /home/user/.vertal-profile /tmp/vtl-b64
+
+# build-template.mjs troca a linha abaixo por vários RUN que gravam os arquivos em base64 em pedaços de até
+# 48 KB: um argumento só não pode passar de 128 KB (MAX_ARG_STRLEN do Linux) e o navd.py já passou disso.
+__FILE_CHUNKS__
+
+RUN base64 -d /tmp/vtl-b64/navd > /opt/navigator/navd.py && \
+  base64 -d /tmp/vtl-b64/navd_kyc > /opt/navigator/navd_kyc.py && \
+  base64 -d /tmp/vtl-b64/start > /opt/navigator/start.sh && \
+  base64 -d /tmp/vtl-b64/policy > /etc/chromium/policies/managed/vertal.json && \
+  rm -rf /tmp/vtl-b64 && \
   cp /etc/chromium/policies/managed/vertal.json /etc/opt/chrome/policies/managed/vertal.json && \
   cp /etc/chromium/policies/managed/vertal.json /etc/opt/chrome_for_testing/policies/managed/vertal.json && \
   chmod 755 /opt/navigator/start.sh && \
-  chmod 644 /opt/navigator/navd.py /etc/chromium/policies/managed/vertal.json /etc/opt/chrome/policies/managed/vertal.json \
+  chmod 644 /opt/navigator/navd.py /opt/navigator/navd_kyc.py /etc/chromium/policies/managed/vertal.json /etc/opt/chrome/policies/managed/vertal.json \
     /etc/opt/chrome_for_testing/policies/managed/vertal.json && \
-  chown -R user:user /home/user && /usr/local/bin/python3 -m py_compile /opt/navigator/navd.py
+  chown -R user:user /home/user && /usr/local/bin/python3 -m py_compile /opt/navigator/navd.py /opt/navigator/navd_kyc.py
 
 USER user
 WORKDIR /home/user
