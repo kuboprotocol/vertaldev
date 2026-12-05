@@ -110,6 +110,26 @@ pausa aberta é solta com "Parei na etapa de verificação…"). Cliente: `VITE_
 Opcional (não aplicado): limpeza agendada dos registros vencidos, se quiser garantia além da limpeza por uso:
 `select cron.schedule('kyc-handoff-sweep', '*/30 * * * *', $$delete from public.ai_gateway_cache where key like 'kyc:%' and expires_at < now()$$);`
 
+## Correções do teste real (05/12/2026)
+
+1. **Arquivo apagado depois do upload.** O navd guarda quais campos o celular preencheu (rótulo + nome do
+   arquivo, por página). Ao retomar, o próximo passo do agente lê "o arquivo JÁ ESTÁ no campo «…» = nome.png;
+   não mexa" (no lugar dos erros da pausa). `input`/`click` num `<input type=file>` preenchido (ou no
+   "Escolher arquivo") é recusado; na 3ª tentativa o agente para com "Parei: o arquivo … já está no campo".
+   Se a página esvaziar o campo, o navd recoloca o arquivo (até 2 vezes). O botão final daquela página
+   (Continuar/Enviar/Próximo… ou Enter) pede a **aprovação de escrita** do usuário antes.
+2. **Turno sumindo ao recarregar.** Com a flag do cliente, o Vertal Chat grava o turno assim que a tarefa do
+   navegador começa (texto já mostrado + cartão "ao vivo" com `live: {sessionId, runId}`) e troca pelo turno
+   final no fim. Recarregar: o cartão volta ao vivo (com o "Continuar no celular") se a sessão ainda roda,
+   mostra o resultado se terminou, ou "interrompida" — nunca some.
+3. **2º cartão "esperando".** Fim explícito (cancelado/vencido/falha) não reabre sozinho na mesma página por
+   45 s (navd); no mesmo pedido o chat não manda outra tarefa do navegador depois de um fim de KYC; o resultado
+   diz ao modelo "NÃO repita". O Worker encerra (`cancelled/run_stopped`) uma passagem aberta sem pedido no navd,
+   e o cartão mostra "A tarefa parou. Este link não vale mais." quando o agente para.
+4. **Chat recusando.** Com a flag do servidor, pedido de documento/selfie/prova de vida liga o Navigator e
+   a regra `KYC_CHAT_RULE` (no fim do prompt): não recusar, oferecer o "Continuar no celular", nunca gerar ou
+   inventar documento, nunca mandar o navegador "criar imagem de teste".
+
 ## Limites conhecidos
 
 - Detecção por palavras (pt/en/es) + domínios de fornecedor + campos de arquivo + vídeo ao vivo: conservadora (frase

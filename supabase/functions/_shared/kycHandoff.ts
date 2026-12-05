@@ -385,7 +385,9 @@ export type KycHandoffEvent =
   | { type: "applied"; file: KycFileMeta }
   | { type: "phone_done"; deviceHash: string }
   | { type: "cancel"; by: "owner" | "phone" }
-  | { type: "fail"; reason: string };
+  | { type: "fail"; reason: string }
+  /** A tarefa do navegador parou (ou o navd soltou a pausa) com a passagem ainda aberta: o cartão termina, nada fica "esperando". */
+  | { type: "close"; reason: "run_stopped" };
 
 export type KycTransition = { ok: true; record: KycHandoffRecord } | { ok: false; error: "expired" | "used_elsewhere" | "bad_state" | "ended" | "bad_slot" };
 
@@ -435,6 +437,8 @@ export function transitionHandoff(recIn: KycHandoffRecord, ev: KycHandoffEvent, 
       return { ok: true, record: { ...rec, status: "cancelled", reason: ev.by === "phone" ? "cancelled_on_phone" : "cancelled", updatedAt: now } };
     case "fail":
       return { ok: true, record: { ...rec, status: "failed", reason: ev.reason.replace(/[^a-z0-9_]/gi, "").slice(0, 40) || "failed", updatedAt: now } };
+    case "close":
+      return { ok: true, record: { ...rec, status: "cancelled", reason: ev.reason, updatedAt: now } };
   }
 }
 
@@ -557,4 +561,27 @@ export function kycLang(...candidates: Array<string | null | undefined>): KycLan
 
 export function isKycLang(v: unknown): v is KycLang {
   return v === "pt" || v === "en" || v === "es";
+}
+
+// ─── Chat (Vertal Chat): pedido de documento/selfie com a flag ligada ───────────────────────────
+// Bug do teste real (05/12): o chat recusava "envie a foto do meu documento". Com a flag ligada para o usuário,
+// o chat oferece o "Continuar no celular" (o próprio usuário tira/escolhe a foto no celular e toca para enviar).
+// Nunca gera, inventa ou edita documento, e nunca manda o navegador "criar uma imagem de teste".
+const KYC_CHAT_HINTS = /\b(foto d[oa] (meu |minha |seu |sua )?(documento|rg|cnh|passaporte|identidade|rosto)|documento de identidade|(meu|minha|seu|sua) (rg|cnh|passaporte|identidade)|selfie|prova de vida|verifica[cç][aã]o de identidade|validar (minha |a )?identidade|kyc|upload (of |do |da )?(my |meu |minha )?(id|document|passport)|photo of my (id|document|passport|face)|identity verification|verify my identity|foto de mi (documento|cara)|verificaci[oó]n de identidad)\b/i;
+
+export function wantsKycHelp(text: string | null | undefined): boolean {
+  return KYC_CHAT_HINTS.test(String(text ?? ""));
+}
+
+export const KYC_CHAT_RULE =
+  "Documento/selfie/prova de vida num site (KYC no celular LIGADO para este usuário): NÃO recuse. Use navigator run com a tarefa de abrir a página e chegar na etapa; " +
+  "quando o site pedir a foto, o Navigator pausa e o cartão \"Continuar no celular\" aparece aqui: o usuário tira ou escolhe a foto no PRÓPRIO celular e toca para enviar. " +
+  "Diga isso em uma frase. Nunca gere, invente, edite ou baixe documento/foto, nunca peça a foto no chat e nunca escreva na tarefa do navegador para criar/usar imagem de teste ou enviar arquivo: " +
+  "escreva \"chegue na etapa de envio do documento e espere o usuário enviar pelo celular\". " +
+  "Se o Navigator parar por cancelamento, link vencido ou campo já preenchido, NÃO repita a tarefa sozinho: diga o que aconteceu em uma frase e espere o usuário pedir de novo.";
+
+/** Frase de fim do navd numa etapa de KYC (cancelado, vencido, falha, cartão fechado, campo já preenchido). */
+export function isKycStopText(text: string | null | undefined): boolean {
+  const t = String(text ?? "");
+  return /^Parei(:| na etapa de verifica)/.test(t.trim()) && /(verifica[cç][aã]o|celular|identidade|arquivo)/i.test(t);
 }

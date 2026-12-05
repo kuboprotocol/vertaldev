@@ -237,6 +237,9 @@ async function watchRoute(request: Request, env: KycEnv, userId: string, body: R
     // Sem pedido pendente: devolve a última passagem desta sessão (para o cartão mostrar como terminou).
     const lastId = await getRaw(env, lastKey(sessionId));
     rec = lastId && isHandoffId(lastId) ? await loadRecord(env, lastId) : null;
+    // O navd não espera mais esta passagem (a tarefa parou, venceu ou o cartão foi solto) e ela ainda está
+    // aberta: termina aqui, para o cartão e a página do celular não ficarem "esperando" (bug do teste real 05/12).
+    if (rec && rec.userId === userId) rec = await closeIfOrphan(env, rec, Date.now());
   }
   if (!rec || rec.userId !== userId) return json(request, { ok: true, supported: true, handoff: null });
   const fresh = withExpiry(rec, now);
@@ -250,6 +253,18 @@ async function watchRoute(request: Request, env: KycEnv, userId: string, body: R
     handoff: ownerView(fresh, now),
     ...(token ? { link: `${appOrigin(env)}${KYC_PHONE_PATH}${token}` } : {}),
   });
+}
+
+/** Passagem ainda aberta sem pedido pendente no navd → "cancelled/run_stopped" (idempotente). */
+export async function closeIfOrphan(env: KycEnv, rec: KycHandoffRecord, now: number): Promise<KycHandoffRecord> {
+  const fresh = withExpiry(rec, now);
+  if (isEnded(fresh.status)) return fresh;
+  // Margem curta: o registro nasce ao ver o pedido; o pedido some só depois da resposta.
+  if (now - fresh.createdAt < 5_000) return fresh;
+  const t = transitionHandoff(fresh, { type: 'close', reason: 'run_stopped' }, now);
+  if (!t.ok) return fresh;
+  await saveRecord(env, t.record);
+  return t.record;
 }
 
 async function cancelRoute(request: Request, env: KycEnv, userId: string, body: Record<string, unknown>): Promise<Response> {

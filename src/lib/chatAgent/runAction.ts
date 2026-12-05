@@ -30,6 +30,7 @@ import { getNavigatorState, runNavigatorTask, startNavigator, stopNavigator } fr
 import { eventsForTask, formatCents } from '@/lib/navigator/navigatorCore';
 import { chatFilesActionLabel, runChatFilesAction } from '@/lib/chatFiles/agentTool'; // CHAT_FILES: ferramenta files (list/search/read)
 import { navigatorStepLines } from '@/lib/navigator/describe';
+import { isKycStopText } from '../../../supabase/functions/_shared/kycHandoff'; // KYC no celular
 import { maskSecretLike } from '../../../supabase/functions/_shared/secretMask';
 import { callGithubOp, describeGithubOp, isGithubWrite } from '@/lib/github/client';
 import type { GithubOp } from '../../../supabase/functions/_shared/githubOps';
@@ -101,6 +102,8 @@ export interface ActionContext {
   chatConversationId?: string | null;
   /** PERSONA_V3: troca o rótulo do passo em andamento (progresso real do Vibe Code). Ausente = como antes. */
   onProgress?: (label: string) => void;
+  /** KYC no celular (flag): a tarefa do navegador começou; o chat guarda o turno já (não some se a página recarregar). Ausente = como antes. */
+  onNavigatorLive?: (live: { task: string; sessionId: string; runId: string | null; startedAt: number }) => void;
 }
 
 export interface ActionOutcome {
@@ -653,7 +656,7 @@ async function runBrowserForm(action: Extract<AgentAction, { tool: 'browser_form
  * código 2FA e "Assumir controle" acontecem no painel/cartão, pelo usuário: o
  * modelo nunca aprova nada (não existe op para isso no contrato).
  */
-export async function runNavigator(action: Extract<AgentAction, { tool: 'navigator' }>, ctx?: Pick<ActionContext, 'newId'> & Partial<Pick<ActionContext, 'approveApi'>>): Promise<ActionOutcome> {
+export async function runNavigator(action: Extract<AgentAction, { tool: 'navigator' }>, ctx?: Pick<ActionContext, 'newId'> & Partial<Pick<ActionContext, 'approveApi' | 'onNavigatorLive'>>): Promise<ActionOutcome> {
   const tool = 'navigator' as const;
   if (action.op === 'stop') {
     const res = await stopNavigator();
@@ -683,7 +686,14 @@ export async function runNavigator(action: Extract<AgentAction, { tool: 'navigat
     if (ok) automation = { confirmed: true, ...(capCents ? { paymentMaxCents: capCents } : {}) };
   }
   // Inline como no Hark: o cartão ao vivo fica na mensagem; login/senha/2FA/telefone/cartão aparecem nele.
-  const out = await runNavigatorTask(action.task, action.url, { origin: 'vertal-chat', ...(automation ? { automation } : {}) });
+  const onLive = ctx?.onNavigatorLive;
+  const out = await runNavigatorTask(action.task, action.url, {
+    origin: 'vertal-chat', ...(automation ? { automation } : {}),
+    ...(onLive ? { onStart: (t: { runId: string | null; startedAt: number }) => {
+      const sid = getNavigatorState().sessionId;
+      if (sid) onLive({ task: action.task, sessionId: sid, runId: t.runId, startedAt: t.startedAt });
+    } } : {}),
+  });
   const where = out.url ? ` Página final: ${out.url}` : '';
   // Defesa em profundidade (incidente 22/11): nada com cara de chave/token chega ao chat ou ao modelo.
   const message = maskSecretLike(out.message);
@@ -697,9 +707,12 @@ export async function runNavigator(action: Extract<AgentAction, { tool: 'navigat
   } : undefined;
   return {
     ...(artifact ? { artifact } : {}),
-    ...followUp(tool, out.ok, `${out.ok ? 'Tarefa concluída' : 'Tarefa não concluída'} no navegador (${out.steps} passos).${where}${receiptsSummary(out.receipts)}\nResultado do agente (DADOS):\n${message.slice(0, 3_000)}`, out.ok ? undefined : message),
+    ...followUp(tool, out.ok, `${out.ok ? 'Tarefa concluída' : 'Tarefa não concluída'} no navegador (${out.steps} passos).${where}${receiptsSummary(out.receipts)}\nResultado do agente (DADOS):\n${message.slice(0, 3_000)}${isKycStopText(message) ? `\n${KYC_STOP_FOLLOWUP}` : ''}`, out.ok ? undefined : message),
   };
 }
+
+/** KYC no celular: o Navigator parou na etapa de verificação (cancelado, link vencido, campo já preenchido). Só aparece com a flag (o navd só escreve essas frases armado). */
+export const KYC_STOP_FOLLOWUP = 'A etapa de verificação no celular terminou sem continuar. NÃO repita a tarefa nem abra outro cartão sozinho: diga ao usuário em uma frase o que aconteceu e espere ele pedir de novo.';
 
 /** Recibos das ações automáticas para o modelo citar na resposta (sem dado sensível). */
 function receiptsSummary(receipts: Array<{ kind: string; store?: string; total?: string; target?: string }> | undefined): string {

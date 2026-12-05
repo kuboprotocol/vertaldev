@@ -5,14 +5,14 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, ChevronDown, Globe, Quote, XCircle } from 'lucide-react';
 import type { Artifact } from '@/lib/chatAgent/artifacts';
-import { currentTaskEvents, inlineApprovalMounted, panelMounted, useNavigator } from '@/lib/navigator/store';
+import { attachNavigatorSession, currentTaskEvents, getNavigatorState, inlineApprovalMounted, panelMounted, useNavigator } from '@/lib/navigator/store';
 import { NavigatorApprovalInline, NavigatorControls, NavigatorFilling, NavigatorLiveFrame, NavigatorReceipts, NavigatorStepList } from '@/components/navigator/NavigatorParts';
 import { NavigatorRequestCard } from '@/components/navigator/NavigatorSecureForms';
 import { KycNavigatorSlot } from '@/components/kyc/KycNavigatorSlot'; // KYC no celular (flag VITE_VERTAL_KYC_HANDOFF; desligada = null)
 import { hasLiveChatNavigatorTask, hostOf, isRequestCardKind, NAV_STATUS_LABEL } from '@/components/navigator/navigatorUi';
 
 
-export function VertalNavigatorLiveCard() {
+export function VertalNavigatorLiveCard({ taskText }: { taskText?: string } = {}) {
   const nav = useNavigator();
   useEffect(() => {
     // Este cartão é o "painel": pedidos e aprovações aparecem aqui, não em diálogo ou painel lateral.
@@ -27,7 +27,7 @@ export function VertalNavigatorLiveCard() {
   const events = task ? currentTaskEvents(nav, task) : [];
   const approval = nav.pending.find((p) => p.kind === 'approval') ?? null;
   const requests = nav.pending.filter((p) => isRequestCardKind(p.kind));
-  const opening = !nav.sessionId || !task;
+  const opening = !nav.sessionId || (!task && !taskText);
   return (
     <section className="space-y-2 rounded-2xl border border-primary/30 bg-card/60 p-3" data-testid="vertal-navigator-live" aria-label="Vertal Navigator ao vivo" data-sentry-mask>
       <header className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
@@ -39,7 +39,7 @@ export function VertalNavigatorLiveCard() {
           {nav.url ? ` · ${hostOf(nav.url)}` : ''}
         </span>
       </header>
-      {task && <p className="line-clamp-2 text-xs text-foreground/90">{task.task}</p>}
+      {(task?.task || taskText) && <p className="line-clamp-2 text-xs text-foreground/90">{task?.task ?? taskText}</p>}
       <NavigatorLiveFrame nav={nav} compact className="aspect-[16/10] w-full" />
       {nav.error && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-[11px]">{nav.error}</p>}
       {requests.map((p) => <NavigatorRequestCard key={p.id} pending={p} compact />)}
@@ -58,6 +58,61 @@ export function VertalNavigatorLiveCard() {
 
 /** Recibo da tarefa na conversa (fica salvo; a captura só durante a sessão). */
 export function NavigatorResultCard({ artifact }: { artifact: Extract<Artifact, { kind: 'navigator' }> }) {
+  if (artifact.live) return <NavigatorRestoredCard artifact={artifact} live={artifact.live} />;
+  return <NavigatorReceiptCard artifact={artifact} />;
+}
+
+const LIVE_AGENT = new Set(['running', 'waiting', 'paused']);
+
+/** Estado do turno guardado durante a tarefa (KYC no celular): ao vivo, terminado ou interrompido. */
+export function restoredNavigatorView(
+  nav: { sessionId: string | null; agentStatus: string; runId?: string | null; events: Array<{ type?: string; runId?: unknown; result?: unknown; success?: unknown }> },
+  live: { sessionId: string; runId: string | null },
+): { mode: 'live' } | { mode: 'done'; ok: boolean; result: string } | { mode: 'gone' } {
+  if (nav.sessionId !== live.sessionId) return { mode: 'gone' };
+  const done = [...nav.events].reverse().find((e) => e.type === 'done' && (!live.runId || e.runId === live.runId));
+  if (done) return { mode: 'done', ok: done.success === true, result: typeof done.result === 'string' ? done.result : '' };
+  // Mesma sessão, mas outra tarefa rodando: não mostra a tarefa de outro pedido como se fosse esta.
+  if (LIVE_AGENT.has(nav.agentStatus) && (!live.runId || !nav.runId || nav.runId === live.runId)) return { mode: 'live' };
+  return { mode: 'gone' };
+}
+
+/**
+ * Turno guardado enquanto a tarefa rodava (a página recarregou no meio): se a sessão ainda está viva, volta o
+ * cartão ao vivo (com o "Continuar no celular"); se terminou, mostra o fim; nunca some da conversa.
+ */
+function NavigatorRestoredCard({ artifact, live }: { artifact: Extract<Artifact, { kind: 'navigator' }>; live: NonNullable<Extract<Artifact, { kind: 'navigator' }>['live']> }) {
+  const nav = useNavigator();
+  const [checking, setChecking] = useState(true);
+  useEffect(() => {
+    // Só acompanha (sem abrir sandbox nem cobrar abertura); outra sessão já ativa nesta aba não é trocada.
+    if (getNavigatorState().sessionId) {
+      setChecking(false);
+      return;
+    }
+    void attachNavigatorSession(live.sessionId).finally(() => setChecking(false));
+  }, [live.sessionId]);
+  const view = restoredNavigatorView(nav, live);
+  if (view.mode === 'live') return <VertalNavigatorLiveCard taskText={artifact.task} />;
+  const ok = view.mode === 'done' && view.ok;
+  const text = view.mode === 'done'
+    ? (view.result || (view.ok ? 'Tarefa concluída.' : 'A tarefa não foi concluída.'))
+    : checking ? 'Conferindo a tarefa do navegador…' : 'A tarefa do navegador foi interrompida quando a página recarregou. Peça de novo se precisar.';
+  return (
+    <section className="space-y-2 rounded-2xl border border-border/60 bg-card/60 p-3" data-testid="vertal-navigator-restored" data-mode={view.mode} aria-label="Resultado do navegador">
+      <header className="flex items-start gap-2">
+        {ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" aria-hidden /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden />}
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-widest text-primary/90">Vertal Navigator</p>
+          <p className="break-words text-xs text-foreground/90">{artifact.task}</p>
+        </div>
+      </header>
+      <p className="whitespace-pre-wrap break-words text-xs text-foreground/90">{text}</p>
+    </section>
+  );
+}
+
+function NavigatorReceiptCard({ artifact }: { artifact: Extract<Artifact, { kind: 'navigator' }> }) {
   const [open, setOpen] = useState(false);
   return (
     <section className="space-y-2 rounded-2xl border border-border/60 bg-card/60 p-3" data-testid="vertal-navigator-result" aria-label="Resultado do navegador">

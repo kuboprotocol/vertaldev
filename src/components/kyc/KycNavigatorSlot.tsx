@@ -1,5 +1,6 @@
 // Ponto de montagem do "Continuar no celular" no cartão ao vivo do Navigator.
 // Flag desligada (VITE_VERTAL_KYC_HANDOFF / allowlist) → devolve null e não faz nenhuma chamada.
+import { useEffect, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { kycHandoffClientAllowed } from '@/lib/kyc/flags';
 import { useKycWatch } from '@/lib/kyc/useKycWatch';
@@ -26,8 +27,24 @@ export function KycNavigatorSlot({ sessionId, agentStatus }: Props) {
   return <KycNavigatorSlotInner sessionId={sessionId} active={ACTIVE.has(agentStatus)} />;
 }
 
+const LIVE = new Set(['waiting', 'opened', 'applied']);
+
+/**
+ * A tarefa do navegador parou (agente fora de running/waiting/paused) e a passagem ainda parece aberta:
+ * o cartão mostra o fim ("a tarefa parou"), nunca um QR/contagem esperando (bug do teste real 05/12).
+ */
+export function closeWhenRunStopped<T extends { status: string; reason?: string | null; updatedAt?: number }>(h: T | null, active: boolean, stoppedAt: number): T | null {
+  if (!h || active || !LIVE.has(h.status)) return h;
+  return { ...h, status: 'cancelled', reason: 'run_stopped', updatedAt: Math.max(h.updatedAt ?? 0, stoppedAt) };
+}
+
 function KycNavigatorSlotInner({ sessionId, active }: { sessionId: string | null; active: boolean }) {
   const w = useKycWatch(sessionId, active);
-  if (!w.supported || !w.handoff || !showKycHandoff(w.handoff)) return null;
-  return <KycHandoffCard handoff={w.handoff} link={w.link} onCancel={w.cancel} />;
+  const [stoppedAt, setStoppedAt] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) setStoppedAt(Date.now());
+  }, [active]);
+  const handoff = closeWhenRunStopped(w.handoff, active, stoppedAt);
+  if (!w.supported || !handoff || !showKycHandoff(handoff)) return null;
+  return <KycHandoffCard handoff={handoff} link={active ? w.link : null} onCancel={w.cancel} />;
 }

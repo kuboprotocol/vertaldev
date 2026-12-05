@@ -114,7 +114,7 @@ import { DONA_MARIA_PAYMENT_PROVIDERS, DONA_MARIA_PERSONA, DONA_MARIA_PUBLISH_TA
 import { sniperpayChatBlockFor } from "../_shared/sniperpayStore.ts"; // SNIPERPAY: app brasileiro com pagamento → conector nativo (flag VERTAL_SNIPERPAY_ENABLED)
 import { chatFilesAllowedFor, handleChatFilesRequest } from "../_shared/chatFiles/server.ts"; // CHAT_FILES: arquivos do Vertal Chat (flag VERTAL_CHAT_FILES_*)
 import { wantsChatFiles } from "../_shared/chatFiles/prompt.ts"; // CHAT_FILES
-import { kycAccessResponse } from "../_shared/kycHandoff.ts"; // KYC_HANDOFF: "Continuar no celular" (flag VERTAL_KYC_HANDOFF_*)
+import { KYC_CHAT_RULE, kycAccessResponse, kycAllowed, loadKycConfig, wantsKycHelp } from "../_shared/kycHandoff.ts"; // KYC_HANDOFF: "Continuar no celular" (flag VERTAL_KYC_HANDOFF_*)
 import { dnsToolsAllowed, loadDnsToolsConfig, wantsDns } from "../_shared/vertalDns/core.ts"; // DNS_TOOLS: DNS do cliente (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
 import { dnsToolsEdge } from "../_shared/vertalDns/edge.ts"; // DNS_TOOLS: chave vt_ só no Cofre, lida no servidor
 import { camerasAllowedFor, camerasEdge } from "../_shared/vertalCameras/edge.ts"; // VERTAL_CAMERAS: flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG (desligada por padrão)
@@ -756,7 +756,9 @@ async function handleAgentChat(
   if (projectRecall) console.log(`[creative-router] project recall: ${projectRecall.reason} ${projectRecall.projectId ?? "-"}`);
   // PERSONA_V21 (latência): mensagem trivial (oi, fato simples) vai com prompt curto e sem as consultas de
   // ferramentas/conectores. Só com a v2 ligada para a conta; fora dela nada muda.
-  const trivialV21 = !projectRecall && personaV2On && agent.data.context?.persona !== DONA_MARIA_PERSONA && isTrivialChat({
+  // KYC_HANDOFF: com a flag ligada para este usuário, pedido de documento/selfie num site vai pelo Navigator + "Continuar no celular" (nunca recusa). Flag desligada = igual.
+  const kycChatOn = !delegated && kycAllowed(loadKycConfig(Deno.env.toObject()), user.id) && all.filter((m) => m.role === "user").slice(-4).some((m) => wantsKycHelp(m.content));
+  const trivialV21 = !kycChatOn && !projectRecall && personaV2On && agent.data.context?.persona !== DONA_MARIA_PERSONA && isTrivialChat({
     lastUserText: [...all].reverse().find((m) => m.role === "user")?.content ?? "",
     firstRound: results.length === 0,
     hasPlan: !!agent.data.plan,
@@ -790,7 +792,7 @@ async function handleAgentChat(
   // O navegador só entra se o usuário insistir nele (fix 22/11: abria a página de marketing do Gmail).
   const mailRoute = delegated ? null : emailRoute(all.filter((m) => m.role === "user").map((m) => m.content));
   // Vertal Navigator: idem, só quando a conversa pede para operar um site (e não é pedido de e-mail pelo conector).
-  const navigatorOn = !delegated && mailRoute !== "gmail" && wantsNavigator([...all.slice(-8), ...results.slice(-6)]);
+  const navigatorOn = !delegated && mailRoute !== "gmail" && (wantsNavigator([...all.slice(-8), ...results.slice(-6)]) || kycChatOn);
   // Fase 3: GitHub (Vibe Code) e YouTube só entram no prompt quando a conversa pede.
   const githubOn = !delegated && wantsGithub([...all.slice(-8), ...results.slice(-6)]);
   const mediaOn = wantsMedia([...all.slice(-6), ...results.slice(-4)]);
@@ -879,7 +881,7 @@ async function handleAgentChat(
     ...(voiceCloneOn ? { voiceClone: voiceCloneCosts(voiceEnv) } : {}),
     ...(chatFilesOn ? { chatFiles: true } : {}), // CHAT_FILES
   }) + (delegated ? DELEGATED_CHAT_PROMPT : "");
-  const system = withPersonaV3(projectRecall?.block ? `${systemBase}\n\n${projectRecall.block}` : systemBase, personaV3On, [...all].reverse().find((m) => m.role === "user")?.content); // PROJECT_RECALL + PERSONA_V3 (bloco curto no fim + idioma; desligada = igual)
+  const system = withPersonaV3(projectRecall?.block ? `${systemBase}\n\n${projectRecall.block}` : systemBase, personaV3On, [...all].reverse().find((m) => m.role === "user")?.content) + (kycChatOn ? `\n\n${KYC_CHAT_RULE}` : ""); // PROJECT_RECALL + PERSONA_V3 (bloco curto no fim + idioma; desligada = igual) // KYC_HANDOFF: regra no fim (flag desligada = igual)
   const final = agent.data.final === true || brain.planPhase === "final";
   const autoContinueSegmentEnd = autoContinueOn && agent.data.auto_continue === true && agent.data.final === true && !brain.planPhase; // AUTO_CONTINUE: fim de ciclo do cliente → próximas ações voltam e o cliente segue sozinho
   const convo = results.length

@@ -7,6 +7,7 @@ import json
 import os
 import pathlib
 import sys
+import time
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -80,6 +81,125 @@ class KycDetectionTests(unittest.TestCase):
         # nada de câmera virtual / mídia falsa no navd
         for banned in ("use-fake-device-for-media-stream", "use-fake-ui-for-media-stream", "use-file-for-fake-video-capture", "v4l2loopback"):
             self.assertNotIn(banned, src)
+
+
+class _Node:
+    def __init__(self, tag, attrs=None, text=""):
+        self.tag_name = tag
+        self.attributes = attrs or {}
+        self._text = text
+
+    def get_all_children_text(self):
+        return self._text
+
+
+class _Session:
+    def __init__(self, url, nodes):
+        self.url = url
+        self.nodes = nodes
+
+    async def get_current_page_url(self):
+        return self.url
+
+    async def get_element_by_index(self, i):
+        return self.nodes.get(i)
+
+
+class _Agent:
+    def __init__(self):
+        self.stopped = False
+        self.state = type("St", (), {"last_result": ["erro da pausa"], "consecutive_failures": 4})()
+
+    def stop(self):
+        self.stopped = True
+
+
+PAGE = "https://teste.vertalrun.com/kyc?x=1"
+
+
+class KycFilledFieldTests(unittest.TestCase):
+    """Bug do teste real (05/12): depois do upload pelo celular o agente digitava/limpava o campo e apagava o arquivo (~10×)."""
+
+    def setUp(self):
+        self.st = navd_kyc.KycState()
+        navd.KYC = self.st
+        navd.S.agent = _Agent()
+        navd.S.events = [] if hasattr(navd.S, "events") else None
+        self.st.mark_filled(navd_kyc.page_key(PAGE), 0, "Frente do documento Choose File", "teste-documento-vertal.png", "/tmp/x.png")
+        self.sess = _Session(PAGE, {
+            3: _Node("input", {"type": "file", "name": "frente"}),
+            4: _Node("button", {"type": "submit"}, "Continuar"),
+            5: _Node("input", {"type": "text", "name": "nome"}),
+        })
+
+    def run_async(self, coro):
+        import asyncio
+        return asyncio.new_event_loop().run_until_complete(coro)
+
+    def test_note_names_fields_and_files(self):
+        note = navd_kyc.filled_note(self.st.filled_for(PAGE))
+        self.assertIn("Frente do documento", note)
+        self.assertIn("teste-documento-vertal.png", note)
+        self.assertNotIn("Choose File", note)
+        self.assertIn("Não mexa", note)
+
+    def test_blocks_input_and_click_on_filled_file_field(self):
+        for action in ("input", "click"):
+            err = self.run_async(navd.kyc_field_guard(action, {"index": 3, "text": "", "clear": True}, self.sess))
+            self.assertTrue(err and "já tem o arquivo" in err, action)
+
+    def test_other_fields_and_other_pages_are_free(self):
+        self.assertIsNone(self.run_async(navd.kyc_field_guard("input", {"index": 5, "text": "Ana"}, self.sess)))
+        other = _Session("https://outro.site/form", self.sess.nodes)
+        self.assertIsNone(self.run_async(navd.kyc_field_guard("input", {"index": 3, "text": ""}, other)))
+
+    def test_loop_stops_agent_after_max_hits(self):
+        for _ in range(navd_kyc.FIELD_GUARD_MAX_HITS - 1):
+            self.run_async(navd.kyc_field_guard("input", {"index": 3}, self.sess))
+        self.assertFalse(navd.S.agent.stopped)
+        err = self.run_async(navd.kyc_field_guard("input", {"index": 3}, self.sess))
+        self.assertTrue(navd.S.agent.stopped)
+        self.assertEqual(self.st.stop_reason, "field_loop")
+        self.assertIn("Parei", err)
+
+    def test_final_button_needs_confirmation_only_after_phone_fill(self):
+        self.assertTrue(navd.kyc_submit_reason("click", "Continuar", PAGE).startswith("kyc_submit"))
+        self.assertTrue(navd.kyc_submit_reason("send_keys", "", PAGE, "Enter"))
+        self.assertIsNone(navd.kyc_submit_reason("click", "Frente do documento", PAGE))
+        self.assertIsNone(navd.kyc_submit_reason("click", "Continuar", "https://outro.site/"))
+        self.st.filled = {}
+        self.assertIsNone(navd.kyc_submit_reason("click", "Continuar", PAGE))
+
+    def test_resume_note_replaces_pause_errors(self):
+        import types
+        if "browser_use.agent.views" not in sys.modules:
+            try:
+                import browser_use.agent.views  # noqa: F401
+            except Exception:
+                class _AR:
+                    def __init__(self, **kw):
+                        self.__dict__.update(kw)
+                mod = types.ModuleType("browser_use.agent.views")
+                mod.ActionResult = _AR
+                sys.modules.setdefault("browser_use", types.ModuleType("browser_use"))
+                sys.modules.setdefault("browser_use.agent", types.ModuleType("browser_use.agent"))
+                sys.modules["browser_use.agent.views"] = mod
+        navd.kyc_resume_note(navd_kyc.page_key(PAGE))
+        res = navd.S.agent.state.last_result
+        self.assertEqual(len(res), 1)
+        self.assertIn("teste-documento-vertal.png", res[0].extracted_content)
+        self.assertEqual(navd.S.agent.state.consecutive_failures, 0)
+
+    def test_reset_run_clears_fill_but_keeps_recent_stop(self):
+        self.st.note_stop("k", "expired")
+        self.st.reset_run()
+        self.assertEqual(self.st.filled, {})
+        self.assertEqual(self.st.recently_stopped("k"), "expired")
+        self.assertIsNone(self.st.recently_stopped("k", now=time.time() + navd_kyc.REOPEN_COOLDOWN_S + 1))
+        self.assertIsNone(self.st.recently_stopped("outra"))
+
+    def tearDown(self):
+        navd.S.agent = None
 
 
 if __name__ == "__main__":
