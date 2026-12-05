@@ -57,7 +57,7 @@ import { VibeRequirementsCard } from "./VibeRequirementsCard";
 import { VibeAuthKitButton } from "./VibeAuthKitButton";
 import { authKitRequestFromPrefs, loadAuthKitPrefs, saveAuthKitPrefs, type AuthKitPrefs } from "@/lib/vertalAuthKit";
 import { DomainBuyStepCard } from "@/components/domain-buy/DomainBuySlots"; // DOMAIN_BUY: cartão "compro o domínio pra você"
-import { domainBuyAttachTimeZone } from "@/lib/domainBuy/client"; // DOMAIN_BUY: fuso do navegador → moeda do país na oferta (o idioma não decide a moeda)
+import { domainBuyAttachTimeZone } from "@/lib/domainBuy/timeZone"; // DOMAIN_BUY: fuso do navegador → moeda do país na oferta (o idioma não decide a moeda)
 import { VertalAiOfferCard } from "@/components/vertal-ai/VertalAiOfferCard";
 import { VibeFixQueueCard } from "./VibeFixQueueCard";
 import { VibePlanPanel } from "./VibePlanPanel";

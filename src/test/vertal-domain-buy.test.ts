@@ -23,7 +23,7 @@ import { DOMAIN_BUY_FLAGGED, DOMAIN_BUY_LINE, domainBuyAllow } from '../../scrip
 import { countryForTimeZone, timeZonesOf, TIMEZONE_COUNTRIES } from '../../supabase/functions/_shared/vertalDomainBuy/timezones';
 import { domainBuyRememberTimeZone, domainBuyDeps } from '../../supabase/functions/_shared/vertalDomainBuy/edge';
 import { COUNTRY_CURRENCY } from '../../supabase/functions/_shared/vertalDomainBuy/currency';
-import { domainBuyAttachTimeZone } from '../../src/lib/domainBuy/client';
+import { domainBuyAttachTimeZone } from '../../src/lib/domainBuy/timeZone';
 
 const OWNER = DOMAIN_BUY_OWNER_IDS[0];
 const OTHER = '11111111-2222-4333-8444-555555555555';
@@ -769,7 +769,7 @@ describe('moeda pelo fuso do navegador, nunca pelo idioma (fix/domain-buy-curren
   });
 
   it('clientes mandam o fuso IANA: cartão (todas as superfícies), Vertal Chat, Vibe Code, /builder e VERTAL Code AI', async () => {
-    expect(read('src/lib/domainBuy/client.ts')).toContain('Intl.DateTimeFormat().resolvedOptions().timeZone');
+    expect(read('src/lib/domainBuy/timeZone.ts')).toContain('Intl.DateTimeFormat().resolvedOptions().timeZone');
     expect(read('src/lib/domainBuy/client.ts')).toContain('timeZone: browserTimeZone()');
     expect(read('src/hooks/useVertalChat.ts')).toContain('timezone: Intl.DateTimeFormat().resolvedOptions().timeZone');
     expect(read('src/components/vibe-code/VibeCodeAgentChat.tsx')).toContain('domainBuyAttachTimeZone(payload);');

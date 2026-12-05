@@ -2,6 +2,7 @@
 // Fala com a rota do creative-router (tool "domain_buy"). Nada de cartão passa por aqui: o número fica no Stripe
 // Elements (cofre de cartões do Vertal Dev, função `wallet`); aqui passam só o domínio, o selo do pedido e o "Aprovar".
 import { supabase } from '@/integrations/supabase/client';
+import { browserTimeZone } from './timeZone';
 
 export type DomainBuySurface = 'chat' | 'code' | 'builder';
 export type BuyLang = 'pt' | 'en' | 'es';
@@ -61,26 +62,8 @@ export async function callDomainBuy(surface: DomainBuySurface, payload: Record<s
   return (data ?? { ok: false, error: 'unavailable' }) as DomainBuyReply;
 }
 
-/**
- * Fuso IANA do navegador (Intl.DateTimeFormat().resolvedOptions().timeZone). É o que acha o país (e a moeda) quando não há
- * cartão, cliente no Stripe nem geolocalização no pedido. O idioma do navegador NUNCA decide a moeda (regra 05/12/2026).
- */
-export function browserTimeZone(): string | undefined {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Vibe Code e /builder: põe o fuso do navegador no corpo do pedido (`domainBuyTimeZone`), para a oferta "compro pra você"
- * sair na moeda do país mesmo sem geolocalização. Não sobrescreve um valor já posto. Devolve o mesmo objeto.
- */
-export function domainBuyAttachTimeZone<T extends Record<string, unknown>>(payload: T, tz: string | undefined = browserTimeZone()): T {
-  if (payload && typeof payload === 'object' && tz && payload.domainBuyTimeZone === undefined) (payload as Record<string, unknown>).domainBuyTimeZone = tz;
-  return payload;
-}
+// Fuso IANA do navegador (moeda pelo país; o idioma não decide a moeda): módulo puro, sem Supabase (testável em node).
+export { browserTimeZone, domainBuyAttachTimeZone } from './timeZone';
 
 /** Locale do navegador (só formata o valor e escolhe o idioma da tela; a MOEDA vem do país, no servidor). */
 export function browserLocale(): string | undefined {

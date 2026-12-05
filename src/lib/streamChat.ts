@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { beginPageBusy } from "@/lib/pageBusy";
-import { browserTimeZone } from "@/lib/domainBuy/client";
+import { browserTimeZone } from "@/lib/domainBuy/timeZone";
 
 /**
  * Enquanto o builder gera, a página não recarrega (versão nova do site espera; ver swAutoReload.ts).
