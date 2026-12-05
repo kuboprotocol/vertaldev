@@ -15,7 +15,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { toast } from "sonner";
 import AppShell, { AppTopBar, PanelHeader } from "@/components/site/AppShell";
 import { Brand } from "@/components/site/siteUi";
-import { entriLocale, initialDomainsTab, isEntriSuccessReturn, normalizeDomainQuery, openEntriSell, purchasedDomainsFromParams, syncEntriPurchases } from "@/lib/entri";
+import { domainsTabSearch, entriLocale, initialDomainsTab, isEntriSuccessReturn, normalizeDomainQuery, openEntriSell, purchasedDomainsFromParams, syncEntriPurchases } from "@/lib/entri";
 
 type Domain = {
   id: string; domain_name: string; tld: string; source: string;
@@ -86,6 +86,12 @@ export default function DomainsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Tab changes go in ?tab= (replace, not push: Back leaves the page), so a reload keeps the tab.
+  const changeTab = (value: string) => {
+    setTab(value);
+    setParams((prev) => domainsTabSearch(prev, value), { replace: true });
+  };
+
   return (
     <AppShell width="wide" topBar={<AppTopBar back={{ to: "/dashboard", label: "Dashboard" }} title="Domains" />}>
       <PanelHeader
@@ -97,7 +103,7 @@ export default function DomainsPage() {
       <div className="space-y-6">
         {showOnboarding && !returned && <OnboardingBanner />}
 
-        <Tabs value={tab ?? (showOnboarding ? "buy" : "mine")} onValueChange={setTab} className="space-y-6">
+        <Tabs value={tab ?? (showOnboarding ? "buy" : "mine")} onValueChange={changeTab} className="space-y-6">
           <TabsList className="flex h-auto w-full max-w-4xl flex-wrap justify-start gap-1 rounded-xl border border-white/[0.06] bg-card/50 p-1">
             <TabsTrigger value="mine"><Globe className="w-4 h-4 mr-2" />Mine</TabsTrigger>
             <TabsTrigger value="buy"><Search className="w-4 h-4 mr-2" />Buy</TabsTrigger>
@@ -113,7 +119,7 @@ export default function DomainsPage() {
               onPurchased={load}
               initialQuery={linkDomain}
               returnedDomains={returned}
-              onShowMine={() => setTab("mine")}
+              onShowMine={() => changeTab("mine")}
             />
           </TabsContent>
           <TabsContent value="transfer"><TransferTab transfers={transfers} onTransferred={load} /></TabsContent>
