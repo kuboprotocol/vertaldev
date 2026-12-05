@@ -18,7 +18,7 @@ const NotFound = () => {
   }, [escaping, location.pathname, location.search]);
 
   if (escaping) {
-    return <div style={SITE_FONT} className="min-h-screen bg-background" aria-busy="true" data-testid="static-seo-escape" />;
+    return <div style={SITE_FONT} className="vtl-hm min-h-screen bg-background" aria-busy="true" data-testid="static-seo-escape" />;
   }
 
   return (
