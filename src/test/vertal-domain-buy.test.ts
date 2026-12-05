@@ -7,16 +7,16 @@ import { readFileSync } from 'fs';
 import path from 'path';
 import {
   buildOffer, candidateDomains, capCheck, domainBuyAllowed, isBuyForMeReply, isLiveMode, loadDomainBuyConfig, offerReply,
-  openBuyPending, projectNameFromText, sealBuyPending, DOMAIN_BUY_OWNER_IDS, type DomainQuote,
+  openBuyPending, plainBuyText, projectNameFromText, sealBuyPending, DOMAIN_BUY_OWNER_IDS, type DomainQuote,
 } from '../../supabase/functions/_shared/vertalDomainBuy/core';
 import { runDomainBuyRequest, type DomainBuyDeps } from '../../supabase/functions/_shared/vertalDomainBuy/server';
 import { MemoryLedger } from '../../supabase/functions/_shared/vertalDomainBuy/ledger';
 import { SimulatedGateway, StripeGateway, type PaymentGateway } from '../../supabase/functions/_shared/vertalDomainBuy/payments';
-import { PartnerError, SandboxRegistrar, VertalAppRegistrar, rdapUrl, type RegistrarPartner } from '../../supabase/functions/_shared/vertalDomainBuy/registrar';
+import { PartnerError, SandboxRegistrar, VertalAppRegistrar, REGISTRO_BR_AVAIL_URL, isBrDomain, rdapAvailable, rdapUrl, type RegistrarPartner } from '../../supabase/functions/_shared/vertalDomainBuy/registrar';
 import { domainBuyChatTurn, domainBuyIntent, domainBuyVibeTurn, domainBuyBuilderTurn, chatBuyLink } from '../../supabase/functions/_shared/vertalDomainBuy/edge';
 import { builderDomainTurn } from '../../supabase/functions/_shared/vertalBuilderDomain';
 import {
-  chooseCurrency, clientLocale, convertUsdCents, formatMoney, meetsStripeMinimum, minorExponent, STRIPE_BR_PRESENTMENT,
+  chooseCurrency, clientCountryHint, clientLocale, convertUsdCents, countryFromHeaders, countryFromLocale, countryFromTimeZone, formatMoney, meetsStripeMinimum, minorExponent, STRIPE_BR_PRESENTMENT,
 } from '../../supabase/functions/_shared/vertalDomainBuy/currency';
 import { fxOverridesFrom, rateFor, resetFxCache, usdRates } from '../../supabase/functions/_shared/vertalDomainBuy/fx';
 import { DOMAIN_BUY_FLAGGED, DOMAIN_BUY_LINE, domainBuyAllow } from '../../scripts/vertal-code-ai/engine-guard.mjs';
@@ -533,5 +533,141 @@ describe('moeda do país do cliente (regra 05/12/2026 14:36: o idioma não decid
   it('selo com moeda inválida é recusado', async () => {
     const sealed = await sealBuyPending(SEAL, { userId: OWNER, surface: 'chat', domain: 'a.com', years: 1, amountMinor: 100, currency: 'brl', usdCents: 20, renewalMinor: null, paymentMethodId: 'pm', cardId: 'c', sandbox: true, nonce: 'n'.repeat(24) }, Date.now());
     expect(await openBuyPending(SEAL, sealed, OWNER, 'chat', Date.now())).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Smoke de 05/12/2026 depois do PR #421 (PR fix/domain-buy-smoke): uma regressão por achado.
+// ---------------------------------------------------------------------------
+describe('smoke 05/12/2026: correções do Vibe Code, .com.br e moeda', () => {
+  const admin = new Proxy({}, { get() { throw new Error('sem banco no teste'); } });
+  const offerFor = () => buildOffer({
+    quotes: [quote('sunkai.com.br', false), quote('sunkai.com', true, 1400)], asked: null, lang: 'pt',
+    guideUrl: 'https://vertal.dev/domains?tab=buy&domain=sunkai.com', projectName: 'SunKAI', maxOrderUsdCents: 6000,
+  });
+
+  it('1. Vibe Code recebe a oferta em texto puro (sem ** nem [rótulo](link)); o Vertal Chat segue com markdown', () => {
+    const md = offerReply(offerFor());
+    expect(md).toContain('**sunkai.com**');
+    expect(md).toContain('](https://vertal.dev/domains');
+    const plain = plainBuyText(md);
+    expect(plain).not.toContain('**');
+    expect(plain).not.toMatch(/\]\(https?:/);
+    expect(plain).toContain('Sugiro sunkai.com:');
+    expect(plain).toContain('Comprar domínio: https://vertal.dev/domains?tab=buy&domain=sunkai.com');
+    expect(plain).toContain('Modo teste: nada é cobrado nem registrado.');
+    expect(plain).not.toMatch(/^_|_$/m);
+  });
+
+  it('1. "compre" depois da oferta em texto puro ainda abre o pedido (o passo domain_buy marca a oferta aberta)', async () => {
+    const send = vi.fn();
+    const prevText = plainBuyText(offerReply(offerFor()));
+    const reply = await domainBuyVibeTurn({
+      env: ON, admin, userId: OWNER, origin: 'vibe', prompt: 'compre', projectId: null, send,
+      lastMessages: [{ role: 'assistant', content: prevText, steps: [{ kind: 'domain_buy', domainBuy: { op: 'offer', domain: 'sunkai.com', lang: 'pt' } }] }],
+    });
+    expect(reply).toBeTruthy();
+    expect(reply).not.toContain('**');
+    const step = send.mock.calls.map((c) => c[0]).find((e) => e.kind === 'domain_buy');
+    expect(step?.domainBuy).toMatchObject({ op: 'prepare', domain: 'sunkai.com' });
+    expect(String(step?.detail)).not.toContain('**');
+  });
+
+  it('2. cartão do Vibe Code tem "Fechar" (onDismiss) que só esconde o cartão, como no Vertal Chat', () => {
+    const slots = read('src/components/domain-buy/DomainBuySlots.tsx');
+    const vibe = slots.slice(slots.indexOf('function DismissableStepCard'));
+    expect(vibe).toContain('surface="code"');
+    expect(vibe).toContain('onDismiss={close}');
+    expect(vibe).not.toMatch(/callDomainBuy|op:\s*'cancel'/); // fechar não chama o servidor
+    expect(slots).toContain('export function DomainBuyStepCard');
+    const card = read('src/components/domain-buy/DomainBuyCard.tsx');
+    expect(card).toContain("close: 'Fechar'");
+    expect(card).toMatch(/aria-label=\{t\.close\} onClick=\{onDismiss\}/);
+  });
+
+  it('2. o cartão fechado continua fechado ao recarregar a conversa (localStorage por passo)', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });
+    vi.doMock('@/lib/domainBuy/client', () => ({ guessLang: () => 'pt', callDomainBuy: vi.fn() }));
+    vi.doMock('./DomainBuyCard', () => ({ DomainBuyCard: () => null }));
+    vi.doMock('@/components/domain-buy/DomainBuyCard', () => ({ DomainBuyCard: () => null }));
+    vi.doMock('@/lib/domainBuy/store', () => ({ closeDomainBuy: vi.fn(), openDomainBuy: vi.fn(), useDomainBuy: () => null }));
+    const m = await import('@/components/domain-buy/DomainBuySlots');
+    expect(m.isDomainBuyStepDismissed('step-1')).toBe(false);
+    m.dismissDomainBuyStep('step-1');
+    expect(m.isDomainBuyStepDismissed('step-1')).toBe(true);
+    expect(m.isDomainBuyStepDismissed('step-2')).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('3. pedidos do Vibe Code saem com o projeto da conversa (preview instantâneo ligado); desligado = projeto do navegador', async () => {
+    const { vibeInstantPreviewRequestProject } = await import('@/lib/vibePreview/flags');
+    const STRAY = 'a9a60966-0000-4000-8000-000000000000';
+    const CONV = '6c8b09cb-0000-4000-8000-000000000000';
+    expect(vibeInstantPreviewRequestProject(STRAY, { enabled: true, projectId: CONV })).toBe(CONV);
+    expect(vibeInstantPreviewRequestProject(STRAY, { enabled: false, projectId: CONV })).toBe(STRAY);
+    expect(vibeInstantPreviewRequestProject(STRAY, { enabled: true, projectId: null })).toBe(STRAY);
+    expect(vibeInstantPreviewRequestProject(STRAY, null)).toBe(STRAY);
+    const layout = read('src/components/vibe-code/VibeCodeLayout.tsx');
+    for (const fn of ['function DesktopView(', 'function MobileView(']) {
+      const body = layout.slice(layout.indexOf(fn), layout.indexOf(fn) + 1200);
+      expect(body).toContain('projectId = vibeInstantPreviewRequestProject(projectId, vibeInstantPreviewState);');
+    }
+    // A conferência do servidor continua (conversa de outro projeto → usa o da conversa, se o usuário for dono).
+    expect(read('supabase/functions/vibe-code-agent/index.ts')).toContain('adoptConversationProject(projectBind');
+  });
+
+  it('4. .com.br: RDAP 404 = livre, 200 com registro = ocupado; RDAP fora → consulta do Registro.br; tudo fora → null', async () => {
+    const res = (status: number, body?: unknown) => new Response(body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body), { status });
+    const route = (rdap: () => Response, avail: () => Response) => vi.fn(async (u: string) => (u.startsWith(REGISTRO_BR_AVAIL_URL) ? avail() : rdap()));
+    let f = route(() => res(404), () => res(500));
+    expect(await rdapAvailable(f as never, 'sunkai.com.br')).toBe(true);
+    expect(f).toHaveBeenCalledTimes(1);
+    f = route(() => res(200, { objectClassName: 'domain', ldhName: 'sunkai.com.br' }), () => res(500));
+    expect(await rdapAvailable(f as never, 'sunkai.com.br')).toBe(false);
+    f = route(() => res(429), () => res(200, { status: 0, fqdn: 'livre123.com.br' }));
+    expect(await rdapAvailable(f as never, 'livre123.com.br')).toBe(true);
+    f = route(() => res(200, '<html>erro</html>'), () => res(200, { status: 2, fqdn: 'vertal.com.br' }));
+    expect(await rdapAvailable(f as never, 'vertal.com.br')).toBe(false);
+    f = route(() => { throw new Error('rede'); }, () => res(503));
+    expect(await rdapAvailable(f as never, 'x.com.br')).toBeNull();
+    f = route(() => res(429), () => res(200, { status: 1, fqdn: 'disputa.com.br' }));
+    expect(await rdapAvailable(f as never, 'disputa.com.br')).toBeNull();
+    f = route(() => res(429), () => res(200, { status: 0 }));
+    expect(await rdapAvailable(f as never, 'sunkai.com')).toBeNull(); // fora do .br não usa o Registro.br
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(isBrDomain('loja.com.br')).toBe(true);
+    // Sandbox: .com.br livre pelo Registro.br aparece com preço (não mais "sem confirmação").
+    f = route(() => res(429), () => res(200, { status: 0, fqdn: 'sunkai.com.br' }));
+    const [q] = await new SandboxRegistrar(f as never, loadDomainBuyConfig(ON)).quote(['sunkai.com.br']);
+    expect(q).toMatchObject({ domain: 'sunkai.com.br', available: true });
+    expect(q.price).not.toBeNull();
+    const card = read('src/components/domain-buy/DomainBuyCard.tsx');
+    expect(card).not.toContain("'sem confirmação'");
+    expect(card).toContain('data-testid="domain-buy-unknown-note"');
+  });
+
+  it('5. país sem cf-ipcountry: Accept-Language no servidor; fuso/idioma do navegador no cartão → R$ para o Brasil', async () => {
+    expect(countryFromHeaders(new Headers({ 'accept-language': 'pt-BR,pt;q=0.9,en-US;q=0.8' }))).toBe('BR');
+    expect(countryFromHeaders(new Headers({ 'cf-ipcountry': 'XX', 'accept-language': 'pt-BR' }))).toBe('BR');
+    expect(countryFromHeaders(new Headers({ 'cf-ipcountry': 'JP', 'accept-language': 'pt-BR' }))).toBe('JP');
+    expect(countryFromHeaders(new Headers({ 'x-vercel-ip-country': 'mx' }))).toBe('MX');
+    expect(countryFromHeaders(new Headers({ 'accept-language': 'pt' }))).toBeNull();
+    expect(countryFromHeaders(null)).toBeNull();
+    expect(countryFromLocale('es-419')).toBeNull();
+    expect(countryFromTimeZone('America/Sao_Paulo')).toBe('BR');
+    expect(clientCountryHint('America/Recife', 'en-US')).toBe('BR');
+    expect(clientCountryHint(undefined, 'pt-BR')).toBe('BR');
+    const fx = vi.fn(async (c: string) => (c === 'BRL' ? { rate: 5.5, source: 'open.er-api.com' } : null));
+    const noCountry = { getCard: async () => ({ id: 'c1', paymentMethodId: 'pm_1', brand: 'visa', last4: '4242', expMonth: 12, expYear: 2099, country: null }), getCustomerCountry: async () => null, requestCountry: null, fxRate: fx };
+    // Antes: sem cartão com país e sem cf-ipcountry → US$. Agora o fuso do navegador (mandado pelo cartão) resolve.
+    const r = await runDomainBuyRequest(deps(noCountry as never), 'chat', OWNER, { op: 'prepare', domain: 'sunkai.com', lang: 'pt', locale: 'pt-BR', timeZone: 'America/Sao_Paulo' });
+    expect(r.body.order).toMatchObject({ currency: 'BRL', country: 'BR' });
+    const usd = await runDomainBuyRequest(deps(noCountry as never), 'chat', OWNER, { op: 'prepare', domain: 'sunkai.com', lang: 'pt' });
+    expect((usd.body.order as { currency: string }).currency).toBe('USD');
+    // O país guardado pelos cabeçalhos (motor) entra no lugar do cf-ipcountry.
+    expect(read('supabase/functions/creative-router/index.ts')).toContain('domainBuyRememberCountry(user.id, domainBuyCountryFromHeaders(req.headers));');
+    expect(read('supabase/functions/vibe-code-agent/index.ts')).toContain('domainBuyRememberCountry(userId, domainBuyCountryFromHeaders(req.headers));');
+    expect(read('src/lib/domainBuy/client.ts')).toContain('timeZone: browserTimeZone()');
   });
 });
