@@ -11,6 +11,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { motion, AnimatePresence } from 'framer-motion'
 import { clearStoredReferralCode, getStoredReferralCode, storeReferralCode } from '@/lib/referral'
 import { crmBuildFlagOn, isCrmRedirect } from '@/lib/vertalCrm/redirect'
+import { isVigiaMesasRedirect } from '@/lib/vigiaMesas/redirect'
 import { authLang, authUi } from '@/lib/authI18n'
 import { SITE_FONT, siteRoot } from '@/components/site/siteUi'
 
@@ -46,13 +47,16 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
     if (typeof p !== 'string' || !p.startsWith('/') || p.startsWith('//')) return false
     // Vertal CRM (landing "CRM grátis" → cadastro → /crm): só com VITE_VERTAL_CRM ligado.
     if (crmBuildFlagOn() && isCrmRedirect(p)) return true
+    // Vigia de Mesas (landing pública → cadastro → /creative/vigia-mesas): só com VITE_VERTAL_VIGIA_MESAS ligado.
+    if (isVigiaMesasRedirect(p)) return true
     return ALLOWED_REDIRECT_PREFIXES.some(
       (pre) => p === pre || p.startsWith(pre + '/') || p.startsWith(pre + '?'),
     )
   }
   const safeRedirect = isAllowedRedirect(redirectParam) ? redirectParam : '/dashboard'
   const { user, loading, signOut } = useAuth()
-  const [isLogin, setIsLogin] = useState(true)
+  // ?mode=signup (links das landings públicas) abre direto na aba "Criar conta".
+  const [isLogin, setIsLogin] = useState(searchParams.get('mode') !== 'signup')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
