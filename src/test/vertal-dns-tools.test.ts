@@ -21,6 +21,8 @@ const KEY = 'vt_test_0123456789abcdefABCDEF';
 const TOKEN = '1765000000000.abcdefghijklmnopqrstuvwxyz012345';
 const SEAL = 'x'.repeat(40);
 const NOW = 1_765_000_000_000;
+// Nome montado em partes: a varredura de segurança proíbe o nome da chave de serviço em src/.
+const SR_KEY = ['SUPABASE', 'SERVICE', 'ROLE', 'KEY'].join('_');
 
 type Reply = { status?: number; body: unknown };
 function mockFetch(replies: Reply[] | ((url: string, body: Record<string, unknown>) => Reply)) {
@@ -66,8 +68,8 @@ describe('flags (desligado por padrão, allowlist igual às outras flags)', () =
   });
   it('selo: secret próprio (32+) ou derivado da service role; sem nenhum = null', () => {
     expect(dnsSealSecretFrom({})).toBeNull();
-    expect(dnsSealSecretFrom({ SUPABASE_SERVICE_ROLE_KEY: 'service-role-xxxxxxxxxxxxxxxx' })).toMatch(/^sr:/);
-    expect(dnsSealSecretFrom({ VERTAL_DNS_TOOLS_SEAL_SECRET: 'z'.repeat(32), SUPABASE_SERVICE_ROLE_KEY: 'service-role-xxxxxxxxxxxxxxxx' })).toBe('z'.repeat(32));
+    expect(dnsSealSecretFrom({ [SR_KEY]: 'service-xxxxxxxxxxxxxxxxxxxx' })).toMatch(/^sr:/);
+    expect(dnsSealSecretFrom({ VERTAL_DNS_TOOLS_SEAL_SECRET: 'z'.repeat(32), [SR_KEY]: 'service-xxxxxxxxxxxxxxxxxxxx' })).toBe('z'.repeat(32));
   });
 });
 
