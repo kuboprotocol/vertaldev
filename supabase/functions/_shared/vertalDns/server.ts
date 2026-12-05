@@ -1,5 +1,5 @@
 /**
- * Porta de servidor das ferramentas de DNS (Vertal Chat e Vertal Code). PURO: o Cofre, o fetch e o relógio
+ * Porta de servidor das ferramentas de DNS (Vertal Chat e Vertal Code). PURO: a identidade (e-mail confirmado), o fetch e o relógio
  * chegam injetados — o creative-router, o vibe-code-agent e o vertal-code-ai só ligam as dependências.
  *
  *   op "call"    {name, args}         → executa; mudança arriscada devolve {status:"confirmation_required", summary, pending}

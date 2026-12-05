@@ -95,7 +95,7 @@ essas linhas novas. `vibeAgentCore.ts` não muda: as ações `{"type":"dns"}` s�
   na API Vertal AI), flags, intenção pt-BR, validação da chamada, cliente do Vertal.app, selo e "sim" explícito.
 - `supabase/functions/_shared/vertalDns/server.ts` — `runDnsRequest` (op `call` / `confirm`), usado pelas 3 superfícies.
 - `supabase/functions/_shared/vertalDns/code.ts` — confirmação pendente e leitura das ações dns do Vibe Code.
-- `supabase/functions/_shared/vertalDns/edge.ts` — ligação Deno: Cofre, log, `dnsToolsEdge` (chat),
+- `supabase/functions/_shared/vertalDns/edge.ts` — ligação Deno: e-mail confirmado (Auth), segredo de serviço, log, `dnsToolsEdge` (chat),
   `dnsVibeSetup` (Vibe Code) e `dnsToolsCodeAiEdge` (VERTAL Code AI).
 - Navegador: `src/lib/vertalDns/client.ts` e `src/lib/vertalDns/runDns.ts` (cartão de confirmação).
 - VERTAL Code AI: `vertal-code-ai` (`action:"dns"`; ainda sem tela).
