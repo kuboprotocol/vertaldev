@@ -46,6 +46,8 @@ export interface KycPhoneResponse {
   error?: string;
   deviceKey?: string;
   view?: KycPhoneView;
+  /** Idioma da passagem (o da conversa) também nos erros sem `view` (ex.: aberto em outro aparelho). */
+  lang?: KycLang;
 }
 
 /** Mesma origem das rotas do Navigator, trocando o prefixo. */

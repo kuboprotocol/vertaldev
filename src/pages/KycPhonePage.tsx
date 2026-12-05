@@ -8,7 +8,7 @@
 // Nunca simula câmera no navegador remoto. Visual sóbrio (Hallmark, claro, sem efeitos).
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { KYC_LIMITS, kycLang } from '../../supabase/functions/_shared/kycHandoff';
+import { KYC_LIMITS, isKycLang, kycLang, type KycLang } from '../../supabase/functions/_shared/kycHandoff';
 import { kycTexts, type KycTexts } from '@/lib/kyc/i18n';
 import { phoneFinish, phoneOpen, phoneUpload, type KycPhoneView } from '@/lib/kyc/client';
 import { shrinkToLimit } from '@/lib/kyc/capture';
@@ -42,7 +42,13 @@ export default function KycPhonePage() {
   const [camera, setCamera] = useState<{ slot: Slot; mode: 'selfie' | 'document' } | null>(null);
   const [review, setReview] = useState<{ slot: Slot; blob: Blob; name: string; url: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const t = kycTexts(view?.lang ?? kycLang(typeof navigator !== 'undefined' ? navigator.language : null));
+  // Idioma: o gravado com a passagem (o da conversa no computador). O do aparelho só enquanto a resposta não chega.
+  const [linkLang, setLinkLang] = useState<KycLang | null>(null);
+  const lang = view?.lang ?? linkLang ?? kycLang(typeof navigator !== 'undefined' ? navigator.language : null);
+  const t = kycTexts(lang);
+  useEffect(() => {
+    document.documentElement.lang = lang === 'pt' ? 'pt-BR' : lang;
+  }, [lang]);
 
   useEffect(() => {
     document.title = 'Vertal';
@@ -58,6 +64,7 @@ export default function KycPhonePage() {
     (async () => {
       const res = await phoneOpen(token);
       if (!alive) return;
+      if (isKycLang(res.lang)) setLinkLang(res.lang);
       if (res.view) setView(res.view);
       if (!res.ok) setError(errKey(res.error));
     })();
