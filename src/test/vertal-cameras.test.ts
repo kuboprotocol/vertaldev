@@ -64,6 +64,11 @@ describe('flags', () => {
     expect(iceServers({ VITE_VERTAL_CAMERAS_TURN: '[{"urls":"turn:x.example:3478","username":"u","credential":"c"}]' }).length).toBe(2)
     expect(iceServers({ VITE_VERTAL_CAMERAS_TURN: '{nope' }).length).toBe(1)
   })
+  it('build de produção: ligado só para a conta do Laércio (lista vazia, nunca "*")', () => {
+    const env = readFileSync('.env.production', 'utf8')
+    expect(env).toMatch(/^VITE_VERTAL_CAMERAS=(true|false)$/m)
+    expect(env).toMatch(/^VITE_VERTAL_CAMERAS_USER_IDS=$/m)
+  })
   it('servidor: lê do VERTAL_GPU_CONFIG, desligado por padrão, cobrança desligada por padrão', () => {
     expect(camerasConfig({}).enabled).toBe(false)
     const cfg = camerasConfig({ VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_CAMERAS_ENABLED: true, VERTAL_CAMERAS_PRICES: { describe: 5 } }) })

@@ -42,12 +42,26 @@ export function isChunkLoadError(err: unknown): boolean {
   return CHUNK_ERROR_PATTERNS.some((re) => re.test(text));
 }
 
-/** URL do pedaço que falhou, quando a mensagem do navegador traz. */
+/**
+ * URL do pedaço que falhou, quando a mensagem do navegador traz.
+ *
+ * Aceita também os módulos-fonte que o Vite serve em desenvolvimento (`/src/pages/Index.tsx?t=…`). Antes só `.js`/`.css`
+ * contavam: no dev a URL virava `null` → probe 'unknown' → recarregava, e um import cortado pelo reload do próprio
+ * navegador (Firefox, e2e redirect-loop "should register redirect loop metrics", 2026-12-05) disparava um SEGUNDO
+ * reload que abortava o primeiro (NS_BINDING_ABORTED). Desde o PR #433 isso quebrava o preview-health ~metade das vezes.
+ */
 export function chunkUrlFromError(err: unknown): string | null {
   const msg = String((err as { message?: unknown })?.message ?? err ?? '');
-  const m = msg.match(/(https?:\/\/[^\s'"`)]+|\/[^\s'"`)]+)\.(m?js|css)\b/);
+  const m = msg.match(/(https?:\/\/[^\s'"`)]+?|\/[^\s'"`)]+?)\.(m?js|cjs|[jt]sx?|mts|css)(?=[?#\s'"`):,]|$)/);
   return m ? `${m[1]}.${m[2]}` : null;
 }
+
+/**
+ * Sem URL (Safari: "Importing a module script failed.") não dá para conferir no servidor. Um import cortado por um
+ * reload/navegação também cai aqui, e o `pagehide` só chega quando a página nova responde. Espera um pouco antes de
+ * recarregar: se a página estiver indo embora, ela vai antes e nada recarrega de novo.
+ */
+export const UNKNOWN_CHUNK_GRACE_MS = 750;
 
 let reloading = false;
 
@@ -152,6 +166,11 @@ export async function recoverFromStaleChunk(err: unknown): Promise<StaleChunkOut
   if (leaving) return { action: 'leaving', probe };
   if (reloading) return { action: 'reloading', probe };
   if (probe === 'present' || probe === 'unreachable') return { action: 'transient', probe };
+  if (probe === 'unknown') {
+    await new Promise((r) => setTimeout(r, UNKNOWN_CHUNK_GRACE_MS));
+    if (leaving) return { action: 'leaving', probe };
+    if (reloading) return { action: 'reloading', probe };
+  }
   return { action: reloadForStaleChunk() ? 'reloading' : 'blocked', probe };
 }
 
