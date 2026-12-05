@@ -542,7 +542,7 @@ describe('moeda do país do cliente (regra 05/12/2026 14:36: o idioma não decid
 describe('smoke 05/12/2026: correções do Vibe Code, .com.br e moeda', () => {
   const admin = new Proxy({}, { get() { throw new Error('sem banco no teste'); } });
   const offerFor = () => buildOffer({
-    quotes: [quote('sunkai.com.br', false), quote('sunkai.com', true, 1400)], asked: null, lang: 'pt',
+    quotes: [quote('sunkai.com.br', false, 1400, { sandbox: true }), quote('sunkai.com', true, 1400, { sandbox: true })], asked: null, lang: 'pt',
     guideUrl: 'https://vertal.dev/domains?tab=buy&domain=sunkai.com', projectName: 'SunKAI', maxOrderUsdCents: 6000,
   });
 
@@ -626,7 +626,9 @@ describe('smoke 05/12/2026: correções do Vibe Code, .com.br e moeda', () => {
     expect(await rdapAvailable(f as never, 'sunkai.com.br')).toBe(false);
     f = route(() => res(429), () => res(200, { status: 0, fqdn: 'livre123.com.br' }));
     expect(await rdapAvailable(f as never, 'livre123.com.br')).toBe(true);
-    f = route(() => res(200, '<html>erro</html>'), () => res(200, { status: 2, fqdn: 'vertal.com.br' }));
+    f = route(() => new Response('<html>erro</html>', { status: 200, headers: { 'content-type': 'text/html' } }), () => res(200, { status: 2, fqdn: 'vertal.com.br' }));
+    expect(await rdapAvailable(f as never, 'vertal.com.br')).toBe(false);
+    f = route(() => res(200, { objectClassName: 'domain', ldhName: 'outro.com.br' }), () => res(200, { status: 2, fqdn: 'vertal.com.br' }));
     expect(await rdapAvailable(f as never, 'vertal.com.br')).toBe(false);
     f = route(() => { throw new Error('rede'); }, () => res(503));
     expect(await rdapAvailable(f as never, 'x.com.br')).toBeNull();

@@ -80,8 +80,13 @@ async function rdapOnce(fetchFn: FetchFn, url: string, domain: string, timeoutMs
       return true;
     }
     if (res.status === 200) {
-      const body = await res.json().catch(() => null);
-      return isRdapDomainRecord(body, domain) ? false : null;
+      // Página HTML (bloqueio/erro da borda) não é resposta do registro; JSON de outro objeto/domínio também não.
+      if (/html/i.test(res.headers.get("content-type") ?? "")) {
+        await res.body?.cancel().catch(() => {});
+        return null;
+      }
+      const body = await res.json().catch(() => null) as { objectClassName?: unknown } | null;
+      return body && typeof body === "object" && body.objectClassName !== undefined && !isRdapDomainRecord(body, domain) ? null : false;
     }
     await res.body?.cancel().catch(() => {});
     return null;
