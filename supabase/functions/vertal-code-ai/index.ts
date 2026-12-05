@@ -127,6 +127,7 @@ import { type BillingRuntime, chargeUsage, listNotices, markNoticeRead, usageSta
 import { anticloneTrap } from "../_shared/anticlone/edge.ts";
 // DNS_TOOLS: ferramentas de DNS do cliente no VERTAL Code AI (flag VERTAL_CODE_DNS_TOOLS_*, desligada por padrão).
 import { dnsToolsCodeAiEdge } from "../_shared/vertalDns/edge.ts";
+import { domainBuyCodeAiEdge } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: {action:"domain_buy", op, …} (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
 
 // Cliente do Supabase e módulo TypeScript sem tipos gerados (mesmo padrão do vibe-code-agent).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -571,6 +572,8 @@ Deno.serve(async (req) => {
     const out = await dnsToolsCodeAiEdge(userId, body, Deno.env.toObject(), admin);
     return json(out.status, out.body);
   }
+
+  if (action === "domain_buy") { const out = await domainBuyCodeAiEdge(userId, body, Deno.env.toObject(), admin); return json(out.status, out.body); } // DOMAIN_BUY: quote/prepare/confirm (cobra só com approved:true; "sim" digitado só com VERTAL_DOMAIN_BUY_CODE_TYPED_YES)
 
   // Vertal Mail: desligado (404) se VERTAL_MAILBOX (dentro de VERTAL_GPU_CONFIG) não liberar este usuário. Não muda nada do resto.
   if (action === "mailbox") {

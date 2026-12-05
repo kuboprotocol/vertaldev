@@ -352,3 +352,10 @@ export async function domainBuyBuilderTurn(env: Env, admin: Admin, userId: strin
   return offerReply(offer, { buyForMeLink: offer.suggested ? chatBuyLink(offer.suggested) : null })
     .replace(`**${BUY_FOR_ME_LABEL[lang]}**`, `**${BUY_FOR_ME_LABEL[lang]} →**`);
 }
+
+/** VERTAL Code AI (vertal-code-ai): {action:"domain_buy", op, …}. Cobrança só com approved:true (ou "sim" digitado com VERTAL_DOMAIN_BUY_CODE_TYPED_YES). */
+export async function domainBuyCodeAiEdge(userId: string, body: unknown, env: Env, admin: Admin): Promise<{ status: number; body: Record<string, unknown> }> {
+  const deps = await domainBuyDeps(env, admin, userId, "code");
+  if (!deps) return { status: 404, body: { ok: false, error: "off" } };
+  return await runDomainBuyRequest(deps, "code", userId, body).catch(() => ({ status: 500, body: { ok: false, error: "unavailable" } }));
+}

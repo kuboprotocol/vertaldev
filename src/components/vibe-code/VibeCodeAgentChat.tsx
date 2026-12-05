@@ -56,6 +56,7 @@ import { VibeConversationList } from "./VibeConversationList";
 import { VibeRequirementsCard } from "./VibeRequirementsCard";
 import { VibeAuthKitButton } from "./VibeAuthKitButton";
 import { authKitRequestFromPrefs, loadAuthKitPrefs, saveAuthKitPrefs, type AuthKitPrefs } from "@/lib/vertalAuthKit";
+import { DomainBuyStepCard } from "@/components/domain-buy/DomainBuySlots"; // DOMAIN_BUY: cartão "compro o domínio pra você"
 import { VertalAiOfferCard } from "@/components/vertal-ai/VertalAiOfferCard";
 import { VibeFixQueueCard } from "./VibeFixQueueCard";
 import { VibePlanPanel } from "./VibePlanPanel";
@@ -1317,6 +1318,7 @@ export function VibeCodeAgentChat({
 
                 {/* Conector Vertal AI: cartão de um clique (só com VITE_VERTAL_AI_CONNECTOR e oferta do servidor). */}
                 {(m.steps ?? []).some((st) => st.kind === "vertal_ai" && st.vertalAi?.offer) && <VertalAiOfferCard projectId={projectId ?? null} needsVideo={(m.steps ?? []).some((st) => st.kind === "vertal_ai" && st.vertalAi?.needs?.video === true)} disabled={running} onActivated={(vertalAiFollowUp) => void send(vertalAiFollowUp)} />}
+                <DomainBuyStepCard steps={m.steps} autoStart={index === messages.length - 1} onFollowUp={(domainBuyText) => void send(domainBuyText)} /> {/* DOMAIN_BUY: só com o passo domain_buy do servidor (flag) */}
 
                 {requirementsStep?.requirements && (
                   <div className="pl-8">
