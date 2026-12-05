@@ -863,7 +863,7 @@ async function handleAgentChat(
     ...(voiceCloneOn ? { voiceClone: voiceCloneCosts(voiceEnv) } : {}),
     ...(chatFilesOn ? { chatFiles: true } : {}), // CHAT_FILES
   }) + (delegated ? DELEGATED_CHAT_PROMPT : "");
-  const system = withPersonaV3(projectRecall?.block ? `${systemBase}\n\n${projectRecall.block}` : systemBase, personaV3On); // PROJECT_RECALL + PERSONA_V3 (bloco curto no fim; desligada = igual)
+  const system = withPersonaV3(projectRecall?.block ? `${systemBase}\n\n${projectRecall.block}` : systemBase, personaV3On, [...all].reverse().find((m) => m.role === "user")?.content); // PROJECT_RECALL + PERSONA_V3 (bloco curto no fim + idioma; desligada = igual)
   const final = agent.data.final === true || brain.planPhase === "final";
   const autoContinueSegmentEnd = autoContinueOn && agent.data.auto_continue === true && agent.data.final === true && !brain.planPhase; // AUTO_CONTINUE: fim de ciclo do cliente → próximas ações voltam e o cliente segue sozinho
   const convo = results.length

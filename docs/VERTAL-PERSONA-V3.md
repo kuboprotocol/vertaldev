@@ -49,3 +49,19 @@ como antes.
 `src/test/vertal-persona-v3.test.ts`: um teste por bug do teste ao vivo (recusa repetida, "Anotado" antes do OK,
 progresso, marca branca nos passos, resumo com arquivo não gravado, "tente de novo", conversa do chat fora da lista),
 flag/allowlist no servidor e no cliente, "desligada = igual".
+
+## v3.1 — ajustes do re-teste ao vivo (05/12/2026 ~15:30)
+
+Re-teste com a v3 ligada (10 prompts): 11 de 14 comportamentos ok. O que a v3.1 ajusta (mesma flag):
+
+- Pergunta em inglês respondida em português ("what's the capital of Australia?" → "Canberra — não Sydney…"): fora do
+  português, o fim do prompt ganha a linha de idioma (`personaV3LangHint`).
+- Compra de domínio sem preço: depois de uma busca que não trouxe valor, a resposta final ficava sem preço. Agora entra
+  "Preço estimado: .com.br ~R$ 40/ano · .com ~US$ 12/ano (o valor exato aparece na página antes de pagar)." antes de
+  "Quem compra é você…"; sai "Não consigo finalizar a compra…" (o botão leva à compra).
+- Pergunta por detalhe que falta sem sugestão ("quero um lembrete" → só exemplo): o bloco do prompt pede a opção sugerida
+  na própria pergunta ("Lembrete de quê? Sugiro amanhã às 9h — pode ser?").
+- Rótulo de progresso mostrava o texto do plano do modelo; agora "Vibe Code: planejando".
+
+Fora do escopo da v3 (anotado, não mudado): /creative/chat reabre a última conversa (comportamento do PR #408, pedido
+dele); conversa do Vibe Code vinda do chat sem projeto adota o projeto ativo do navegador (vínculo de projeto #415/#416).
