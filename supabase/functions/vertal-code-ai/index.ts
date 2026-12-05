@@ -126,8 +126,7 @@ import { billingFlags, billingV2For, expandBillingEnv, loadBilling, wholesaleBal
 import { type BillingRuntime, chargeUsage, listNotices, markNoticeRead, usageStatement } from "../_shared/vertalCodeAi/billingRuntime.ts";
 import { anticloneTrap } from "../_shared/anticlone/edge.ts";
 // DNS_TOOLS: ferramentas de DNS do cliente no VERTAL Code AI (flag VERTAL_CODE_DNS_TOOLS_*, desligada por padrão).
-import { DNS_KEY_SECRET, dnsSealSecretFrom, dnsToolsAllowed, loadDnsToolsConfig } from "../_shared/vertalDns/core.ts";
-import { runDnsRequest } from "../_shared/vertalDns/server.ts";
+import { dnsToolsCodeAiEdge } from "../_shared/vertalDns/edge.ts";
 
 // Cliente do Supabase e módulo TypeScript sem tipos gerados (mesmo padrão do vibe-code-agent).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -569,17 +568,7 @@ Deno.serve(async (req) => {
   // DNS_TOOLS: {action:"dns", op:"call", name, args} | {action:"dns", op:"confirm", pending, userText}.
   // A confirmação só aplica com "sim" explícito escrito pelo cliente (userText = a mensagem dele, nunca do modelo).
   if (action === "dns") {
-    const dnsCfg = loadDnsToolsConfig(Deno.env.toObject(), "code");
-    if (!dnsToolsAllowed(dnsCfg, userId)) return json(404, { error: "dns_tools_off" });
-    const out = await runDnsRequest({
-      cfg: dnsCfg,
-      sealSecret: dnsSealSecretFrom(Deno.env.toObject()),
-      fetch: (url, init) => fetch(url, init),
-      resolveKey: async (uid) => {
-        const resolved = await resolveEnvForRun(admin, uid, [DNS_KEY_SECRET], { target: "vertal_dns" });
-        return resolved.missing.length ? null : resolved.env[DNS_KEY_SECRET] ?? null;
-      },
-    }, "code", userId, body);
+    const out = await dnsToolsCodeAiEdge(userId, body, Deno.env.toObject(), admin);
     return json(out.status, out.body);
   }
 

@@ -587,3 +587,9 @@ export const DNS_CODE_ACTION_LINE =
   '{"type":"dns","name":"dns_check_delegation|dns_create_zone|dns_list_records|dns_upsert_record|dns_apply_preset|dns_delete_record|dns_delete_zone","args":{"domain":"loja.com.br"}}';
 
 export const DNS_CODE_RULE = `${DNS_RULES_COMMON}\n- No Vertal Code use a ação dns com "final": false (você recebe o resultado e continua). Pedido típico depois de publicar um app: "conecta meu domínio a este app" → dns_check_delegation, dns_create_zone, e o atalho vertal_site com o slug do app (ou o registro pedido). Com confirmation_required, termine a volta com "final": true, mostre o resumo em "summary" e peça para o cliente responder **sim**; a Vertal aplica quando ele responder.`;
+
+/** Ação do Vertal Chat ({"tool":"dns","name":…,"args":…}) validada; null se não der para executar com segurança. */
+export function parseDnsAgentAction(a: unknown): { tool: "dns"; name: DnsToolName; args: Record<string, unknown> } | null {
+  const call = parseDnsCall(a);
+  return call ? { tool: "dns", name: call.name, args: call.args } : null;
+}

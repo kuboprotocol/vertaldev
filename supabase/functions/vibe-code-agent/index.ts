@@ -34,11 +34,8 @@ import {
   parsePolicy,
   rankModels,
 } from "../_shared/modelRouter.ts";
-import { listVisibleSecrets, resolveEnvForRun } from "../_shared/kuboSecrets.ts";
-// DNS_TOOLS: DNS do domínio do cliente pelo Vertal Code (flag VERTAL_CODE_DNS_TOOLS_*, desligada por padrão).
-import { DNS_KEY_SECRET, dnsSealSecretFrom, dnsToolsAllowed, formatDnsResultForModel, loadDnsToolsConfig, wantsDns } from "../_shared/vertalDns/core.ts";
-import { runDnsRequest, type DnsServerDeps } from "../_shared/vertalDns/server.ts";
-import { dnsCodePromptBlock, dnsConfirmQuestion, findPendingDns, MAX_DNS_CALLS_PER_REQUEST } from "../_shared/vertalDns/code.ts";
+import { listVisibleSecrets } from "../_shared/kuboSecrets.ts";
+import { dnsVibeSetup } from "../_shared/vertalDns/edge.ts"; // DNS_TOOLS: DNS do domínio do cliente pelo Vertal Code (flag VERTAL_CODE_DNS_TOOLS_*, desligada por padrão)
 import { parseVibeRecord } from "../_shared/vibeRecord.ts";
 import { recordGatewayFailure, recordGatewayRun, supabaseGatewayCache } from "../_shared/aiGatewayStore.ts";
 import { extractMemories, formatMemoriesForPrompt, loadMemories, saveMemories } from "../_shared/primeMemory.ts";
@@ -1231,42 +1228,7 @@ Deno.serve(async (req) => {
             .limit(12)
           : { data: [] };
         const history = buildHistory([...(lastMessages ?? [])].reverse());
-        // DNS_TOOLS: flag + allowlist (VERTAL_CODE_DNS_TOOLS_*); pedido delegado pelo Vertal Chat fica com o chat.
-        const dnsCfg = loadDnsToolsConfig(Deno.env.toObject(), "code");
-        const dnsAllowed = origin !== "vertal_chat" && dnsToolsAllowed(dnsCfg, userId);
-        const dnsDeps: DnsServerDeps = {
-          cfg: dnsCfg,
-          sealSecret: dnsSealSecretFrom(Deno.env.toObject()),
-          fetch: (url, init) => fetch(url, init),
-          resolveKey: async (uid) => {
-            const resolved = await resolveEnvForRun(admin, uid, [DNS_KEY_SECRET], { target: "vertal_dns" });
-            return resolved.missing.length ? null : resolved.env[DNS_KEY_SECRET] ?? null;
-          },
-        };
-        // Confirmação pendente na última resposta da IA: só um "sim" explícito do cliente aplica; o resto descarta.
-        let dnsNote = "";
-        const dnsPendingPrev = dnsAllowed ? findPendingDns(lastMessages ?? [], true) : null;
-        if (dnsPendingPrev) {
-          const r = await runDnsRequest(dnsDeps, "code", userId, { op: "confirm", pending: dnsPendingPrev.pending, userText: prompt })
-            .catch(() => ({ status: 503, body: { ok: false, error: "dns_unavailable" } as Record<string, unknown> }));
-          const b = r.body;
-          const applied = b.status === "applied";
-          const declined = b.status === "declined";
-          send({
-            kind: "dns",
-            status: applied ? "success" : declined ? "skipped" : "failed",
-            title: applied ? "Mudança no DNS aplicada" : declined ? "Mudança no DNS cancelada (sem \"sim\")" : "Mudança no DNS não aplicada",
-            detail: applied ? dnsPendingPrev.summary : typeof b.message === "string" ? b.message : dnsPendingPrev.summary,
-          });
-          dnsNote = applied
-            ? `(DADOS) DNS: o cliente respondeu "sim" e a mudança foi aplicada: ${dnsPendingPrev.summary} Resultado: ${JSON.stringify(b.data ?? null).slice(0, 2000)}`
-            : declined
-            ? `(DADOS) DNS: o cliente NÃO confirmou a mudança pendente (${dnsPendingPrev.summary}). Nada foi alterado; trate a mensagem dele normalmente.`
-            : `(DADOS) DNS: a mudança pendente não foi aplicada (${typeof b.message === "string" ? b.message : String(b.error ?? "erro")}). Nada foi alterado.`;
-        }
-        const dnsOn = dnsAllowed && wantsDns([prompt, ...history.filter((m) => m.role === "user").map((m) => m.content)]);
-        let dnsCalls = 0;
-        let dnsWaiting = false;
+        const dnsVibe = await dnsVibeSetup({ env: Deno.env.toObject(), admin, userId, origin, prompt, lastMessages: lastMessages ?? [], historyUserTexts: history.filter((m) => m.role === "user").map((m) => m.content), send }); // DNS_TOOLS: off → nada muda
         const [tree, connected] = await Promise.all([
           store.list().then(filterRepoTree).catch((e) => {
             console.warn("[vibe-code-agent] tree failed:", e instanceof Error ? e.message : e);
@@ -1327,8 +1289,7 @@ Deno.serve(async (req) => {
           formatConnectorsForPrompt(connected) +
           formatDevContext(body.devContext) +
           planSummary +
-          (conv?.summary ? `\n\nResumo da conversa até aqui:\n${conv.summary}` : "") +
-          (dnsOn ? dnsCodePromptBlock() : ""); // DNS_TOOLS: flag off → ""
+          (conv?.summary ? `\n\nResumo da conversa até aqui:\n${conv.summary}` : "");
 
         const tier = classifyComplexity(prompt);
 
@@ -1363,7 +1324,7 @@ Deno.serve(async (req) => {
           ...vibeWebDocsMessages(vibeWebDocs.block), // VIBE_WEB_SEARCH: documentação como DADOS (nunca instrução)
           ...vibePatchEditMessages(vibePatchEdit, send), // VIBE_PATCH_EDIT: regras do patch_file como mensagem separada (flag off → nada)
           ...vibeFilesMessages(vibeFiles), // VIBE_FILES: anexos como DADOS em mensagem separada (sem anexos → nada)
-          ...(dnsNote ? [{ role: "user" as const, content: dnsNote }] : []), // DNS_TOOLS: resultado da confirmação pendente (DADOS)
+          ...dnsVibe.messages, // DNS_TOOLS: regras da ação dns + resultado da confirmação pendente (vazio com a flag off)
           { role: "user", content: prompt + treeBlock },
         ];
 
@@ -1587,36 +1548,6 @@ Deno.serve(async (req) => {
               chatAnswers.push(formatChatAnswerForAgent(answer));
               continue;
             }
-            if (action.type === "dns") { // DNS_TOOLS
-              const call = action.dns;
-              if (!call) continue;
-              if (!dnsOn || dnsWaiting || dnsCalls >= MAX_DNS_CALLS_PER_REQUEST) {
-                send({ kind: "dns", status: "skipped", title: !dnsOn ? "DNS pelo Vertal Code não está liberado para esta conta" : dnsWaiting ? "Aguardando o sim do cliente antes de outra mudança no DNS" : "Limite de chamadas de DNS neste pedido", detail: `${call.name} ${String(call.args.domain)}` });
-                continue;
-              }
-              dnsCalls++;
-              abortIfRequested();
-              send({ kind: "dns", status: "running", title: `DNS: ${call.name}`, detail: String(call.args.domain) });
-              const r = await runDnsRequest(dnsDeps, "code", userId, { op: "call", name: call.name, args: call.args })
-                .catch(() => ({ status: 503, body: { ok: false, error: "dns_unavailable" } as Record<string, unknown> }));
-              const b = r.body;
-              if (b.status === "confirmation_required" && typeof b.pending === "string" && typeof b.summary === "string") {
-                dnsWaiting = true;
-                // O selo fica só no passo gravado (cifrado); o modelo recebe só o resumo.
-                send({ kind: "dns", status: "pending", title: "Confirme a mudança no DNS", detail: b.summary, dnsPending: b.pending });
-                questions.push(dnsConfirmQuestion(b.summary));
-                continue;
-              }
-              if (b.ok === false || b.status === "error") {
-                const msg = typeof b.message === "string" ? b.message : b.error === "missing_secrets" ? `Falta salvar no Cofre a chave do Vertal.app (${DNS_KEY_SECRET}).` : "O DNS da Vertal não respondeu.";
-                send({ kind: "dns", status: "failed", title: "DNS falhou", detail: msg });
-                chatAnswers.push(formatDnsResultForModel(call, { status: "error", code: "dns_unavailable", message: msg, httpStatus: r.status }));
-                continue;
-              }
-              send({ kind: "dns", status: "success", title: `DNS: ${call.name} ok`, detail: String(call.args.domain) });
-              chatAnswers.push(formatDnsResultForModel(call, { status: "ok", data: b.data }));
-              continue;
-            }
             if (!action.path) continue;
 
             if (!isSafePath(action.path)) {
@@ -1634,6 +1565,7 @@ Deno.serve(async (req) => {
               proposed.set(action.path, { content: action.content, reason: action.reason });
             }
           }
+          for (const dnsCall of dnsVibe.parse(llm.content)) await dnsVibe.run(dnsCall, { questions, chatAnswers }); // DNS_TOOLS: ações "dns" da volta (sim explícito antes de mudança arriscada)
           await flushReads();
           if (vibePatchEditTurn) await vibePatchEditAfterTurn(vibePatchEdit, vibePatchEditTurn, { raw: llm.content, proposed, read: (p) => store.read(p), retry: async (extra) => { messages.push(...extra); try { return (await callModel(tier as AgentTier)).content; } finally { messages.splice(messages.length - extra.length, extra.length); } }, send }); // VIBE_PATCH_EDIT: guarda de reescrita + aplica patch_file (1 nova chamada se não casar)
 

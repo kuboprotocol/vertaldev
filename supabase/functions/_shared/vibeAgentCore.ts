@@ -8,20 +8,16 @@
 
 import type { ExtractedMemory, MemoryKind, MemoryScope } from "./primeMemory.ts";
 import { type JsonRepair, repairAgentJson } from "./chatOrchestrator.ts";
-import { parseDnsCall, type DnsCall } from "./vertalDns/core.ts"; // DNS_TOOLS
 
 /** ask_chat: pergunta de pesquisa/imagem ao Vertal Chat (ponte Vibe → Chat, profundidade 1). */
 /** use_browser (fase 4 do Navigator): tarefa para o navegador na nuvem, executada no chat do usuário. */
-/** dns (flag VERTAL_CODE_DNS_TOOLS_*): ferramentas de DNS do domínio do cliente; o loop só executa com a flag ligada. */
-export type AgentActionType = "read_file" | "edit_file" | "message" | "ask_user" | "ask_chat" | "use_browser" | "dns";
+export type AgentActionType = "read_file" | "edit_file" | "message" | "ask_user" | "ask_chat" | "use_browser";
 
 export interface AgentAction {
   type: AgentActionType;
   path?: string;
   reason?: string;
   content?: string;
-  /** Só em type "dns": chamada validada (confirmationToken do modelo descartado). */
-  dns?: DnsCall;
 }
 
 export interface AgentTurn {
@@ -42,7 +38,7 @@ export interface AgentTurn {
 
 export type ChatMsg = { role: "system" | "user" | "assistant"; content: string };
 
-const ACTION_TYPES: AgentActionType[] = ["read_file", "edit_file", "message", "ask_user", "ask_chat", "use_browser", "dns"];
+const ACTION_TYPES: AgentActionType[] = ["read_file", "edit_file", "message", "ask_user", "ask_chat", "use_browser"];
 
 const asString = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : undefined);
 
@@ -120,18 +116,13 @@ export function parseAgentTurn(raw: string): AgentTurn {
       const reason = asString(a.reason, 500);
       if (reason) action.reason = reason;
       if (typeof a.content === "string") action.content = a.content;
-      if (action.type === "dns") { // DNS_TOOLS
-        const call = parseDnsCall({ name: a.name, args: a.args });
-        if (!call) return null;
-        action.dns = call;
-      }
       return action;
     })
     .filter((a): a is AgentAction => a !== null)
     .slice(0, 30);
 
   // ask_chat também espera resposta (do Vertal Chat) antes de entregar.
-  const needsMoreReading = actions.some((a) => a.type === "read_file" || a.type === "ask_chat" || a.type === "dns");
+  const needsMoreReading = actions.some((a) => a.type === "read_file" || a.type === "ask_chat");
   return {
     thought: asString(data.thought, 400),
     summary: asString(data.summary, 300) ?? "",

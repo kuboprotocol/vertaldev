@@ -7,7 +7,8 @@
  * esse passo na última mensagem da IA: se a mensagem nova for um "sim" explícito, aplica com o token; qualquer
  * outra resposta descarta (nada muda). O modelo nunca vê o selo nem o token.
  */
-import { DNS_CODE_ACTION_LINE, DNS_CODE_RULE } from "./core.ts";
+import { DNS_CODE_ACTION_LINE, DNS_CODE_RULE, parseDnsCall, type DnsCall } from "./core.ts";
+import { repairAgentJson } from "../chatOrchestrator.ts";
 
 /** Chamadas de DNS por pedido do Vibe Code (leitura + criação), para o loop não martelar o servidor. */
 export const MAX_DNS_CALLS_PER_REQUEST = 6;
@@ -43,4 +44,18 @@ export function dnsCodePromptBlock(): string {
 /** Texto para o cliente quando a mudança precisa de confirmação. */
 export function dnsConfirmQuestion(summary: string): string {
   return `${summary.trim()} Responda **sim** para eu aplicar (qualquer outra resposta cancela; nada muda até lá).`;
+}
+
+/**
+ * Ações {"type":"dns","name":…,"args":…} da resposta crua do modelo. O parser do motor (vibeAgentCore) não muda:
+ * ele ignora o tipo desconhecido e aqui lemos só as ações de DNS, já validadas (sem confirmationToken).
+ */
+export function parseDnsActionsFromRaw(raw: string): DnsCall[] {
+  const fixed = repairAgentJson(raw ?? "");
+  const list = fixed && Array.isArray((fixed.value as { actions?: unknown }).actions) ? (fixed.value as { actions: unknown[] }).actions : [];
+  return list
+    .filter((a): a is Record<string, unknown> => !!a && typeof a === "object" && (a as { type?: unknown }).type === "dns")
+    .map((a) => parseDnsCall({ name: a.name, args: a.args }))
+    .filter((c): c is DnsCall => !!c)
+    .slice(0, MAX_DNS_CALLS_PER_REQUEST);
 }

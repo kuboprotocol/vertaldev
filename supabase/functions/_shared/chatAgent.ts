@@ -48,8 +48,7 @@ import { AUTO_CONTINUE_GITHUB_EXPORT_TOOL, AUTO_CONTINUE_RULES, autoContinueGith
 import { YOUTUBE_LIMITS, youtubeVideoId } from "./youtubeCore.ts";
 import { AUTOMATISCH_SECRETS, parseAutomatischOp, type AutomatischOp } from "./automatischCore.ts";
 import { HUGINN_SECRETS, parseHuginnOp, type HuginnOp } from "./huginnCore.ts";
-// DNS do cliente (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão): a ferramenta só entra no prompt com ctx.dns.
-import { DNS_CHAT_RULES, DNS_CHAT_TOOL_LINE, parseDnsCall, type DnsToolName } from "./vertalDns/core.ts";
+import { DNS_CHAT_RULES, DNS_CHAT_TOOL_LINE, parseDnsAgentAction, type DnsToolName } from "./vertalDns/core.ts"; // DNS_TOOLS (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
 // Agendador (tarefas agendadas): só entra no prompt com ctx.scheduler (flag VERTAL_CHAT_SCHEDULER_*, desligada por padrão).
 import { SCHEDULER_RULES, SCHEDULER_TOOL_PROMPT, parseSchedulerAction, type SchedulerOp } from "./chatScheduler.ts";
 // Clonador de voz (flag VERTAL_OWN_VOICE_ENABLED, só contas liberadas): a ferramenta só entra no prompt com ctx.voiceClone.
@@ -192,8 +191,7 @@ export type AgentAction =
   | ({ tool: "automatisch" } & AutomatischOp)
   // Huginn do cliente (agentes que vigiam a web e reagem a eventos): login pelo Cofre, só no servidor; o usuário aprova cada chamada.
   | ({ tool: "huginn" } & HuginnOp)
-  // DNS do domínio do cliente nos servidores da Vertal (flag). Mudança arriscada só com o "sim" do cliente no cartão.
-  | { tool: "dns"; name: DnsToolName; args: Record<string, unknown> }
+  | { tool: "dns"; name: DnsToolName; args: Record<string, unknown> } // DNS_TOOLS: DNS do domínio do cliente; mudança arriscada só com o "sim" do cliente no cartão
   // Apps do Vertal Fluxos que o próprio usuário conectou em Conectores (Notion, Airbrake…).
   // actions: lista ações/buscas e campos (grátis); options: opções de um campo; run: executa (cobra; ação pede aprovação).
   | { tool: "fluxos"; op: "actions"; app: string }
@@ -293,7 +291,7 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   youtube: "grátis",
   automatisch: "grátis (você aprova cada chamada)",
   huginn: "grátis (você aprova cada chamada)",
-  dns: "grátis (mudança arriscada só com a confirmação do cliente)",
+  dns: "grátis (mudança arriscada só com a confirmação do cliente)", // DNS_TOOLS
   fluxos: "2 créditos por ação ou busca executada (devolvidos se falhar); listar ações e opções é grátis",
   agendador: "grátis (você confirma no cartão; o que a tarefa fizer tem o custo normal de cada ferramenta)",
   voice_clone: "salvar a voz é grátis; falar 1 crédito; cantar uma música 3 créditos (devolvidos se falhar)",
@@ -343,8 +341,7 @@ export interface AgentPromptContext {
   vertalAiConnectors?: string;
   /** A conversa fala de Huginn: inclui a ferramenta huginn (ver wantsHuginn). */
   huginn?: boolean;
-  /** DNS do cliente: flag VERTAL_CHAT_DNS_TOOLS_* ligada para o usuário E a conversa falando de DNS/apontar domínio (ver wantsDns). */
-  dns?: boolean;
+  dns?: boolean; // DNS_TOOLS: flag VERTAL_CHAT_DNS_TOOLS_* ligada para o usuário E a conversa falando de DNS/apontar domínio (wantsDns)
   /** Pedido sobre o e-mail do usuário (ver emailRoute): "gmail" inclui as regras do conector. */
   email?: EmailRoute | null;
   /** Agendador (tarefas agendadas): só com a flag ligada para o usuário E a conversa pedindo (ver wantsScheduler). */
@@ -1083,10 +1080,7 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
     }
     case "fluxos":
       return parseFluxosAgentAction(a);
-    case "dns": { // DNS_TOOLS: confirmationToken do modelo é descartado em parseDnsCall
-      const call = parseDnsCall(a);
-      return call ? { tool: "dns", name: call.name, args: call.args } : null;
-    }
+    case "dns": return parseDnsAgentAction(a); // DNS_TOOLS: confirmationToken do modelo é descartado
     case "agendador":
       return parseSchedulerAction(a);
     case "world_time": {

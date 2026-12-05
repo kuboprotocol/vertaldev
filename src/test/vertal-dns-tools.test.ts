@@ -6,9 +6,13 @@ import {
   dnsToolsAllowed, isExplicitYes, loadDnsToolsConfig, openPending, parseDnsCall, sealPending, wantsDns, formatDnsResultForModel,
 } from '../../supabase/functions/_shared/vertalDns/core';
 import { runDnsRequest, type DnsServerDeps } from '../../supabase/functions/_shared/vertalDns/server';
-import { dnsCodePromptBlock, findPendingDns, MAX_DNS_CALLS_PER_REQUEST } from '../../supabase/functions/_shared/vertalDns/code';
+import { dnsCodePromptBlock, findPendingDns, MAX_DNS_CALLS_PER_REQUEST, parseDnsActionsFromRaw } from '../../supabase/functions/_shared/vertalDns/code';
+// @ts-expect-error módulo .mjs sem tipos (guarda do motor)
+import { DNS_TOOLS_LINE, dnsToolsAllow } from '../../scripts/vertal-code-ai/engine-guard.mjs';
 import { buildAgentSystemPrompt, parseAgentAction } from '../../supabase/functions/_shared/chatAgent';
 import { parseAgentTurn } from '../../supabase/functions/_shared/vibeAgentCore';
+import { readFileSync } from 'fs';
+import path from 'path';
 import { guardPersonaV2Reply } from '../../supabase/functions/_shared/vertalPersonaV2';
 import { checkPersonaV21Turn, finishPersonaV21Turn, isDomainPurchase } from '../../supabase/functions/_shared/vertalPersonaV21';
 
@@ -120,12 +124,11 @@ describe('chamada vinda do modelo', () => {
     const a = parseAgentAction({ tool: 'dns', name: 'dns_apply_preset', args: { domain: 'loja.com.br', preset: 'google_workspace', confirmationToken: TOKEN } });
     expect(a).toEqual({ tool: 'dns', name: 'dns_apply_preset', args: { domain: 'loja.com.br', preset: 'google_workspace' } });
   });
-  it('Vertal Code: ação dns no protocolo do Vibe Code; espera o resultado (final false)', () => {
-    const turn = parseAgentTurn(JSON.stringify({ summary: 'Vou conferir', actions: [{ type: 'dns', name: 'dns_check_delegation', args: { domain: 'meuapp.com.br' } }] }));
-    expect(turn.actions[0]).toMatchObject({ type: 'dns', dns: { name: 'dns_check_delegation', args: { domain: 'meuapp.com.br' } } });
-    expect(turn.final).toBe(false);
-    const bad = parseAgentTurn(JSON.stringify({ summary: 'x', actions: [{ type: 'dns', name: 'dns_delete_zone', args: { domain: '../etc' } }], final: true }));
-    expect(bad.actions).toEqual([]);
+  it('Vertal Code: ações dns lidas da resposta crua; o parser do motor não muda', () => {
+    const raw = JSON.stringify({ summary: 'Vou conferir', actions: [{ type: 'read_file', path: 'src/App.tsx' }, { type: 'dns', name: 'dns_check_delegation', args: { domain: 'meuapp.com.br', confirmationToken: TOKEN } }, { type: 'dns', name: 'dns_delete_zone', args: { domain: '../etc' } }] });
+    expect(parseDnsActionsFromRaw(raw)).toEqual([{ name: 'dns_check_delegation', args: { domain: 'meuapp.com.br' } }]);
+    // vibeAgentCore segue igual: ignora o tipo "dns" (motor intacto) e mantém o read_file.
+    expect(parseAgentTurn(raw).actions.map((a) => a.type)).toEqual(['read_file']);
     expect(dnsCodePromptBlock()).toMatch(/conecta meu domínio a este app/);
     expect(MAX_DNS_CALLS_PER_REQUEST).toBeGreaterThan(2);
   });
@@ -263,5 +266,26 @@ describe('persona v2 e compra de domínio continuam iguais', () => {
   it('compra de domínio segue com o botão (PR #379 intacto)', () => {
     const fin = finishPersonaV21Turn({ lastUserText: 'quero comprar vertalteste.com.br', reply: 'Boa escolha: vertalteste.com.br sai por ~R$ 40/ano.', actions: [], domainDeskUrl: 'https://vertal.dev/domains' });
     expect(fin.reply).toMatch(/\[Comprar domínio →\]\(https:\/\/vertal\.dev\/domains\?tab=buy&domain=vertalteste\.com\.br\)/);
+  });
+});
+
+describe('guarda do motor (engine guard)', () => {
+  it('no motor só entram linhas do DNS; o resto continua barrado', () => {
+    const v = [
+      'supabase/functions/_shared/chatAgent.ts: linha nova fora do x: case "dns": return parseDnsAgentAction(a); // DNS_TOOLS',
+      'supabase/functions/creative-router/index.ts: linha nova fora do x: if (body?.tool === "dns") return await dnsToolsEdge(user, body?.dns ?? {}',
+      'supabase/functions/vibe-code-agent/index.ts: linha nova fora do x: const dnsVibe = await dnsVibeSetup({ env',
+      'supabase/functions/creative-router/index.ts: linha nova fora do x: const qualquer = 1;',
+      'supabase/functions/creative-router/index.ts: linha existente removida/alterada: if (body?.tool === "dns")',
+    ];
+    expect(dnsToolsAllow([...v], null)).toEqual(v.slice(3));
+    expect(DNS_TOOLS_LINE.test('return 1;')).toBe(false);
+  });
+  it('os arquivos do motor recebem só uma linha por ponto de ligação', () => {
+    const root = path.resolve(__dirname, '../..');
+    const router = readFileSync(path.join(root, 'supabase/functions/creative-router/index.ts'), 'utf8');
+    expect(router).toMatch(/dnsToolsEdge\(user, body\?\.dns/);
+    const vibe = readFileSync(path.join(root, 'supabase/functions/vibe-code-agent/index.ts'), 'utf8');
+    expect(vibe).toMatch(/dnsVibe\.parse\(llm\.content\)/);
   });
 });
