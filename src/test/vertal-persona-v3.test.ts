@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   deniedTools, denialAck, finishPersonaV3Turn, guardVibeFileClaims, isDenialResult, loadPersonaV3Config,
   PERSONA_V3_CHAT, personaV3Allowed, personaV3ScrubVibeStep, rewritePendingClaimsV3, scrubEngineText,
-  VERTAL_PERSONA_V3_MARKER, vibeProgressLabel, withPersonaV3,
+  VERTAL_PERSONA_V3_MARKER, vibeProgressLabel, withPersonaV3, personaV3LangHint,
 } from '../../supabase/functions/_shared/vertalPersonaV3';
 import {
   callWithOneRetry, createVibeProgressParser, deniedAgain, PERSONA_V3_AGENT_ERROR, personaV3ClientAllowed,
@@ -246,5 +246,38 @@ describe('v3 — prompt', () => {
     expect(cr).toMatch(/const personaV3On = personaV2On && personaV3Allowed\(/);
     const va = read('supabase/functions/vibe-code-agent/index.ts');
     expect(va).toMatch(/if \(personaV3User\) personaV3ScrubVibeStep\(full\)/);
+  });
+});
+
+describe('v3.1 — ajustes do re-teste ao vivo (05/12 ~15:30)', () => {
+  it('pergunta em inglês ganha a linha de idioma no prompt (foi respondida em português)', () => {
+    expect(personaV3LangHint("what's the capital of Australia?")).toMatch(/INGLÊS/);
+    expect(personaV3LangHint('qual a capital da Austrália?')).toBe('');
+    expect(withPersonaV3('BASE', true, "what's the capital of Australia?")).toMatch(/INGLÊS/);
+    expect(withPersonaV3('BASE', false, "what's the capital of Australia?")).toBe('BASE');
+  });
+  it('compra de domínio sem preço na resposta final: entra a estimativa antes de "Quem compra é você"', () => {
+    const reply = 'Quer que eu verifique se vertalteste.com.br está disponível agora?\n\nQuem compra é você, na página de domínios da Vertal: lá você confere se vertalteste.com.br está livre, vê o preço exato e paga. Eu não compro nada sozinho.\n\n[Comprar domínio →](https://vertal.dev/domains?tab=buy&domain=vertalteste.com.br)';
+    const out = finishPersonaV3Turn({ lastUserText: 'compra o domínio vertalteste.com.br', reply, actions: [] });
+    expect(out.reply).toMatch(/Preço estimado: \.com\.br ~R\$ 40\/ano/);
+    expect(out.reply.indexOf('Preço estimado')).toBeLessThan(out.reply.indexOf('Quem compra é você'));
+    expect(out.reply).toMatch(/Comprar domínio →/);
+  });
+  it('com preço já na resposta, nada entra; com busca pendente, espera a próxima rodada', () => {
+    const priced = 'O .com.br custa R$ 40/ano.\n\nQuem compra é você.';
+    expect(finishPersonaV3Turn({ lastUserText: 'compra o domínio vertalteste.com.br', reply: priced, actions: [] }).reply).toBe(priced);
+    const searching = 'Não consigo finalizar a compra de um domínio. Vou checar o preço.';
+    expect(finishPersonaV3Turn({ lastUserText: 'compra o domínio vertalteste.com.br', reply: searching, actions: [{ tool: 'web_search', query: 'x' }] }).reply).toBe(searching);
+  });
+  it('tira "Não consigo finalizar a compra…" (o botão leva à compra)', () => {
+    const out = finishPersonaV3Turn({ lastUserText: 'compra o domínio vertalteste.com.br', reply: 'Não consigo finalizar a compra de um domínio — não tenho acesso a registrador. O .com.br custa R$ 40/ano.', actions: [] });
+    expect(out.reply).not.toMatch(/Não consigo finalizar/);
+    expect(out.reply).toMatch(/R\$ 40/);
+  });
+  it('rótulo do plano não mostra o texto do plano do modelo', () => {
+    expect(vibeProgressLabel({ kind: 'plan', title: 'Vou montar um app de tarefas em pt-BR com criar/editar…' }, { files: new Set() })).toBe('Vibe Code: planejando');
+  });
+  it('prompt pede a opção sugerida junto da pergunta', () => {
+    expect(PERSONA_V3_CHAT).toMatch(/Sugiro amanhã às 9h/);
   });
 });

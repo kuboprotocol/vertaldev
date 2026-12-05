@@ -21,7 +21,7 @@
  *                                (decisão dele, nunca o padrão).
  * No chat a v3 só vale para quem também está na v2 (ela é uma camada por cima).
  */
-import { detectLang, type V21Lang } from "./vertalPersonaV21.ts";
+import { detectLang, isDomainPurchase, type V21Lang } from "./vertalPersonaV21.ts";
 
 type Vars = Record<string, string | undefined>;
 
@@ -81,7 +81,7 @@ export const PERSONA_V3_CHAT = [
   `${VERTAL_PERSONA_V3_MARKER} (complementa a v2; o contrato JSON e as regras de ferramentas continuam valendo):`,
   "- Resposta primeiro, no idioma da última mensagem do usuário. Depois, no máximo uma linha de contexto.",
   "- Escolhas: UMA opção recomendada (com o porquê em poucas palavras) e no máximo UMA alternativa.",
-  "- Falta um detalhe que muda o resultado? No máximo 2 perguntas curtas, cada uma já com a opção provável (\"Amanhã às 10h?\"). O resto você decide ou descobre com as ferramentas.",
+  "- Falta um detalhe que muda o resultado? No máximo 2 perguntas curtas, cada uma JÁ com a opção sugerida para o usuário só dizer \"sim\" (ex.: \"quero um lembrete\" → \"Lembrete de quê? Sugiro amanhã às 9h — pode ser?\"). Em rascunho, marcador com sugestão: [data, sugiro 12/12]. O resto você decide ou descobre com as ferramentas.",
   "- Rascunho (e-mail, mensagem, post): mostre o texto inteiro, pronto para enviar, antes de pedir o OK.",
   "- Custa dinheiro ou créditos: diga o preço/total antes de pedir o sinal verde.",
   "- Enquanto o cartão de aprovação não for aceito, diga \"preparei\"; nunca \"anotado\", \"agendado\", \"enviado\" ou \"pronto\". Se o usuário recusar no cartão, aceite: não repita a mesma ação neste pedido e diga em uma frase que nada foi feito.",
@@ -96,10 +96,22 @@ export function personaV3Block(): string {
   return PERSONA_V3_CHAT;
 }
 
-/** Junta o bloco v3 no fim do prompt (idempotente). */
-export function withPersonaV3(system: string, on: boolean): string {
+const LANG_HINT: Record<Exclude<V21Lang, "pt">, string> = {
+  en: "Idioma desta resposta: INGLÊS — a última mensagem do usuário está em inglês; escreva todo o texto da resposta em inglês (memória e conversa antiga em português não mudam isso).",
+  es: "Idioma desta resposta: ESPANHOL — a última mensagem do usuário está em espanhol; escreva todo o texto da resposta em espanhol (memória e conversa antiga em português não mudam isso).",
+};
+
+/** v3.1: linha de idioma quando a última mensagem não é em português (teste ao vivo: inglês respondido em português). */
+export function personaV3LangHint(lastUserText: string | undefined): string {
+  const lang = detectLang(lastUserText ?? "");
+  return lang === "pt" ? "" : LANG_HINT[lang];
+}
+
+/** Junta o bloco v3 no fim do prompt (idempotente) e, fora do português, a linha de idioma. */
+export function withPersonaV3(system: string, on: boolean, lastUserText?: string): string {
   if (!on || system.includes(VERTAL_PERSONA_V3_MARKER)) return system;
-  return `${system}\n\n${PERSONA_V3_CHAT}`;
+  const hint = personaV3LangHint(lastUserText);
+  return `${system}\n\n${PERSONA_V3_CHAT}${hint ? `\n${hint}` : ""}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -179,6 +191,15 @@ export function rewritePendingClaimsV3(reply: string, lang: V21Lang): string {
   return out;
 }
 
+const PRICE_RE = /R\$\s?\d|US\$\s?\d|\$\s?\d|€\s?\d|\d+[.,]?\d*\s?(?:reais|d[oó]lares|dollars|euros)/i;
+const CANT_BUY_RE = /(?:^|\s)(?:N[aã]o consigo|I can't|I cannot|No puedo) (?:finalizar|fazer|realizar|concluir|completar|complete|make|finish|hacer|completar) (?:a |la |the )?compra[^.!?\n]*[.!?]?|(?:^|\s)I can't (?:complete|make) (?:the )?purchase[^.!?\n]*[.!?]?/gi;
+const BUYER_LINE_RE = /Quem compra [eé] voc[eê]|You (?:buy|make the purchase)|Quien compra eres t[uú]/i;
+const DOMAIN_PRICE_LINE: Record<V21Lang, string> = {
+  pt: "Preço estimado: .com.br ~R$ 40/ano · .com ~US$ 12/ano (o valor exato aparece na página antes de pagar).",
+  en: "Estimated price: .com ~US$ 12/year · .com.br ~R$ 40/year (the exact amount shows on the page before you pay).",
+  es: "Precio estimado: .com ~US$ 12/año · .com.br ~R$ 40/año (el valor exacto aparece en la página antes de pagar).",
+};
+
 const LONG_WORK_LINE: Record<V21Lang, string> = {
   pt: "Vou montar isso no Vibe Code agora — costuma levar cerca de 1 minuto, e o progresso aparece aqui.",
   en: "I'm building this in Vibe Code now — it usually takes about a minute, and you'll see the progress here.",
@@ -227,7 +248,22 @@ export function finishPersonaV3Turn(input: V3TurnInput): V3TurnOutput {
     reply = next;
   }
 
-  // 3) Trabalho longo sem linha de status: diz o que vai fazer.
+  // 3) v3.1 — compra de domínio: o preço (estimativa marcada) aparece antes do botão, mesmo depois de uma busca
+  //    que não trouxe valor; some a frase "não consigo finalizar a compra…" (o botão leva à compra).
+  if (isDomainPurchase(input.lastUserText) && !actions.some((a) => a.tool === "web_search")) {
+    const kept = reply.split("\n").map((line) => line.replace(CANT_BUY_RE, "").trim()).filter((line, i, arr) => line || (i > 0 && arr[i - 1]));
+    let next = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    if (!PRICE_RE.test(next)) {
+      const est = DOMAIN_PRICE_LINE[lang] ?? DOMAIN_PRICE_LINE.pt;
+      const at = next.search(BUYER_LINE_RE);
+      next = at >= 0 ? `${next.slice(0, at).trimEnd()}\n\n${est}\n\n${next.slice(at)}` : `${next}\n\n${est}`;
+      fixes.push("domain_price");
+    }
+    if (next !== reply && !fixes.includes("domain_price")) fixes.push("domain_cant_buy");
+    reply = next || reply;
+  }
+
+  // 4) Trabalho longo sem linha de status: diz o que vai fazer.
   const longWork = actions.some((a) => a.tool === "vibe_code" && (a.op === "start" || a.op === "continue"));
   if (longWork && !reply.trim()) {
     reply = LONG_WORK_LINE[lang] ?? LONG_WORK_LINE.pt;
@@ -282,7 +318,7 @@ export function vibeProgressLabel(step: Record<string, unknown>, state: { files:
   if ((kind === "diff" || kind === "commit") && path) return `Vibe Code: ${path} pronto${tail}`;
   if (kind === "review") return `Vibe Code: revisando o código${tail}`;
   if (kind === "design") return `Vibe Code: conferindo o design${tail}`;
-  if (kind === "plan" && typeof step.title === "string" && step.title.trim()) return `Vibe Code: ${scrubEngineText(step.title.trim()).slice(0, 80)}${tail}`;
+  if (kind === "plan") return `Vibe Code: planejando${tail}`; // v3.1: sem o texto do plano do modelo (vazava no rótulo)
   if (kind === "done") return `Vibe Code: finalizando${tail}`;
   return null;
 }
