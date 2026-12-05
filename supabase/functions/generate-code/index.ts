@@ -4,6 +4,7 @@ import { buildDesignPrompt, resolveDesignConfig } from "../_shared/designIntelli
 import { vertalHallmarkDesignApply } from "../_shared/vertalHallmarkDesign.ts"; // VERTAL_HALLMARK_DESIGN: guia de design anti-clichê de IA (flag desligada por padrão)
 import { vertalKarpathyRulesApply } from "../_shared/vertalKarpathyRules.ts"; // VERTAL_KARPATHY_RULES: coding rules for the agent (flag off by default)
 import { domainBuyBuilderTurn } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: oferta "compro o domínio pra você" no /builder (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
+import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
 import { builderDomainSse, builderDomainTurn } from "../_shared/vertalBuilderDomain.ts"; // BUILDER_DOMAIN_DESK: "compra um domínio pra mim" não vira app (VERTAL_BUILDER_DOMAIN_DESK=off desliga)
 
 const corsHeaders = {
@@ -203,6 +204,7 @@ serve(async (req) => {
       return jsonResponse(400, "No valid messages provided.");
     }
 
+    domainBuyRememberTimeZone(data.user.id, body?.domainBuyTimeZone); // DOMAIN_BUY: fuso do navegador mandado pelo /builder → país da moeda da oferta (só guarda; flag off → nada usa)
     { const domainBuyBuilder = await domainBuyBuilderTurn(Deno.env.toObject(), createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!), data.user.id, [...messages].reverse().find((m) => m.role === "user")?.content ?? "", req.headers.get("cf-ipcountry")).catch(() => null); if (domainBuyBuilder) return new Response(builderDomainSse(domainBuyBuilder), { headers: { ...corsHeaders, "Content-Type": "text/event-stream" } }); } // DOMAIN_BUY: oferta com "Comprar pra mim →" (flag off → segue igual)
     // BUILDER_DOMAIN_DESK (30/11): pedido de COMPRA de domínio não gera app falso de registro. Resposta pronta,
     // sem chamar modelo (sem custo): estimativa + "quem compra é você" + botão "Comprar domínio →".

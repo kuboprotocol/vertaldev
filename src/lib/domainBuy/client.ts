@@ -2,6 +2,7 @@
 // Fala com a rota do creative-router (tool "domain_buy"). Nada de cartão passa por aqui: o número fica no Stripe
 // Elements (cofre de cartões do Vertal Dev, função `wallet`); aqui passam só o domínio, o selo do pedido e o "Aprovar".
 import { supabase } from '@/integrations/supabase/client';
+import { browserTimeZone } from './timeZone';
 
 export type DomainBuySurface = 'chat' | 'code' | 'builder';
 export type BuyLang = 'pt' | 'en' | 'es';
@@ -61,16 +62,10 @@ export async function callDomainBuy(surface: DomainBuySurface, payload: Record<s
   return (data ?? { ok: false, error: 'unavailable' }) as DomainBuyReply;
 }
 
-/** Fuso do navegador: ajuda o servidor a achar o país (moeda) quando o IP não vem no pedido. */
-export function browserTimeZone(): string | undefined {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
-  } catch {
-    return undefined;
-  }
-}
+// Fuso IANA do navegador (moeda pelo país; o idioma não decide a moeda): módulo puro, sem Supabase (testável em node).
+export { browserTimeZone, domainBuyAttachTimeZone } from './timeZone';
 
-/** Locale do navegador (só formata o valor; a MOEDA vem do país, no servidor). */
+/** Locale do navegador (só formata o valor e escolhe o idioma da tela; a MOEDA vem do país, no servidor). */
 export function browserLocale(): string | undefined {
   return typeof navigator !== 'undefined' && navigator.language ? navigator.language : undefined;
 }
