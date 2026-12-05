@@ -76,6 +76,11 @@ export interface NavigatorArtifactData {
   receipts?: Array<{ kind: 'payment' | 'write'; store?: string; total?: string; source?: string; limit?: string; target?: string; at: string; recurring?: boolean }>;
   /** Captura final (data URL só durante a sessão; não é guardada no histórico). */
   screenshot?: StoredImage;
+  /**
+   * KYC no celular (flag): turno guardado enquanto a tarefa ainda roda. Recarregar a página mostra o cartão
+   * ao vivo desta sessão (ou que ela terminou) em vez de o turno sumir. Ausente = recibo normal.
+   */
+  live?: { sessionId: string; runId: string | null; startedAt: number };
 }
 
 export type BrowserFormStage = 'inspect' | 'preview' | 'submitted' | 'cancelled' | 'failed';

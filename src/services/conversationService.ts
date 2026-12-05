@@ -75,6 +75,15 @@ export class ConversationService {
   }
 
   /**
+   * Troca o conteúdo de uma mensagem já gravada (turno guardado antes de terminar; KYC no celular).
+   */
+  async updateMessageContent(messageId: string, content: string): Promise<void> {
+    if (!content || content.trim().length === 0) throw new Error('Message content cannot be empty');
+    const { error } = await supabase.from('creative_messages').update({ content: content.trim() }).eq('id', messageId);
+    if (error) throw new Error(`Failed to update message: ${error.message}`);
+  }
+
+  /**
    * Load all messages for a conversation
    */
   async loadConversation(conversationId: string): Promise<ConversationMessage[]> {

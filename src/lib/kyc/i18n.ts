@@ -18,6 +18,8 @@ export interface KycTexts {
   cardCancel: string;
   status: Record<'waiting' | 'opened' | 'applied' | 'done' | 'cancelled' | 'expired' | 'failed', string>;
   statusFiles: (n: number) => string;
+  /** A tarefa do navegador parou com a passagem aberta (o link deixa de valer). */
+  statusRunStopped: string;
   phoneTitle: string;
   phoneIntro: Record<'liveness' | 'selfie' | 'document' | 'identity', string>;
   phoneVendorButton: (vendor: string) => string;
@@ -77,6 +79,7 @@ const pt: KycTexts = {
     failed: 'Não deu certo. O agente parou e nada foi enviado.',
   },
   statusFiles: (n) => (n === 1 ? '1 arquivo colocado no site' : `${n} arquivos colocados no site`),
+  statusRunStopped: 'A tarefa parou. Este link não vale mais; peça de novo quando quiser.',
   phoneTitle: 'Verificação no seu celular',
   phoneIntro: {
     liveness: 'O site pede prova de vida. Faça aqui, com a câmera deste aparelho.',
@@ -173,6 +176,7 @@ const en: KycTexts = {
     failed: 'That did not work. The agent stopped and nothing was sent.',
   },
   statusFiles: (n) => (n === 1 ? '1 file placed on the site' : `${n} files placed on the site`),
+  statusRunStopped: 'The task stopped. This link no longer works; ask again whenever you like.',
   phoneTitle: 'Verification on your phone',
   phoneIntro: {
     liveness: 'The site asks for a liveness check. Do it here, with this device camera.',
@@ -269,6 +273,7 @@ const es: KycTexts = {
     failed: 'No funcionó. El agente se detuvo y no se envió nada.',
   },
   statusFiles: (n) => (n === 1 ? '1 archivo colocado en el sitio' : `${n} archivos colocados en el sitio`),
+  statusRunStopped: 'La tarea se detuvo. Este enlace ya no sirve; pídelo de nuevo cuando quieras.',
   phoneTitle: 'Verificación en tu celular',
   phoneIntro: {
     liveness: 'El sitio pide una prueba de vida. Hazla aquí, con la cámara de este dispositivo.',

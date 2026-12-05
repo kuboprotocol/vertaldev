@@ -53,6 +53,27 @@ export function useKycWatch(sessionId: string | null, active: boolean): KycWatch
     };
   }, [sessionId, active]);
 
+  // A tarefa parou: uma última consulta (o servidor encerra a passagem órfã e o cartão mostra o fim).
+  const wasActive = useRef(false);
+  useEffect(() => {
+    if (active) {
+      wasActive.current = true;
+      return;
+    }
+    if (!sessionId || !wasActive.current || stopped.current) return;
+    wasActive.current = false;
+    let alive = true;
+    const t = setTimeout(() => {
+      void callKyc('watch', { sessionId, lang: lang.current }).then((res) => {
+        if (alive && res.ok && res.supported !== false) setState({ handoff: res.handoff ?? null, link: null, supported: true });
+      });
+    }, 6_000); // depois da margem do servidor (o pedido do navd some só depois da resposta)
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [sessionId, active]);
+
   const cancel = useCallback(async () => {
     const id = state.handoff?.id;
     if (!id) return;

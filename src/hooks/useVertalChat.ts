@@ -10,6 +10,8 @@
 // parar o turno a qualquer momento (o que já saiu fica salvo).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { beginPageBusy } from '@/lib/pageBusy';
+import { kycHandoffClientAllowed } from '@/lib/kyc/flags'; // KYC no celular
+import { isKycStopText } from '../../supabase/functions/_shared/kycHandoff'; // KYC no celular
 import { activeConversationKey, readActiveConversation, writeActiveConversation } from '@/lib/vertalChat/activeConversation';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -394,6 +396,13 @@ export function useVertalChat(options: {
     setVertalAiOffer(null);
     // PERSONA_V3 (flag + allowlist no cliente): recusa no cartão vale para o pedido inteiro, progresso real, 1 nova tentativa sozinha.
     const v3 = personaV3ClientAllowed(user.id);
+    // KYC no celular (flag + allowlist no cliente): turno guardado assim que o navegador começa; sem repetir sozinho após o fim da verificação.
+    const kycOn = kycHandoffClientAllowed(user.id);
+    let kycStoppedThisTurn = false;
+    /** Linha já gravada deste turno (o fim troca o conteúdo em vez de inserir outra). */
+    let savedRowId: string | null = null;
+    let liveNav: Artifact | null = null;
+    let checkpointing: Promise<void> = Promise.resolve();
     const deniedThisTurn = new Set<string>();
 
     // Parar: cancela a chamada ao agente em voo e larga a ação em andamento (ela termina sozinha).
@@ -442,11 +451,29 @@ export function useVertalChat(options: {
         ...m, text: finalText, extras, steps: undefined, pending: false,
         ...(memory.saved || memory.forgotten ? { memory: { ...memory } } : {}),
       }));
-      if (convId) await conversationService.addMessage(convId, 'assistant', encodeMessage(finalText, extras));
+      await checkpointing.catch(() => undefined);
+      if (convId && savedRowId) {
+        // KYC no celular: o turno já estava guardado (tarefa em andamento); agora vira o turno final.
+        await conversationService.updateMessageContent(savedRowId, encodeMessage(finalText, extras))
+          .catch(() => conversationService.addMessage(convId!, 'assistant', encodeMessage(finalText, extras)));
+      } else if (convId) await conversationService.addMessage(convId, 'assistant', encodeMessage(finalText, extras));
       // O que o chat criou fica guardado e pesquisável (só com Arquivos liberado; falha não afeta a conversa).
       if (convId && made.length) void autosaveChatArtifacts(user.id, convId, [...made]);
       void refreshConversations();
       void refetchCredits();
+    };
+
+    /** KYC no celular: grava (ou atualiza) o turno em andamento com o que já saiu + o cartão da tarefa do navegador. */
+    const checkpoint = (live: { task: string; sessionId: string; runId: string | null; startedAt: number }) => {
+      if (!kycOn || !convId) return;
+      const id = liveNav?.id ?? `nav-live-${live.startedAt.toString(36)}`;
+      liveNav = { id, kind: 'navigator', title: live.task.slice(0, 80), task: live.task, ok: false, answer: '', steps: [], live: { sessionId: live.sessionId, runId: live.runId, startedAt: live.startedAt } } as Artifact;
+      const content = encodeMessage(shownText || 'Trabalhando no navegador…', { artifacts: [...made, liveNav], panels: [...panels], errors: [...errors] });
+      const conv = convId;
+      checkpointing = checkpointing.then(async () => {
+        if (savedRowId) await conversationService.updateMessageContent(savedRowId, content);
+        else savedRowId = (await conversationService.addMessage(conv, 'assistant', content)).id;
+      }).catch(() => undefined);
     };
 
     try {
@@ -495,6 +522,10 @@ export function useVertalChat(options: {
           // PERSONA_V3: o usuário já disse "Não permitir" para esta ferramenta neste pedido; o cartão não volta.
           return { result: { tool: action.tool, ok: false, summary: 'O usuário já recusou esta ação neste pedido. Não peça de novo; diga em uma frase que nada foi feito.' } };
         }
+        if (kycOn && kycStoppedThisTurn && action.tool === 'navigator' && action.op === 'run') {
+          // KYC no celular: a verificação acabou de terminar (cancelada, vencida…) neste pedido; não abre outro cartão sozinho.
+          return { result: { tool: action.tool, ok: false, summary: 'A verificação no celular já terminou neste pedido. Não reabro sozinho: diga ao usuário em uma frase e espere ele pedir de novo.' } };
+        }
         const step = pushStep(actionLabel(action));
         try {
           await optionsRef.current.beforeAction?.(action);
@@ -518,6 +549,7 @@ export function useVertalChat(options: {
           setChatOnly: (value) => optionsRef.current.onChatOnly(value),
           chatConversationId: conversationForAgent,
           ...(v3 ? { onProgress: (label: string) => relabelStep(step, label) } : {}), // PERSONA_V3
+          ...(kycOn ? { onNavigatorLive: checkpoint } : {}), // KYC no celular: turno guardado durante a tarefa
         }).catch((e: unknown): ActionOutcome => {
           // runAction não lança, mas um painel novo poderia: vira falha da ação, não do turno.
           const message = e instanceof Error && e.message ? e.message : 'Algo deu errado ao executar esta ferramenta.';
@@ -525,6 +557,7 @@ export function useVertalChat(options: {
         }));
         if (action.tool === 'app') setLivePreview(null);
         if (v3 && isDenialResult(outcome.result)) deniedThisTurn.add(action.tool); // PERSONA_V3
+        if (kycOn && action.tool === 'navigator' && outcome.artifact?.kind === 'navigator' && isKycStopText(outcome.artifact.answer)) kycStoppedThisTurn = true;
         if (outcome.error) errors.push(outcome.error);
         if (outcome.panel && !panels.includes(outcome.panel)) panels.push(outcome.panel);
         if (outcome.artifact) {
@@ -672,12 +705,16 @@ export function useVertalChat(options: {
         const partial = [shownText, ...planNotes].filter(Boolean).join('\n\n');
         if (partial || made.length > 0) {
           await finish(`${partial || 'Pronto até aqui.'}\n\n_Interrompido por você._`).catch(() => undefined);
+        } else if (savedRowId) {
+          await finish('_Interrompido por você._').catch(() => undefined);
         } else {
           setMessages((list) => list.filter((m) => m.id !== draftId));
         }
       } else {
         const message = e instanceof Error ? e.message : 'Não foi possível responder agora.';
         setError(message);
+        // KYC no celular: o turno já estava guardado; fecha com o que saiu (o cartão "em andamento" não fica para sempre).
+        if (savedRowId) await finish([shownText, 'Não consegui concluir.'].filter(Boolean).join('\n\n')).catch(() => undefined);
         // Sem resposta: tira o rascunho; a mensagem do usuário fica para ele tentar de novo.
         setMessages((list) => list.filter((m) => m.id !== draftId || m.text || m.extras.artifacts.length > 0).map((m) => (m.id === draftId ? { ...m, steps: undefined, pending: false } : m)));
       }

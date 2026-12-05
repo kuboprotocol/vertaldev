@@ -956,6 +956,11 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
                 # Etapa de verificação de identidade pausada para o celular: nenhuma ação nesta página agora.
                 return ActionResult(error="Etapa de verificação de identidade: o usuário está concluindo no próprio celular. "
                                           "Não aja nesta página agora; observe a página de novo no próximo passo.")
+            if KYC is not None and KYC.filled:
+                # Campo que o celular preencheu: input/clear/clique nele apagava o arquivo (laço de ~10 tentativas).
+                guard = await kyc_field_guard(name, params, browser_session)
+                if guard:
+                    return ActionResult(error=guard)
             if name == "navigate":
                 if not is_public_url(str(params.get("url", ""))):
                     return ActionResult(error="URL bloqueada: só sites públicos http/https (sem rede interna).")
@@ -999,6 +1004,8 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
                     # Escrita em nome do usuário (enviar/responder e-mail, convite, publicar, excluir, formulário):
                     # pausa e mostra o conteúdo exato que vai sair. Nunca aprovada automaticamente.
                     wreason = needs_write_approval(name, target, url, title, str(params.get("keys", "")) if isinstance(params, dict) else "")
+                    kyc_submit = None if wreason else kyc_submit_reason(name, target, url, str(params.get("keys", "")) if isinstance(params, dict) else "")
+                    wreason = wreason or kyc_submit
                     if wreason:
                         shot = await capture_screenshot()
                         if shot:
@@ -1007,7 +1014,8 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
                         if shot:
                             hidden["screenshot"] = shot
                         approved = await ask("approval", hidden=hidden, category="write", action=name, target=target[:200], url=url[:300], reason=wreason,
-                                             question="O agente quer enviar/confirmar algo em seu nome (e-mail, convite, publicação, exclusão ou formulário). Confira o conteúdo e aprove.")
+                                             question=("O agente quer continuar o envio com o arquivo que você mandou pelo celular. Confira a página e aprove." if kyc_submit else
+                                                       "O agente quer enviar/confirmar algo em seu nome (e-mail, convite, publicação, exclusão ou formulário). Confira o conteúdo e aprove."))
                         if not is_approved(approved):
                             S.emit("approval_denied", action=name, target=target[:200], category="write")
                             return ActionResult(error="O usuário NÃO aprovou esta ação (envio/confirmação). Não tente de novo nem por outro caminho; pare e relate.")
@@ -1228,6 +1236,10 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
             if any(p.get("kind") == "kyc" for p in S.pending.values()):
                 return ActionResult(extracted_content="Já está pausado esperando o usuário concluir no celular.")
             probe = await kyc_probe()
+            again = KYC.recently_stopped(KYCM.page_key(probe.get("url")))
+            if again:
+                kyc_stop_now(again)
+                return ActionResult(error=kyc_stop_text(again))
             det = KYCM.detect_kyc(probe)
             if not det["detected"]:
                 det = {**det, "detected": True, "kind": "identity"}
@@ -1672,7 +1684,62 @@ def kyc_stop_text(reason: str) -> str:
         "expired": "Parei: o link para concluir a verificação no celular expirou. Peça de novo quando quiser.",
         "failed": "Parei: não consegui colocar o arquivo na página. Nada foi enviado.",
         "disarmed": "Parei na etapa de verificação de identidade: o cartão para continuar no celular foi fechado.",
+        "field_loop": "Parei: o arquivo que você mandou pelo celular já está no campo, e eu não vou mexer nele. Confira a página e continue você, ou peça de novo.",
     }.get(reason, "Parei na etapa de verificação de identidade.")
+
+
+def kyc_stop_now(reason: str) -> None:
+    """Para o agente com a frase do motivo (sem abrir cartão novo)."""
+    KYC.stop_reason = reason
+    S.emit("kyc_stopped", id="", result=reason)
+    if S.agent is not None:
+        S.agent.stop()
+
+
+async def kyc_field_guard(name: str, params: Any, browser_session) -> str | None:
+    """Recusa digitar/limpar/clicar num campo de arquivo que o celular já preencheu (nesta página)."""
+    if name not in ("input", "click", "upload_file") or not isinstance(params, dict) or params.get("index") is None:
+        return None
+    try:
+        url = await browser_session.get_current_page_url()
+    except Exception:
+        url = ""
+    entries = KYC.filled_for(url)
+    if not entries:
+        return None
+    try:
+        node = await browser_session.get_element_by_index(int(params.get("index")))
+    except Exception:
+        node = None
+    if node is None:
+        return None
+    attrs = getattr(node, "attributes", {}) or {}
+    text = ""
+    try:
+        text = node.get_all_children_text() if hasattr(node, "get_all_children_text") else ""
+    except Exception:
+        text = ""
+    hit = KYCM.is_file_input(getattr(node, "tag_name", ""), attrs) or name == "upload_file" or (name == "click" and KYCM.looks_like_file_picker(f"{text} {attrs.get('aria-label', '')}"))
+    if not hit:
+        return None
+    KYC.guard_hits += 1
+    S.emit("kyc_field_guard", hits=KYC.guard_hits, action=name)
+    if KYC.guard_hits >= KYCM.FIELD_GUARD_MAX_HITS:
+        kyc_stop_now("field_loop")
+        return kyc_stop_text("field_loop")
+    return KYCM.field_guard_text(entries)
+
+
+def kyc_submit_reason(name: str, target: str, url: str, keys: str = "") -> str | None:
+    """Depois que o celular preencheu o campo, o botão final desta página espera a confirmação do usuário."""
+    if KYC is None or not KYC.filled or not KYC.filled_for(url):
+        return None
+    if name == "click":
+        w = KYCM.submit_word(target)
+        return f"kyc_submit:{w}" if w else None
+    if name == "send_keys" and re.search(r"enter|return", keys or "", re.I):
+        return "kyc_submit:enter"
+    return None
 
 
 def kyc_open_request(det: dict, probe: dict, source: str) -> str:
@@ -1730,14 +1797,55 @@ async def kyc_wait(rid: str, fut: asyncio.Future, key: str) -> None:
     if result in ("done", "uploaded"):
         S.emit("kyc_done", id=rid, result=result)
         if S.agent is not None:
+            kyc_resume_note(key)
             S.status = "paused" if S.takeover else "running"
             if not S.takeover:
                 S.agent.resume()
     else:
+        if value in ("cancelled", "expired", "failed", "disarmed"):
+            KYC.note_stop(key, result)  # fim explícito (não o fim da tarefa): não reabre sozinho logo em seguida
         KYC.stop_reason = result
         S.emit("kyc_stopped", id=rid, result=result)
         if S.agent is not None:
             S.agent.stop()
+
+
+def kyc_resume_note(key: str) -> None:
+    """Ao retomar: o próximo passo do agente lê quais campos o celular preencheu (no lugar dos erros da pausa)."""
+    entries = KYC.filled.get(key, []) if key else []
+    if not entries or S.agent is None:
+        return
+    try:
+        from browser_use.agent.views import ActionResult
+        note = KYCM.filled_note(entries)
+        S.agent.state.last_result = [ActionResult(extracted_content=note, long_term_memory=note)]
+        S.agent.state.consecutive_failures = 0
+    except Exception as e:
+        S.emit("log", message=f"kyc_resume_note_error: {type(e).__name__}")
+
+
+async def kyc_keep_files(url: str) -> None:
+    """Se o campo preenchido pelo celular ficou vazio (a página recarregou o campo), recoloca o arquivo (até MAX_REAPPLY)."""
+    entries = KYC.filled_for(url)
+    if not entries:
+        return
+    target = await page_target()
+    if not target:
+        return
+    for e in entries:
+        try:
+            res = await cdp_call(target["webSocketDebuggerUrl"], "Runtime.evaluate", {"expression": KYCM.FILE_COUNT_JS % int(e["slot"]), "returnByValue": True}, timeout=5)
+            count = int((((res or {}).get("result") or {}).get("value")) or 0)
+        except Exception:
+            continue
+        if count != 0 or e.get("reapplied", 0) >= KYCM.MAX_REAPPLY or not os.path.exists(e.get("path") or ""):
+            continue
+        e["reapplied"] = e.get("reapplied", 0) + 1
+        try:
+            n = await cdp_set_file(target["webSocketDebuggerUrl"], int(e["slot"]), e["path"])
+        except Exception:
+            n = -1
+        S.emit("kyc_file_reapplied", slot=e["slot"], ok=n > 0)
 
 
 async def kyc_on_step() -> None:
@@ -1752,7 +1860,15 @@ async def kyc_on_step() -> None:
         probe = await kyc_probe()
         det = KYCM.detect_kyc(probe)
         key = KYCM.page_key(probe.get("url"))
-        if det["detected"] and key not in KYC.handled:
+        if KYC.filled:
+            await kyc_keep_files(str(probe.get("url") or ""))
+        if det["detected"] and key not in KYC.handled and not KYC.filled.get(key):
+            again = KYC.recently_stopped(key)
+            if again:
+                # Acabou de encerrar nesta página (cancelado/vencido): não abre um 2º cartão sozinho.
+                KYC.handled.add(key)
+                kyc_stop_now(again)
+                return
             kyc_open_request(det, probe, "auto")
     except Exception as e:
         S.emit("log", message=f"kyc_probe_error: {type(e).__name__}")
@@ -1885,6 +2001,13 @@ async def kyc_file(request: web.Request) -> web.Response:
         except OSError:
             pass
         return j({"ok": False, "error": "no_file_input"}, 409)
+    try:
+        probe = p.get("probe") or {}
+        inputs = [f for f in (probe.get("fileInputs") or []) if isinstance(f, dict)]
+        label = next((str(f.get("label") or "") for f in inputs if f.get("slot") == up["slot"]), "")
+        KYC.mark_filled(KYCM.page_key(probe.get("url")), up["slot"], label, up["name"], path)
+    except Exception as e:
+        S.emit("log", message=f"kyc_mark_filled_error: {type(e).__name__}")
     S.emit("kyc_file_set", id=p["id"], slot=up["slot"])  # nunca nome, tamanho ou conteúdo
     return j({"ok": True, "files": count})
 

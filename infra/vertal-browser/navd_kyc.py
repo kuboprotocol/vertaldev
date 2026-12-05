@@ -54,8 +54,21 @@ ALLOWED_MIME = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "
 KYC_RULE = (
     "Verificação de identidade (KYC): se o site pedir selfie, prova de vida, foto de documento ou abrir a câmera, "
     "chame request_kyc_handoff e espere — o usuário conclui no PRÓPRIO celular. Nunca tente usar câmera, nunca envie "
-    "arquivo por conta própria e nunca tente contornar a verificação. Depois que o usuário concluir, observe a página de novo."
+    "arquivo por conta própria e nunca tente contornar a verificação. Depois que o usuário concluir, observe a página de novo. "
+    "Campo de arquivo que o celular já preencheu: NÃO mexa nele (não digite, não limpe, não clique nele, não envie outro arquivo); "
+    "siga direto para o próximo passo. O botão final (Continuar/Enviar) pede a confirmação do usuário."
 )
+
+# Depois que o celular colocou o arquivo: o agente não pode mexer no campo (o input/clear apagava o arquivo).
+# Mais que isto de tentativas bloqueadas seguidas → o agente para com uma frase clara (nada de laço).
+FIELD_GUARD_MAX_HITS = 3
+# Uma passagem encerrada (cancelada/vencida/falha) não reabre sozinha na mesma página neste intervalo:
+# evita o 2º cartão aberto pelo próprio agente/chat logo depois do fim (o usuário pede de novo quando quiser).
+REOPEN_COOLDOWN_S = 45
+# Quantas vezes o navd recoloca o arquivo se a página (ou o agente) esvaziar o campo.
+MAX_REAPPLY = 2
+SUBMIT_RE = re.compile(r"\b(continuar|continue|prosseguir|proximo|proxima|avancar|next|enviar|envie|send|submit|submeter|confirmar|confirm|concluir|finalizar|finish|verificar|verify|validar|validate|salvar|save|seguir|siguiente|continuar con)\b")
+FILE_PICK_RE = re.compile(r"\b(escolher arquivo|selecionar arquivo|choose file|choose files|browse|procurar|seleccionar archivo|elegir archivo|nenhum arquivo escolhido|no file chosen)\b")
 
 
 def normalize(s: Any) -> str:
@@ -172,6 +185,11 @@ class KycState:
         self.dir: str | None = None
         self.files: list[tuple[str, float]] = []
         self.uploads: dict[str, dict[str, Any]] = {}
+        # Campos que o celular já preencheu, por página (page_key): [{slot, label, name, path, reapplied}].
+        self.filled: dict[str, list[dict[str, Any]]] = {}
+        self.guard_hits = 0
+        # (page_key, motivo, quando) da última passagem encerrada sem sucesso.
+        self.last_stop: tuple[str, str, float] | None = None
 
     @property
     def armed(self) -> bool:
@@ -185,6 +203,26 @@ class KycState:
         self.skip_actions = False
         self.handled = set()
         self.stop_reason = None
+        self.filled = {}
+        self.guard_hits = 0
+        # last_stop NÃO zera: uma tarefa nova logo depois do fim (repetição automática) não reabre o cartão.
+
+    def mark_filled(self, key: str, slot: int, label: str, name: str, path: str) -> None:
+        entries = [e for e in self.filled.get(key, []) if e.get("slot") != slot]
+        entries.append({"slot": int(slot), "label": str(label or "")[:120], "name": str(name or "")[:80], "path": path, "reapplied": 0})
+        self.filled[key] = entries[-6:]
+
+    def filled_for(self, url: Any) -> list[dict[str, Any]]:
+        return self.filled.get(page_key(url), []) if self.filled else []
+
+    def note_stop(self, key: str, reason: str) -> None:
+        self.last_stop = (key, reason, time.time())
+
+    def recently_stopped(self, key: str, now: float | None = None) -> str | None:
+        if not self.last_stop or not key:
+            return None
+        k, reason, t = self.last_stop
+        return reason if k == key and (now if now is not None else time.time()) - t < REOPEN_COOLDOWN_S else None
 
     def file_dir(self) -> str:
         if not self.dir or not os.path.isdir(self.dir):
@@ -212,7 +250,43 @@ class KycState:
         if force and self.dir:
             shutil.rmtree(self.dir, ignore_errors=True)
             self.dir = None
+        if force:
+            self.filled = {}
         return gone
+
+
+def field_label(entry: dict) -> str:
+    label = re.sub(r"\s+", " ", str(entry.get("label") or "")).strip()
+    label = re.sub(r"\b(choose files?|escolher arquivo|nenhum arquivo escolhido|no file chosen)\b", "", label, flags=re.I).strip(" :-")
+    return label[:80] or f"campo de arquivo {int(entry.get('slot', 0)) + 1}"
+
+
+def filled_note(entries: list[dict]) -> str:
+    """O que o agente lê ao retomar: quais campos o celular preencheu e o que fazer agora."""
+    parts = [f"«{field_label(e)}» = {e.get('name') or 'arquivo'}" for e in entries]
+    return ("O usuário concluiu no celular e o arquivo JÁ ESTÁ no campo da página: " + "; ".join(parts) + ". "
+            "Não mexa nesses campos (não digite, não limpe, não clique neles, não envie outro arquivo) e não tente fazer o upload de novo. "
+            "Siga direto para o próximo passo da tarefa. Para o botão final (Continuar/Enviar), clique nele: o sistema pede a confirmação do usuário antes.")
+
+
+def field_guard_text(entries: list[dict]) -> str:
+    parts = ", ".join(f"«{field_label(e)}» ({e.get('name') or 'arquivo'})" for e in entries)
+    return (f"Este campo já tem o arquivo que o usuário enviou pelo celular: {parts}. Não digite, não limpe e não clique nele. "
+            "Siga para o próximo passo (o botão final pede a confirmação do usuário).")
+
+
+def is_file_input(tag: Any, attrs: dict | None) -> bool:
+    a = attrs or {}
+    return str(tag or "").lower() == "input" and str(a.get("type", "")).lower() == "file"
+
+
+def looks_like_file_picker(text: Any) -> bool:
+    return bool(FILE_PICK_RE.search(normalize(text)))
+
+
+def submit_word(text: Any) -> str | None:
+    m = SUBMIT_RE.search(normalize(text))
+    return m.group(1) if m else None
 
 
 def safe_file_name(name: Any, mime: str) -> str:

@@ -100,7 +100,7 @@ export function KycHandoffCard({ handoff, link, onCancel, now = Date.now }: Prop
         </>
       ) : (
         <p className="text-foreground/90" data-testid="kyc-status">
-          {t.status[handoff.status]}
+          {handoff.reason === 'run_stopped' ? t.statusRunStopped : t.status[handoff.status]}
           {handoff.status === 'done' && handoff.files.length > 0 ? ` · ${t.statusFiles(handoff.files.length)}` : ''}
         </p>
       )}
