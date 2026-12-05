@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { beginPageBusy } from '@/lib/pageBusy';
 import { kycHandoffClientAllowed } from '@/lib/kyc/flags'; // KYC no celular
+import { useKycChatLangSync } from '@/lib/kyc/useKycChatLang'; // KYC no celular: idioma da conversa (flag)
 import { isKycStopText } from '../../supabase/functions/_shared/kycHandoff'; // KYC no celular
 import { activeConversationKey, readActiveConversation, writeActiveConversation } from '@/lib/vertalChat/activeConversation';
 import { supabase } from '@/integrations/supabase/client';
@@ -219,6 +220,8 @@ export function useVertalChat(options: {
   const formApprovalRef = useRef<PendingFormApproval | null>(null);
   /** Fila de aprovações: com ações em paralelo, uma pergunta por vez na tela. */
   const approvalQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+
+  useKycChatLangSync(messages); // KYC no celular: o cartão e a página do celular falam o idioma da conversa (só com a flag)
 
   // Arquivos novos entram na conversa aberta.
   useEffect(() => {

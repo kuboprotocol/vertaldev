@@ -563,6 +563,66 @@ export function isKycLang(v: unknown): v is KycLang {
   return v === "pt" || v === "en" || v === "es";
 }
 
+/**
+ * Idioma da passagem (cartão, página do celular, frases de fim e aprovação): o idioma em que o usuário escreve
+ * no chat → o idioma salvo da conta → o navegador (só reserva) → pt-BR. Bug do teste real (05/12): num navegador
+ * em inglês o cartão e a página saíam em inglês com a conversa em português.
+ */
+export function pickKycLang(o: { chat?: string | null; setting?: string | null; browser?: string | null }): KycLang {
+  return kycLang(o.chat, o.setting, o.browser);
+}
+
+// ─── Frases de fim (navd) no idioma da conversa ─────────────────────────────────────────────
+// O navd (template E2B) escreve sempre em pt-BR; o cliente troca pela frase do idioma da conversa.
+// As frases pt TÊM de ser iguais às de kyc_stop_text() em infra/vertal-browser/navd.py (teste garante).
+export type KycStopReason = "cancelled" | "expired" | "failed" | "disarmed" | "field_loop" | "other";
+export const KYC_STOP_TEXTS: Record<KycLang, Record<KycStopReason, string>> = {
+  pt: {
+    cancelled: "Parei: você cancelou a verificação de identidade no celular. Nada foi enviado.",
+    expired: "Parei: o link para concluir a verificação no celular expirou. Peça de novo quando quiser.",
+    failed: "Parei: não consegui colocar o arquivo na página. Nada foi enviado.",
+    disarmed: "Parei na etapa de verificação de identidade: o cartão para continuar no celular foi fechado.",
+    field_loop: "Parei: o arquivo que você mandou pelo celular já está no campo, e eu não vou mexer nele. Confira a página e continue você, ou peça de novo.",
+    other: "Parei na etapa de verificação de identidade.",
+  },
+  en: {
+    cancelled: "I stopped: you cancelled the identity check on your phone. Nothing was sent.",
+    expired: "I stopped: the link to finish the check on your phone expired. Ask again whenever you like.",
+    failed: "I stopped: I couldn't put the file on the page. Nothing was sent.",
+    disarmed: "I stopped at the identity check: the card to continue on your phone was closed.",
+    field_loop: "I stopped: the file you sent from your phone is already in the field, and I won't touch it. Check the page and continue yourself, or ask again.",
+    other: "I stopped at the identity check step.",
+  },
+  es: {
+    cancelled: "Me detuve: cancelaste la verificación de identidad en el celular. No se envió nada.",
+    expired: "Me detuve: el enlace para terminar la verificación en el celular venció. Pídelo de nuevo cuando quieras.",
+    failed: "Me detuve: no pude poner el archivo en la página. No se envió nada.",
+    disarmed: "Me detuve en la verificación de identidad: se cerró la tarjeta para continuar en el celular.",
+    field_loop: "Me detuve: el archivo que enviaste desde el celular ya está en el campo y no lo voy a tocar. Revisa la página y continúa tú, o pídelo de nuevo.",
+    other: "Me detuve en el paso de verificación de identidad.",
+  },
+};
+
+/** Qual frase de fim é esta (em qualquer idioma), ou null se não for uma frase de fim do KYC. */
+export function kycStopReasonOf(text: string | null | undefined): KycStopReason | null {
+  const t = String(text ?? "").trim();
+  if (!t) return null;
+  for (const lang of ["pt", "en", "es"] as KycLang[]) {
+    for (const [reason, phrase] of Object.entries(KYC_STOP_TEXTS[lang]) as Array<[KycStopReason, string]>) {
+      if (t === phrase) return reason;
+    }
+  }
+  return null;
+}
+
+/** Troca a frase de fim do navd pela do idioma da conversa. Qualquer outro texto volta igual. */
+export function localizeKycStopText(text: string, lang: KycLang | null | undefined): string {
+  if (!lang || lang === "pt") return text;
+  const reason = kycStopReasonOf(text);
+  if (!reason) return text;
+  return KYC_STOP_TEXTS[lang][reason];
+}
+
 // ─── Chat (Vertal Chat): pedido de documento/selfie com a flag ligada ───────────────────────────
 // Bug do teste real (05/12): o chat recusava "envie a foto do meu documento". Com a flag ligada para o usuário,
 // o chat oferece o "Continuar no celular" (o próprio usuário tira/escolhe a foto no celular e toca para enviar).
@@ -584,5 +644,6 @@ export const KYC_CHAT_RULE =
 /** Frase de fim do navd numa etapa de KYC (cancelado, vencido, falha, cartão fechado, campo já preenchido). */
 export function isKycStopText(text: string | null | undefined): boolean {
   const t = String(text ?? "");
-  return /^Parei(:| na etapa de verifica)/.test(t.trim()) && /(verifica[cç][aã]o|celular|identidade|arquivo)/i.test(t);
+  if (/^Parei(:| na etapa de verifica)/.test(t.trim()) && /(verifica[cç][aã]o|celular|identidade|arquivo)/i.test(t)) return true;
+  return kycStopReasonOf(t) !== null; // frase já trocada para en/es (idioma da conversa)
 }

@@ -4,6 +4,8 @@
 import { useSyncExternalStore } from 'react';
 import { callNavigator, type NavigatorResponse } from './client';
 import { NAVIGATOR_MESSAGES, eventsForTask, isDoneForTask, looksLikeCredentials, type NavigatorEvent, type NavigatorPending } from './navigatorCore';
+import { localizeKycStopText } from '../../../supabase/functions/_shared/kycHandoff'; // KYC no celular
+import { kycChatLang, kycSessionLang } from '@/lib/kyc/chatLang'; // KYC no celular: frase de fim no idioma da conversa
 
 export type AgentStatus = NonNullable<NavigatorResponse['agentStatus']>;
 
@@ -293,7 +295,8 @@ export async function runNavigatorTask(
   const steps = eventsForTask(state.events, current).filter((e) => e.type === 'step').length;
   const base = { steps, url: state.url, taskId: current.id, runId, screenshot: state.screenshot, receipts: state.receipts };
   if (!done) return { ok: false, message: 'A tarefa do navegador não terminou a tempo (ou a sessão foi encerrada).', ...base };
-  const result = typeof done.result === 'string' ? done.result : '';
+  // KYC no celular: a frase de fim do navd (sempre pt-BR) sai no idioma da conversa; qualquer outro texto fica igual.
+  const result = localizeKycStopText(typeof done.result === 'string' ? done.result : '', kycSessionLang(state.sessionId) ?? kycChatLang());
   return { ok: done.success === true, message: result || (done.success ? 'Tarefa concluída.' : 'A tarefa não foi concluída.'), result, ...base };
 }
 

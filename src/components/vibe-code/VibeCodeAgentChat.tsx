@@ -80,6 +80,7 @@ import { askVertalChatFromVibe, delegateCardFromStep, delegateToGithub, GITHUB_C
 import { VibeNavigatorCard } from "@/components/vibe-code/VibeNavigatorCard";
 import { finishNavigatorCard, navigatorCardFromStep, navigatorReplyText, navigatorResultForAgent, navigatorStep, withNavigatorCard, type NavigatorCardData } from "@/lib/navigator/vibeCard";
 import { currentTaskEvents, getNavigatorState, runNavigatorTask } from "@/lib/navigator/store";
+import { useKycChatLangSync } from "@/lib/kyc/useKycChatLang"; // KYC no celular: idioma da conversa (flag)
 import { NavigatorApprovalDialog } from "@/components/vertal-chat/NavigatorApprovalDialog";
 import { GithubConfirmDialog } from "@/components/vibe-code/GithubConfirmDialog";
 import { confirmGithubAction } from "@/lib/github/confirm";
@@ -257,6 +258,7 @@ export function VibeCodeAgentChat({
       return next;
     });
   const { messages, setMessages, setActiveId, refresh, open, startNew } = conversations;
+  useKycChatLangSync(messages); // KYC no celular (só com a flag)
   const activeIdRef = useRef<string | null>(conversations.activeId);
   activeIdRef.current = conversations.activeId;
   const activeTitle = conversations.conversations.find((c) => c.id === conversations.activeId)?.title;
