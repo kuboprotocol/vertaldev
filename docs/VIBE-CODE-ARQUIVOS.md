@@ -84,3 +84,18 @@ a origem fica em `meta.origin = "vibe_code"`).
 - **Sem rótulo solto na resposta.** O bloco de DADOS diz "nota interna (não repita ao usuário)" em vez de "obs.:" e
   proíbe copiar os rótulos; com anexos no pedido, ações `message` que são só rótulo ("observação sobre a imagem",
   "nota ao usuário"…) são descartadas antes de virar resposta (`vibeFilesCleanActions`, linha VIBE_FILES no motor).
+
+## Android: anexo sumia ao voltar do seletor (correção 2026-12-05)
+
+Sintoma: no Vibe Code, escolher uma foto no celular esconde a aba; ao voltar, a verificação de versão nova
+(`swAutoReload`) recarregava a página na hora quando havia deploy novo, e o anexo (só na memória) sumia. É o mesmo
+bug que o PR #428 corrigiu no Vertal Chat, e a correção reusa a mesma trava (`src/lib/chatFiles/pickerGuard.ts`):
+
+- `VibeFilesBar.tsx` segura a página (`pageBusy`) com o seletor aberto (até o arquivo voltar, o evento `cancel` ou
+  3 min), enquanto houver anexo na faixa (slot `vibe`) e enquanto o agente responde (compositor desabilitado, slot
+  `vibe-run`). A versão nova entra depois do envio e da resposta.
+- `syncAttachmentsBusy` ganhou `slot`: Vertal Chat (`chat`, padrão) e Vibe Code têm travas separadas.
+- Foto sem extensão no nome ("1000012345" de `content://`) ganha a do tipo (`image/jpeg` → `.jpg`) com
+  `normalizePickedFile`, igual ao chat (não vale para "Enviar pasta", que vira ZIP).
+
+Teste: `src/test/vibe-files-android-reload.test.tsx`. Rollback: reverter o commit (só front, sem flag nem migração).

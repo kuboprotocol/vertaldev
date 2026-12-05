@@ -9,6 +9,8 @@
 //     com uma versão nova publicada (vários deploys por dia), recarregava a página na hora — e os anexos, que
 //     vivem só na memória, sumiam. Agora a página fica "ocupada" (pageBusy) enquanto o seletor está aberto e
 //     enquanto houver anexo no compositor; a versão nova entra depois do envio.
+//  Vibe Code (/vibe-code, "+" dos PRs #403/#411) usa a mesma trava desde 2026-12-05 (VibeFilesBar.tsx, slot "vibe"),
+//  e também segura enquanto o agente responde ao pedido que levou os anexos (slot "vibe-run").
 //  Extra: foto do celular sem extensão no nome (ex.: "1000012345" vindo de content://) ganha a extensão do tipo
 //  (image/jpeg → .jpg), senão ela era guardada como "outro" sem prévia nem leitura.
 import { beginPageBusy } from '@/lib/pageBusy';
@@ -38,22 +40,32 @@ export function releasePickerHold(): void {
   r?.();
 }
 
-let itemsRelease: (() => void) | null = null;
-let itemsTimer: ReturnType<typeof setTimeout> | null = null;
+// Uma trava por compositor ("chat" = Vertal Chat, "vibe" = Vibe Code, "vibe-run" = agente do Vibe Code trabalhando):
+// cada um segura e solta só a própria, sem soltar a do outro.
+const slots = new Map<string, { release: (() => void) | null; timer: ReturnType<typeof setTimeout> | null }>();
 
-/** Com anexo no compositor a página não recarrega; sem anexo, solta (com uma pequena folga). */
-export function syncAttachmentsBusy(count: number, delayMs = ATTACHMENTS_RELEASE_DELAY_MS): void {
+/**
+ * Com anexo no compositor a página não recarrega; sem anexo, solta (com uma pequena folga).
+ * `slot` separa os compositores (Vertal Chat usa o padrão "chat"; Vibe Code usa "vibe").
+ */
+export function syncAttachmentsBusy(count: number, delayMs = ATTACHMENTS_RELEASE_DELAY_MS, slot = 'chat'): void {
+  let s = slots.get(slot);
+  if (!s) {
+    s = { release: null, timer: null };
+    slots.set(slot, s);
+  }
   if (count > 0) {
-    if (itemsTimer) clearTimeout(itemsTimer);
-    itemsTimer = null;
-    if (!itemsRelease) itemsRelease = beginPageBusy();
+    if (s.timer) clearTimeout(s.timer);
+    s.timer = null;
+    if (!s.release) s.release = beginPageBusy();
     return;
   }
-  if (!itemsRelease || itemsTimer) return;
-  itemsTimer = setTimeout(() => {
-    itemsTimer = null;
-    const r = itemsRelease;
-    itemsRelease = null;
+  if (!s.release || s.timer) return;
+  const cur = s;
+  cur.timer = setTimeout(() => {
+    cur.timer = null;
+    const r = cur.release;
+    cur.release = null;
     r?.();
   }, delayMs);
 }
@@ -61,11 +73,10 @@ export function syncAttachmentsBusy(count: number, delayMs = ATTACHMENTS_RELEASE
 /** Só para testes. */
 export function __resetPickerGuardForTests(): void {
   if (pickerTimer) clearTimeout(pickerTimer);
-  if (itemsTimer) clearTimeout(itemsTimer);
   pickerTimer = null;
-  itemsTimer = null;
   pickerRelease = null;
-  itemsRelease = null;
+  for (const s of slots.values()) if (s.timer) clearTimeout(s.timer);
+  slots.clear();
 }
 
 const MIME_EXT: Record<string, string> = {

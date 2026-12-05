@@ -13,7 +13,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), succe
 vi.mock("@/lib/vibeFiles/store", () => ({
   addVibeLibraryFile: vi.fn(async () => true),
   useVibeAttachments: () => [],
-  vibeFilesStore: { add: (...a: unknown[]) => addMock(...a), get: () => [], remove: vi.fn() },
+  vibeFilesStore: { add: (...a: unknown[]) => addMock(...a), get: () => [], remove: vi.fn(), subscribe: () => () => undefined },
 }));
 vi.mock("@/lib/vibeFiles/archive", () => ({ zipFolder: vi.fn(async () => null) }));
 vi.mock("@/lib/chatFiles/client", () => ({ cachedChatFilesConfig: () => ({ enabled: true, max_files: 10 }) }));

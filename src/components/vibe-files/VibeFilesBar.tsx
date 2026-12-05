@@ -2,6 +2,8 @@
 // Reusa o sistema de arquivos do Vertal Chat (envio, leitura, visualizador, "Meus arquivos"); só aparece com a
 // conta liberada (VERTAL_CHAT_FILES_* + VERTAL_VIBE_FILES_*). Fora disso o pai nem monta este componente.
 // Seletor do aparelho: ver src/lib/vibeFiles/picker.ts (correção do Android, 2026-12-04).
+// Versão nova do site não recarrega a página com o seletor aberto, com anexo na faixa ou com o agente respondendo:
+// mesma trava do Vertal Chat (src/lib/chatFiles/pickerGuard.ts, PR #428), aplicada aqui em 2026-12-05.
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent } from 'react';
 import { FileUp, FolderOpen, FolderUp, Image as ImageIcon, Loader2, Plus, ShieldAlert, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -17,6 +19,11 @@ import { zipFolder } from '@/lib/vibeFiles/archive';
 import { suggestedVibePrompt, vibeFilesText } from '@/lib/vibeFiles/i18n';
 import { MOBILE_MEDIA_ACCEPT, pickOptions, readDevice } from '@/lib/vibeFiles/picker';
 import { addVibeLibraryFile, useVibeAttachments, vibeFilesStore } from '@/lib/vibeFiles/store';
+import { holdPageForPicker, normalizePickedFile, releasePickerHold, syncAttachmentsBusy } from '@/lib/chatFiles/pickerGuard';
+
+/** Travas da página (pickerGuard.ts): anexos na faixa do Vibe Code e o agente respondendo. */
+const VIBE_ATTACHMENTS_SLOT = 'vibe';
+const VIBE_RUN_SLOT = 'vibe-run';
 
 const ChatFileViewer = lazy(() => import('@/components/vertal-chat/files/ChatFileViewer').then((m) => ({ default: m.ChatFileViewer })));
 const ChatFilesLibrary = lazy(() => import('@/components/vertal-chat/files/ChatFilesLibrary').then((m) => ({ default: m.ChatFilesLibrary })));
@@ -103,6 +110,27 @@ export function VibeFilesBar({ value, onChange, disabled }: { value: string; onC
   const picked = useMemo(() => new Set(items.map((a) => a.record?.id).filter((x): x is string => !!x)), [items]);
   const tv = vibeFilesText();
 
+  // Com anexo na faixa a página não recarrega (a versão nova do site espera o envio). Ver pickerGuard.ts.
+  useEffect(() => {
+    const sync = () => syncAttachmentsBusy(vibeFilesStore.get().length, undefined, VIBE_ATTACHMENTS_SLOT);
+    sync();
+    return vibeFilesStore.subscribe(sync);
+  }, []);
+
+  // Agente respondendo (o compositor fica desabilitado): a versão nova entra depois da resposta, não no meio dela.
+  useEffect(() => {
+    syncAttachmentsBusy(disabled ? 1 : 0, undefined, VIBE_RUN_SLOT);
+  }, [disabled]);
+  useEffect(() => () => syncAttachmentsBusy(0, 0, VIBE_RUN_SLOT), []);
+
+  // Seletor cancelado (Chrome 113+ dispara "cancel" no input): solta a trava da página. O React 18 não liga onCancel em <input>.
+  useEffect(() => {
+    const els = [filesId, mediaId, folderId].map((id) => document.getElementById(id)).filter((el): el is HTMLElement => !!el);
+    const cancel = () => releasePickerHold();
+    els.forEach((el) => el.addEventListener('cancel', cancel));
+    return () => els.forEach((el) => el.removeEventListener('cancel', cancel));
+  }, [filesId, mediaId, folderId, options]);
+
   // Fecha o menu ao tocar fora dele ou com Esc.
   useEffect(() => {
     if (!menuOpen) return;
@@ -126,7 +154,8 @@ export function VibeFilesBar({ value, onChange, disabled }: { value: string; onC
 
   const take = async (files: File[], fromFolder = false) => {
     if (!user?.id || !files.length) return;
-    let list = files;
+    // Foto do celular sem extensão no nome ("1000012345" de content://) ganha a do tipo (image/jpeg → .jpg).
+    let list = fromFolder ? files : files.map(normalizePickedFile);
     const room = Math.max(0, (cachedChatFilesConfig()?.max_files ?? 10) - vibeFilesStore.get().length);
     // Pasta já extraída, ou mais arquivos do que cabem por vez: vira um ZIP (mesma leitura segura do chat).
     if (fromFolder || list.length > room) {
@@ -164,7 +193,7 @@ export function VibeFilesBar({ value, onChange, disabled }: { value: string; onC
     void take(Array.from(e.dataTransfer.files ?? []));
   };
 
-  const pickerProps = (onFiles: (files: File[]) => void) => ({
+  const pickerProps = (onFiles: (files: File[]) => Promise<void> | void) => ({
     type: 'file' as const,
     multiple: true,
     tabIndex: -1,
@@ -173,11 +202,14 @@ export function VibeFilesBar({ value, onChange, disabled }: { value: string; onC
     onChange: (e: ChangeEvent<HTMLInputElement>) => {
       const list = Array.from(e.target.files ?? []);
       e.target.value = '';
-      onFiles(list);
+      // Os anexos entram (e seguram a página) antes de soltar a trava do seletor; pasta/ZIP: depois de compactar.
+      void Promise.resolve(onFiles(list)).finally(releasePickerHold);
     },
   });
 
   const afterPick = () => {
+    // Seletor do aparelho abrindo: nada recarrega a página até o arquivo voltar (ou o seletor ser cancelado).
+    holdPageForPicker();
     // Fecha depois do toque (o label precisa existir enquanto o navegador abre o seletor).
     window.setTimeout(() => setMenuOpen(false), 0);
   };
@@ -204,9 +236,9 @@ export function VibeFilesBar({ value, onChange, disabled }: { value: string; onC
       data-testid="vibe-files-bar"
     >
       {/* Inputs sempre montados, fora do menu. */}
-      <input id={filesId} aria-label={tv.send} data-testid="vibe-files-input" {...pickerProps((f) => void take(f))} />
+      <input id={filesId} aria-label={tv.send} data-testid="vibe-files-input" {...pickerProps((f) => take(f))} />
       {options.includes('media') && (
-        <input id={mediaId} aria-label={tv.media} data-testid="vibe-media-input" accept={MOBILE_MEDIA_ACCEPT} {...pickerProps((f) => void take(f))} />
+        <input id={mediaId} aria-label={tv.media} data-testid="vibe-media-input" accept={MOBILE_MEDIA_ACCEPT} {...pickerProps((f) => take(f))} />
       )}
       {options.includes('folder') && (
         <input
@@ -215,7 +247,7 @@ export function VibeFilesBar({ value, onChange, disabled }: { value: string; onC
           data-testid="vibe-folder-input"
           // webkitdirectory: escolher uma pasta inteira (projeto já extraído) — só no computador
           {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
-          {...pickerProps((f) => void take(f, true))}
+          {...pickerProps((f) => take(f, true))}
         />
       )}
       <div ref={menuRef} className="relative shrink-0">

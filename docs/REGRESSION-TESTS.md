@@ -55,3 +55,8 @@ rule 5), behind `VERTAL_KARPATHY_RULES_ENABLED`.
   a volta da Entri (`result=success`, `domain=` duplicado) mostrava a busca vazia; o domínio pago não aparecia em Mine
   quando o onSuccess se perdia (janela da GoDaddy fechou em branco) → `src/test/entri-sync.test.ts` (sync com
   `GET /sell/domains?userId=`, `/domains` liberado no login) e `src/test/entri-sell.test.ts` › "reads Entri's return URL".
+- Vibe Code · Arquivos (Android), 2026-12-05: escolher uma foto escondia a aba e, ao voltar, a versão nova do site
+  (deploy) recarregava a página e o anexo sumia (o PR #428 já tinha corrigido isso no Vertal Chat) →
+  `src/test/vibe-files-android-reload.test.tsx` › "deploy novo com o seletor aberto e com a foto na faixa: não
+  recarrega; recarrega só depois do envio e da resposta" (também: cancel solta, travas do chat e do Vibe separadas,
+  foto "1000012345" vira ".jpg").
