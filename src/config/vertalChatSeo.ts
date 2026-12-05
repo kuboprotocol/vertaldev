@@ -127,7 +127,7 @@ export const CHAT_LANDINGS: ChatLandingCopy[] = [
     path: CHAT_LANDING_PATHS['pt-BR'],
     title: 'Vertal Chat: chat de IA que cria e publica o seu app',
     description:
-      'Um chat de IA para tirar dúvidas e para criar. Descreva um app ou site e o Vertal Chat escreve o código, monta o backend e coloca no ar. Grátis para começar.',
+      'Um chat de IA para tirar dúvidas e criar. Descreva um app ou site e o Vertal Chat escreve o código, monta o backend e coloca no ar. Grátis para começar.',
     h1: 'Vertal Chat',
     lead:
       'Um chat de IA que responde às suas perguntas e cria o que você descreve. Peça uma landing page, uma lojinha ou uma ferramenta interna e acompanhe tudo na mesma conversa.',
@@ -194,7 +194,7 @@ export const CHAT_LANDINGS: ChatLandingCopy[] = [
     path: CHAT_LANDING_PATHS.es,
     title: 'Vertal Chat: chat de IA que crea y publica tu app',
     description:
-      'Un chat de IA para preguntar y para crear. Describe una app o un sitio y Vertal Chat escribe el código, prepara el backend y lo publica. Gratis para empezar.',
+      'Un chat de IA para preguntar y crear. Describe una app o un sitio y Vertal Chat escribe el código, prepara el backend y lo publica. Gratis para empezar.',
     h1: 'Vertal Chat',
     lead:
       'Un chat de IA que responde tus preguntas y crea lo que describes. Pide una landing page, una tienda pequeña o una herramienta interna y mírala tomar forma en la misma conversación.',
@@ -473,7 +473,7 @@ export const CHAT_COMPARISONS: ChatComparison[] = [
       'pt-BR': {
         title: 'Alternativa ao OpenAI Codex para quem não programa | Vertal',
         description:
-          'O Codex é um agente de programação para desenvolvedores. O Vertal Chat é para quem quer o app criado e publicado a partir de uma conversa, com backend e domínio.',
+          'O Codex é um agente de programação para desenvolvedores. O Vertal Chat cria e publica o app a partir de uma conversa, com backend e domínio.',
         h1: 'Vertal Chat: uma alternativa ao OpenAI Codex para quem não programa',
         lead:
           'O Codex ajuda desenvolvedores a ir mais rápido no próprio código. O Vertal Chat começa numa conversa e termina com o app publicado. Os dois resolvem problemas diferentes; veja quando cada um serve.',
