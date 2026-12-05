@@ -10,6 +10,8 @@ import { installRuntimeReporter, reportRuntime } from "./lib/runtimeReporter";
 import { initSentry, addBreadcrumb } from "./lib/sentry";
 import { redirectNativeToMobileClient } from "./lib/nativeEntry";
 import { installServiceWorkerAutoReload } from "./lib/swAutoReload";
+// Deploy novo com a aba aberta: pedaço (chunk) antigo sumiu → recarrega uma vez, respeitando a trava do pageBusy.
+import { installStaleChunkRecovery } from "./lib/staleChunk";
 // vertal.js (Vertal DePIN): só com VITE_VERTAL_JS_SRC + VITE_VERTAL_APP_ID e aceite do Vertal Node.
 import { startVertalJs } from "./lib/vertal-js";
 // vertal.dev/embed: página mínima que qualquer site pode emoldurar (worker/embedPolicy.ts).
@@ -24,6 +26,7 @@ installRuntimeReporter();
 addBreadcrumb("boot", "app", { at: new Date().toISOString() });
 redirectNativeToMobileClient();
 installServiceWorkerAutoReload();
+installStaleChunkRecovery();
 
 try {
   assertFrontendEnv();

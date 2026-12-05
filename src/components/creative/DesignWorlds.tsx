@@ -1,4 +1,5 @@
-import { lazy, Suspense, useMemo, type ReactNode } from 'react';
+import { Suspense, useMemo, type ReactNode } from 'react';
+import { lazy } from '@/lib/lazyWithRetry';
 import { Layers, LayoutGrid, Loader2, Plus, SlidersHorizontal, Sparkles, User, Wand2, Wrench } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { DesignWorld, PendingPage, StartCard } from './DesignWorld';

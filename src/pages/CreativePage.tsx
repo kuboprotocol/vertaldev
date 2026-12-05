@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { useParams, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -30,9 +31,9 @@ import { DonaMariaPixPromo } from "@/components/dona-maria-pix/DonaMariaPixPromo
 import { VigiaMesasPromo } from "@/components/vigia-mesas/VigiaMesasPromo";
 import { CamerasPromo } from "@/components/vertal-cameras/CamerasPromo"; // VERTAL_CAMERAS: não desenha nada com a flag desligada
 // O Notebook (pdf.js, leitor de fontes, estúdio) só carrega quando é aberto.
-const VertalNotebook = React.lazy(() => import("@/components/notebook/VertalNotebook").then((m) => ({ default: m.VertalNotebook })));
+const VertalNotebook = lazyWithRetry(() => import("@/components/notebook/VertalNotebook").then((m) => ({ default: m.VertalNotebook })));
 // O Clock (relógio, alarmes, cronômetro, timer) carrega quando a aba é aberta.
-const VertalClock = React.lazy(() => import("@/components/clock/VertalClock"));
+const VertalClock = lazyWithRetry(() => import("@/components/clock/VertalClock"));
 import { CreativeDesign } from "@/components/CreativeDesign";
 import { AppTopBar, SITE_FONT, siteRootApp, surface } from "@/components/site";
 
@@ -1348,7 +1349,7 @@ export default function CreativePage() {
         </Tabs>
 
         {(() => {
-          const CSVExportModal = React.lazy(() => import('@/components/builder/CSVExportModal'));
+          const CSVExportModal = lazyWithRetry(() => import('@/components/builder/CSVExportModal'));
           return (
             <React.Suspense fallback={null}>
               <CSVExportModalWrapper />

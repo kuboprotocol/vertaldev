@@ -60,3 +60,10 @@ rule 5), behind `VERTAL_KARPATHY_RULES_ENABLED`.
   `src/test/vibe-files-android-reload.test.tsx` › "deploy novo com o seletor aberto e com a foto na faixa: não
   recarrega; recarrega só depois do envio e da resposta" (também: cancel solta, travas do chat e do Vibe separadas,
   foto "1000012345" vira ".jpg").
+- Pedaço velho depois de um deploy (vertal.dev), 2026-12-05: com a aba aberta antes do deploy, abrir o visualizador
+  em Vibe Code / Vertal Chat "Meus arquivos" derrubava a tela com "Failed to fetch dynamically imported module
+  …/js/ChatFileViewer-DO2X5L3Q.js" (hash da versão anterior, que não existe mais) →
+  `src/test/stale-chunk-after-deploy.test.tsx` › "página livre: recarrega UMA vez…" (também: sem loop quando já
+  recarregou; com seletor aberto / anexo / Vibe Code respondendo não recarrega, tenta de novo uma vez e mostra
+  "Nova versão disponível — recarregar"; erro real ainda vai ao ErrorBoundary; nenhum arquivo usa o `lazy` do React
+  direto). Código: `src/lib/staleChunk.ts`, `src/lib/lazyWithRetry.ts`, `src/components/StaleVersionNotice.tsx`.

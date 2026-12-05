@@ -1,7 +1,8 @@
 // Vertal Prospector · tela do pipeline (dentro do VERTAL Code AI, celular primeiro).
 // Empresa → ICP para confirmar → Leads → Rascunhos para aprovar → Enviados/Respostas.
 // Nada sai para um contato sem aprovação nesta tela; WhatsApp é sempre enviado pelo próprio usuário.
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy } from '@/lib/lazyWithRetry';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, Ban, Check, Download, ExternalLink, Loader2, Mail, MapPin, MessageCircle, Phone, RefreshCw, Search, Send, Settings2, Target, Trash2, X,

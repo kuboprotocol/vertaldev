@@ -1,7 +1,8 @@
 // Botão "Tarefas agendadas" no topo do Vertal Chat + aviso no app quando uma tarefa roda.
 // Com VITE_VERTAL_CHAT_SCHEDULER desligado (padrão) não renderiza NADA: a tela existente fica idêntica.
 // Com ele ligado, só aparece se o servidor liberar este usuário (VERTAL_CHAT_SCHEDULER_USER_IDS).
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
+import { lazy } from '@/lib/lazyWithRetry';
 import { CalendarClock } from 'lucide-react';
 import { toast } from 'sonner';
 import {

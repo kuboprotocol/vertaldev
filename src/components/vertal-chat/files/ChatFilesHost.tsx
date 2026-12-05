@@ -1,5 +1,6 @@
 // Vertal Chat · Arquivos — diálogos (visualizador e Meus arquivos), montados uma vez pelo compositor.
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
+import { lazy } from '@/lib/lazyWithRetry';
 import { closeChatFile, closeChatFilesLibrary, useFilesUi } from './events';
 
 const ChatFileViewer = lazy(() => import('./ChatFileViewer').then((m) => ({ default: m.ChatFileViewer })));
