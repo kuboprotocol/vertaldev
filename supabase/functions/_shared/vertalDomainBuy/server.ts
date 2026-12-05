@@ -112,7 +112,8 @@ export async function runDomainBuyRequest(deps: DomainBuyDeps, surface: DomainBu
     if (!list.length) return ok({ status: "ok", offer: buildOffer({ quotes: [], asked: null, lang, guideUrl: deps.guideUrl(null), projectName: str(body.projectName, 80) || null, maxOrderUsdCents: deps.cfg.maxOrderUsdCents }) });
     const quotes = await deps.partner.quote(list).catch(() => null);
     if (!quotes) return fail(502, lang, "unavailable");
-    const offer = buildOffer({ quotes, asked: domain, lang, guideUrl: deps.guideUrl(domain ?? list[0]), projectName: str(body.projectName, 80) || null, maxOrderUsdCents: deps.cfg.maxOrderUsdCents });
+    const draft = buildOffer({ quotes, asked: domain, lang, guideUrl: null, projectName: str(body.projectName, 80) || null, maxOrderUsdCents: deps.cfg.maxOrderUsdCents });
+    const offer = { ...draft, guideUrl: deps.guideUrl(draft.suggested ?? domain ?? list[0]) };
     log(offer.suggested ? "offered" : "none_free", offer.suggested ?? list[0]);
     return ok({ status: "ok", offer: { ...offer, sandbox: offer.sandbox || !deps.live } });
   }
