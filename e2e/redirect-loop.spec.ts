@@ -138,19 +138,25 @@ test('should handle old service worker cache gracefully', async ({ page, context
 
 test('should register redirect loop metrics on preview domains', async ({ page }) => {
   // Visit a domain that might trigger our custom log logic
-  await page.goto('/?mock_preview=true');
-  
-  // Verify that the metrics log message appears in console
-  const metricsLogs: string[] = [];
-  page.on('console', msg => {
-    if (msg.text().includes('[Metrics]')) {
-      metricsLogs.push(msg.text());
-    }
+  const firstMetrics = page.waitForEvent('console', {
+    predicate: (msg) => msg.text().includes('[Metrics] App loaded on preview domain'),
+    timeout: 20000,
   });
+  await page.goto('/?mock_preview=true');
+  await firstMetrics;
 
-  await page.reload(); // Trigger another load to be sure
-  
-  // We check for the general metrics log we added in App.tsx
+  // Reload and verify the metrics log (App.tsx) is emitted again on the fresh document.
+  // A lazy import cut by this reload must not trigger a second reload from the stale-chunk recovery
+  // (src/lib/staleChunk.ts); that aborted this reload in Firefox with NS_BINDING_ABORTED.
+  const metricsAfterReload = page.waitForEvent('console', {
+    predicate: (msg) => msg.text().includes('[Metrics] App loaded on preview domain'),
+    timeout: 20000,
+  });
+  const response = await page.reload();
+  expect(response?.status(), `Reload returned status ${response?.status()}`).toBeLessThan(400);
+  await metricsAfterReload;
+  await expect(page.locator('#root')).toHaveAttribute('data-hydrated', 'true', { timeout: 20000 });
+  expect(page.url()).toContain('mock_preview=true');
+
   console.log('[E2E] Verified that frontend monitoring/metrics logs are active.');
 });
-

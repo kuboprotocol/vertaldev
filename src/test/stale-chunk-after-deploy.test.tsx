@@ -24,7 +24,9 @@ import { __resetPageBusyForTests } from '@/lib/pageBusy';
 import { __resetPickerGuardForTests, holdPageForPicker, syncAttachmentsBusy } from '@/lib/chatFiles/pickerGuard';
 import {
   STALE_RELOAD_KEY,
+  UNKNOWN_CHUNK_GRACE_MS,
   __setStaleReloadForTests,
+  recoverFromStaleChunk,
   chunkUrlFromError,
   installStaleChunkRecovery,
   isChunkLoadError,
@@ -164,6 +166,53 @@ describe('pedaço velho depois de um deploy (ChatFileViewer, 2026-12-05)', () =>
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 0));
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  // Mesmo bug no dev do Vite (e2e redirect-loop no Firefox de novo, 2026-12-05, depois do PR #436): os módulos são
+  // `/src/….tsx?t=…`; a URL não era reconhecida → probe 'unknown' → segundo reload abortava o reload do navegador.
+  it('reload corta o import de um módulo-fonte do dev (.tsx): confere no servidor e NÃO recarrega', async () => {
+    fetchMock.mockImplementation(async () => fakeResponse(true, 'text/javascript'));
+    const devUrl = 'http://localhost:8080/src/pages/Index.tsx';
+    expect(chunkUrlFromError(new TypeError(`error loading dynamically imported module: ${devUrl}?t=1733440000`))).toBe(devUrl);
+    const win = new EventTarget() as unknown as Window;
+    installStaleChunkRecovery(win);
+    win.dispatchEvent(
+      Object.assign(new Event('vite:preloadError', { cancelable: true }), {
+        payload: new TypeError(`error loading dynamically imported module: ${devUrl}`),
+      }),
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(devUrl, expect.anything()));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('erro sem URL (Safari) durante uma saída da página: espera e não recarrega de novo', async () => {
+    vi.useFakeTimers();
+    try {
+      const win = new EventTarget() as unknown as Window;
+      installStaleChunkRecovery(win);
+      const p = recoverFromStaleChunk(new TypeError('Importing a module script failed.'));
+      win.dispatchEvent(new Event('pagehide'));
+      await vi.advanceTimersByTimeAsync(UNKNOWN_CHUNK_GRACE_MS + 10);
+      await expect(p).resolves.toEqual({ action: 'leaving', probe: 'unknown' });
+      expect(reload).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('erro sem URL (Safari) com a página parada: recarrega uma vez depois da espera', async () => {
+    vi.useFakeTimers();
+    try {
+      const p = recoverFromStaleChunk(new TypeError('Importing a module script failed.'));
+      await vi.advanceTimersByTimeAsync(UNKNOWN_CHUNK_GRACE_MS - 50);
+      expect(reload).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(100);
+      await expect(p).resolves.toEqual({ action: 'reloading', probe: 'unknown' });
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('página saindo (pagehide): nenhum reload, mesmo com o pedaço sumido', async () => {
