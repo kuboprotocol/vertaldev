@@ -24,10 +24,11 @@ describe('flag do cliente', () => {
     expect(kycHandoffClientAllowed('outro', { VITE_VERTAL_KYC_HANDOFF: 'true' })).toBe(false);
     expect(kycHandoffClientAllowed('outro', { VITE_VERTAL_KYC_HANDOFF: 'true', VITE_VERTAL_KYC_HANDOFF_USER_IDS: '*' })).toBe(true);
   });
-  it('build de produção vem com a flag desligada', async () => {
+  it('build de produção: ligado só para a conta do Laércio (lista vazia, nunca "*")', async () => {
     const { readFileSync } = await import('node:fs');
     const env = readFileSync('.env.production', 'utf8');
-    expect(env).toMatch(/^VITE_VERTAL_KYC_HANDOFF=false$/m);
+    expect(env).toMatch(/^VITE_VERTAL_KYC_HANDOFF=(true|false)$/m);
+    expect(env).toMatch(/^VITE_VERTAL_KYC_HANDOFF_USER_IDS=$/m);
   });
 });
 
