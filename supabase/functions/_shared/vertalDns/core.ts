@@ -259,14 +259,14 @@ export function classifyDnsRequest(text: string): DnsIntent | null {
   if (!wantsDns([t])) return null;
   if (/\b(apag|remov|exclu|delet|tir)\w*\b[^.?!\n]{0,40}\b(zona|todo o dns|dns inteiro|dns do dom[ií]nio)\b|\bdesativ\w* (o )?dns\b/.test(t)) return { tool: "dns_delete_zone" };
   if (/\b(apag|remov|exclu|delet|tir)\w*\b[^.?!\n]{0,40}\b(registro|mx|cname|txt|aaaa|caa|srv|\ba\b)/.test(t)) return { tool: "dns_delete_record" };
-  if (/google workspace|gmail/.test(t) && /\b(mx|e-?mail|dom[ií]nio)\b/.test(t)) return { tool: "dns_apply_preset", preset: "google_workspace" };
+  if (/google workspace|gmail|\bgoogle\b/.test(t) && /\bmx\b|e-?mail|workspace|gmail/.test(t)) return { tool: "dns_apply_preset", preset: "google_workspace" };
   if (/microsoft 365|office 365|outlook/.test(t)) return { tool: "dns_apply_preset", preset: "microsoft_365" };
   if (/\bzoho\b/.test(t)) return { tool: "dns_apply_preset", preset: "zoho_mail" };
   if (/dona maria|minha loja/.test(t)) return { tool: "dns_apply_preset", preset: "dona_maria" };
+  if (/\b(adicion|cri|coloc|bot|troc|mud|alter|add)\w*\b[^.?!\n]{0,40}\b(registro|mx|cname|txt|aaaa|caa|srv|spf|dkim|dmarc)\b/.test(t)) return { tool: "dns_upsert_record" };
   if (/\b(j[áa] )?(aponta|est[áa] apontando|propagou|funcionando)\b[^?]*\?|\bnameservers?\b|\bdelega[çc][ãa]o\b|\bconfer\w*|\bverific\w*/.test(t)) return { tool: "dns_check_delegation" };
   if (LIST_DNS_RE.test(t)) return { tool: "dns_list_records" };
   if (/\b(ativ\w*|cri\w*) (o )?dns\b|\bzona\b/.test(t)) return { tool: "dns_create_zone" };
-  if (/\b(adicion|cri|coloc|bot|troc|mud|alter|add)\w*\b[^.?!\n]{0,40}\b(registro|mx|cname|txt|aaaa|caa|srv|spf|dkim|dmarc)\b/.test(t)) return { tool: "dns_upsert_record" };
   if (/\b(app|site|aplicativo|p[áa]gina|vertal)\b/.test(t) && POINT_RE.test(t)) return { tool: "dns_check_delegation" };
   if (POINT_RE.test(t)) return { tool: "dns_check_delegation" };
   return { tool: "dns_list_records" };
