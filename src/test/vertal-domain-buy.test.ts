@@ -20,6 +20,10 @@ import {
 } from '../../supabase/functions/_shared/vertalDomainBuy/currency';
 import { fxOverridesFrom, rateFor, resetFxCache, usdRates } from '../../supabase/functions/_shared/vertalDomainBuy/fx';
 import { DOMAIN_BUY_FLAGGED, DOMAIN_BUY_LINE, domainBuyAllow } from '../../scripts/vertal-code-ai/engine-guard.mjs';
+import { countryForTimeZone, timeZonesOf, TIMEZONE_COUNTRIES } from '../../supabase/functions/_shared/vertalDomainBuy/timezones';
+import { domainBuyRememberTimeZone, domainBuyDeps } from '../../supabase/functions/_shared/vertalDomainBuy/edge';
+import { COUNTRY_CURRENCY } from '../../supabase/functions/_shared/vertalDomainBuy/currency';
+import { domainBuyAttachTimeZone } from '../../src/lib/domainBuy/client';
 
 const OWNER = DOMAIN_BUY_OWNER_IDS[0];
 const OTHER = '11111111-2222-4333-8444-555555555555';
@@ -648,9 +652,10 @@ describe('smoke 05/12/2026: correções do Vibe Code, .com.br e moeda', () => {
     expect(card).toContain('data-testid="domain-buy-unknown-note"');
   });
 
-  it('5. país sem cf-ipcountry: Accept-Language no servidor; fuso/idioma do navegador no cartão → R$ para o Brasil', async () => {
-    expect(countryFromHeaders(new Headers({ 'accept-language': 'pt-BR,pt;q=0.9,en-US;q=0.8' }))).toBe('BR');
-    expect(countryFromHeaders(new Headers({ 'cf-ipcountry': 'XX', 'accept-language': 'pt-BR' }))).toBe('BR');
+  it('5. país sem cf-ipcountry: só geolocalização no servidor (Accept-Language não conta); fuso do navegador no cartão → R$ para o Brasil', async () => {
+    // Regra 05/12/2026 14:36: idioma não decide moeda — Accept-Language deixou de virar país (fix/domain-buy-currency-timezone).
+    expect(countryFromHeaders(new Headers({ 'accept-language': 'pt-BR,pt;q=0.9,en-US;q=0.8' }))).toBeNull();
+    expect(countryFromHeaders(new Headers({ 'cf-ipcountry': 'XX', 'accept-language': 'pt-BR' }))).toBeNull();
     expect(countryFromHeaders(new Headers({ 'cf-ipcountry': 'JP', 'accept-language': 'pt-BR' }))).toBe('JP');
     expect(countryFromHeaders(new Headers({ 'x-vercel-ip-country': 'mx' }))).toBe('MX');
     expect(countryFromHeaders(new Headers({ 'accept-language': 'pt' }))).toBeNull();
@@ -658,7 +663,7 @@ describe('smoke 05/12/2026: correções do Vibe Code, .com.br e moeda', () => {
     expect(countryFromLocale('es-419')).toBeNull();
     expect(countryFromTimeZone('America/Sao_Paulo')).toBe('BR');
     expect(clientCountryHint('America/Recife', 'en-US')).toBe('BR');
-    expect(clientCountryHint(undefined, 'pt-BR')).toBe('BR');
+    expect(clientCountryHint(undefined, 'pt-BR')).toBeNull();
     const fx = vi.fn(async (c: string) => (c === 'BRL' ? { rate: 5.5, source: 'open.er-api.com' } : null));
     const noCountry = { getCard: async () => ({ id: 'c1', paymentMethodId: 'pm_1', brand: 'visa', last4: '4242', expMonth: 12, expYear: 2099, country: null }), getCustomerCountry: async () => null, requestCountry: null, fxRate: fx };
     // Antes: sem cartão com país e sem cf-ipcountry → US$. Agora o fuso do navegador (mandado pelo cartão) resolve.
@@ -670,5 +675,120 @@ describe('smoke 05/12/2026: correções do Vibe Code, .com.br e moeda', () => {
     expect(read('supabase/functions/creative-router/index.ts')).toContain('domainBuyRememberCountry(user.id, domainBuyCountryFromHeaders(req.headers));');
     expect(read('supabase/functions/vibe-code-agent/index.ts')).toContain('domainBuyRememberCountry(userId, domainBuyCountryFromHeaders(req.headers));');
     expect(read('src/lib/domainBuy/client.ts')).toContain('timeZone: browserTimeZone()');
+  });
+});
+
+// fix/domain-buy-currency-timezone (05/12/2026): brasileiro com navegador en-US e fuso de São Paulo via US$.
+// Ordem nova: cartão → endereço do cliente no Stripe → cabeçalhos de geolocalização → fuso IANA do navegador → US$.
+// O idioma do navegador (navigator.language / Accept-Language) NÃO decide mais a moeda; só a língua da tela.
+describe('moeda pelo fuso do navegador, nunca pelo idioma (fix/domain-buy-currency-timezone)', () => {
+  const RATES: Record<string, number> = { BRL: 5.5, EUR: 0.92, JPY: 150 };
+  const fx = () => vi.fn(async (c: string) => (RATES[c] ? { rate: RATES[c], source: 'open.er-api.com' } : null));
+  const noCard = async () => ({ id: 'c1', paymentMethodId: 'pm_1', brand: 'visa', last4: '4242', expMonth: 12, expYear: 2099, country: null });
+  const blank = (over: Partial<DomainBuyDeps> = {}) => deps({ getCard: noCard, getCustomerCountry: async () => null, requestCountry: null, fxRate: fx(), ...over } as never);
+  async function order(d: DomainBuyDeps, extra: Record<string, unknown>) {
+    const r = await runDomainBuyRequest(d, 'chat', OWNER, { op: 'prepare', domain: 'sunkai.com', lang: 'en', ...extra });
+    expect(r.body.status).toBe('ready');
+    return r.body.order as { currency: string; country: string | null; locale: string };
+  }
+
+  it('en-US + America/Sao_Paulo → BRL (o caso do bug)', async () => {
+    expect(await order(blank(), { locale: 'en-US', timeZone: 'America/Sao_Paulo' })).toMatchObject({ currency: 'BRL', country: 'BR' });
+    expect(chooseCurrency({ timeZoneCountry: countryForTimeZone('America/Sao_Paulo') })).toMatchObject({ currency: 'BRL', source: 'timezone' });
+  });
+
+  it('pt-BR + America/New_York → USD', async () => {
+    expect(await order(blank(), { lang: 'pt', locale: 'pt-BR', timeZone: 'America/New_York' })).toMatchObject({ currency: 'USD', country: 'US' });
+  });
+
+  it('pt-PT + Europe/Lisbon → EUR (EUR está na lista do Stripe BR)', async () => {
+    expect(STRIPE_BR_PRESENTMENT).toContain('EUR');
+    expect(await order(blank(), { lang: 'pt', locale: 'pt-PT', timeZone: 'Europe/Lisbon' })).toMatchObject({ currency: 'EUR', country: 'PT', locale: 'pt-PT' });
+  });
+
+  it('sem fuso e sem cabeçalhos → USD (mesmo com navegador pt-BR)', async () => {
+    expect(await order(blank(), { lang: 'pt', locale: 'pt-BR' })).toMatchObject({ currency: 'USD', country: null });
+    expect(await order(blank(), {})).toMatchObject({ currency: 'USD', country: null });
+    expect(await order(blank(), { timeZone: 'UTC' })).toMatchObject({ currency: 'USD', country: null });
+    expect(await order(blank(), { timeZone: 'Etc/GMT+3' })).toMatchObject({ currency: 'USD', country: null });
+  });
+
+  it('país do cartão continua vencendo o fuso (e o endereço do cliente e a geolocalização também)', async () => {
+    const jp = async () => ({ id: 'c1', paymentMethodId: 'pm_1', brand: 'visa', last4: '4242', expMonth: 12, expYear: 2099, country: 'JP' });
+    expect(await order(blank({ getCard: jp }), { timeZone: 'America/Sao_Paulo' })).toMatchObject({ currency: 'JPY', country: 'JP' });
+    expect(await order(blank({ getCustomerCountry: async () => 'PT' }), { timeZone: 'America/Sao_Paulo' })).toMatchObject({ currency: 'EUR', country: 'PT' });
+    expect(await order(blank({ requestCountry: 'US' }), { timeZone: 'America/Sao_Paulo' })).toMatchObject({ currency: 'USD', country: 'US' });
+    expect(chooseCurrency({ requestCountry: 'BR', timeZoneCountry: 'PT' })).toMatchObject({ currency: 'BRL', source: 'request' });
+  });
+
+  it('fuso guardado pelo motor (chat/Vibe Code/builder) entra quando o corpo não traz; o do corpo vence', async () => {
+    expect(await order(blank({ clientTimeZone: 'America/Manaus' } as never), { locale: 'en-US' })).toMatchObject({ currency: 'BRL', country: 'BR' });
+    expect(await order(blank({ clientTimeZone: 'America/Manaus' } as never), { timeZone: 'Europe/Lisbon' })).toMatchObject({ currency: 'EUR', country: 'PT' });
+    // "timezone" (minúsculo) também vale, para clientes da API do VERTAL Code AI.
+    expect(await order(blank(), { timezone: 'America/Recife' })).toMatchObject({ currency: 'BRL' });
+  });
+
+  it('domainBuyDeps lê o fuso guardado por domainBuyRememberTimeZone (e ignora lixo)', async () => {
+    const admin = { from: () => { throw new Error('sem banco no teste'); } };
+    domainBuyRememberTimeZone(OWNER, 'America/Sao_Paulo');
+    expect((await domainBuyDeps({ ...ON }, admin, OWNER, 'chat'))?.clientTimeZone).toBe('America/Sao_Paulo');
+    domainBuyRememberTimeZone(OWNER, 'x'.repeat(80));
+    domainBuyRememberTimeZone(OWNER, '<script>');
+    domainBuyRememberTimeZone(OWNER, 42);
+    expect((await domainBuyDeps({ ...ON }, admin, OWNER, 'chat'))?.clientTimeZone).toBe('America/Sao_Paulo');
+    expect(await domainBuyDeps({}, admin, OWNER, 'chat')).toBeNull(); // flag desligada: nada é lido
+  });
+
+  it('mapa de fusos: todos os fusos do Brasil e todo país com moeda aceita pelo Stripe BR têm fuso', () => {
+    for (const z of ['America/Sao_Paulo', 'America/Fortaleza', 'America/Recife', 'America/Bahia', 'America/Belem', 'America/Maceio', 'America/Araguaina',
+      'America/Santarem', 'America/Manaus', 'America/Cuiaba', 'America/Campo_Grande', 'America/Porto_Velho', 'America/Boa_Vista', 'America/Rio_Branco',
+      'America/Eirunepe', 'America/Noronha', 'Brazil/East', 'Brazil/West', 'Brazil/Acre', 'Brazil/DeNoronha']) expect(countryForTimeZone(z)).toBe('BR');
+    const supported = new Set(STRIPE_BR_PRESENTMENT);
+    // XK (Kosovo) é o único sem fuso próprio na base IANA (usa Europe/Belgrade, que é da Sérvia): sem fuso → segue a ordem.
+    const missing = Object.entries(COUNTRY_CURRENCY).filter(([c, cur]) => c !== 'XK' && supported.has(cur) && !timeZonesOf(c).length).map(([c]) => c);
+    expect(missing).toEqual([]);
+    expect(TIMEZONE_COUNTRIES.length).toBeGreaterThan(230);
+    // Nomes antigos que navegadores ainda devolvem.
+    expect(countryForTimeZone('Asia/Calcutta')).toBe('IN');
+    expect(countryForTimeZone('Europe/Kiev')).toBe('UA');
+    expect(countryForTimeZone('America/Buenos_Aires')).toBe('AR');
+    expect(countryForTimeZone('US/Eastern')).toBe('US');
+    expect(countryForTimeZone('Europe/Lisbon')).toBe('PT');
+    expect(countryForTimeZone('America/Mexico_City')).toBe('MX');
+    // Genéricos não viram país.
+    for (const z of ['UTC', 'Etc/UTC', 'GMT', 'CET', 'EST5EDT', '', null, undefined]) expect(countryForTimeZone(z)).toBeNull();
+  });
+
+  it('idioma fora da moeda: Accept-Language e navigator.language não viram país', () => {
+    expect(countryFromHeaders(new Headers({ 'accept-language': 'en-US,en;q=0.9' }))).toBeNull();
+    expect(clientCountryHint(undefined, 'en-US')).toBeNull();
+    expect(clientCountryHint('America/Sao_Paulo', 'en-US')).toBe('BR');
+    const src = read('supabase/functions/_shared/vertalDomainBuy/currency.ts');
+    expect(src).not.toMatch(/countryFromLocale\(String\(headers\.get\("accept-language"\)/);
+    expect(read('supabase/functions/_shared/vertalDomainBuy/server.ts')).not.toContain('clientCountryHint(');
+  });
+
+  it('clientes mandam o fuso IANA: cartão (todas as superfícies), Vertal Chat, Vibe Code, /builder e VERTAL Code AI', async () => {
+    expect(read('src/lib/domainBuy/client.ts')).toContain('Intl.DateTimeFormat().resolvedOptions().timeZone');
+    expect(read('src/lib/domainBuy/client.ts')).toContain('timeZone: browserTimeZone()');
+    expect(read('src/hooks/useVertalChat.ts')).toContain('timezone: Intl.DateTimeFormat().resolvedOptions().timeZone');
+    expect(read('src/components/vibe-code/VibeCodeAgentChat.tsx')).toContain('domainBuyAttachTimeZone(payload);');
+    expect(read('src/lib/streamChat.ts')).toContain('domainBuyTimeZone: browserTimeZone()');
+    expect(read('src/lib/vertalCodeAi/client.ts')).toContain("body.action === 'domain_buy' && body.timeZone === undefined");
+    // Servidor: o motor guarda o fuso numa linha DOMAIN_BUY.
+    expect(read('supabase/functions/creative-router/index.ts')).toContain('domainBuyRememberTimeZone(user.id, (agent as { context?: { timezone?: unknown } } | undefined)?.context?.timezone);');
+    expect(read('supabase/functions/vibe-code-agent/index.ts')).toContain('domainBuyRememberTimeZone(userId, (body as { domainBuyTimeZone?: unknown }).domainBuyTimeZone);');
+    expect(read('supabase/functions/generate-code/index.ts')).toContain('domainBuyRememberTimeZone(data.user.id, body?.domainBuyTimeZone);');
+    const p: Record<string, unknown> = { prompt: 'x' };
+    expect(domainBuyAttachTimeZone(p, 'America/Sao_Paulo')).toMatchObject({ domainBuyTimeZone: 'America/Sao_Paulo' });
+    expect(domainBuyAttachTimeZone({ domainBuyTimeZone: 'Europe/Lisbon' }, 'America/Sao_Paulo')).toMatchObject({ domainBuyTimeZone: 'Europe/Lisbon' });
+    expect(domainBuyAttachTimeZone({}, '')).toEqual({});
+    const { postAction } = await import('../../src/lib/vertalCodeAi/client');
+    const seen: unknown[] = [];
+    const f = (async (_u: string, i?: RequestInit) => { seen.push(JSON.parse(String(i?.body))); return new Response('{}', { status: 200 }); }) as never;
+    await postAction('t', { action: 'domain_buy', op: 'quote' }, f);
+    expect(typeof (seen[0] as { timeZone?: unknown }).timeZone).toBe('string');
+    await postAction('t', { action: 'run' }, f);
+    expect((seen[1] as { timeZone?: unknown }).timeZone).toBeUndefined();
   });
 });

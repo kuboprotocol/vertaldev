@@ -61,7 +61,10 @@ export async function callDomainBuy(surface: DomainBuySurface, payload: Record<s
   return (data ?? { ok: false, error: 'unavailable' }) as DomainBuyReply;
 }
 
-/** Fuso do navegador: ajuda o servidor a achar o país (moeda) quando o IP não vem no pedido. */
+/**
+ * Fuso IANA do navegador (Intl.DateTimeFormat().resolvedOptions().timeZone). É o que acha o país (e a moeda) quando não há
+ * cartão, cliente no Stripe nem geolocalização no pedido. O idioma do navegador NUNCA decide a moeda (regra 05/12/2026).
+ */
 export function browserTimeZone(): string | undefined {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
@@ -70,7 +73,16 @@ export function browserTimeZone(): string | undefined {
   }
 }
 
-/** Locale do navegador (só formata o valor; a MOEDA vem do país, no servidor). */
+/**
+ * Vibe Code e /builder: põe o fuso do navegador no corpo do pedido (`domainBuyTimeZone`), para a oferta "compro pra você"
+ * sair na moeda do país mesmo sem geolocalização. Não sobrescreve um valor já posto. Devolve o mesmo objeto.
+ */
+export function domainBuyAttachTimeZone<T extends Record<string, unknown>>(payload: T, tz: string | undefined = browserTimeZone()): T {
+  if (payload && typeof payload === 'object' && tz && payload.domainBuyTimeZone === undefined) (payload as Record<string, unknown>).domainBuyTimeZone = tz;
+  return payload;
+}
+
+/** Locale do navegador (só formata o valor e escolhe o idioma da tela; a MOEDA vem do país, no servidor). */
 export function browserLocale(): string | undefined {
   return typeof navigator !== 'undefined' && navigator.language ? navigator.language : undefined;
 }

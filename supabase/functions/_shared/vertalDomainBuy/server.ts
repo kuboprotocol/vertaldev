@@ -24,7 +24,7 @@ import type { BuyLedger, BuyOrder } from "./ledger.ts";
 import { cardExpired, type PaymentGateway, type SavedCard } from "./payments.ts";
 import { PartnerError, type RegisterOutcome, type Registrant, type RegistrarPartner } from "./registrar.ts";
 import { rateFor } from "./fx.ts";
-import { clientCountryHint } from "./currency.ts";
+import { countryFromTimeZone } from "./currency.ts";
 
 export interface DomainBuyDeps {
   cfg: DomainBuyConfig;
@@ -41,6 +41,8 @@ export interface DomainBuyDeps {
   guideUrl: (domain: string | null) => string | null;
   /** País do pedido (cabeçalho cf-ipcountry), 3º na ordem da moeda. */
   requestCountry?: string | null;
+  /** Fuso IANA do navegador guardado pelo motor (Vibe Code, chat, /builder), 4º na ordem da moeda. O do corpo vence. */
+  clientTimeZone?: string | null;
   /** País do cliente no Stripe / perfil / cobrança, 2º na ordem da moeda. */
   getCustomerCountry?: (userId: string) => Promise<string | null>;
   /** Cotação (unidades por US$ 1) ao vivo com override de reserva. Sem ela: só os overrides do config. */
@@ -107,18 +109,26 @@ function publicCard(c: SavedCard) {
 
 /**
  * Moeda pelo PAÍS do cliente (regra do Laércio, 05/12/2026 14:36): país do cartão salvo → país do cliente no Stripe /
- * perfil / cobrança → país do pedido (cf-ipcountry) → US$. O idioma não decide a moeda.
+ * perfil / cobrança → país do pedido (cabeçalhos de geolocalização) → fuso IANA do navegador → US$.
+ * O idioma não decide a moeda: o locale do navegador só formata o valor.
  */
 async function pricingOf(deps: DomainBuyDeps, userId: string, lang: BuyLang, card: SavedCard | null, browserLocale: unknown, timeZone?: unknown): Promise<Pricing> {
   const cardCountry = card?.country ?? null;
   const customerCountry = !cardCountry && deps.getCustomerCountry ? await deps.getCustomerCountry(userId).catch(() => null) : null;
-  // Sem país do IP (o Supabase pode não repassar cf-ipcountry): fuso e idioma do navegador, mandados pelo cartão.
-  const requestCountry = deps.requestCountry ?? clientCountryHint(timeZone, browserLocale);
+  // Sem país do IP (o Supabase pode não repassar cf-ipcountry): o fuso do navegador (mandado pelo cliente). Idioma, nunca.
+  const requestCountry = deps.requestCountry ?? null;
+  const timeZoneCountry = countryFromTimeZone(timeZoneOf(timeZone) ?? deps.clientTimeZone);
   return await pricingFor({
     lang, browserLocale, currencies: deps.cfg.currencies, bufferPercent: deps.cfg.fxBufferPercent,
-    hints: { cardCountry, customerCountry, requestCountry },
+    hints: { cardCountry, customerCountry, requestCountry, timeZoneCountry },
     rateOf: deps.fxRate ?? (async (c) => rateFor(c, null, deps.cfg.fxOverrides)),
   });
+}
+
+/** Fuso IANA mandado pelo cliente (string curta) ou null. */
+function timeZoneOf(v: unknown): string | null {
+  const t = typeof v === "string" ? v.trim() : "";
+  return t && t.length <= 64 ? t : null;
 }
 
 export async function runDomainBuyRequest(deps: DomainBuyDeps, surface: DomainBuySurface, userId: string, raw: unknown): Promise<DomainBuyResponse> {
@@ -137,7 +147,7 @@ export async function runDomainBuyRequest(deps: DomainBuyDeps, surface: DomainBu
     const quotes = await deps.partner.quote(list).catch(() => null);
     if (!quotes) return fail(502, lang, "unavailable");
     const card = await deps.getCard(userId).catch(() => null);
-    const pricing = await pricingOf(deps, userId, lang, card, body.locale, body.timeZone);
+    const pricing = await pricingOf(deps, userId, lang, card, body.locale, body.timeZone ?? body.timezone);
     const draft = buildOffer({ quotes, asked: domain, lang, guideUrl: null, projectName: str(body.projectName, 80) || null, maxOrderUsdCents: deps.cfg.maxOrderUsdCents, pricing });
     const offer = { ...draft, guideUrl: deps.guideUrl(draft.suggested ?? domain ?? list[0]) };
     log(offer.suggested ? "offered" : "none_free", offer.suggested ?? list[0]);
@@ -170,7 +180,7 @@ export async function runDomainBuyRequest(deps: DomainBuyDeps, surface: DomainBu
     }
     if (!deps.sealSecret) return fail(503, lang, "unavailable");
     // Preço na moeda do país do cliente, convertido aqui (câmbio real) e TRAVADO no selo: o cobrado é o mostrado.
-    const pricing = ensureMinimum(await pricingOf(deps, userId, lang, card, body.locale, body.timeZone), q.price.usdCents);
+    const pricing = ensureMinimum(await pricingOf(deps, userId, lang, card, body.locale, body.timeZone ?? body.timezone), q.price.usdCents);
     const currency = pricing.choice.currency;
     const amountMinor = priceIn(pricing, q.price.usdCents);
     const renewalMinor = q.renewal ? priceIn(pricing, q.renewal.usdCents) : null;
