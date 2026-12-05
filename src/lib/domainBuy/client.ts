@@ -49,7 +49,7 @@ export type DomainBuyReply = Record<string, unknown> & { ok?: boolean; status?: 
 
 /** Chama a porta do servidor. Erros HTTP voltam como { ok:false, error, message } (nunca lança). */
 export async function callDomainBuy(surface: DomainBuySurface, payload: Record<string, unknown>): Promise<DomainBuyReply> {
-  const { data, error } = await supabase.functions.invoke('creative-router', { body: { tool: 'domain_buy', domain_buy: { surface, locale: browserLocale(), ...payload } } });
+  const { data, error } = await supabase.functions.invoke('creative-router', { body: { tool: 'domain_buy', domain_buy: { surface, locale: browserLocale(), timeZone: browserTimeZone(), ...payload } } });
   if (error) {
     const ctx = (error as { context?: Response }).context;
     try {
@@ -59,6 +59,15 @@ export async function callDomainBuy(surface: DomainBuySurface, payload: Record<s
     return { ok: false, error: 'unavailable' };
   }
   return (data ?? { ok: false, error: 'unavailable' }) as DomainBuyReply;
+}
+
+/** Fuso do navegador: ajuda o servidor a achar o país (moeda) quando o IP não vem no pedido. */
+export function browserTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Locale do navegador (só formata o valor; a MOEDA vem do país, no servidor). */

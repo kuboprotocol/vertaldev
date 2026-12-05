@@ -120,6 +120,7 @@ import { dnsToolsEdge } from "../_shared/vertalDns/edge.ts"; // DNS_TOOLS: chave
 import { camerasAllowedFor, camerasEdge } from "../_shared/vertalCameras/edge.ts"; // VERTAL_CAMERAS: flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG (desligada por padrão)
 import { wantsCameras } from "../_shared/vertalCameras/chatTool.ts"; // VERTAL_CAMERAS
 import { domainBuyChatTurn, domainBuyEdge, domainBuyRememberCountry } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: "compro o domínio pra você" (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
+import { domainBuyCountryFromHeaders } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: país do pedido pelos cabeçalhos (cf-ipcountry pode não chegar no Supabase → Accept-Language)
 
 const InputSchema = z.object({
   messages: z.array(z.object({
@@ -201,6 +202,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     if (body?.tool === "fluxos_apps") return await handleFluxosApps(user, body?.fluxos ?? {});
     if (body?.tool === "cameras") return await camerasEdge(user, body?.cameras ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // VERTAL_CAMERAS: fora da flag/allowlist → 404
     if (body?.tool === "dns") return await dnsToolsEdge(user, body?.dns ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // DNS_TOOLS: fora da flag/allowlist → 404
+    if (body?.tool === "domain_buy") domainBuyRememberCountry(user.id, domainBuyCountryFromHeaders(req.headers)); // DOMAIN_BUY: moeda do cartão do pedido quando o cf-ipcountry não vem (só guarda o país; flag off → nada usa)
     if (body?.tool === "domain_buy") return await domainBuyEdge(user, body?.domain_buy ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, requestCountry: req.headers.get("cf-ipcountry") }); // DOMAIN_BUY: cartão do pedido; fora da flag/allowlist → 404 (grátis, cobra só o domínio depois do "Aprovar")
     const parsed = InputSchema.safeParse(body);
     if (!parsed.success) {
@@ -254,6 +256,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
       return await handleChatJson(user, messages ?? [], temperature, max_tokens, cost === 0, whiteLabel);
     } else if (tool === "agent_chat") {
       domainBuyRememberCountry(user.id, req.headers.get("cf-ipcountry")); // DOMAIN_BUY: país do pedido (cf-ipcountry) para a moeda da oferta no chat (só guarda; flag off → nada usa)
+      domainBuyRememberCountry(user.id, domainBuyCountryFromHeaders(req.headers)); // DOMAIN_BUY: idem pelos outros cabeçalhos/Accept-Language (só guarda; flag off → nada usa)
       return await handleAgentChat(user, messages ?? [], agent ?? {}, cost);
     } else if (tool === "api_request") {
       return await handleApiRequest(user, api ?? {});

@@ -26,3 +26,16 @@ export interface ConversationsLike {
 export function effectivePreviewProject(workspaceProjectId: string | null | undefined, conversations: ConversationsLike): string | null {
   return conversations.activeProjectId || workspaceProjectId || null;
 }
+
+/**
+ * Projeto que vai nos pedidos do Vibe Code (agente, plano, conectores). Com o preview instantâneo ligado, a conversa
+ * aberta manda: o "projeto ativo" guardado no navegador pode ser outro (smoke da compra de domínio, 05/12/2026: o pedido
+ * saía com a9a60966 numa conversa do 6c8b09cb e o servidor corrigia com aviso). Desligado ou sem projeto da conversa →
+ * o projeto do navegador, como antes. O servidor continua conferindo (adoptConversationProject).
+ */
+export function vibeInstantPreviewRequestProject<T extends string | null | undefined>(
+  workspaceProjectId: T,
+  state: { enabled: boolean; projectId: string | null } | null | undefined,
+): T | string {
+  return state?.enabled && state.projectId ? state.projectId : workspaceProjectId;
+}

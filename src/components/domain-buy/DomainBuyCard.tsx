@@ -14,7 +14,7 @@ import { brandName, formatMoney, pointDnsPrompt } from '../../../supabase/functi
 
 const L = {
   pt: {
-    buyForMe: 'Comprar pra mim', diy: 'Prefiro comprar eu mesmo', taken: 'ocupado', unknown: 'sem confirmação', firstYear: '1º ano',
+    buyForMe: 'Comprar pra mim', diy: 'Prefiro comprar eu mesmo', taken: 'ocupado', unknown: 'não consegui conferir agora', unknownNote: 'O registro não respondeu agora para os nomes marcados. Escolha outra opção ou me peça de novo em instantes.', firstYear: '1º ano',
     order: 'Pedido de domínio', years: (n: number) => (n === 1 ? '1 ano' : `${n} anos`), total: 'Total', renewal: 'Renovação',
     renewalNote: (v: string) => `${v}/ano · renovação automática desligada`, owner: 'Titular', card: 'Cartão', approve: 'Aprovar',
     cancel: 'Cancelar', nothingYet: 'Nada é cobrado antes de você tocar em Aprovar.', sandbox: 'Modo teste: nada é cobrado nem registrado.',
@@ -26,7 +26,7 @@ const L = {
     fields: { name: 'Nome completo', phone: 'Telefone (com DDD)', address1: 'Endereço', city: 'Cidade', state: 'Estado (sigla)', postalCode: 'CEP', country: 'País (2 letras)', taxId: 'CPF ou CNPJ', email: 'E-mail' },
   },
   en: {
-    buyForMe: 'Buy it for me', diy: "I'd rather buy it myself", taken: 'taken', unknown: 'unconfirmed', firstYear: 'first year',
+    buyForMe: 'Buy it for me', diy: "I'd rather buy it myself", taken: 'taken', unknown: "couldn't check right now", unknownNote: "The registry didn't answer for the marked names. Pick another option or ask me again in a moment.", firstYear: 'first year',
     order: 'Domain order', years: (n: number) => (n === 1 ? '1 year' : `${n} years`), total: 'Total', renewal: 'Renewal',
     renewalNote: (v: string) => `${v}/year · auto-renew off`, owner: 'Owner', card: 'Card', approve: 'Approve',
     cancel: 'Cancel', nothingYet: 'Nothing is charged until you tap Approve.', sandbox: 'Test mode: nothing is charged or registered.',
@@ -38,7 +38,7 @@ const L = {
     fields: { name: 'Full name', phone: 'Phone', address1: 'Address', city: 'City', state: 'State', postalCode: 'Postal code', country: 'Country (2 letters)', taxId: 'Tax ID (CPF/CNPJ)', email: 'Email' },
   },
   es: {
-    buyForMe: 'Cómpralo por mí', diy: 'Prefiero comprarlo yo', taken: 'ocupado', unknown: 'sin confirmar', firstYear: 'primer año',
+    buyForMe: 'Cómpralo por mí', diy: 'Prefiero comprarlo yo', taken: 'ocupado', unknown: 'no pude verificar ahora', unknownNote: 'El registro no respondió para los nombres marcados. Elige otra opción o pídemelo de nuevo en un momento.', firstYear: 'primer año',
     order: 'Pedido de dominio', years: (n: number) => (n === 1 ? '1 año' : `${n} años`), total: 'Total', renewal: 'Renovación',
     renewalNote: (v: string) => `${v}/año · renovación automática desactivada`, owner: 'Titular', card: 'Tarjeta', approve: 'Aprobar',
     cancel: 'Cancelar', nothingYet: 'No se cobra nada hasta que toques Aprobar.', sandbox: 'Modo de prueba: no se cobra ni se registra nada.',
@@ -167,6 +167,7 @@ export function DomainBuyCard({ surface, start, autoStart = true, onFollowUp, on
           {offer.guideUrl && <a className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground" href={offer.guideUrl} target="_blank" rel="noreferrer">{t.diy}</a>}
           {onDismiss && <button type="button" className="ml-auto text-muted-foreground hover:text-foreground" aria-label={t.close} onClick={onDismiss}><X className="h-4 w-4" /></button>}
         </div>
+        {offer.options.some((o) => o.available === null) && <p className="mt-3 text-xs text-muted-foreground" data-testid="domain-buy-unknown-note">{t.unknownNote}</p>}
         {offer.currencyNote && <p className="mt-3 text-xs text-muted-foreground" data-testid="domain-buy-currency-note">{offer.currencyNote}</p>}
         <p className="mt-3 text-xs text-muted-foreground">{offer.sandbox ? t.sandbox : t.nothingYet}</p>
       </div>

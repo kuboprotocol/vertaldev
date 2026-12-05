@@ -24,6 +24,7 @@ import type { BuyLedger, BuyOrder } from "./ledger.ts";
 import { cardExpired, type PaymentGateway, type SavedCard } from "./payments.ts";
 import { PartnerError, type RegisterOutcome, type Registrant, type RegistrarPartner } from "./registrar.ts";
 import { rateFor } from "./fx.ts";
+import { clientCountryHint } from "./currency.ts";
 
 export interface DomainBuyDeps {
   cfg: DomainBuyConfig;
@@ -108,12 +109,14 @@ function publicCard(c: SavedCard) {
  * Moeda pelo PAÍS do cliente (regra do Laércio, 05/12/2026 14:36): país do cartão salvo → país do cliente no Stripe /
  * perfil / cobrança → país do pedido (cf-ipcountry) → US$. O idioma não decide a moeda.
  */
-async function pricingOf(deps: DomainBuyDeps, userId: string, lang: BuyLang, card: SavedCard | null, browserLocale: unknown): Promise<Pricing> {
+async function pricingOf(deps: DomainBuyDeps, userId: string, lang: BuyLang, card: SavedCard | null, browserLocale: unknown, timeZone?: unknown): Promise<Pricing> {
   const cardCountry = card?.country ?? null;
   const customerCountry = !cardCountry && deps.getCustomerCountry ? await deps.getCustomerCountry(userId).catch(() => null) : null;
+  // Sem país do IP (o Supabase pode não repassar cf-ipcountry): fuso e idioma do navegador, mandados pelo cartão.
+  const requestCountry = deps.requestCountry ?? clientCountryHint(timeZone, browserLocale);
   return await pricingFor({
     lang, browserLocale, currencies: deps.cfg.currencies, bufferPercent: deps.cfg.fxBufferPercent,
-    hints: { cardCountry, customerCountry, requestCountry: deps.requestCountry ?? null },
+    hints: { cardCountry, customerCountry, requestCountry },
     rateOf: deps.fxRate ?? (async (c) => rateFor(c, null, deps.cfg.fxOverrides)),
   });
 }
@@ -134,7 +137,7 @@ export async function runDomainBuyRequest(deps: DomainBuyDeps, surface: DomainBu
     const quotes = await deps.partner.quote(list).catch(() => null);
     if (!quotes) return fail(502, lang, "unavailable");
     const card = await deps.getCard(userId).catch(() => null);
-    const pricing = await pricingOf(deps, userId, lang, card, body.locale);
+    const pricing = await pricingOf(deps, userId, lang, card, body.locale, body.timeZone);
     const draft = buildOffer({ quotes, asked: domain, lang, guideUrl: null, projectName: str(body.projectName, 80) || null, maxOrderUsdCents: deps.cfg.maxOrderUsdCents, pricing });
     const offer = { ...draft, guideUrl: deps.guideUrl(draft.suggested ?? domain ?? list[0]) };
     log(offer.suggested ? "offered" : "none_free", offer.suggested ?? list[0]);
@@ -167,7 +170,7 @@ export async function runDomainBuyRequest(deps: DomainBuyDeps, surface: DomainBu
     }
     if (!deps.sealSecret) return fail(503, lang, "unavailable");
     // Preço na moeda do país do cliente, convertido aqui (câmbio real) e TRAVADO no selo: o cobrado é o mostrado.
-    const pricing = ensureMinimum(await pricingOf(deps, userId, lang, card, body.locale), q.price.usdCents);
+    const pricing = ensureMinimum(await pricingOf(deps, userId, lang, card, body.locale, body.timeZone), q.price.usdCents);
     const currency = pricing.choice.currency;
     const amountMinor = priceIn(pricing, q.price.usdCents);
     const renewalMinor = q.renewal ? priceIn(pricing, q.renewal.usdCents) : null;
