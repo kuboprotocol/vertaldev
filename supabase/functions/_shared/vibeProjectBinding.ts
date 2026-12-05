@@ -55,6 +55,8 @@ export interface VibeProjectBindState {
 export function vibeProjectBindFor(envIn: Env, userId: string | null | undefined): VibeProjectBindState {
   try {
     const env = vibeProjectBindEnvFrom(envIn ?? {});
+    // "all"/"todos" no ENABLED = ligado para todos (o projeto está no limite de 100 secrets, sem espaço para _USER_IDS).
+    if (/^(all|todos|\*)$/i.test((env.VERTAL_VIBE_PROJECT_BIND_ENABLED ?? "").trim()) && userId) return { enabled: true };
     if (!truthy(env.VERTAL_VIBE_PROJECT_BIND_ENABLED) || !userId) return { enabled: false };
     const rawIds = (env.VERTAL_VIBE_PROJECT_BIND_USER_IDS ?? "").trim();
     const ids = (rawIds || VIBE_PROJECT_BIND_OWNER_IDS.join(",")).split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
