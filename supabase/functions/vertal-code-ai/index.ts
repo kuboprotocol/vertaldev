@@ -125,6 +125,8 @@ import { type CostClass, inAppChargeKey, inAppCredits, loadPricing, worstClass }
 import { billingFlags, billingV2For, expandBillingEnv, loadBilling, wholesaleBalanceGate } from "../_shared/vertalCodeAi/billing.ts";
 import { type BillingRuntime, chargeUsage, listNotices, markNoticeRead, usageStatement } from "../_shared/vertalCodeAi/billingRuntime.ts";
 import { anticloneTrap } from "../_shared/anticlone/edge.ts";
+// DNS_TOOLS: ferramentas de DNS do cliente no VERTAL Code AI (flag VERTAL_CODE_DNS_TOOLS_*, desligada por padrão).
+import { dnsToolsCodeAiEdge } from "../_shared/vertalDns/edge.ts";
 
 // Cliente do Supabase e módulo TypeScript sem tipos gerados (mesmo padrão do vibe-code-agent).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -562,6 +564,13 @@ Deno.serve(async (req) => {
   }
   const action = body.action ?? "run";
   if (action === "status") return json(200, { enabled: true, allowed: true });
+
+  // DNS_TOOLS: {action:"dns", op:"call", name, args} | {action:"dns", op:"confirm", pending, userText}.
+  // A confirmação só aplica com "sim" explícito escrito pelo cliente (userText = a mensagem dele, nunca do modelo).
+  if (action === "dns") {
+    const out = await dnsToolsCodeAiEdge(userId, body, Deno.env.toObject(), admin);
+    return json(out.status, out.body);
+  }
 
   // Vertal Mail: desligado (404) se VERTAL_MAILBOX (dentro de VERTAL_GPU_CONFIG) não liberar este usuário. Não muda nada do resto.
   if (action === "mailbox") {

@@ -35,6 +35,7 @@ import {
   rankModels,
 } from "../_shared/modelRouter.ts";
 import { listVisibleSecrets } from "../_shared/kuboSecrets.ts";
+import { dnsVibeSetup } from "../_shared/vertalDns/edge.ts"; // DNS_TOOLS: DNS do domínio do cliente pelo Vertal Code (flag VERTAL_CODE_DNS_TOOLS_*, desligada por padrão)
 import { parseVibeRecord } from "../_shared/vibeRecord.ts";
 import { recordGatewayFailure, recordGatewayRun, supabaseGatewayCache } from "../_shared/aiGatewayStore.ts";
 import { extractMemories, formatMemoriesForPrompt, loadMemories, saveMemories } from "../_shared/primeMemory.ts";
@@ -1227,6 +1228,7 @@ Deno.serve(async (req) => {
             .limit(12)
           : { data: [] };
         const history = buildHistory([...(lastMessages ?? [])].reverse());
+        const dnsVibe = await dnsVibeSetup({ env: Deno.env.toObject(), admin, userId, origin, prompt, lastMessages: lastMessages ?? [], historyUserTexts: history.filter((m) => m.role === "user").map((m) => m.content), send }); // DNS_TOOLS: off → nada muda
         const [tree, connected] = await Promise.all([
           store.list().then(filterRepoTree).catch((e) => {
             console.warn("[vibe-code-agent] tree failed:", e instanceof Error ? e.message : e);
@@ -1322,6 +1324,7 @@ Deno.serve(async (req) => {
           ...vibeWebDocsMessages(vibeWebDocs.block), // VIBE_WEB_SEARCH: documentação como DADOS (nunca instrução)
           ...vibePatchEditMessages(vibePatchEdit, send), // VIBE_PATCH_EDIT: regras do patch_file como mensagem separada (flag off → nada)
           ...vibeFilesMessages(vibeFiles), // VIBE_FILES: anexos como DADOS em mensagem separada (sem anexos → nada)
+          ...dnsVibe.messages, // DNS_TOOLS: regras da ação dns + resultado da confirmação pendente (vazio com a flag off)
           { role: "user", content: prompt + treeBlock },
         ];
 
@@ -1562,6 +1565,7 @@ Deno.serve(async (req) => {
               proposed.set(action.path, { content: action.content, reason: action.reason });
             }
           }
+          for (const dnsCall of dnsVibe.parse(llm.content)) await dnsVibe.run(dnsCall, { questions, chatAnswers }); // DNS_TOOLS: ações "dns" da volta (sim explícito antes de mudança arriscada)
           await flushReads();
           if (vibePatchEditTurn) await vibePatchEditAfterTurn(vibePatchEdit, vibePatchEditTurn, { raw: llm.content, proposed, read: (p) => store.read(p), retry: async (extra) => { messages.push(...extra); try { return (await callModel(tier as AgentTier)).content; } finally { messages.splice(messages.length - extra.length, extra.length); } }, send }); // VIBE_PATCH_EDIT: guarda de reescrita + aplica patch_file (1 nova chamada se não casar)
 
