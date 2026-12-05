@@ -106,6 +106,7 @@ import { vertalPersonaEnabled, withVertalPersona } from "../_shared/vertalPerson
 import { guardPersonaV2Reply, loadPersonaV2Config, personaV2Allowed, stripEngineFields } from "../_shared/vertalPersonaV2.ts";
 import { domainDeskUrlFrom } from "../_shared/vertalDomainDesk.ts"; // DOMAIN_DESK
 import { checkPersonaV21Turn, detectLang, finishPersonaV21Turn, isDomainPurchase, isTrivialChat, issueScore, reaskInstruction, stripEngineFromSseLine, stripEngineMeta, TRIVIAL_CHAT_CONTRACT } from "../_shared/vertalPersonaV21.ts"; // PERSONA_V21
+import { finishPersonaV3Turn, loadPersonaV3Config, personaV3Allowed, withPersonaV3 } from "../_shared/vertalPersonaV3.ts"; // PERSONA_V3: camada por cima da v2 (flag própria, desligada = nada muda)
 import { autoContinueAllowed, cleanHistoryForModel, loadAutoContinueConfig, pendingUserRequest, wantsGithubLink } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: nunca "diga continue" (flag VERTAL_CHAT_AUTOCONTINUE_*)
 import { autoContinueTurn, formatToolResultsAutoContinue } from "../_shared/vertalChatAutoContinueTurn.ts"; // AUTO_CONTINUE
 // Dona Maria Pix (subpágina do Painel Criativo; DONA_MARIA_PIX_ENABLED, padrão desligado).
@@ -710,6 +711,7 @@ async function handleAgentChat(
   const autoContinueCfg = loadAutoContinueConfig(Deno.env.toObject()); // AUTO_CONTINUE
   const autoContinueOn = !delegated && autoContinueAllowed(autoContinueCfg, user.id); // AUTO_CONTINUE (fora da allowlist nada muda)
   const personaV2On = !delegated && personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), user.id); // PERSONA_V2 (fora da allowlist nada muda)
+  const personaV3On = personaV2On && personaV3Allowed(loadPersonaV3Config(Deno.env.toObject()), user.id); // PERSONA_V3 (fora da allowlist nada muda)
   if (delegatedResultsViolateDepth(agent.data.tool_results ?? [], origin) || (delegated && agent.data.plan)) {
     return fail(400, "delegation_depth_exceeded");
   }
@@ -861,7 +863,7 @@ async function handleAgentChat(
     ...(voiceCloneOn ? { voiceClone: voiceCloneCosts(voiceEnv) } : {}),
     ...(chatFilesOn ? { chatFiles: true } : {}), // CHAT_FILES
   }) + (delegated ? DELEGATED_CHAT_PROMPT : "");
-  const system = projectRecall?.block ? `${systemBase}\n\n${projectRecall.block}` : systemBase; // PROJECT_RECALL
+  const system = withPersonaV3(projectRecall?.block ? `${systemBase}\n\n${projectRecall.block}` : systemBase, personaV3On); // PROJECT_RECALL + PERSONA_V3 (bloco curto no fim; desligada = igual)
   const final = agent.data.final === true || brain.planPhase === "final";
   const autoContinueSegmentEnd = autoContinueOn && agent.data.auto_continue === true && agent.data.final === true && !brain.planPhase; // AUTO_CONTINUE: fim de ciclo do cliente → próximas ações voltam e o cliente segue sozinho
   const convo = results.length
@@ -1074,6 +1076,12 @@ async function handleAgentChat(
       actions = v21Finish.actions as unknown as typeof actions;
       if (v21Finish.fixes.length) console.warn(`[creative-router] persona_v21 acabamento: ${v21Finish.fixes.join(", ")}`);
     }
+    // PERSONA_V3: recusa no cartão não volta no mesmo pedido; "anotado" antes do OK vira "preparei"; trabalho longo diz o que faz.
+    const v3Finish = personaV3On ? finishPersonaV3Turn({ lastUserText, reply: v21Finish?.reply ?? v2Guard?.reply ?? finalReply, actions: actions as never, toolResults: results as never }) : null;
+    if (v3Finish) {
+      actions = v3Finish.actions as unknown as typeof actions;
+      if (v3Finish.fixes.length) console.warn(`[creative-router] persona_v3: ${v3Finish.fixes.join(", ")}`);
+    }
     return jsonResponse(200, stripEngineFields({
       reply: after.reply, actions, provider: gw.provider, model: gw.model, creditsCharged: cost,
       tier: gw.tier, ...(route.tier === "pro" ? { escalated: route.reason } : {}), ...(retried ? { retried: true } : {}),
@@ -1085,6 +1093,7 @@ async function handleAgentChat(
       ...(autoContinueOn && agent.data.auto_continue === true ? { auto_continue: { max: autoContinueCfg.maxSegments } } : {}), // AUTO_CONTINUE
       ...(v2Guard ? { reply: v2Guard.reply } : {}), // PERSONA_V2: resposta final limpa (marca branca, sem enrolação, sem "tente novamente")
       ...(v21Finish ? { reply: v21Finish.reply, actions } : {}), // PERSONA_V21
+      ...(v3Finish ? { reply: v3Finish.reply, actions, persona_v3: true } : {}), // PERSONA_V3
       ...(trivialV21 ? { fast: true } : {}), // PERSONA_V21: prompt curto
     }, personaV2On)); // PERSONA_V2: sem provider/model do motor no payload
   } catch (err) {

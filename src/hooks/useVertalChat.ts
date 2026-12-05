@@ -52,6 +52,7 @@ import { chatFilesHistoryNote, decodeUserFiles, encodeUserFiles, type ChatFileRe
 import { bindAttachments, hasAttachments, takeAttachments, waitAttachments } from '@/lib/chatFiles/composerStore';
 import { autosaveChatArtifacts } from '@/lib/chatFiles/autosave';
 import { setChatFilesConversation } from '@/components/vertal-chat/files/events';
+import { callWithOneRetry, deniedAgain, isDenialResult, personaV3ClientAllowed } from '@/lib/chatAgent/personaV3Client'; // PERSONA_V3
 
 export interface ChatStep {
   label: string;
@@ -391,6 +392,9 @@ export function useVertalChat(options: {
     setBusy(true);
     setError(null);
     setVertalAiOffer(null);
+    // PERSONA_V3 (flag + allowlist no cliente): recusa no cartão vale para o pedido inteiro, progresso real, 1 nova tentativa sozinha.
+    const v3 = personaV3ClientAllowed(user.id);
+    const deniedThisTurn = new Set<string>();
 
     // Parar: cancela a chamada ao agente em voo e larga a ação em andamento (ela termina sozinha).
     const controller = new AbortController();
@@ -476,6 +480,8 @@ export function useVertalChat(options: {
       const addStep = (label: string) => patchDraft((m) => ({ ...m, steps: [...(m.steps ?? []), { label, state: 'running' }] }));
       const finishStep = (index: number, state: ChatStep['state']) =>
         patchDraft((m) => ({ ...m, steps: (m.steps ?? []).map((s, i) => (i === index ? { ...s, state } : s)) }));
+      const relabelStep = (index: number, label: string) => // PERSONA_V3: progresso do Vibe Code no próprio passo
+        patchDraft((m) => ({ ...m, steps: (m.steps ?? []).map((s, i) => (i === index && s.state === 'running' ? { ...s, label } : s)) }));
       let stepCount = 0;
       const pushStep = (label: string) => {
         addStep(label);
@@ -485,6 +491,10 @@ export function useVertalChat(options: {
       /** Executa uma ação e já reflete o resultado na tela (passo, artefato, painel). */
       const runOne = async (action: AgentAction): Promise<ActionOutcome> => {
         checkStop();
+        if (v3 && deniedAgain(action, deniedThisTurn)) {
+          // PERSONA_V3: o usuário já disse "Não permitir" para esta ferramenta neste pedido; o cartão não volta.
+          return { result: { tool: action.tool, ok: false, summary: 'O usuário já recusou esta ação neste pedido. Não peça de novo; diga em uma frase que nada foi feito.' } };
+        }
         const step = pushStep(actionLabel(action));
         try {
           await optionsRef.current.beforeAction?.(action);
@@ -507,12 +517,14 @@ export function useVertalChat(options: {
           chargeAppEdit: () => planRef.current.incrementEdit(),
           setChatOnly: (value) => optionsRef.current.onChatOnly(value),
           chatConversationId: conversationForAgent,
+          ...(v3 ? { onProgress: (label: string) => relabelStep(step, label) } : {}), // PERSONA_V3
         }).catch((e: unknown): ActionOutcome => {
           // runAction não lança, mas um painel novo poderia: vira falha da ação, não do turno.
           const message = e instanceof Error && e.message ? e.message : 'Algo deu errado ao executar esta ferramenta.';
           return { error: message, result: { tool: action.tool, ok: false, summary: message } };
         }));
         if (action.tool === 'app') setLivePreview(null);
+        if (v3 && isDenialResult(outcome.result)) deniedThisTurn.add(action.tool); // PERSONA_V3
         if (outcome.error) errors.push(outcome.error);
         if (outcome.panel && !panels.includes(outcome.panel)) panels.push(outcome.panel);
         if (outcome.artifact) {
@@ -544,11 +556,12 @@ export function useVertalChat(options: {
           checkStop();
           const last = round === MAX_TOOL_ROUNDS || calls >= callsCap - 1;
           calls++;
-          const turn = await guard(callAgent(
+          const ask = () => callAgent(
             round === 0 ? history : [...history, { role: 'assistant' as const, content: replies.join('\n\n') || '(executando ferramentas)' }],
             round === 0 ? [] : toolResults,
             { conversationId: conversationForAgent, final: round > 0 && last, plan: opts.plan, signal, extraContext: optionsRef.current.agentContext?.() },
-          ));
+          );
+          const turn = await guard(v3 ? callWithOneRetry(ask, { isStop: (e) => e instanceof TurnStopped || signal.aborted }) : ask()); // PERSONA_V3: 1 nova tentativa sozinha
           if (turn.memory) {
             memory.saved += turn.memory.saved;
             memory.forgotten += turn.memory.forgotten;

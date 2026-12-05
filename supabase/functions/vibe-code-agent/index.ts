@@ -92,7 +92,8 @@ import { type PlanActionName, PlanError, parsePlanRequest, READ_ONLY_PLAN_ACTION
 import { type ChatDelegateResult, formatChatAnswerForAgent, type RouterCall, runChatDelegation } from "../_shared/chatDelegate.ts";
 import { vertalPersonaEnabled, withVertalPersona } from "../_shared/vertalPersona.ts";
 import { loadPersonaV2Config, personaV2Allowed } from "../_shared/vertalPersonaV2.ts"; // PERSONA_V21: handoff robusto do Vertal Chat
-import { VIBE_HEARTBEAT_MS } from "../_shared/vertalPersonaV21.ts"; // PERSONA_V21
+import { detectLang, VIBE_HEARTBEAT_MS } from "../_shared/vertalPersonaV21.ts"; // PERSONA_V21 (+ detectLang: PERSONA_V3)
+import { guardVibeFileClaims, loadPersonaV3Config, personaV3Allowed, personaV3ScrubVibeStep } from "../_shared/vertalPersonaV3.ts"; // PERSONA_V3 (flag própria, desligada = nada muda)
 import {
   AUTH_KIT_OFFER_PROMPT,
   buildAuthKitFiles,
@@ -604,6 +605,7 @@ Deno.serve(async (req) => {
   const robustChat = origin === "vertal_chat" && personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), userId);
   const vibeFastCfg = loadVibeFastConfig(Deno.env.toObject()); // VIBE_FAST
   const vibeFastUser = vibeFastAllowed(vibeFastCfg, userId); // VIBE_FAST: off → false e nada muda
+  const personaV3User = personaV3Allowed(loadPersonaV3Config(Deno.env.toObject()), userId); // PERSONA_V3: off → false e nada muda
   const stream = new ReadableStream({
     async start(controller) {
       let finishWork: () => void = () => {};
@@ -629,6 +631,7 @@ Deno.serve(async (req) => {
       const send = (event: Record<string, unknown>) => {
         const full: Record<string, unknown> = { id: `s${++seq}`, ...event };
         if (vibeFastUser) vibeFastScrubStep(full); // VIBE_FAST: marca branca (sem nome de motor/fornecedor nos passos)
+        if (personaV3User) personaV3ScrubVibeStep(full); // PERSONA_V3: marca branca nos passos em qualquer modo
         try {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(full)}\n\n`));
         } catch {
@@ -1835,6 +1838,11 @@ Deno.serve(async (req) => {
           pendingRequirements: pendingForReply,
         });
         if (vertalAi.state.mode !== "off") replyText = sanitizeVertalAiReply(replyText, { mode: vertalAi.state.mode === "active" ? "active" : "offer" }); // Vertal AI: sem "configure a chave/env"
+        if (personaV3User) { // PERSONA_V3: o resumo só cita arquivos gravados (apply) ou preparados (preview) nesta rodada
+          const claims = guardVibeFileClaims(replyText, mode === "preview" ? [...proposed.keys()] : committedFiles, detectLang(prompt));
+          if (claims.unwritten.length) console.warn(`[vibe-code-agent] persona_v3: resumo citava arquivo(s) não gravado(s): ${claims.unwritten.join(", ")}`);
+          replyText = claims.reply;
+        }
         send({ kind: "reply", status: "success", title: "Resposta do agente", detail: replyText });
 
         if (origin === "vertal_chat") {

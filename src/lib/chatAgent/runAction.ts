@@ -44,6 +44,7 @@ import { callHuginnOp, huginnSecretsFor } from '@/lib/huginn/client';
 import { describeHuginnOp, isHuginnWrite, type HuginnOp } from '../../../supabase/functions/_shared/huginnCore';
 // Agendador (tarefas agendadas): só chega aqui com a flag ligada no servidor para o usuário.
 import { runScheduler } from '@/lib/chatScheduler/runScheduler';
+import { createVibeProgressParser } from '@/lib/chatAgent/personaV3Client'; // PERSONA_V3
 import type { ApprovalLabels } from '../../../supabase/functions/_shared/chatSchedulerI18n';
 // Clonador de voz (flag no servidor): só chega aqui para contas liberadas.
 import { voiceMessage } from '../../../supabase/functions/_shared/voiceClone';
@@ -96,6 +97,8 @@ export interface ActionContext {
   setChatOnly: (chatOnly: boolean) => void;
   /** Id da conversa do Vertal Chat (vai no handoff do Vibe Code). */
   chatConversationId?: string | null;
+  /** PERSONA_V3: troca o rótulo do passo em andamento (progresso real do Vibe Code). Ausente = como antes. */
+  onProgress?: (label: string) => void;
 }
 
 export interface ActionOutcome {
@@ -306,7 +309,7 @@ export async function runVibeCode(action: Extract<AgentAction, { tool: 'vibe_cod
       },
       body: JSON.stringify(body),
     });
-    if (resume && resp.ok) raw = (await readStreamText(resp)).text;
+    if (resume && resp.ok) raw = (await readStreamText(resp, ctx.onProgress ? createVibeProgressParser(ctx.onProgress) : undefined)).text; // PERSONA_V3: progresso ao vivo
     else raw = await resp.text();
     if (!resp.ok) return fail(tool, vibeHttpError(resp.status, raw));
   } catch {
