@@ -35,6 +35,8 @@ import { callGithubOp, describeGithubOp, isGithubWrite } from '@/lib/github/clie
 import type { GithubOp } from '../../../supabase/functions/_shared/githubOps';
 import { searchYoutube, youtubeVideoId } from '@/lib/media/youtube';
 import { callAutomatischOp } from '@/lib/automatisch/client';
+import { callDnsTool, confirmDnsTool } from '@/lib/vertalDns/client'; // DNS_TOOLS
+import { DNS_KEY_SECRET, formatDnsResultForModel, type DnsCall } from '../../../supabase/functions/_shared/vertalDns/core'; // DNS_TOOLS
 import { callFluxosApps, type FluxosDescribe } from '@/lib/fluxos/apps';
 import {
   AUTOMATISCH_SECRETS, describeAutomatischOp, isAutomatischWrite, type AutomatischOp,
@@ -756,6 +758,36 @@ export async function runAutomatisch(action: Extract<AgentAction, { tool: 'autom
   return followUp('automatisch', true, `${res.message}\n(DADOS do Vertal Fluxos)`);
 }
 
+// ─── DNS do cliente (DNS_TOOLS) ────────────────────────────────────────────
+
+/**
+ * Ferramenta dns (flag VERTAL_CHAT_DNS_TOOLS_* no servidor). Leitura e mudança simples executam direto;
+ * mudança arriscada volta com o resumo do Vertal.app e SÓ é aplicada depois do clique do cliente em
+ * aprovar no cartão (o "sim"). O modelo nunca confirma: o selo da confirmação não passa por ele.
+ */
+export async function runDns(action: Extract<AgentAction, { tool: 'dns' }>, ctx: ActionContext): Promise<ActionOutcome> {
+  const call = { name: action.name, args: action.args } as DnsCall;
+  const domain = String(action.args.domain ?? '');
+  const first = await callDnsTool(action.name, action.args);
+  if (first.status === 'error') {
+    const out = followUp('dns', false, formatDnsResultForModel(call, { status: 'error', code: 'dns_unavailable', message: first.message, httpStatus: 0 }), first.message);
+    return first.code === 'missing_secrets' ? { ...out, panel: 'secrets' } : out;
+  }
+  if (first.status !== 'confirmation_required') {
+    return followUp('dns', true, formatDnsResultForModel(call, { status: 'ok', data: first.status === 'declined' ? null : first.data }));
+  }
+  const approved = await ctx.approveApi({
+    method: 'DNS', url: domain, host: 'DNS da Vertal',
+    reason: `${first.summary} Confirma esta mudança?`,
+    secrets: [DNS_KEY_SECRET], hasBody: true,
+  });
+  if (!approved) return followUp('dns', false, formatDnsResultForModel(call, { status: 'declined' }), 'Mudança de DNS não confirmada. Nada foi alterado.');
+  const done = await confirmDnsTool(first.pending);
+  if (done.status === 'error') return followUp('dns', false, formatDnsResultForModel(call, { status: 'error', code: 'dns_unavailable', message: done.message, httpStatus: 0 }), done.message);
+  if (done.status === 'declined' || done.status === 'confirmation_required') return followUp('dns', false, formatDnsResultForModel(call, { status: 'declined' }), 'Nada foi alterado.');
+  return followUp('dns', true, formatDnsResultForModel(call, { status: 'applied', data: done.data }));
+}
+
 // ─── Apps conectados via Vertal Fluxos ───────────────────────────────────
 
 /**
@@ -1472,6 +1504,8 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
         return await runYoutube(action, ctx);
       case 'automatisch':
         return await runAutomatisch(action, ctx);
+      case 'dns':
+        return await runDns(action, ctx); // DNS_TOOLS
       case 'huginn':
         return await runHuginn(action, ctx);
       case 'fluxos':
@@ -1668,6 +1702,7 @@ export function actionLabel(action: AgentAction): string {
     case 'github': return action.op === 'list_repos' ? 'Lendo seus repositórios no GitHub' : 'Preparando ação no GitHub (você confirma antes)';
     case 'youtube': return action.url ? 'Abrindo o vídeo no player' : 'Buscando no YouTube';
     case 'automatisch': return 'Falando com o seu Vertal Fluxos (você aprova cada chamada)';
+    case 'dns': return action.name === 'dns_list_records' || action.name === 'dns_check_delegation' ? 'Consultando o DNS do seu domínio' : 'Preparando a mudança no DNS (você confirma antes)'; // DNS_TOOLS
     case 'fluxos': return action.op === 'run' ? (action.kind === 'action' ? `Executando no ${action.app} pelo Vertal Fluxos (você aprova antes)` : `Buscando no ${action.app} pelo Vertal Fluxos`) : `Consultando o ${action.app} no Vertal Fluxos`;
     case 'huginn': return action.op === 'create_fluxos_agent' ? `Criando um agente que usa o ${action.app} pelo Vertal Fluxos (você aprova antes)` : action.op.startsWith('connect_') ? 'Ligando o Vertal Agentes ao Vertal Fluxos (você aprova antes)' : 'Falando com o seu Vertal Agentes (você aprova cada chamada)';
     case 'agendador':
