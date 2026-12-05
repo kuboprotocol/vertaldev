@@ -1,0 +1,15 @@
+{
+  "_comment": "Casos compartilhados da detecção de etapa KYC: kycHandoff.ts (vitest) e navd_kyc.py (unittest) precisam concordar.",
+  "cases": [
+    {"name": "veriff page", "probe": {"url": "https://magic.veriff.me/v/eyJhbGciOiJIUzI1NiJ9.abc.def", "title": "Veriff", "text": "Let's get you verified"}, "detected": true, "vendor": "veriff", "liveCameraOnly": false},
+    {"name": "onfido iframe on bank", "probe": {"url": "https://banco.example.com.br/abrir-conta", "text": "Abra sua conta", "frames": ["https://sdk.onfido.com/frame?x=1"]}, "detected": true, "vendor": "onfido", "liveCameraOnly": true},
+    {"name": "unico iframe liveness", "probe": {"url": "https://loja.example.com/cadastro", "text": "Prova de vida: centralize o rosto", "frames": ["https://cadastro.unico.app/sdk"], "liveVideo": true}, "detected": true, "kind": "liveness", "vendor": "unico", "liveCameraOnly": true},
+    {"name": "document upload pt", "probe": {"url": "https://exchange.example.com/kyc", "text": "Envie seu documento: frente do documento e verso do documento", "fileInputs": [{"slot": 0, "accept": "image/*,application/pdf", "label": "Frente do documento"}, {"slot": 1, "accept": "image/*", "label": "Verso do documento"}]}, "detected": true, "kind": "document", "vendor": null, "liveCameraOnly": false, "slots": 2},
+    {"name": "selfie upload en", "probe": {"url": "https://app.example.org/verify", "text": "Take a selfie to verify your identity", "fileInputs": [{"slot": 0, "accept": "image/jpeg,image/png", "label": "Selfie"}]}, "detected": true, "kind": "selfie", "liveCameraOnly": false, "slots": 1},
+    {"name": "camera permission es", "probe": {"url": "https://app.example.es/identidad", "text": "Permite el acceso a la cámara para continuar"}, "detected": true, "kind": "selfie", "liveCameraOnly": true},
+    {"name": "article about KYC is not a step", "probe": {"url": "https://blog.example.com/o-que-e-kyc", "text": "KYC significa verificação de identidade. Neste artigo explicamos a prova de vida."}, "detected": false},
+    {"name": "generic upload is not KYC", "probe": {"url": "https://drive.example.com/upload", "text": "Envie seus arquivos", "fileInputs": [{"slot": 0, "accept": "", "label": "Arquivo"}]}, "detected": false},
+    {"name": "csv import with KYC word", "probe": {"url": "https://crm.example.com/import", "text": "Importar clientes (KYC)", "fileInputs": [{"slot": 0, "accept": ".csv", "label": "Planilha"}]}, "detected": false},
+    {"name": "liveness live video no vendor", "probe": {"url": "https://fintech.example.com/onboarding", "text": "Reconhecimento facial: olhe para a câmera", "liveVideo": true}, "detected": true, "kind": "liveness", "liveCameraOnly": true}
+  ]
+}

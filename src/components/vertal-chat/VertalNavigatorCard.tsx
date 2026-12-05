@@ -8,6 +8,7 @@ import type { Artifact } from '@/lib/chatAgent/artifacts';
 import { currentTaskEvents, inlineApprovalMounted, panelMounted, useNavigator } from '@/lib/navigator/store';
 import { NavigatorApprovalInline, NavigatorControls, NavigatorFilling, NavigatorLiveFrame, NavigatorReceipts, NavigatorStepList } from '@/components/navigator/NavigatorParts';
 import { NavigatorRequestCard } from '@/components/navigator/NavigatorSecureForms';
+import { KycNavigatorSlot } from '@/components/kyc/KycNavigatorSlot'; // KYC no celular (flag VITE_VERTAL_KYC_HANDOFF; desligada = null)
 import { hasLiveChatNavigatorTask, hostOf, isRequestCardKind, NAV_STATUS_LABEL } from '@/components/navigator/navigatorUi';
 
 
@@ -42,6 +43,7 @@ export function VertalNavigatorLiveCard() {
       <NavigatorLiveFrame nav={nav} compact className="aspect-[16/10] w-full" />
       {nav.error && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-[11px]">{nav.error}</p>}
       {requests.map((p) => <NavigatorRequestCard key={p.id} pending={p} compact />)}
+      <KycNavigatorSlot sessionId={nav.sessionId} agentStatus={nav.agentStatus} />
       {approval && <NavigatorApprovalInline approval={approval} screenshot={nav.screenshot} />}
       <NavigatorFilling nav={nav} />
       <NavigatorReceipts receipts={nav.receipts} compact />

@@ -27,6 +27,7 @@ import { isVertalGrowthEnabled, VERTAL_GROWTH_ROUTE } from "@/lib/vertalGrowth/c
 import { isVertalCodeAiChatAliasesEnabled } from "@/lib/vertalCodeAi/chatAliases";
 // VertalCrm (aditivo, desligado por padrão: VITE_VERTAL_CRM=true liga a rota /crm; o servidor libera por usuário; tela carregada sob demanda).
 import { isVertalCrmEnabled, VERTAL_CRM_ROUTE } from "@/lib/vertalCrm/client";
+import { kycHandoffBuildEnabled } from "@/lib/kyc/flags"; // KYC no celular
 const VertalCrmPage = lazy(() => import("./pages/VertalCrmPage"));
 
 // Lazy loading all pages
@@ -122,6 +123,7 @@ const PwaExportJobDetailsPage = lazy(() => import("./pages/PwaExportJobDetails")
 const DocsPage = lazy(() => import("./pages/DocsPage"));
 const VibeCodePage = lazy(() => import("./pages/VibeCodePage"));
 const NavigatorSessionPage = lazy(() => import("./pages/NavigatorSessionPage"));
+const KycPhonePage = lazy(() => import("./pages/KycPhonePage")); // KYC no celular (flag VITE_VERTAL_KYC_HANDOFF)
 const MobileAgentPage = lazy(() => import("./pages/MobileAgentPage"));
 const AnywherePage = lazy(() => import("./pages/AnywherePage"));
 const AffiliateProgramPage = lazy(() => import("./pages/AffiliateProgramPage"));
@@ -343,6 +345,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/vibe-code" element={<ProtectedRoute><VibeCodePage /></ProtectedRoute>} />
                 {/* Vertal Navigator em outra tela: só abre pelo botão do cartão ao vivo do projeto. */}
                 <Route path="/navegar" element={<ProtectedRoute><NavigatorSessionPage /></ProtectedRoute>} />
+                {kycHandoffBuildEnabled() && <Route path="/k/:token" element={<KycPhonePage />} />}
                 <Route path="/navegar/:sessionId" element={<ProtectedRoute><NavigatorSessionPage /></ProtectedRoute>} />
                 {isVertalCodeAiEnabled() && <Route path={VERTAL_CODE_AI_ROUTE} element={<ProtectedRoute><VertalCodeAIPage /></ProtectedRoute>} />}
                 {isVertalProspectorEnabled() && <Route path={VERTAL_PROSPECTOR_ROUTE} element={<ProtectedRoute><VertalProspectorPage /></ProtectedRoute>} />}
