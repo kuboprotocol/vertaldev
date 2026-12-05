@@ -4,14 +4,19 @@
  * Pedido do Laércio (05/12/2026, "Sim" e "E o Vertal Code"): o cliente pede no chat "aponta meu domínio para
  * meu site", "adiciona o MX do Google", "lista meu DNS"… e a IA faz pelos nameservers da Vertal
  * (ns1/ns2.vertal.app), usando as ferramentas de DNS do balcão de domínios do Vertal.app
- * (kuboprotocol/vertal PR #55: POST https://vertal.app/api/public/v1/domains/dns/tools/<nome>, chave vt_).
+ * (kuboprotocol/vertal PR #55: POST https://vertal.app/api/public/v1/domains/dns/tools/<nome>).
+ *
+ * Identidade (pedido do Laércio, 05/12/2026: "Ligue essa chave o cliente não precisa saber dessas coisas"):
+ * a vertal.dev fala com a vertal.app servidor-a-servidor, com um segredo compartilhado (VERTAL_APP_SERVICE_SECRET)
+ * e assinatura HMAC por chamada (timestamp + nonce + corpo), levando o id do usuário logado e o e-mail
+ * CONFIRMADO dele. A vertal.app liga (ou cria) a conta dela por esse e-mail. O cliente não cria nem cola chave.
  *
  * Este módulo é PURO (sem Deno, DOM, banco; rede só pelo `fetch` injetado), para rodar igual nas edge
  * functions e nos testes (vitest).
  *
  * Segurança (resumo; detalhes em docs/VERTAL-CHAT-DNS.md):
- *  - A chave vt_ do cliente fica no Cofre (VERTAL_APP_API_KEY) e só é lida no servidor. Nunca vai ao
- *    navegador, ao modelo, ao log nem à mensagem de erro.
+ *  - O segredo de serviço (VERTAL_APP_SERVICE_SECRET) só existe no servidor. Nunca vai ao navegador, ao
+ *    modelo, ao log nem à mensagem de erro. Sem e-mail confirmado, nada é chamado.
  *  - Mudança arriscada: o Vertal.app NÃO executa na 1ª chamada; devolve resumo + token (10 min, preso ao
  *    usuário/ferramenta/argumentos). O token nunca vai ao modelo: fica selado (AES-GCM) no servidor da
  *    Vertal e só é usado depois de um "sim" explícito do cliente (clique no cartão do chat ou "sim"
@@ -23,6 +28,8 @@
  *   *_USER_IDS vazio = só a conta do Laércio; "*" = todos (decisão dele, nunca o padrão).
  *   VERTAL_DNS_TOOLS_BASE_URL   padrão https://vertal.app (só https).
  *   VERTAL_DNS_TOOLS_SEAL_SECRET   opcional; sem ele a chave do selo é derivada de SUPABASE_SERVICE_ROLE_KEY.
+ *   VERTAL_APP_SERVICE_SECRET   segredo compartilhado com a vertal.app (= VERTAL_DEV_SERVICE_SECRET lá), 32+ caracteres.
+ *                               Só secret próprio (nunca dentro de VERTAL_GPU_CONFIG). Sem ele: "DNS indisponível".
  */
 
 type Env = Record<string, string | undefined>;
@@ -58,8 +65,8 @@ export const DNS_RECORD_TYPES = ["A", "AAAA", "CNAME", "MX", "TXT", "NS", "CAA",
 export const DNS_PRESETS = ["vertal_site", "dona_maria", "google_workspace", "microsoft_365", "zoho_mail"] as const;
 export type DnsPreset = (typeof DNS_PRESETS)[number];
 
-/** Nome do segredo do Cofre com a chave vt_ do Vertal.app do cliente (project:read + project:write). */
-export const DNS_KEY_SECRET = "VERTAL_APP_API_KEY";
+/** Nome do secret (env da edge function) com o segredo compartilhado com a vertal.app. Não é do cliente. */
+export const DNS_SERVICE_SECRET_ENV = "VERTAL_APP_SERVICE_SECRET";
 
 const domainProp = { type: "string", description: "Domínio do cliente, ex.: 'lojadamaria.com.br'" };
 const valueItem = {
@@ -363,12 +370,13 @@ export type DnsCallResult =
   | { status: "error"; code: DnsErrorCode; message: string; httpStatus: number };
 
 export type DnsErrorCode =
-  | "invalid_key" | "key_scope" | "not_found" | "conflict" | "invalid_input" | "rate_limited"
-  | "dns_unavailable" | "network" | "bad_response";
+  | "service_auth" | "email_not_verified" | "account_link" | "not_found" | "conflict" | "invalid_input"
+  | "rate_limited" | "dns_unavailable" | "network" | "bad_response";
 
 export const DNS_ERROR_MESSAGES: Record<DnsErrorCode, string> = {
-  invalid_key: `A chave do Vertal.app salva no Cofre (${DNS_KEY_SECRET}) não vale mais. Gere uma nova em vertal.app (Chaves da API) e salve no Cofre.`,
-  key_scope: `A chave do Vertal.app no Cofre (${DNS_KEY_SECRET}) não tem permissão de escrita (project:write).`,
+  service_auth: "A ligação com o DNS da Vertal falhou agora. Tente de novo em instantes.",
+  email_not_verified: "Para mexer no DNS, confirme primeiro o seu e-mail na Vertal (o link chegou quando você criou a conta).",
+  account_link: "Não consegui ligar sua conta ao DNS da Vertal automaticamente. Fale com o suporte da Vertal que a gente resolve.",
   not_found: "Não achei esse domínio na sua conta do Vertal.app, ou o DNS da Vertal ainda não está ligado para você.",
   conflict: "Esse domínio já tem DNS na Vertal em outra conta ou criado por fora; não dá para assumir.",
   invalid_input: "O DNS recusou esse registro.",
@@ -378,18 +386,76 @@ export const DNS_ERROR_MESSAGES: Record<DnsErrorCode, string> = {
   bad_response: "O DNS da Vertal respondeu num formato inesperado.",
 };
 
+/** Usuário logado na vertal.dev, com e-mail CONFIRMADO (lido no servidor, nunca do navegador). */
+export interface DnsServiceIdentity {
+  userId: string;
+  email: string;
+}
+
 export interface DnsFetchDeps {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   baseUrl: string;
-  apiKey: string;
+  /** Segredo compartilhado com a vertal.app (VERTAL_APP_SERVICE_SECRET). */
+  serviceSecret: string;
+  identity: DnsServiceIdentity;
   timeoutMs?: number;
+  now?: () => number;
+  nonce?: () => string;
 }
 
+// ---------------------------------------------------------------------------
+// Assinatura servidor-a-servidor (espelho de kuboprotocol/vertal src/lib/domains/dns/vertal-dev-link.ts)
+// HMAC-SHA256 hex sobre: v1 | MÉTODO | caminho | timestamp (s) | nonce | id do usuário | e-mail | "true" | sha256(corpo)
+// ---------------------------------------------------------------------------
+
+const MIN_SERVICE_SECRET = 32;
+const textEnc = new TextEncoder();
+
+/** Segredo de serviço: só o secret próprio, com 32+ caracteres. Não lê VERTAL_GPU_CONFIG. */
+export function dnsServiceSecretFrom(env: Env): string | null {
+  const v = String(env?.[DNS_SERVICE_SECRET_ENV] ?? "").trim();
+  return v.length >= MIN_SERVICE_SECRET ? v : null;
+}
+
+function hexOf(buf: ArrayBuffer): string {
+  return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function signDnsServiceRequest(
+  secret: string,
+  p: { method: string; path: string; timestamp: number; nonce: string; userId: string; email: string; body: string },
+): Promise<string> {
+  const bodySha = hexOf(await crypto.subtle.digest("SHA-256", textEnc.encode(p.body)));
+  const canonical = ["v1", p.method.toUpperCase(), p.path, String(p.timestamp), p.nonce, p.userId, p.email.trim().toLowerCase(), "true", bodySha].join("\n");
+  const key = await crypto.subtle.importKey("raw", textEnc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return `v1=${hexOf(await crypto.subtle.sign("HMAC", key, textEnc.encode(canonical)))}`;
+}
+
+/** Cabeçalhos da chamada assinada. O segredo não sai daqui; vai só a assinatura. */
+export async function dnsServiceHeaders(
+  secret: string,
+  identity: DnsServiceIdentity,
+  o: { method: string; path: string; body: string; nowMs: number; nonce: string },
+): Promise<Record<string, string>> {
+  const timestamp = Math.floor(o.nowMs / 1000);
+  const email = identity.email.trim().toLowerCase();
+  return {
+    "x-vertal-dev-timestamp": String(timestamp),
+    "x-vertal-dev-nonce": o.nonce,
+    "x-vertal-dev-user-id": identity.userId,
+    "x-vertal-dev-user-email": email,
+    "x-vertal-dev-email-verified": "true",
+    "x-vertal-dev-signature": await signDnsServiceRequest(secret, { method: o.method, path: o.path, timestamp, nonce: o.nonce, userId: identity.userId, email, body: o.body }),
+  };
+}
+
+const PRINTABLE_EMAIL = /^[\x21-\x7e]{3,320}$/;
+
 function errorFor(httpStatus: number, serverMsg: string): DnsCallResult {
-  const code: DnsErrorCode = httpStatus === 401 ? "invalid_key"
-    : httpStatus === 403 ? "key_scope"
+  const code: DnsErrorCode = httpStatus === 401 ? "service_auth"
+    : httpStatus === 403 ? (/email/i.test(serverMsg) ? "email_not_verified" : "service_auth")
     : httpStatus === 404 ? "not_found"
-    : httpStatus === 409 ? "conflict"
+    : httpStatus === 409 ? (/account|linked|not confirmed/i.test(serverMsg) ? "account_link" : "conflict")
     : httpStatus === 400 || httpStatus === 422 ? "invalid_input"
     : httpStatus === 429 ? "rate_limited"
     : "dns_unavailable";
@@ -400,15 +466,28 @@ function errorFor(httpStatus: number, serverMsg: string): DnsCallResult {
 
 /** Chama POST {base}/api/public/v1/domains/dns/tools/<nome>. O token só vai quando a Vertal já tem o "sim" do cliente. */
 export async function callDnsEndpoint(deps: DnsFetchDeps, call: DnsCall, confirmationToken?: string): Promise<DnsCallResult> {
-  if (!/^vt_[A-Za-z0-9_\-]{16,}$/.test(deps.apiKey ?? "")) return { status: "error", code: "invalid_key", message: DNS_ERROR_MESSAGES.invalid_key, httpStatus: 401 };
-  const url = `${deps.baseUrl.replace(/\/+$/, "")}/api/public/v1/domains/dns/tools/${call.name}`;
-  const body = confirmationToken ? { ...call.args, confirmationToken } : call.args;
+  if (!deps.serviceSecret || deps.serviceSecret.length < MIN_SERVICE_SECRET || !deps.identity?.userId) {
+    return { status: "error", code: "dns_unavailable", message: DNS_ERROR_MESSAGES.dns_unavailable, httpStatus: 503 };
+  }
+  if (!PRINTABLE_EMAIL.test(deps.identity.email ?? "") || !deps.identity.email.includes("@")) {
+    return { status: "error", code: "email_not_verified", message: DNS_ERROR_MESSAGES.email_not_verified, httpStatus: 403 };
+  }
+  const path = `/api/public/v1/domains/dns/tools/${call.name}`;
+  const url = `${deps.baseUrl.replace(/\/+$/, "")}${path}`;
+  const bodyText = JSON.stringify(confirmationToken ? { ...call.args, confirmationToken } : call.args);
   let res: Response;
   try {
+    const signed = await dnsServiceHeaders(deps.serviceSecret, deps.identity, {
+      method: "POST",
+      path,
+      body: bodyText,
+      nowMs: (deps.now ?? Date.now)(),
+      nonce: (deps.nonce ?? (() => crypto.randomUUID().replace(/-/g, "")))(),
+    });
     res = await deps.fetch(url, {
       method: "POST",
-      headers: { authorization: `Bearer ${deps.apiKey}`, "content-type": "application/json", accept: "application/json" },
-      body: JSON.stringify(body),
+      headers: { ...signed, "content-type": "application/json", accept: "application/json" },
+      body: bodyText,
       redirect: "manual",
       signal: AbortSignal.timeout(deps.timeoutMs ?? 15_000),
     });
@@ -576,7 +655,7 @@ const DNS_RULES_COMMON = [
   "- \"adiciona o MX do Google\" = dns_apply_preset google_workspace (Microsoft 365 = microsoft_365, Zoho = zoho_mail). \"lista meu DNS\" = dns_list_records.",
   "- Mudança arriscada (MX, NS, raiz, sobrescrever, apagar, atalho) volta como confirmation_required: NADA mudou. Mostre o resumo em palavras simples e peça um \"sim\" explícito. Nunca diga que mudou antes do resultado ok; nunca confirme pelo cliente e nunca mande confirmationToken.",
   "- Nunca invente IP, valor de registro ou nome de domínio: pergunte (sugerindo o provável) ou use o que a ferramenta trouxe.",
-  `- A chave do Vertal.app fica no Cofre (${DNS_KEY_SECRET}); nunca peça chave ou senha no chat. Se faltar, diga para salvar no Cofre.`,
+"- Nunca peça chave, token ou senha ao cliente nem fale de Cofre para o DNS: a ligação com o DNS da Vertal é automática.",
   "- Marca branca: diga \"DNS da Vertal\" ou \"servidores da Vertal\"; nunca cite o software dos servidores nem endereços internos.",
 ].join("\n");
 

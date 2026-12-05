@@ -3,7 +3,7 @@
 // aplicada depois do clique do cliente em aprovar no cartão (o "sim"). O modelo nunca confirma: o selo da
 // confirmação não passa por ele, e o confirmationToken que ele mandar é descartado no servidor.
 import { callDnsTool, confirmDnsTool } from './client';
-import { DNS_KEY_SECRET, formatDnsResultForModel, type DnsCall, type DnsToolName } from '../../../supabase/functions/_shared/vertalDns/core';
+import { formatDnsResultForModel, type DnsCall, type DnsToolName } from '../../../supabase/functions/_shared/vertalDns/core';
 
 export interface DnsApprovalRequest {
   method: string;
@@ -15,7 +15,6 @@ export interface DnsApprovalRequest {
 }
 
 export interface DnsActionOutcome {
-  panel?: 'secrets';
   error?: string;
   result: { tool: string; ok: boolean; summary: string };
   needsFollowUp: true;
@@ -35,13 +34,13 @@ export async function runDns(
   const domain = String(action.args.domain ?? '');
   const fail = (message: string) => out(false, formatDnsResultForModel(call, { status: 'error', code: 'dns_unavailable', message, httpStatus: 0 }), message);
   const first = await callDnsTool(action.name, action.args);
-  if (first.status === 'error') return first.code === 'missing_secrets' ? { ...fail(first.message), panel: 'secrets' } : fail(first.message);
+  if (first.status === 'error') return fail(first.message); // nunca abre o Cofre: o cliente não tem chave para salvar
   if (first.status === 'ok' || first.status === 'applied') return out(true, formatDnsResultForModel(call, { status: 'ok', data: first.data }));
   if (first.status !== 'confirmation_required') return fail('O DNS da Vertal respondeu num formato inesperado.');
   const approved = await ctx.approveApi({
     method: 'DNS', url: domain, host: 'DNS da Vertal',
     reason: `${first.summary} Confirma esta mudança?`,
-    secrets: [DNS_KEY_SECRET], hasBody: true,
+    secrets: [], hasBody: true,
   });
   if (!approved) return out(false, formatDnsResultForModel(call, { status: 'declined' }), 'Mudança de DNS não confirmada. Nada foi alterado.');
   const done = await confirmDnsTool(first.pending);
