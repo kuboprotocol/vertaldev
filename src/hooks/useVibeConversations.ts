@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { vibeConversationScope } from "@/lib/vibeConversationScope";
+import { personaV3ClientAllowed } from "@/lib/chatAgent/personaV3Client"; // PERSONA_V3
 import type { VibeChatMessage, VibeConversation, VibeStep } from "@/lib/vibeCodeAgentTypes";
 
 const CONVERSATIONS = "vibe_conversations" as never;
@@ -31,7 +32,14 @@ export function useVibeConversations(projectId?: string) {
       .limit(100);
     // Conversas criadas pelo Vertal Chat ("cria um app…") não têm projeto: aparecem em qualquer projeto
     // para o usuário achar, abrir e apagar (antes só o link direto funcionava).
-    const scope = vibeConversationScope(projectId);
+    let includeChatHandoffs = false; // PERSONA_V3: conversas vindas do Vertal Chat em qualquer projeto
+    try {
+      const { data: auth } = await supabase.auth.getSession();
+      includeChatHandoffs = personaV3ClientAllowed(auth?.session?.user?.id);
+    } catch {
+      /* sem sessão: filtro de antes */
+    }
+    const scope = vibeConversationScope(projectId, { includeChatHandoffs });
     if (scope) query = query.or(scope);
     else if (projectId) query = query.eq("project_id", projectId);
     const { data, error } = await query;

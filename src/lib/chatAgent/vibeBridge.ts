@@ -122,7 +122,7 @@ export async function waitForVibeResult(deps: VibeResumeDeps): Promise<{ reply: 
 }
 
 /** Lê o corpo do stream guardando o que chegou, mesmo se a conexão cair no meio. */
-export async function readStreamText(resp: Response): Promise<{ text: string; cut: boolean }> {
+export async function readStreamText(resp: Response, onChunk?: (chunk: string) => void): Promise<{ text: string; cut: boolean }> { // PERSONA_V3: onChunk opcional (progresso ao vivo)
   if (!resp.body) return { text: await resp.text().catch(() => ''), cut: false };
   const reader = resp.body.getReader();
   const dec = new TextDecoder();
@@ -131,7 +131,15 @@ export async function readStreamText(resp: Response): Promise<{ text: string; cu
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      text += dec.decode(value, { stream: true });
+      const piece = dec.decode(value, { stream: true });
+      text += piece;
+      if (onChunk) {
+        try {
+          onChunk(piece);
+        } catch {
+          /* progresso é secundário */
+        }
+      }
     }
     return { text, cut: false };
   } catch {
