@@ -589,7 +589,6 @@ describe('smoke 05/12/2026: correções do Vibe Code, .com.br e moeda', () => {
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });
     vi.doMock('@/lib/domainBuy/client', () => ({ guessLang: () => 'pt', callDomainBuy: vi.fn() }));
-    vi.doMock('./DomainBuyCard', () => ({ DomainBuyCard: () => null }));
     vi.doMock('@/components/domain-buy/DomainBuyCard', () => ({ DomainBuyCard: () => null }));
     vi.doMock('@/lib/domainBuy/store', () => ({ closeDomainBuy: vi.fn(), openDomainBuy: vi.fn(), useDomainBuy: () => null }));
     const m = await import('@/components/domain-buy/DomainBuySlots');
