@@ -7,7 +7,7 @@
 // Sign-in from the embed happens in a popup window, never inside the frame.
 
 export const FRAME_ANCESTORS =
-  "frame-ancestors 'self' https://vertal.app https://*.vertal.app https://vertalrun.com https://www.vertalrun.com";
+  "frame-ancestors 'self' https://vertal.app https://*.vertal.app https://vertalrun.com https://www.vertalrun.com https://vertalcompany.com https://www.vertalcompany.com";
 
 export const EMBED_FRAME_ANCESTORS = 'frame-ancestors *';
 
