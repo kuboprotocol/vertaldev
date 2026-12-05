@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { beginPageBusy } from "@/lib/pageBusy";
+import { browserTimeZone } from "@/lib/domainBuy/timeZone";
 
 /**
  * Enquanto o builder gera, a página não recarrega (versão nova do site espera; ver swAutoReload.ts).
@@ -136,7 +137,8 @@ export async function streamChat({
     const resp = await fetch(CHAT_URL, {
       method: "POST",
       headers,
-      body: JSON.stringify({ messages, mode: mode || 'flow' }),
+      // domainBuyTimeZone: fuso IANA do navegador → moeda da oferta "compro o domínio pra você" pelo país (nunca o idioma).
+      body: JSON.stringify({ messages, mode: mode || 'flow', domainBuyTimeZone: browserTimeZone() }),
     });
 
     await processStream(resp, onDelta, onDone, onError);

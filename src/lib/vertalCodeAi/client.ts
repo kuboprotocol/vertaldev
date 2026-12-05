@@ -167,6 +167,8 @@ export async function streamRun(
 }
 
 export async function postAction<T>(token: string, body: Record<string, unknown>, fetchImpl: typeof fetch = fetch): Promise<T> {
+  // DOMAIN_BUY: {action:"domain_buy"} leva o fuso IANA do navegador → moeda do país (o idioma não decide a moeda).
+  if (body.action === 'domain_buy' && body.timeZone === undefined) body = { ...body, timeZone: browserTimeZoneSafe() };
   const r = await fetchImpl(functionUrl(), {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -175,6 +177,15 @@ export async function postAction<T>(token: string, body: Record<string, unknown>
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((data as { error?: string })?.error ?? `http_${r.status}`);
   return data as T;
+}
+
+/** Fuso IANA do navegador (Intl); undefined se não houver. */
+export function browserTimeZoneSafe(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export const ERROR_TEXT: Record<string, string> = {

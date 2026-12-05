@@ -25,11 +25,12 @@ function errKey(e: string | undefined): ErrKey {
   return (known as string[]).includes(String(e)) ? (e as ErrKey) : 'generic';
 }
 
-function hostLabel(url: string | null): string {
+/** Host da página, ou null (o texto de cada idioma diz "o site" / "the site" / "el sitio"). */
+function hostLabel(url: string | null): string | null {
   try {
-    return url ? new URL(url).hostname.replace(/^www\./, '') : 'o site';
+    return url ? new URL(url).hostname.replace(/^www\./, '') : null;
   } catch {
-    return 'o site';
+    return null;
   }
 }
 

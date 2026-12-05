@@ -16,7 +16,7 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { captureBoundaryError, addBreadcrumb, APP_RELEASE } from "@/lib/sentry";
-import { isChunkLoadError, reloadForStaleChunk } from "@/lib/staleChunk";
+import { isChunkLoadError, recoverFromStaleChunk } from "@/lib/staleChunk";
 import { StaleVersionNotice } from "@/components/StaleVersionNotice";
 
 interface Props {
@@ -79,8 +79,8 @@ export class ErrorBoundary extends Component<Props, State> {
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("[ErrorBoundary] Uncaught error:", error, errorInfo);
     // Pedaço do app que sumiu depois de um deploy (src/lib/staleChunk.ts): recarrega uma vez se a página estiver
-    // livre; senão o render abaixo mostra "Nova versão disponível — recarregar" em vez da tela de erro.
-    if (isChunkLoadError(error)) reloadForStaleChunk();
+    // livre e o pedaço sumiu mesmo; senão o render abaixo mostra "Nova versão disponível — recarregar" em vez da tela de erro.
+    if (isChunkLoadError(error)) void recoverFromStaleChunk(error);
     this.setState({ errorInfo });
     // Correlate with Sentry: send event with breadcrumbs + release + tags.
     let sentryEventId: string | undefined;

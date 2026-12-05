@@ -3,10 +3,14 @@
  * saem na moeda do PAÍS do cliente (R$ no Brasil, € em Portugal, ¥ no Japão, MX$ no México…). O idioma NÃO decide a moeda.
  *
  * País, nesta ordem: país do cartão salvo (Stripe PaymentMethod card.country) → país do cliente no Stripe / perfil /
- * cobrança → país do pedido (cabeçalho cf-ipcountry) → sem país = US$.
+ * cobrança → país do pedido (cabeçalhos de geolocalização: cf-ipcountry etc.) → fuso IANA do navegador
+ * (America/Sao_Paulo → BR) → sem país = US$. O idioma do navegador (Accept-Language / navigator.language) nunca entra:
+ * um brasileiro com navegador em inglês e fuso de São Paulo paga em R$.
  * Moeda que a conta Stripe da Vertal Company (BR) não aceita, sem cotação ou abaixo do mínimo do Stripe → US$, e o
  * cartão do pedido diz isso. PURO (sem rede, sem Deno): roda igual nas edge functions, no navegador e no vitest.
  */
+
+import { countryForTimeZone } from "./timezones.ts";
 
 /** País (ISO 3166-1 alfa-2) → moeda oficial (ISO 4217). Países sem moeda própria usam a moeda que circula lá. */
 export const COUNTRY_CURRENCY: Readonly<Record<string, string>> = {
@@ -84,10 +88,10 @@ export function cleanCountry(v: unknown): string | null {
 }
 
 /**
- * País do pedido pelos cabeçalhos HTTP. No Supabase o `cf-ipcountry` aparece nos logs do gateway (edge_logs), mas não
- * na lista do que chega à função (function_edge_logs) — não dá para contar com ele. Ordem: cabeçalhos de geolocalização
- * (cf-ipcountry, x-vercel-ip-country, cloudfront-viewer-country, x-country-code) → região do Accept-Language do
- * navegador ("pt-BR" → BR). Só o 1º idioma da lista conta, e só com região; "pt" sozinho não vira país.
+ * País do pedido pelos cabeçalhos HTTP de GEOLOCALIZAÇÃO (cf-ipcountry, x-vercel-ip-country, cloudfront-viewer-country,
+ * x-country-code). No Supabase o `cf-ipcountry` aparece nos logs do gateway (edge_logs), mas não na lista do que chega à
+ * função (function_edge_logs) — não dá para contar com ele; aí quem resolve é o fuso do navegador.
+ * O Accept-Language NÃO entra (regra 05/12/2026 14:36: idioma não decide moeda; en-US em São Paulo continua BR).
  */
 export const GEO_COUNTRY_HEADERS = ["cf-ipcountry", "x-vercel-ip-country", "cloudfront-viewer-country", "x-country-code"] as const;
 type HeaderGetter = { get(name: string): string | null } | null | undefined;
@@ -97,37 +101,29 @@ export function countryFromHeaders(headers: HeaderGetter): string | null {
     const c = cleanCountry(headers.get(h));
     if (c) return c;
   }
-  return countryFromLocale(String(headers.get("accept-language") ?? "").split(",")[0]);
+  return null;
 }
 
-/** "pt-BR" / "pt_BR" / "es-419" → país (só região de 2 letras). */
+/** "pt-BR" / "pt_BR" / "es-419" → país (só região de 2 letras). Só para formatação/idioma da tela: NUNCA para a moeda. */
 export function countryFromLocale(locale: unknown): string | null {
   const m = /^[a-z]{2,3}(?:[-_][A-Za-z]{4})?[-_]([A-Za-z]{2})(?:[-_;]|$)/i.exec(String(locale ?? "").trim());
   return m ? cleanCountry(m[1]) : null;
 }
 
-/** Fuso do navegador (Intl) → país, para os fusos sem ambiguidade mais comuns. Fora da lista = null. */
-const TZ_COUNTRY: Record<string, string> = {
-  "America/Sao_Paulo": "BR", "America/Fortaleza": "BR", "America/Recife": "BR", "America/Bahia": "BR", "America/Belem": "BR",
-  "America/Maceio": "BR", "America/Araguaina": "BR", "America/Santarem": "BR", "America/Manaus": "BR", "America/Cuiaba": "BR",
-  "America/Campo_Grande": "BR", "America/Porto_Velho": "BR", "America/Boa_Vista": "BR", "America/Rio_Branco": "BR",
-  "America/Eirunepe": "BR", "America/Noronha": "BR", "Brazil/East": "BR",
-  "Europe/Lisbon": "PT", "Atlantic/Azores": "PT", "Atlantic/Madeira": "PT", "Europe/Madrid": "ES", "Europe/Paris": "FR",
-  "Europe/Berlin": "DE", "Europe/Rome": "IT", "Europe/London": "GB", "Europe/Dublin": "IE", "Europe/Amsterdam": "NL",
-  "America/Mexico_City": "MX", "America/Argentina/Buenos_Aires": "AR", "America/Buenos_Aires": "AR", "America/Santiago": "CL",
-  "America/Bogota": "CO", "America/Lima": "PE", "America/Montevideo": "UY", "America/Asuncion": "PY", "Asia/Tokyo": "JP",
-  "Asia/Kolkata": "IN", "Asia/Calcutta": "IN", "Australia/Sydney": "AU", "Pacific/Auckland": "NZ",
-};
+/** Fuso IANA do navegador (Intl) → país. Cobre todos os fusos da base IANA (ver timezones.ts); genérico/desconhecido = null. */
 export function countryFromTimeZone(tz: unknown): string | null {
-  return TZ_COUNTRY[String(tz ?? "").trim()] ?? null;
+  return countryForTimeZone(tz);
 }
 
-/** País que o próprio navegador indica (fuso primeiro, depois a região do idioma). Só entra sem cartão/cliente/IP. */
-export function clientCountryHint(timeZone: unknown, browserLocale: unknown): string | null {
-  return countryFromTimeZone(timeZone) ?? countryFromLocale(browserLocale);
+/**
+ * País que o próprio navegador indica: SÓ o fuso. O segundo argumento (locale do navegador) é ignorado de propósito —
+ * o idioma não decide a moeda. Mantido na assinatura para não quebrar chamadas antigas.
+ */
+export function clientCountryHint(timeZone: unknown, _browserLocaleIgnored?: unknown): string | null {
+  return countryFromTimeZone(timeZone);
 }
 
-export type CountrySource = "card" | "customer" | "request" | "default";
+export type CountrySource = "card" | "customer" | "request" | "timezone" | "default";
 /** Por que a cobrança caiu em US$ (o cartão do pedido mostra o aviso). */
 export type CurrencyFallback = "unsupported" | "no_rate" | "below_minimum";
 
@@ -146,11 +142,13 @@ export interface CountryHints {
   cardCountry?: string | null;
   customerCountry?: string | null;
   requestCountry?: string | null;
+  /** País pelo fuso IANA do navegador (4º na ordem, depois dos cabeçalhos de geolocalização). */
+  timeZoneCountry?: string | null;
 }
 
-/** Escolhe a moeda pelo país. O idioma não entra aqui. */
+/** Escolhe a moeda pelo país: cartão → cliente → geolocalização do pedido → fuso do navegador → US$. O idioma não entra aqui. */
 export function chooseCurrency(hints: CountryHints, supported: readonly string[] = STRIPE_BR_PRESENTMENT): CurrencyChoice {
-  const order: Array<[CountrySource, unknown]> = [["card", hints.cardCountry], ["customer", hints.customerCountry], ["request", hints.requestCountry]];
+  const order: Array<[CountrySource, unknown]> = [["card", hints.cardCountry], ["customer", hints.customerCountry], ["request", hints.requestCountry], ["timezone", hints.timeZoneCountry]];
   let country: string | null = null;
   let source: CountrySource = "default";
   for (const [s, v] of order) {
