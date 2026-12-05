@@ -4,7 +4,8 @@ import { APP_NAME, BRAND } from '@/config/brand'
 import { cn } from '@/lib/utils'
 import { focusRing } from './siteUi'
 
-type FooterLink = { label: string; to: string; external?: boolean; icon?: string }
+/** `page`: a static HTML page outside the React app (SEO landings), opened with a plain link. */
+type FooterLink = { label: string; to: string; external?: boolean; icon?: string; page?: boolean }
 
 const COLUMNS: { title: string; links: FooterLink[] }[] = [
   {
@@ -14,6 +15,7 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
       { label: 'Ecosystem', to: '/ecossistema' },
       { label: 'Vertal Vibe Pay', to: '/vibe-pay' },
       { label: 'Integrations', to: '/integracoes' },
+      { label: 'Restaurant table monitoring', to: '/en/ai-restaurant-table-monitoring', page: true },
       { label: 'Download', to: '/download' },
     ],
   },
@@ -76,6 +78,10 @@ export default function SiteFooter() {
                         className={cn(linkCls, l.icon && 'inline-flex items-center gap-1.5')}
                       >
                         {l.icon && <img src={l.icon} alt="" width={14} height={14} className="h-3.5 w-3.5 rounded-[3px] object-cover" loading="lazy" />}
+                        {l.label}
+                      </a>
+                    ) : l.page ? (
+                      <a href={l.to} className={linkCls}>
                         {l.label}
                       </a>
                     ) : (

@@ -51,6 +51,9 @@ import { renderIntegrationI18nPages, renderIntegrationSitemaps, renderSitemapInd
 // Vertal Node ("ganhe créditos compartilhando internet", pt-BR + en). Interruptor: VERTAL_NODE_SEO=true (desligado por padrão).
 import { isVertalNodeSeoEnabled } from "../src/config/vertalNodeSeo";
 import { renderVertalNodeSeoPages, vertalNodeSeoUrls } from "./vertalNodeSeo";
+// Vigia de Mesas ("câmera com IA para restaurante", pt-BR + en + es). Interruptor: VERTAL_VIGIA_MESAS_SEO=false.
+import { isVigiaMesasSeoEnabled } from "../src/config/vigiaMesasSeo";
+import { renderVigiaMesasSeoPages, vigiaMesasSitemapEntries } from "./vigiaMesasSeo";
 // "Comandos /, conectores guiados e memória que aprende" (en/pt-BR/es, HTML estático). Interruptor: VERTAL_AGENT_COMMANDS_SEO=false.
 import { agentCommandsLive, isAgentCommandsSeoEnabled } from "../src/config/agentCommandsDocs";
 import { agentDocsUrls, renderAgentDocsPages } from "./agentCommandsDocs";
@@ -87,14 +90,20 @@ export function renderSitemap(
   origin: string = SITE_ORIGIN,
   lastmod: string = new Date().toISOString().slice(0, 10),
   crmEnabled: boolean = isFreeCrmSeoEnabled(),
+  vigiaEnabled: boolean = isVigiaMesasSeoEnabled(),
 ): string {
   const urls = sitemapUrls(origin)
     .map((loc) => `  <url><loc>${loc}</loc><lastmod>${lastmod}</lastmod></url>`)
     .join("\n");
   // Com as páginas do Vertal CRM grátis: entradas com <xhtml:link hreflang> de cada idioma.
   // Desligado (VERTAL_FREE_CRM_SEO=false), o sitemap sai idêntico ao de antes.
+  // Vigia de Mesas: entradas com <xhtml:link hreflang> (pt-BR, en, es).
+  const vigia = vigiaEnabled ? `\n${vigiaMesasSitemapEntries(origin, lastmod)}` : "";
   if (crmEnabled) {
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls}\n${freeCrmSitemapEntries(origin, lastmod)}\n</urlset>\n`;
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls}\n${freeCrmSitemapEntries(origin, lastmod)}${vigia}\n</urlset>\n`;
+  }
+  if (vigia) {
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls}${vigia}\n</urlset>\n`;
   }
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }
@@ -386,6 +395,7 @@ export function seoPlugin(): Plugin {
         ...renderIntegrationI18nPages(),
         ...(isFreeCrmSeoEnabled() ? renderFreeCrmPages() : []),
         ...(isVertalNodeSeoEnabled() ? renderVertalNodeSeoPages() : []),
+        ...(isVigiaMesasSeoEnabled() ? renderVigiaMesasSeoPages() : []),
         ...(isAgentCommandsSeoEnabled() ? renderAgentDocsPages({ live: agentLive }) : []),
       ]);
       for (const [file, html] of pages) {
