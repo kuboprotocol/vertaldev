@@ -209,9 +209,10 @@ async function watchRoute(request: Request, env: KycEnv, userId: string, body: R
   const target = await sessionTarget(env, userId, sessionId);
   if (!target) return json(request, { ok: true, supported: false, reason: 'no_session' });
 
-  // Arma o navd uma vez por sessão (por isolate; repetir é barato e idempotente). Template antigo → sem KYC.
+  // Arma o navd (por isolate; repetir é barato e idempotente). Template antigo → sem KYC.
   const armKey = `${sessionId}:${target.sandboxId}`;
-  if (!armed.has(armKey) || Date.now() - (armed.get(armKey) ?? 0) > 5 * 60_000) {
+  // O arm vence sozinho no navd em 6 min (rollback seguro): renovamos a cada 2 min enquanto o cartão está aberto.
+  if (!armed.has(armKey) || Date.now() - (armed.get(armKey) ?? 0) > 2 * 60_000) {
     const res = await navd<{ ok?: boolean; armed?: boolean }>(env, target, 'POST', '/kyc/arm', { enabled: true }, 8_000).catch(() => null);
     if (!res || res.status === 404 || res.data.armed !== true) return json(request, { ok: true, supported: false, reason: 'template' });
     armed.set(armKey, Date.now());

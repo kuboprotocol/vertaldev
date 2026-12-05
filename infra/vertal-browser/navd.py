@@ -1671,6 +1671,7 @@ def kyc_stop_text(reason: str) -> str:
         "cancelled": "Parei: você cancelou a verificação de identidade no celular. Nada foi enviado.",
         "expired": "Parei: o link para concluir a verificação no celular expirou. Peça de novo quando quiser.",
         "failed": "Parei: não consegui colocar o arquivo na página. Nada foi enviado.",
+        "disarmed": "Parei na etapa de verificação de identidade: o cartão para continuar no celular foi fechado.",
     }.get(reason, "Parei na etapa de verificação de identidade.")
 
 
@@ -1701,18 +1702,31 @@ def kyc_open_request(det: dict, probe: dict, source: str) -> str:
 
 
 async def kyc_wait(rid: str, fut: asyncio.Future, key: str) -> None:
+    # Espera em fatias de 5 s: se o "arm" venceu (flag desligada ou cartão fechado), solta a pausa
+    # em vez de deixar o agente esperando um cartão que ninguém vê.
+    value = None
+    deadline = time.time() + KYCM.KYC_WAIT_S
     try:
-        value = await asyncio.wait_for(fut, KYCM.KYC_WAIT_S)
-    except asyncio.TimeoutError:
-        value = "expired"
-        S.emit("input_timeout", id=rid, kind="kyc")
+        while True:
+            left = deadline - time.time()
+            if left <= 0:
+                value = "expired"
+                S.emit("input_timeout", id=rid, kind="kyc")
+                break
+            try:
+                value = await asyncio.wait_for(asyncio.shield(fut), min(5.0, left))
+                break
+            except asyncio.TimeoutError:
+                if not KYC.armed:
+                    value = "disarmed"
+                    break
     except asyncio.CancelledError:
         value = None
     finally:
         S.pending.pop(rid, None)
     if key:
         KYC.handled.add(key)
-    result = value if value in ("done", "uploaded", "cancelled", "expired", "failed") else "cancelled"
+    result = value if value in ("done", "uploaded", "cancelled", "expired", "failed", "disarmed") else "cancelled"
     if result in ("done", "uploaded"):
         S.emit("kyc_done", id=rid, result=result)
         if S.agent is not None:

@@ -91,8 +91,9 @@ Desligado: o cartão não monta (nenhuma chamada), `/k/:token` não existe, `/ap
 nunca recebe `/kyc/arm` — então nenhuma sonda, pausa ou ferramenta nova roda. O Navigator, a persona v3, o
 preview/vínculo do Vibe Code e o Agendador ficam exatamente como estão.
 
-**Rollback sem deploy:** `VERTAL_KYC_HANDOFF_ENABLED` = `"false"` no `VERTAL_GPU_CONFIG` (o Worker deixa de armar em
-até 60 s; sessões já armadas só pausam até o fim da tarefa atual). Cliente: `VITE_VERTAL_KYC_HANDOFF=false`.
+**Rollback sem deploy:** `VERTAL_KYC_HANDOFF_ENABLED` = `"false"` no `VERTAL_GPU_CONFIG`. Em até 60 s o Worker
+responde 404 e para de renovar o "arm"; o arm do navd vence sozinho em 6 min (depois disso nenhuma pausa nova, e uma
+pausa aberta é solta com "Parei na etapa de verificação…"). Cliente: `VITE_VERTAL_KYC_HANDOFF=false`.
 
 ## Para ligar (precisa do OK do Laércio)
 

@@ -45,6 +45,17 @@ class KycDetectionTests(unittest.TestCase):
         self.assertFalse(navd.KYC.armed)
         self.assertFalse(navd.KYC.skip_actions)
 
+    def test_arm_expires_by_itself(self):
+        st = navd_kyc.KycState()
+        self.assertFalse(st.armed)
+        st.armed = True
+        self.assertTrue(st.armed)
+        st.armed_until = 0
+        self.assertFalse(st.armed)  # venceu: o navd para de pausar sem precisar do Worker
+        st.armed = True
+        st.armed = False
+        self.assertFalse(st.armed)
+
     def test_safe_file_name_and_magic(self):
         self.assertEqual(navd_kyc.safe_file_name("Frente RG.JPG", "image/jpeg"), "frente-rg.jpg")
         self.assertEqual(navd_kyc.safe_file_name("../../etc/passwd", "application/pdf"), "etc-passwd.pdf")

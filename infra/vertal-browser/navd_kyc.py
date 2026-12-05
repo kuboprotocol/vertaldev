@@ -44,6 +44,9 @@ CAMERA_RE = re.compile(r"\b(permit(a|ir) (o )?acesso a camera|permita a camera|a
 DOC_ACCEPT_RE = re.compile(r"image/|\.jpe?g|\.png|\.heic|\.webp|application/pdf|\.pdf")
 
 KYC_WAIT_S = 600  # mesmo teto do link curto (10 min)
+# O "arm" vence sozinho: o Worker renova a cada ~2 min enquanto o cartão está aberto e a flag está ligada.
+# Flag desligada (rollback) ou cartão fechado → em até 6 min o navd para de pausar e solta uma pausa aberta.
+ARM_TTL_S = 6 * 60
 SANDBOX_FILE_TTL_S = 15 * 60
 MAX_FILE_BYTES = 4 * 1024 * 1024
 ALLOWED_MIME = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif", "application/pdf": "pdf"}
@@ -162,13 +165,21 @@ class KycState:
     """Estado do KYC dentro do navd (por sandbox)."""
 
     def __init__(self) -> None:
-        self.armed = False
+        self.armed_until = 0.0
         self.skip_actions = False
         self.handled: set[str] = set()
         self.stop_reason: str | None = None
         self.dir: str | None = None
         self.files: list[tuple[str, float]] = []
         self.uploads: dict[str, dict[str, Any]] = {}
+
+    @property
+    def armed(self) -> bool:
+        return time.time() < self.armed_until
+
+    @armed.setter
+    def armed(self, value: bool) -> None:
+        self.armed_until = time.time() + ARM_TTL_S if value else 0.0
 
     def reset_run(self) -> None:
         self.skip_actions = False
