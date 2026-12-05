@@ -16,7 +16,8 @@ const chunkRuns = Object.entries(files).flatMap(([key, file]) => {
   const data = b64(file)
   const runs = []
   for (let i = 0; i < data.length; i += CHUNK) {
-    runs.push(`RUN printf '%s' '${data.slice(i, i + CHUNK)}' >> /tmp/vtl-b64/${key}`)
+    // 1º pedaço recria a pasta: com a camada do mkdir em cache, o /tmp do build volta vazio ("No such file").
+    runs.push(`RUN ${i === 0 ? 'mkdir -p /tmp/vtl-b64 && ' : ''}printf '%s' '${data.slice(i, i + CHUNK)}' >> /tmp/vtl-b64/${key}`)
   }
   return runs
 })
