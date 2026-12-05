@@ -1,3 +1,4 @@
+// @vitest-environment node
 // DNS do cliente pelo Vertal Chat e pelo Vertal Code (pedido do Laércio, 05/12/2026: "Sim" + "E o Vertal Code").
 // O endpoint do Vertal.app (kuboprotocol/vertal PR #55) é simulado: nada aqui fala com a rede.
 import { describe, expect, it, vi } from 'vitest';
