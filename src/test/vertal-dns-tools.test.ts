@@ -3,7 +3,7 @@
 // O endpoint do Vertal.app (kuboprotocol/vertal PR #55) é simulado: nada aqui fala com a rede.
 import { describe, expect, it, vi } from 'vitest';
 import {
-  DNS_CHAT_TOOL_LINE, DNS_KEY_SECRET, DNS_TOOLS, DNS_TOOL_NAMES, DNS_TOOLS_OWNER_IDS, classifyDnsRequest, dnsSealSecretFrom,
+  DNS_CHAT_TOOL_LINE, DNS_CHAT_RULES, DNS_CODE_RULE, DNS_ERROR_MESSAGES, DNS_TOOLS, dnsServiceHeaders, dnsServiceSecretFrom, signDnsServiceRequest, DNS_TOOL_NAMES, DNS_TOOLS_OWNER_IDS, classifyDnsRequest, dnsSealSecretFrom,
   dnsToolsAllowed, isExplicitYes, loadDnsToolsConfig, openPending, parseDnsCall, sealPending, wantsDns, formatDnsResultForModel,
 } from '../../supabase/functions/_shared/vertalDns/core';
 import { runDnsRequest, type DnsServerDeps } from '../../supabase/functions/_shared/vertalDns/server';
@@ -18,7 +18,8 @@ import { checkPersonaV21Turn, finishPersonaV21Turn, isDomainPurchase } from '../
 
 const OWNER = DNS_TOOLS_OWNER_IDS[0];
 const OTHER = '11111111-2222-4333-8444-555555555555';
-const KEY = 'vt_test_0123456789abcdefABCDEF';
+const SVC = 's'.repeat(48); // segredo compartilhado com o vertal.app (só nos testes)
+const EMAIL = 'maria@loja.com.br';
 const TOKEN = '1765000000000.abcdefghijklmnopqrstuvwxyz012345';
 const SEAL = 'x'.repeat(40);
 const NOW = 1_765_000_000_000;
@@ -27,10 +28,11 @@ const SR_KEY = ['SUPABASE', 'SERVICE', 'ROLE', 'KEY'].join('_');
 
 type Reply = { status?: number; body: unknown };
 function mockFetch(replies: Reply[] | ((url: string, body: Record<string, unknown>) => Reply)) {
-  const calls: Array<{ url: string; body: Record<string, unknown>; auth: string }> = [];
+  const calls: Array<{ url: string; body: Record<string, unknown>; raw: string; headers: Record<string, string> }> = [];
   const fn = vi.fn(async (url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body ?? '{}'));
-    calls.push({ url, body, auth: String((init.headers as Record<string, string>).authorization) });
+    const raw = String(init.body ?? '{}');
+    const body = JSON.parse(raw);
+    calls.push({ url, body, raw, headers: { ...(init.headers as Record<string, string>) } });
     const r = typeof replies === 'function' ? replies(url, body) : replies.shift() ?? { status: 500, body: {} };
     return new Response(JSON.stringify(r.body), { status: r.status ?? 200, headers: { 'content-type': 'application/json' } });
   });
@@ -41,7 +43,7 @@ const confirmEnv = (summary: string) => okEnv({ status: 'confirmation_required',
 
 function deps(surface: 'chat' | 'code', fetchFn: DnsServerDeps['fetch'], over: Partial<DnsServerDeps> = {}): DnsServerDeps {
   const env = surface === 'chat' ? { VERTAL_CHAT_DNS_TOOLS_ENABLED: 'true' } : { VERTAL_CODE_DNS_TOOLS_ENABLED: 'true' };
-  return { cfg: loadDnsToolsConfig(env, surface), resolveKey: async () => KEY, fetch: fetchFn, sealSecret: SEAL, now: () => NOW, ...over };
+  return { cfg: loadDnsToolsConfig(env, surface), resolveIdentity: async () => ({ email: EMAIL }), serviceSecret: SVC, fetch: fetchFn, sealSecret: SEAL, now: () => NOW, ...over };
 }
 
 describe('flags (desligado por padrão, allowlist igual às outras flags)', () => {
@@ -143,18 +145,46 @@ describe('servidor (endpoint do Vertal.app simulado)', () => {
     expect(out.status).toBe(404);
     expect(m.fn).not.toHaveBeenCalled();
   });
-  it('sem a chave no Cofre → missing_secrets', async () => {
+  it('e-mail não confirmado → 403 email_not_verified, sem chamar o Vertal.app', async () => {
     const m = mockFetch([]);
-    const out = await runDnsRequest(deps('chat', m.fn, { resolveKey: async () => null }), 'chat', OWNER, { op: 'call', name: 'dns_list_records', args: { domain: 'a.com' } });
-    expect(out.body).toMatchObject({ ok: false, error: 'missing_secrets', missing: [DNS_KEY_SECRET] });
+    const out = await runDnsRequest(deps('chat', m.fn, { resolveIdentity: async () => null }), 'chat', OWNER, { op: 'call', name: 'dns_list_records', args: { domain: 'a.com' } });
+    expect(out.status).toBe(403);
+    expect(out.body).toMatchObject({ ok: false, error: 'email_not_verified' });
+    expect(m.fn).not.toHaveBeenCalled();
   });
-  it('lista: chama o endpoint certo com a chave do cliente e nunca devolve a chave', async () => {
+  it('sem o segredo de serviço → 503, sem chamar o Vertal.app e sem pedir nada ao cliente', async () => {
+    const m = mockFetch([]);
+    const out = await runDnsRequest(deps('code', m.fn, { serviceSecret: null }), 'code', OWNER, { op: 'call', name: 'dns_list_records', args: { domain: 'a.com' } });
+    expect(out.status).toBe(503);
+    expect(out.body).toMatchObject({ ok: false, error: 'dns_unavailable' });
+    expect(JSON.stringify(out.body)).not.toMatch(/Cofre|VERTAL_APP_API_KEY|vt_|chave/i);
+    expect(m.fn).not.toHaveBeenCalled();
+  });
+  it('lista: chamada assinada servidor-a-servidor com id + e-mail confirmado; o segredo nunca sai', async () => {
     const m = mockFetch([okEnv({ status: 'ok', result: { zone: 'a.com', records: [{ name: '', type: 'A', values: [{ value: '1.2.3.4' }] }] } })]);
     const out = await runDnsRequest(deps('chat', m.fn), 'chat', OWNER, { op: 'call', name: 'dns_list_records', args: { domain: 'a.com' } });
-    expect(m.calls[0].url).toBe('https://vertal.app/api/public/v1/domains/dns/tools/dns_list_records');
-    expect(m.calls[0].auth).toBe(`Bearer ${KEY}`);
+    const c = m.calls[0];
+    expect(c.url).toBe('https://vertal.app/api/public/v1/domains/dns/tools/dns_list_records');
+    expect(c.headers.authorization).toBeUndefined();
+    expect(c.headers['x-vertal-dev-user-id']).toBe(OWNER);
+    expect(c.headers['x-vertal-dev-user-email']).toBe(EMAIL);
+    expect(c.headers['x-vertal-dev-email-verified']).toBe('true');
+    expect(c.headers['x-vertal-dev-timestamp']).toBe(String(Math.floor(NOW / 1000)));
+    expect(c.headers['x-vertal-dev-nonce']).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
+    const want = await signDnsServiceRequest(SVC, {
+      method: 'POST', path: '/api/public/v1/domains/dns/tools/dns_list_records', timestamp: Math.floor(NOW / 1000),
+      nonce: c.headers['x-vertal-dev-nonce'], userId: OWNER, email: EMAIL, body: c.raw,
+    });
+    expect(c.headers['x-vertal-dev-signature']).toBe(want);
+    expect(JSON.stringify(c.headers) + c.raw + JSON.stringify(out.body)).not.toContain(SVC);
     expect(out.body).toMatchObject({ ok: true, status: 'ok', tool: 'dns_list_records' });
-    expect(JSON.stringify(out.body)).not.toContain(KEY);
+  });
+  it('cada chamada leva um nonce novo (o Vertal.app recusa repetição)', async () => {
+    const m = mockFetch([okEnv({ status: 'ok', result: {} }), okEnv({ status: 'ok', result: {} })]);
+    const d = deps('chat', m.fn);
+    await runDnsRequest(d, 'chat', OWNER, { op: 'call', name: 'dns_list_records', args: { domain: 'a.com' } });
+    await runDnsRequest(d, 'chat', OWNER, { op: 'call', name: 'dns_list_records', args: { domain: 'a.com' } });
+    expect(m.calls[0].headers['x-vertal-dev-nonce']).not.toBe(m.calls[1].headers['x-vertal-dev-nonce']);
   });
   it('confirmationToken mandado pelo modelo não chega ao Vertal.app', async () => {
     const m = mockFetch([confirmEnv('Apagar o TXT de _t.a.com (x).')]);
@@ -217,14 +247,20 @@ describe('servidor (endpoint do Vertal.app simulado)', () => {
     expect(out.status).toBe(409);
     expect(m.calls).toHaveLength(2);
   });
-  it('erros do Vertal.app viram texto simples sem vazar a chave', async () => {
-    const m = mockFetch([{ status: 401, body: { success: false, data: null, error: 'Unauthorized' } }, { status: 404, body: { success: false, data: null, error: 'Not found' } }]);
+  it('erros do Vertal.app viram texto simples, sem segredo e sem pedir chave ao cliente', async () => {
+    const m = mockFetch([
+      { status: 401, body: { success: false, data: null, error: 'Unauthorized' } },
+      { status: 404, body: { success: false, data: null, error: 'Not found' } },
+      { status: 403, body: { success: false, data: null, error: 'Email not verified' } },
+      { status: 409, body: { success: false, data: null, error: 'A vertal.app account with this email exists but is not confirmed' } },
+      { status: 409, body: { success: false, data: null, error: 'Domain already owned' } },
+    ]);
     const d = deps('chat', m.fn);
-    const a = await runDnsRequest(d, 'chat', OWNER, { op: 'call', name: 'dns_list_records', args: { domain: 'a.com' } });
-    expect(a.body).toMatchObject({ status: 'error', code: 'invalid_key' });
-    const b = await runDnsRequest(d, 'chat', OWNER, { op: 'call', name: 'dns_list_records', args: { domain: 'a.com' } });
-    expect(b.body).toMatchObject({ status: 'error', code: 'not_found' });
-    expect(JSON.stringify([a.body, b.body])).not.toContain(KEY);
+    const run = () => runDnsRequest(d, 'chat', OWNER, { op: 'call', name: 'dns_list_records', args: { domain: 'a.com' } });
+    const out = [await run(), await run(), await run(), await run(), await run()].map((r) => r.body);
+    expect(out.map((b) => b.code)).toEqual(['service_auth', 'not_found', 'email_not_verified', 'account_link', 'conflict']);
+    expect(JSON.stringify(out)).not.toContain(SVC);
+    expect(JSON.stringify(out)).not.toMatch(/Cofre|VERTAL_APP_API_KEY|vt_/);
   });
   it('texto ao modelo nunca leva token; confirmation_required diz que NADA mudou', () => {
     const t = formatDnsResultForModel({ name: 'dns_delete_record', args: { domain: 'a.com' } }, { status: 'confirmation_required', summary: 'Apagar.', token: TOKEN, expiresAt: null });
@@ -289,5 +325,33 @@ describe('guarda do motor (engine guard)', () => {
     expect(router).toMatch(/dnsToolsEdge\(user, body\?\.dns/);
     const vibe = readFileSync(path.join(root, 'supabase/functions/vibe-code-agent/index.ts'), 'utf8');
     expect(vibe).toMatch(/dnsVibe\.parse\(llm\.content\)/);
+  });
+});
+
+describe('ligação servidor-a-servidor com o Vertal.app (sem chave do cliente)', () => {
+  it('vetor fixo: a assinatura bate com a do vertal.app (src/lib/domains/dns/vertal-dev-link.test.ts lá)', async () => {
+    const h = await dnsServiceHeaders('s'.repeat(48), { userId: OWNER, email: 'Maria@Loja.com.br' }, {
+      method: 'POST', path: '/api/public/v1/domains/dns/tools/dns_list_records',
+      body: JSON.stringify({ domain: 'loja.com.br' }), nowMs: 1_765_000_000_000, nonce: '0123456789abcdef0123456789abcdef',
+    });
+    expect(h['x-vertal-dev-user-email']).toBe('maria@loja.com.br');
+    expect(h['x-vertal-dev-signature']).toBe('v1=e3d6346a254e199b0f9e48a33bdabd182d82b24cd9231233ad9670a7b15afc6a');
+  });
+  it('segredo: só o secret próprio com 32+ caracteres; nunca de VERTAL_GPU_CONFIG', () => {
+    expect(dnsServiceSecretFrom({})).toBeNull();
+    expect(dnsServiceSecretFrom({ VERTAL_APP_SERVICE_SECRET: 'curto' })).toBeNull();
+    expect(dnsServiceSecretFrom({ VERTAL_APP_SERVICE_SECRET: 'a'.repeat(32) })).toBe('a'.repeat(32));
+    expect(dnsServiceSecretFrom({ VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_APP_SERVICE_SECRET: 'a'.repeat(40) }) })).toBeNull();
+  });
+  it('prompts e mensagens não falam de Cofre, de VERTAL_APP_API_KEY nem de chave vt_', () => {
+    const texts = [DNS_CHAT_RULES, DNS_CODE_RULE, DNS_CHAT_TOOL_LINE, ...Object.values(DNS_ERROR_MESSAGES), dnsCodePromptBlock()];
+    for (const t of texts) expect(t).not.toMatch(/VERTAL_APP_API_KEY|vt_|salv\w* no Cofre/);
+    expect(DNS_CHAT_RULES).toMatch(/Nunca peça chave/);
+  });
+  it('o navegador não conhece o segredo de serviço', () => {
+    for (const f of ['src/lib/vertalDns/client.ts', 'src/lib/vertalDns/runDns.ts']) {
+      const src = readFileSync(path.resolve(__dirname, '../..', f), 'utf8');
+      expect(src).not.toMatch(/VERTAL_APP_SERVICE_SECRET|x-vertal-dev-signature|VERTAL_APP_API_KEY/);
+    }
   });
 });
