@@ -1,43 +1,74 @@
 // Vertal Chat · Arquivos — peças do compositor: itens do menu "+", faixa de anexos, seletor oculto e área de soltar.
 // Só aparecem com a conta liberada (VITE_VERTAL_CHAT_FILES ≠ off + allowlist do servidor). Fora disso, nada renderiza.
-import { useEffect, useRef, useState } from 'react';
-import { FileUp, FolderOpen, Loader2, Paperclip, ShieldAlert, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
+import { FileUp, FolderOpen, Image as ImageIcon, Loader2, Paperclip, ShieldAlert, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
 import { useChatFilesAccess } from './useChatFilesAccess';
-import { addFiles, getAttachments, removeAttachment, useAttachments, type Attachment } from '@/lib/chatFiles/composerStore';
+import { addFiles, getAttachments, removeAttachment, subscribeAttachments, useAttachments, type Attachment } from '@/lib/chatFiles/composerStore';
+import { holdPageForPicker, normalizePickedFile, releasePickerHold, syncAttachmentsBusy } from '@/lib/chatFiles/pickerGuard';
+import { MOBILE_MEDIA_ACCEPT, pickOptions, readDevice } from '@/lib/vibeFiles/picker';
 import { filesText, formatBytes } from '@/lib/chatFiles/i18n';
 import { chatFilesConversation, openChatFile, openChatFilesLibrary } from './events';
 import { ChatFileIcon } from './ChatFileIcon';
 import { ChatFilesHost } from './ChatFilesHost';
 
-const PICK_EVENT = 'vertal-chat-files:pick';
+/** Ids dos inputs de arquivo de um compositor (o menu "+" aponta para eles com <label htmlFor>). */
+export interface ChatFilesPickerIds {
+  files: string;
+  media: string;
+}
 
-/** Itens do menu "+": Enviar arquivos e Meus arquivos. */
-export function ChatFilesMenuItems({ onDone }: { onDone?: () => void }) {
+export function chatFilesPickerIds(base: string): ChatFilesPickerIds {
+  const safe = base.replace(/[^A-Za-z0-9_-]/g, '');
+  return { files: `vertal-chat-files-${safe}`, media: `vertal-chat-media-${safe}` };
+}
+
+/**
+ * Itens do menu "+": Enviar arquivos, Fotos e vídeos (só no celular) e Meus arquivos.
+ * As opções de envio são <label htmlFor> dos inputs da ChatFilesBar (sempre montados): o navegador abre o
+ * seletor do aparelho sozinho, sem click() programático (bug do Android, ver src/lib/chatFiles/pickerGuard.ts).
+ * `onDone` roda depois do toque (o label precisa existir enquanto o navegador abre o seletor).
+ */
+export function ChatFilesMenuItems({ ids, onDone }: { ids: ChatFilesPickerIds; onDone?: () => void }) {
   const on = useChatFilesAccess();
+  const mobile = useMemo(() => pickOptions(readDevice()).includes('media'), []);
   if (!on) return null;
   const t = filesText();
+  const after = () => {
+    holdPageForPicker();
+    window.setTimeout(() => onDone?.(), 0);
+  };
+  const keyOpen = (id: string) => (e: KeyboardEvent<HTMLLabelElement>) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    (document.getElementById(id) as HTMLInputElement | null)?.click();
+    after();
+  };
+  const itemClass = 'flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-secondary focus:bg-secondary focus:outline-none';
   return (
     <div className="mb-1 border-b border-border/50 pb-1">
-      <button
-        type="button"
-        onClick={() => {
-          // Despacho síncrono: o clique no seletor continua dentro do gesto do usuário (Android/iOS exigem).
-          window.dispatchEvent(new Event(PICK_EVENT));
-          onDone?.();
-        }}
-        className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-secondary"
-      >
+      <label htmlFor={ids.files} role="menuitem" tabIndex={0} className={itemClass} onClick={after} onKeyDown={keyOpen(ids.files)} data-testid="chat-pick-files">
         <FileUp className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
         <span>
           <span className="block font-medium">{t.menuSend}</span>
           <span className="block text-xs text-muted-foreground">{t.menuSendHint}</span>
         </span>
-      </button>
+      </label>
+      {mobile && (
+        <label htmlFor={ids.media} role="menuitem" tabIndex={0} className={itemClass} onClick={after} onKeyDown={keyOpen(ids.media)} data-testid="chat-pick-media">
+          <ImageIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span>
+            <span className="block font-medium">{t.menuMedia}</span>
+            <span className="block text-xs text-muted-foreground">{t.menuMediaHint}</span>
+          </span>
+        </label>
+      )}
       <button
         type="button"
+        role="menuitem"
+        data-testid="chat-pick-library"
         onClick={() => {
           openChatFilesLibrary();
           onDone?.();
@@ -114,11 +145,11 @@ function Chip({ a }: { a: Attachment }) {
  * Faixa de anexos (acima do campo de texto) + seletor oculto + área de soltar arquivos na tela + diálogos.
  * `value`/`onChange`: com anexos e o campo vazio, sugere um texto editável ("Leia este arquivo…").
  */
-export function ChatFilesBar({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function ChatFilesBar({ value, onChange, ids }: { value: string; onChange: (v: string) => void; ids: ChatFilesPickerIds }) {
   const on = useChatFilesAccess();
   const { user } = useAuth();
   const items = useAttachments();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const mobile = useMemo(() => pickOptions(readDevice()).includes('media'), []);
   const [dragging, setDragging] = useState(false);
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -129,7 +160,7 @@ export function ChatFilesBar({ value, onChange }: { value: string; onChange: (v:
     if (!user?.id || !files.length) return;
     const t = filesText();
     const before = getAttachments().length;
-    const errors = addFiles(user.id, files, chatFilesConversation());
+    const errors = addFiles(user.id, files.map(normalizePickedFile), chatFilesConversation());
     errors.forEach((e) => toast.error(e));
     const after = getAttachments().length;
     if (after > before && !valueRef.current.trim()) onChangeRef.current(after > 1 ? t.defaultPromptMany : t.defaultPromptOne);
@@ -137,12 +168,22 @@ export function ChatFilesBar({ value, onChange }: { value: string; onChange: (v:
   const takeRef = useRef(take);
   takeRef.current = take;
 
+  // Com anexo no compositor a página não recarrega (versão nova do site espera o envio). Ver pickerGuard.ts.
   useEffect(() => {
     if (!on) return;
-    const pick = () => inputRef.current?.click();
-    window.addEventListener(PICK_EVENT, pick);
-    return () => window.removeEventListener(PICK_EVENT, pick);
+    const sync = () => syncAttachmentsBusy(getAttachments().length);
+    sync();
+    return subscribeAttachments(sync);
   }, [on]);
+
+  // Seletor cancelado (Chrome 113+ dispara "cancel" no input): solta a trava da página. O React 18 não liga onCancel em <input>.
+  useEffect(() => {
+    if (!on) return;
+    const els = [ids.files, ids.media].map((id) => document.getElementById(id)).filter((el): el is HTMLElement => !!el);
+    const cancel = () => releasePickerHold();
+    els.forEach((el) => el.addEventListener('cancel', cancel));
+    return () => els.forEach((el) => el.removeEventListener('cancel', cancel));
+  }, [on, ids.files, ids.media, mobile]);
 
   // Soltar arquivos em qualquer lugar da tela do chat (computador). Só o compositor montado por último escuta.
   useEffect(() => {
@@ -186,19 +227,23 @@ export function ChatFilesBar({ value, onChange }: { value: string; onChange: (v:
 
   if (!on) return null;
   const t = filesText();
+  const pickerProps = {
+    type: 'file' as const,
+    multiple: true,
+    tabIndex: -1,
+    className: 'sr-only',
+    onChange: (e: ChangeEvent<HTMLInputElement>) => {
+      const list = Array.from(e.target.files ?? []);
+      e.target.value = '';
+      take(list); // os anexos entram (e seguram a página) antes de soltar a trava do seletor
+      releasePickerHold();
+    },
+  };
   return (
     <>
-      <input
-        ref={inputRef}
-        type="file"
-        multiple
-        className="hidden"
-        aria-label={t.attach}
-        onChange={(e) => {
-          take(Array.from(e.target.files ?? []));
-          e.target.value = '';
-        }}
-      />
+      {/* Inputs sempre montados e só visualmente escondidos (nunca display:none): o menu "+" abre com <label htmlFor>. */}
+      <input id={ids.files} aria-label={t.attach} data-testid="chat-files-input" {...pickerProps} />
+      {mobile && <input id={ids.media} aria-label={t.menuMedia} data-testid="chat-media-input" accept={MOBILE_MEDIA_ACCEPT} {...pickerProps} />}
       {items.length > 0 && (
         <ul className="flex flex-wrap gap-2 px-4 pt-3" aria-label={t.attach}>
           {items.map((a) => <Chip key={a.key} a={a} />)}
