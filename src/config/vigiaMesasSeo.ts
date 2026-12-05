@@ -64,7 +64,7 @@ export const VIGIA_MESAS_SEO_PT: VigiaMesasSeoCopy = {
   authLang: 'pt',
   title: 'Câmera com IA para restaurante: controle de mesas | Vertal',
   description:
-    'Use a câmera que você já tem para ver mesas livres, ocupadas e por limpar, cliente esperando o garçom e a fila. Roda no navegador; nenhuma imagem sai do aparelho.',
+    'A câmera que você já tem mostra mesas livres, ocupadas e por limpar, cliente esperando garçom e a fila. Roda no navegador; nenhuma imagem sai do aparelho.',
   searches: [
     'câmera com IA para restaurante',
     'monitorar mesas restaurante',
@@ -152,7 +152,7 @@ export const VIGIA_MESAS_SEO_EN: VigiaMesasSeoCopy = {
   authLang: 'en',
   title: 'AI restaurant table monitoring with your camera | Vertal',
   description:
-    'Use the camera you already have to see free, occupied and dirty tables, guests waiting for a server, and the queue. Runs in the browser; no images leave the device.',
+    'Your existing camera shows free, occupied and dirty tables, guests waiting for a server, and the queue. Runs in the browser; no images leave the device.',
   searches: [
     'AI restaurant table monitoring',
     'restaurant table tracking camera',
@@ -240,7 +240,7 @@ export const VIGIA_MESAS_SEO_ES: VigiaMesasSeoCopy = {
   authLang: 'es',
   title: 'Cámara con IA para restaurante: control de mesas | Vertal',
   description:
-    'Usa la cámara que ya tienes para ver mesas libres, ocupadas y por limpiar, clientes esperando al mesero y la fila. Funciona en el navegador; ninguna imagen sale del equipo.',
+    'La cámara que ya tienes muestra mesas libres, ocupadas y por limpiar, clientes esperando al mesero y la fila. Funciona en el navegador, sin subir imágenes.',
   searches: [
     'cámara con IA para restaurante',
     'control de mesas restaurante',

@@ -97,15 +97,14 @@ export function renderSitemap(
     .join("\n");
   // Com as páginas do Vertal CRM grátis: entradas com <xhtml:link hreflang> de cada idioma.
   // Desligado (VERTAL_FREE_CRM_SEO=false), o sitemap sai idêntico ao de antes.
-  // Vigia de Mesas: entradas com <xhtml:link hreflang> (pt-BR, en, es).
-  const vigia = vigiaEnabled ? `\n${vigiaMesasSitemapEntries(origin, lastmod)}` : "";
+  // Vigia de Mesas (pt-BR, en, es): com o CRM ligado (produção) as entradas levam <xhtml:link hreflang>;
+  // sem ele saem como <url> simples, e o sitemap não ganha o namespace xhtml.
+  const vigia = (withHreflang: boolean) =>
+    vigiaEnabled ? `\n${vigiaMesasSitemapEntries(origin, lastmod, withHreflang)}` : "";
   if (crmEnabled) {
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls}\n${freeCrmSitemapEntries(origin, lastmod)}${vigia}\n</urlset>\n`;
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls}\n${freeCrmSitemapEntries(origin, lastmod)}${vigia(true)}\n</urlset>\n`;
   }
-  if (vigia) {
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls}${vigia}\n</urlset>\n`;
-  }
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}${vigia(false)}\n</urlset>\n`;
 }
 
 const xmlEsc = (v: string) =>

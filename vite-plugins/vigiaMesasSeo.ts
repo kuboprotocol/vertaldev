@@ -39,14 +39,17 @@ function hreflangTags(origin: string): string {
   ].join("\n    ");
 }
 
-/** Entradas do sitemap com <xhtml:link hreflang> (o sitemap já declara o namespace xhtml). */
-export function vigiaMesasSitemapEntries(origin: string = SITE_ORIGIN, lastmod: string): string {
+/**
+ * Entradas do sitemap. Com `withHreflang` (sitemap que declara o namespace xhtml, como o de produção com o
+ * CRM grátis ligado) cada URL leva <xhtml:link hreflang>; sem ele, saem como <url> simples.
+ */
+export function vigiaMesasSitemapEntries(origin: string = SITE_ORIGIN, lastmod: string, withHreflang = true): string {
   const alts = [
     ...VIGIA_MESAS_SEO_COPY.map((c) => `<xhtml:link rel="alternate" hreflang="${c.lang}" href="${origin}${c.path}"/>`),
     `<xhtml:link rel="alternate" hreflang="x-default" href="${origin}${VIGIA_MESAS_SEO_PT.path}"/>`,
   ].join("");
   return VIGIA_MESAS_SEO_COPY.map(
-    (c) => `  <url><loc>${origin}${c.path}</loc><lastmod>${lastmod}</lastmod>${alts}</url>`,
+    (c) => `  <url><loc>${origin}${c.path}</loc><lastmod>${lastmod}</lastmod>${withHreflang ? alts : ""}</url>`,
   ).join("\n");
 }
 
@@ -130,7 +133,7 @@ export function renderVigiaMesasSeoPage(c: VigiaMesasSeoCopy, origin: string = S
   const title = clampText(c.title, TITLE_MAX);
   const description = clampText(c.description, DESCRIPTION_MAX);
   const url = `${origin}${c.path}`;
-  const signup = `${origin}${vigiaMesasSignupPath(c)}`;
+  const signup = esc(`${origin}${vigiaMesasSignupPath(c)}`);
   const li = (items: string[]) => items.map((i) => `<li>${esc(i)}</li>`).join("");
   const langs = VIGIA_MESAS_SEO_COPY.map((o) =>
     o.lang === c.lang

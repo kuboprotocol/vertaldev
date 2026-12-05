@@ -85,15 +85,15 @@ describe('Vigia de Mesas · landing pública de SEO', () => {
     for (const c of VIGIA_MESAS_SEO_COPY) expect(urls).not.toContain(`${ORIGIN}${c.path}`) // entram só pelas entradas com hreflang
   })
 
-  it('sitemap: entradas com hreflang quando ligada; nada quando desligada', () => {
-    for (const crm of [true, false]) {
-      const on = renderSitemap(ORIGIN, '2026-12-05', crm, true)
-      expect(on).toContain('xmlns:xhtml')
-      for (const c of VIGIA_MESAS_SEO_COPY) expect(on).toContain(`<loc>${ORIGIN}${c.path}</loc>`)
-      expect(on).toContain(`hreflang="es" href="${ORIGIN}${VIGIA_MESAS_SEO_ES.path}"`)
-      const off = renderSitemap(ORIGIN, '2026-12-05', crm, false)
-      expect(off).not.toContain(VIGIA_MESAS_SEO_PT.path)
-    }
+  it('sitemap: com o CRM ligado (produção) leva hreflang; sem ele, URLs simples; desligada, nada', () => {
+    const on = renderSitemap(ORIGIN, '2026-12-05', true, true)
+    expect(on).toContain('xmlns:xhtml')
+    for (const c of VIGIA_MESAS_SEO_COPY) expect(on).toContain(`<loc>${ORIGIN}${c.path}</loc>`)
+    expect(on).toContain(`hreflang="es" href="${ORIGIN}${VIGIA_MESAS_SEO_ES.path}"`)
+    const plain = renderSitemap(ORIGIN, '2026-12-05', false, true)
+    expect(plain).not.toContain('xhtml')
+    for (const c of VIGIA_MESAS_SEO_COPY) expect(plain).toContain(`<loc>${ORIGIN}${c.path}</loc>`)
+    for (const crm of [true, false]) expect(renderSitemap(ORIGIN, '2026-12-05', crm, false)).not.toContain(VIGIA_MESAS_SEO_PT.path)
   })
 
   it('cadastro volta para a ferramenta, no idioma certo', () => {
