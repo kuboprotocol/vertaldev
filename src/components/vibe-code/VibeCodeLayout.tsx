@@ -23,6 +23,8 @@ import { VibeDomainsPanel } from "./VibeDomainsPanel";
 import { VibeCloudSessionPanel } from "./VibeCloudSessionPanel";
 import { VibeLivePreview } from "./VibeLivePreview";
 import { VibeInstantPreviewContext, useVibeInstantPreviewState } from "@/lib/vibePreview/context"; // VIBE_INSTANT_PREVIEW: aba Preview mostra o projeto da conversa no navegador (flag VITE_VIBE_INSTANT_PREVIEW)
+import { useVibeInstantPreview } from "@/lib/vibePreview/context"; // VIBE_INSTANT_PREVIEW: projeto da conversa também nos pedidos do agente
+import { vibeInstantPreviewRequestProject } from "@/lib/vibePreview/flags"; // VIBE_INSTANT_PREVIEW: idem (desligado → projeto do navegador)
 import { VibePreviewConsole } from "./VibePreviewConsole";
 import { VibeCheckpointTimeline } from "./VibeCheckpointTimeline";
 import { VibeAgentActivityPanel } from "./VibeAgentActivityPanel";
@@ -189,6 +191,8 @@ function DesktopView({
   centerTab: string;
   setCenterTab: (t: string) => void;
 }) {
+  const vibeInstantPreviewState = useVibeInstantPreview(); // VIBE_INSTANT_PREVIEW: estado publicado pelo VibeCodeLayout
+  projectId = vibeInstantPreviewRequestProject(projectId, vibeInstantPreviewState); // VIBE_INSTANT_PREVIEW: conversa de um projeto → os pedidos saem com esse projeto (sem o aviso "o pedido veio com o projeto…")
   if (activeTab === 'agent' || activeTab === 'files' || activeTab === 'code') {
     return (
       <div className="grid h-[calc(100vh-8rem)] gap-6 lg:grid-cols-[400px_1fr_260px]">
@@ -278,6 +282,8 @@ function MobileView({
   openedFile: CodeFile | null;
   onOpenFile: (file: CodeFile) => void;
 }) {
+  const vibeInstantPreviewState = useVibeInstantPreview(); // VIBE_INSTANT_PREVIEW: estado publicado pelo VibeCodeLayout
+  projectId = vibeInstantPreviewRequestProject(projectId, vibeInstantPreviewState); // VIBE_INSTANT_PREVIEW: conversa de um projeto → os pedidos saem com esse projeto (sem o aviso "o pedido veio com o projeto…")
   switch (activeTab) {
     case 'agent':
       // The chat's message list scrolls inside its own box, so it needs a bounded height
