@@ -9,11 +9,22 @@ import { fileURLToPath } from 'node:url'
 
 const here = process.env.TEMPLATE_DIR || dirname(fileURLToPath(import.meta.url))
 const b64 = (f) => readFileSync(join(here, f)).toString('base64')
-const dockerfile = readFileSync(join(here, 'e2b.Dockerfile'), 'utf8')
-  .replace('__NAVD_B64__', b64('navd.py'))
-  .replace('__NAVD_KYC_B64__', b64('navd_kyc.py'))
-  .replace('__START_B64__', b64('start.sh'))
-  .replace('__POLICY_B64__', b64('chromium-policy.json'))
+// Cada arquivo vira RUNs de até 48 KB de base64 (um argumento > 128 KB = "error starting process").
+const CHUNK = 48 * 1024
+const files = { navd: 'navd.py', navd_kyc: 'navd_kyc.py', start: 'start.sh', policy: 'chromium-policy.json' }
+const chunkRuns = Object.entries(files).flatMap(([key, file]) => {
+  const data = b64(file)
+  const runs = []
+  for (let i = 0; i < data.length; i += CHUNK) {
+    runs.push(`RUN printf '%s' '${data.slice(i, i + CHUNK)}' >> /tmp/vtl-b64/${key}`)
+  }
+  return runs
+})
+const dockerfile = readFileSync(join(here, 'e2b.Dockerfile'), 'utf8').replace('__FILE_CHUNKS__', chunkRuns.join('\n'))
+if (dockerfile.includes('__')) {
+  const left = dockerfile.match(/__[A-Z_]+__/)
+  if (left) throw new Error(`marcador sem troca no Dockerfile: ${left[0]}`)
+}
 
 const name = process.env.TEMPLATE_NAME || 'vertal-browser'
 const cpuCount = Number(process.env.VERTAL_BROWSER_CPU || 1)
