@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { navdReplyLang } from './navigatorRoutes';
+import { framedNavigatorTask } from '../supabase/functions/_shared/navigatorCore';
 
 describe('navd reply language (Worker gate)', () => {
   const env = {} as never;
@@ -26,8 +27,6 @@ describe('navd reply language (Worker gate)', () => {
     expect(src).toContain('S.lang = task_lang(body.get("lang"))');
   });
 });
-
-import { framedNavigatorTask } from '../supabase/functions/_shared/navigatorCore';
 
 describe('framed task: done language (reteste 05/12: a tarefa pedia "responda em português" e vencia a regra do navd)', () => {
   it('default / pt: exactly as always', () => {
