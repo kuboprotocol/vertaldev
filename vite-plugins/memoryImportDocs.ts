@@ -22,7 +22,7 @@ const STYLE =
   "a{color:#d5a329}.brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font-weight:600}" +
   "h1{font-size:2.1rem;line-height:1.2;margin:.4em 0}h2{font-size:1.45rem;margin:1.8em 0 .5em}p,li,dd{color:#c9c9d1}" +
   ".badge{display:inline-block;border:1px solid #6b5a2b;color:#f3d27a;border-radius:999px;padding:2px 12px;font-size:.85rem}" +
-  "ol li{margin:.4em 0}dd{margin:4px 0 16px}" +
+  "ol li,ul li{margin:.4em 0}h3{font-size:1.08rem;margin:1.3em 0 .3em;color:#fff}dd{margin:4px 0 16px}" +
   ".cta{display:inline-block;background:#d5a329;color:#111;padding:10px 18px;border-radius:10px;text-decoration:none;font-weight:600}" +
   "footer{color:#8a8a96;font-size:.9rem}.langs a{margin-right:12px}";
 
@@ -87,6 +87,9 @@ export function renderMemoryImportDocsPage(c: MemoryImportDocsCopy, opts: { orig
     },
   ];
   const steps = `<h2>${esc(c.stepsTitle)}</h2><ol>${c.steps.map((s) => `<li>${esc(s)}</li>`).join("")}</ol>`;
+  const canDo = `<section id="${c.canDo.id}">\n<h2>${esc(c.canDo.h2)}</h2>\n${c.canDo.groups
+    .map((g) => `<h3>${esc(g.h3)}</h3><ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>`)
+    .join("\n")}\n</section>`;
   const sections = c.sections
     .map((s) => `<section id="${s.id}">\n<h2>${esc(s.h2)}</h2>\n${s.paragraphs.map((p) => `<p>${esc(p)}</p>`).join("\n")}\n</section>`)
     .join("\n");
@@ -133,6 +136,7 @@ export function renderMemoryImportDocsPage(c: MemoryImportDocsCopy, opts: { orig
 <h1>${esc(c.h1)}</h1>
 <p>${esc(c.lead)}</p>
 ${steps}
+${canDo}
 ${sections}
 ${faq}
 <p><a class="cta" href="${origin}/auth?mode=signup&amp;lang=${authLang}">${esc(c.cta)}</a></p>
