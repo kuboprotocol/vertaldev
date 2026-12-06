@@ -15,6 +15,7 @@
 //   GAMES_OFFERWALL_PUBLIC_KEY  32-char public key of the vertal.dev placement (not MusKAI's)
 //   GAMES_OFFERWALL_SECRET      placement secret key
 //   GAMES_OFFERWALL_CATEGORY    category key for games (default "games")
+// ENABLED, PUBLIC_KEY and SECRET fall back to Supabase Vault (see _shared/gamesOfferwallConfig.ts).
 import {
   buildClickUrl,
   clientIp,
@@ -25,6 +26,7 @@ import {
   sanitizeOffer,
   sanitizeOffers,
 } from "../_shared/gamesOfferwallCore.ts";
+import { gamesOfferwallConfig } from "../_shared/gamesOfferwallConfig.ts";
 import { adminClient, authUserId, json, readJson, rewardsCors } from "../_shared/rewardsHttp.ts";
 
 const API = "https://offerwall.gg/api/v1";
@@ -44,9 +46,10 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: rewardsCors });
   if (req.method !== "POST" && req.method !== "GET") return json({ error: "method_not_allowed" }, 405);
 
-  if (!flagOn(Deno.env.get("GAMES_OFFERWALL_ENABLED"))) return json({ error: "disabled" }, 503);
-  const publicKey = Deno.env.get("GAMES_OFFERWALL_PUBLIC_KEY") ?? "";
-  const secret = Deno.env.get("GAMES_OFFERWALL_SECRET") ?? "";
+  const cfg = await gamesOfferwallConfig();
+  if (!flagOn(cfg.enabled)) return json({ error: "disabled" }, 503);
+  const publicKey = cfg.publicKey;
+  const secret = cfg.secret;
   if (!/^[a-f0-9]{32}$/.test(publicKey) || !secret) return json({ error: "not_configured" }, 503);
   const category = Deno.env.get("GAMES_OFFERWALL_CATEGORY") || "games";
 
