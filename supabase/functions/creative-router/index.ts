@@ -106,7 +106,7 @@ import { vertalPersonaEnabled, withVertalPersona } from "../_shared/vertalPerson
 import { guardPersonaV2Reply, loadPersonaV2Config, personaV2Allowed, stripEngineFields } from "../_shared/vertalPersonaV2.ts";
 import { domainDeskUrlFrom } from "../_shared/vertalDomainDesk.ts"; // DOMAIN_DESK
 import { checkPersonaV21Turn, detectLang, finishPersonaV21Turn, isDomainPurchase, isTrivialChat, issueScore, reaskInstruction, stripEngineFromSseLine, stripEngineMeta, TRIVIAL_CHAT_CONTRACT } from "../_shared/vertalPersonaV21.ts"; // PERSONA_V21
-import { finishPersonaV3Turn, loadPersonaV3Config, personaV3Allowed, withPersonaV3 } from "../_shared/vertalPersonaV3.ts"; // PERSONA_V3: camada por cima da v2 (flag própria, desligada = nada muda)
+import { finishPersonaV3Turn, loadPersonaV3Config, personaV3Allowed, personaV3ResultsLangLine, withPersonaV3 } from "../_shared/vertalPersonaV3.ts"; // PERSONA_V3: camada por cima da v2 (flag própria, desligada = nada muda)
 import { autoContinueAllowed, cleanHistoryForModel, loadAutoContinueConfig, pendingUserRequest, wantsGithubLink } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: nunca "diga continue" (flag VERTAL_CHAT_AUTOCONTINUE_*)
 import { autoContinueTurn, formatToolResultsAutoContinue } from "../_shared/vertalChatAutoContinueTurn.ts"; // AUTO_CONTINUE
 // Dona Maria Pix (subpágina do Painel Criativo; DONA_MARIA_PIX_ENABLED, padrão desligado).
@@ -726,6 +726,8 @@ async function handleAgentChat(
   const autoContinueOn = !delegated && autoContinueAllowed(autoContinueCfg, user.id); // AUTO_CONTINUE (fora da allowlist nada muda)
   const personaV2On = !delegated && personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), user.id); // PERSONA_V2 (fora da allowlist nada muda)
   const personaV3On = personaV2On && personaV3Allowed(loadPersonaV3Config(Deno.env.toObject()), user.id); // PERSONA_V3 (fora da allowlist nada muda)
+  // Roteamento estrito link → Navigator × cartão de domínio (só nas flags já ligadas só para o Laércio; fora = igual).
+  const strictRouting = personaV3On || kycAllowed(loadKycConfig(Deno.env.toObject()), user.id);
   if (delegatedResultsViolateDepth(agent.data.tool_results ?? [], origin) || (delegated && agent.data.plan)) {
     return fail(400, "delegation_depth_exceeded");
   }
@@ -739,7 +741,7 @@ async function handleAgentChat(
   if (all.length === 0 || (results.length === 0 && all[all.length - 1].role !== "user")) {
     return fail(400, "invalid_messages");
   }
-  const domainBuyChat = !delegated && results.length === 0 && agent.data.context?.persona !== DONA_MARIA_PERSONA ? await domainBuyChatTurn({ env: Deno.env.toObject(), admin: supaAdmin(), userId: user.id, messages: all }).catch(() => null) : null; // DOMAIN_BUY: pedido de compra de domínio responde sem modelo (flag off → null, nada muda)
+  const domainBuyChat = !delegated && results.length === 0 && agent.data.context?.persona !== DONA_MARIA_PERSONA ? await domainBuyChatTurn({ env: Deno.env.toObject(), admin: supaAdmin(), userId: user.id, messages: all, strictRouting }).catch(() => null) : null; // DOMAIN_BUY: pedido de compra de domínio responde sem modelo (flag off → null, nada muda)
   if (domainBuyChat) return jsonResponse(200, { reply: domainBuyChat.reply, actions: domainBuyChat.actions, creditsCharged: cost }); // DOMAIN_BUY: oferta + cartão "compro pra você" (só cobra no "Aprovar")
   // PROJECT_RECALL: projetos do usuário (nome aproximado, código salvo, GitMoon, histórico) entre conversas.
   // Só para a allowlist (VERTAL_CHAT_PROJECT_RECALL_*); fora dela nada muda.
@@ -891,6 +893,10 @@ async function handleAgentChat(
     ? [...brain.window, { role: "user" as const, content: formatToolResults(results, { final }) }]
     : brain.window;
   if (autoContinueSegmentEnd && results.length) convo[convo.length - 1] = { role: "user" as const, content: formatToolResultsAutoContinue(results) }; // AUTO_CONTINUE
+  if (personaV3On && results.length) { // PERSONA_V3 (v3.2): resumo depois das ferramentas no idioma da conversa (pt = nada muda)
+    const langLine = personaV3ResultsLangLine([...all].reverse().find((m) => m.role === "user")?.content);
+    if (langLine) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n${langLine}` };
+  }
 
   // Orquestrador v2: flash por padrão; "pro" na síntese do plano e na 1ª rodada de pedido complexo.
   const lastUserText = [...all].reverse().find((m) => m.role === "user")?.content ?? "";
@@ -1010,7 +1016,7 @@ async function handleAgentChat(
       ? [...all.filter((m) => m.role === "user").map((m) => m.content), ...results.map((r) => r.summary)].join("\n")
       : "";
     if (personaV2On && !trivialV21 && !brain.planPhase) {
-      const check = checkPersonaV21Turn({ lastUserText, reply: turn.reply, actions: turn.actions as never, knownText: knownV21 });
+      const check = checkPersonaV21Turn({ lastUserText, reply: turn.reply, actions: turn.actions as never, knownText: knownV21, strict: strictRouting });
       if (check.issues.length) {
         try {
           const again = await runGateway({
@@ -1023,7 +1029,7 @@ async function handleAgentChat(
             maxTokens: ORCHESTRATOR_LIMITS.maxTokens.flash, contextChars: 78_000, noCache: true,
           });
           const p2 = parseAgentOutput(again.content);
-          const check2 = checkPersonaV21Turn({ lastUserText, reply: p2.turn.reply, actions: p2.turn.actions as never, knownText: knownV21 });
+          const check2 = checkPersonaV21Turn({ lastUserText, reply: p2.turn.reply, actions: p2.turn.actions as never, knownText: knownV21, strict: strictRouting });
           const better = !agentOutputNeedsRetry(p2.status) && !!p2.turn.reply && issueScore(check2.issues) < issueScore(check.issues);
           if (better) {
             turn = p2.turn;
@@ -1093,13 +1099,13 @@ async function handleAgentChat(
     const v2Guard = personaV2On ? guardPersonaV2Reply({ reply: finalReply, userTexts: all.filter((m) => m.role === "user").slice(-6).map((m) => m.content) }) : null; // PERSONA_V2
     if (v2Guard?.fixes.length) console.warn(`[creative-router] persona_v2 ajustou: ${v2Guard.fixes.join(", ")}`);
     // PERSONA_V21: "Posso enviar?" no rascunho, sinal verde na compra, nunca envio para endereço inventado.
-    const v21Finish = v2Guard ? finishPersonaV21Turn({ lastUserText, reply: v2Guard.reply, actions: actions as never, knownText: knownV21, domainDeskUrl: domainDeskUrlFrom(Deno.env.toObject()) }) /* DOMAIN_DESK */ : null;
+    const v21Finish = v2Guard ? finishPersonaV21Turn({ lastUserText, reply: v2Guard.reply, actions: actions as never, knownText: knownV21, domainDeskUrl: domainDeskUrlFrom(Deno.env.toObject()), strict: strictRouting }) /* DOMAIN_DESK */ : null;
     if (v21Finish) {
       actions = v21Finish.actions as unknown as typeof actions;
       if (v21Finish.fixes.length) console.warn(`[creative-router] persona_v21 acabamento: ${v21Finish.fixes.join(", ")}`);
     }
     // PERSONA_V3: recusa no cartão não volta no mesmo pedido; "anotado" antes do OK vira "preparei"; trabalho longo diz o que faz.
-    const v3Finish = personaV3On ? finishPersonaV3Turn({ lastUserText, reply: v21Finish?.reply ?? v2Guard?.reply ?? finalReply, actions: actions as never, toolResults: results as never }) : null;
+    const v3Finish = personaV3On ? finishPersonaV3Turn({ lastUserText, reply: v21Finish?.reply ?? v2Guard?.reply ?? finalReply, actions: actions as never, toolResults: results as never, strict: strictRouting }) : null;
     if (v3Finish) {
       actions = v3Finish.actions as unknown as typeof actions;
       if (v3Finish.fixes.length) console.warn(`[creative-router] persona_v3: ${v3Finish.fixes.join(", ")}`);

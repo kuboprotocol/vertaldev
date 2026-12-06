@@ -9,6 +9,8 @@ import { attachNavigatorSession, currentTaskEvents, getNavigatorState, inlineApp
 import { NavigatorApprovalInline, NavigatorControls, NavigatorFilling, NavigatorLiveFrame, NavigatorReceipts, NavigatorStepList } from '@/components/navigator/NavigatorParts';
 import { NavigatorRequestCard } from '@/components/navigator/NavigatorSecureForms';
 import { KycNavigatorSlot } from '@/components/kyc/KycNavigatorSlot'; // KYC no celular (flag VITE_VERTAL_KYC_HANDOFF; desligada = null)
+import { useNavLang } from '@/lib/navigator/navLang'; // painel no idioma da conversa (flag; null = textos de sempre)
+import { navText } from '@/lib/navigator/navText';
 import { hasLiveChatNavigatorTask, hostOf, isRequestCardKind, NAV_STATUS_LABEL } from '@/components/navigator/navigatorUi';
 
 
@@ -28,14 +30,17 @@ export function VertalNavigatorLiveCard({ taskText }: { taskText?: string } = {}
   const approval = nav.pending.find((p) => p.kind === 'approval') ?? null;
   const requests = nav.pending.filter((p) => isRequestCardKind(p.kind));
   const opening = !nav.sessionId || (!task && !taskText);
+  const navLang = useNavLang();
+  const t = navText(navLang);
+  const statusLabel = navLang ? t.status[nav.agentStatus] : NAV_STATUS_LABEL[nav.agentStatus];
   return (
-    <section className="space-y-2 rounded-2xl border border-primary/30 bg-card/60 p-3" data-testid="vertal-navigator-live" aria-label="Vertal Navigator ao vivo" data-sentry-mask>
+    <section className="space-y-2 rounded-2xl border border-primary/30 bg-card/60 p-3" data-testid="vertal-navigator-live" aria-label={t.liveAria} data-sentry-mask>
       <header className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <Globe className="h-3.5 w-3.5 text-primary" aria-hidden />
           <span className={`h-1.5 w-1.5 rounded-full ${opening ? 'bg-amber-400' : nav.agentStatus === 'waiting' ? 'bg-sky-400' : 'bg-emerald-500'} animate-pulse`} />
-          {opening ? 'Abrindo o navegador na nuvem…' : NAV_STATUS_LABEL[nav.agentStatus] ?? nav.agentStatus}
-          {nav.sessionId ? ` · ${nav.billedMinutes} min · ${nav.creditsPerMinute} crédito/min` : ''}
+          {opening ? t.opening : statusLabel ?? nav.agentStatus}
+          {nav.sessionId ? ` · ${nav.billedMinutes} ${t.minLabel} · ${nav.creditsPerMinute} ${t.creditPerMin}` : ''}
           {nav.url ? ` · ${hostOf(nav.url)}` : ''}
         </span>
       </header>
@@ -49,8 +54,8 @@ export function VertalNavigatorLiveCard({ taskText }: { taskText?: string } = {}
       <NavigatorReceipts receipts={nav.receipts} compact />
       <NavigatorControls nav={nav} compact allowOpen={false} />
       <details className="text-[11px]">
-        <summary className="cursor-pointer text-muted-foreground">Passos do agente</summary>
-        <NavigatorStepList events={events} max={10} className="mt-1 max-h-40 space-y-1 overflow-y-auto text-[11px]" empty="O agente está planejando…" />
+        <summary className="cursor-pointer text-muted-foreground">{t.steps}</summary>
+        <NavigatorStepList events={events} max={10} className="mt-1 max-h-40 space-y-1 overflow-y-auto text-[11px]" empty={t.planning} />
       </details>
     </section>
   );
@@ -93,13 +98,14 @@ function NavigatorRestoredCard({ artifact, live }: { artifact: Extract<Artifact,
     void attachNavigatorSession(live.sessionId).finally(() => setChecking(false));
   }, [live.sessionId]);
   const view = restoredNavigatorView(nav, live);
+  const t = navText(useNavLang());
   if (view.mode === 'live') return <VertalNavigatorLiveCard taskText={artifact.task} />;
   const ok = view.mode === 'done' && view.ok;
   const text = view.mode === 'done'
-    ? (view.result || (view.ok ? 'Tarefa concluída.' : 'A tarefa não foi concluída.'))
-    : checking ? 'Conferindo a tarefa do navegador…' : 'A tarefa do navegador foi interrompida quando a página recarregou. Peça de novo se precisar.';
+    ? (view.result || (view.ok ? t.taskDone : t.taskNotDone))
+    : checking ? t.checking : t.interrupted;
   return (
-    <section className="space-y-2 rounded-2xl border border-border/60 bg-card/60 p-3" data-testid="vertal-navigator-restored" data-mode={view.mode} aria-label="Resultado do navegador">
+    <section className="space-y-2 rounded-2xl border border-border/60 bg-card/60 p-3" data-testid="vertal-navigator-restored" data-mode={view.mode} aria-label={t.resultAria}>
       <header className="flex items-start gap-2">
         {ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" aria-hidden /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden />}
         <div className="min-w-0">
@@ -114,8 +120,9 @@ function NavigatorRestoredCard({ artifact, live }: { artifact: Extract<Artifact,
 
 function NavigatorReceiptCard({ artifact }: { artifact: Extract<Artifact, { kind: 'navigator' }> }) {
   const [open, setOpen] = useState(false);
+  const t = navText(useNavLang());
   return (
-    <section className="space-y-2 rounded-2xl border border-border/60 bg-card/60 p-3" data-testid="vertal-navigator-result" aria-label="Resultado do navegador">
+    <section className="space-y-2 rounded-2xl border border-border/60 bg-card/60 p-3" data-testid="vertal-navigator-result" aria-label={t.resultAria}>
       <header className="flex items-start gap-2">
         {artifact.ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" aria-hidden /> : <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden />}
         <div className="min-w-0">
@@ -123,7 +130,7 @@ function NavigatorReceiptCard({ artifact }: { artifact: Extract<Artifact, { kind
           <p className="break-words text-xs text-foreground/90">{artifact.task}</p>
         </div>
       </header>
-      {artifact.screenshot?.url && <img src={artifact.screenshot.url} alt="Tela final do navegador" className="max-h-64 w-full rounded-lg border border-border/40 object-contain" />}
+      {artifact.screenshot?.url && <img src={artifact.screenshot.url} alt={t.finalShotAlt} className="max-h-64 w-full rounded-lg border border-border/40 object-contain" />}
       {artifact.answer && (
         <blockquote className="flex gap-2 rounded-lg border border-border/40 bg-background/50 px-3 py-2 text-xs">
           <Quote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />
@@ -131,10 +138,10 @@ function NavigatorReceiptCard({ artifact }: { artifact: Extract<Artifact, { kind
         </blockquote>
       )}
       {artifact.receipts && artifact.receipts.length > 0 && <NavigatorReceipts receipts={artifact.receipts} compact />}
-      {artifact.finalUrl && <p className="break-all text-[10px] text-muted-foreground">Página final: {artifact.finalUrl}</p>}
+      {artifact.finalUrl && <p className="break-all text-[10px] text-muted-foreground">{t.finalPage} {artifact.finalUrl}</p>}
       {artifact.steps.length > 0 && (
         <button type="button" className="flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? '' : '-rotate-90'}`} aria-hidden /> Passos do agente ({artifact.steps.length})
+          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? '' : '-rotate-90'}`} aria-hidden /> {t.steps} ({artifact.steps.length})
         </button>
       )}
       {open && (

@@ -15,6 +15,8 @@ import { NavigatorRequestCard } from '@/components/navigator/NavigatorSecureForm
 import { KycNavigatorSlot } from '@/components/kyc/KycNavigatorSlot'; // KYC no celular (flag VITE_VERTAL_KYC_HANDOFF; desligada = null)
 import { isRequestCardKind } from '@/components/navigator/navigatorUi';
 import { hostOf, NAV_STATUS_LABEL, navBtnSm, navigatorSessionPath, navigatorStepLines, navPrimarySm } from '@/components/navigator/navigatorUi';
+import { useNavLang } from '@/lib/navigator/navLang'; // painel no idioma da conversa (flag; null = textos de sempre)
+import { navText } from '@/lib/navigator/navText';
 import { useNavigatorFullscreen } from '@/components/navigator/useNavigatorFullscreen';
 import { currentTaskEvents, inlineApprovalMounted, panelMounted, useNavigator } from '@/lib/navigator/store';
 import type { NavigatorCardData } from '@/lib/navigator/vibeCard';
@@ -62,7 +64,10 @@ function LiveBody({ card }: { card: NavigatorCardData }) {
   const approval = nav.pending.find((p) => p.kind === 'approval') ?? null;
   const inputs = nav.pending.filter((p) => isRequestCardKind(p.kind));
   const opening = !nav.sessionId || !mine;
-  const currentStep = navigatorStepLines(events, 1)[0]?.text ?? null;
+  const navLang = useNavLang();
+  const t = navText(navLang);
+  const statusLabel = navLang ? t.status[nav.agentStatus] : NAV_STATUS_LABEL[nav.agentStatus];
+  const currentStep = navigatorStepLines(events, 1, navLang)[0]?.text ?? null;
 
   const openElsewhere = () => {
     if (!nav.sessionId || typeof window === 'undefined') return;
@@ -91,24 +96,24 @@ function LiveBody({ card }: { card: NavigatorCardData }) {
           {full && <Globe className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden />}
           <span className="truncate">
             {full ? <strong className="text-foreground">Vertal Navigator · </strong> : null}
-            {opening ? 'Abrindo o navegador na nuvem…' : NAV_STATUS_LABEL[nav.agentStatus] ?? nav.agentStatus}
-            {nav.sessionId ? ` · ${nav.billedMinutes} min · ${nav.creditsPerMinute} crédito/min` : ''}
+            {opening ? t.opening : statusLabel ?? nav.agentStatus}
+            {nav.sessionId ? ` · ${nav.billedMinutes} ${t.minLabel} · ${nav.creditsPerMinute} ${t.creditPerMin}` : ''}
             {nav.url ? ` · ${hostOf(nav.url)}` : ''}
           </span>
         </span>
         <span className="flex items-center gap-1.5">
           {nav.sessionId && (
-            <button type="button" className={navBtnSm} onClick={openElsewhere} aria-label="Abrir o navegador em outra tela" title="Abre uma página só do navegador, em outra aba">
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden /> <span className="hidden sm:inline">Abrir em outra tela</span>
+            <button type="button" className={navBtnSm} onClick={openElsewhere} aria-label={t.openElsewhereAria} title={t.openElsewhereTitle}>
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden /> <span className="hidden sm:inline">{t.openElsewhere}</span>
             </button>
           )}
           {full ? (
-            <button type="button" ref={fs.closeRef} className={navBtnSm} onClick={fs.close} aria-label="Recolher o navegador (Esc)">
-              <Minimize2 className="h-3.5 w-3.5" aria-hidden /> Recolher
+            <button type="button" ref={fs.closeRef} className={navBtnSm} onClick={fs.close} aria-label={t.collapseAria}>
+              <Minimize2 className="h-3.5 w-3.5" aria-hidden /> {t.collapse}
             </button>
           ) : (
-            <button type="button" ref={fs.triggerRef} className={navBtnSm} onClick={fs.open} aria-label="Expandir o navegador em tela cheia">
-              <Maximize2 className="h-3.5 w-3.5" aria-hidden /> Expandir
+            <button type="button" ref={fs.triggerRef} className={navBtnSm} onClick={fs.open} aria-label={t.expandAria}>
+              <Maximize2 className="h-3.5 w-3.5" aria-hidden /> {t.expand}
             </button>
           )}
         </span>
@@ -116,7 +121,7 @@ function LiveBody({ card }: { card: NavigatorCardData }) {
       {full && <p className="line-clamp-2 break-words text-xs text-foreground/90">{card.task}</p>}
       {currentStep && (
         <p className="truncate text-[11px] text-foreground/80" data-testid="navigator-current-step">
-          <span className="font-semibold">Agora:</span> {currentStep}
+          <span className="font-semibold">{t.now}</span> {currentStep}
         </p>
       )}
       <div className={full ? 'grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,1fr)_300px]' : 'space-y-2'}>
@@ -133,12 +138,12 @@ function LiveBody({ card }: { card: NavigatorCardData }) {
           <NavigatorFilling nav={nav} />
           <NavigatorControls nav={nav} compact allowOpen={false} />
           <div>
-            <p className="mb-1 text-[11px] font-semibold text-foreground/80">Passos do agente</p>
+            <p className="mb-1 text-[11px] font-semibold text-foreground/80">{t.steps}</p>
             <NavigatorStepList
               events={events}
               max={full ? 40 : 8}
               className={full ? 'max-h-[40dvh] space-y-1 overflow-y-auto text-xs lg:max-h-none' : 'max-h-40 space-y-1 overflow-y-auto text-[11px]'}
-              empty="O agente está planejando…"
+              empty={t.planning}
             />
           </div>
         </div>
@@ -151,6 +156,7 @@ export function VibeNavigatorCard({ card, onUse, onContinue, onRun, disabled }: 
   const [showSteps, setShowSteps] = useState(false);
   const live = card.state === 'running';
   const finished = card.state === 'done' || card.state === 'failed' || card.state === 'cancelled';
+  const t = navText(useNavLang());
 
   return (
     <section className="space-y-2 rounded-2xl border border-primary/30 bg-black/40 p-3" data-testid="vibe-navigator-card" aria-label="Vertal Navigator">
@@ -182,7 +188,7 @@ export function VibeNavigatorCard({ card, onUse, onContinue, onRun, disabled }: 
       {finished && (
         <div className="space-y-2">
           {card.screenshot && (
-            <img src={card.screenshot} alt="Tela final do navegador" className="max-h-64 w-full rounded-lg border border-border/40 object-contain" />
+            <img src={card.screenshot} alt={t.finalShotAlt} className="max-h-64 w-full rounded-lg border border-border/40 object-contain" />
           )}
           {card.answer && (
             <blockquote className="flex gap-2 rounded-lg border border-border/40 bg-card/50 px-3 py-2 text-xs">
@@ -190,7 +196,7 @@ export function VibeNavigatorCard({ card, onUse, onContinue, onRun, disabled }: 
               <span className="whitespace-pre-wrap break-words">{card.answer}</span>
             </blockquote>
           )}
-          {card.finalUrl && <p className="break-all text-[10px] text-muted-foreground">Página final: {card.finalUrl}</p>}
+          {card.finalUrl && <p className="break-all text-[10px] text-muted-foreground">{t.finalPage} {card.finalUrl}</p>}
           <div className="flex flex-wrap items-center gap-2">
             {onUse && card.answer && (
               <button type="button" className={navBtnSm} onClick={() => onUse(card.answer!)} disabled={disabled}>
@@ -205,13 +211,13 @@ export function VibeNavigatorCard({ card, onUse, onContinue, onRun, disabled }: 
             {(card.steps?.length ?? 0) > 0 && (
               <button type="button" className="ml-auto flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground" onClick={() => setShowSteps((v) => !v)} aria-expanded={showSteps}>
                 <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showSteps ? '' : '-rotate-90'}`} aria-hidden />
-                Passos do agente ({card.stepsCount ?? card.steps!.length})
+                {t.steps} ({card.stepsCount ?? card.steps!.length})
               </button>
             )}
           </div>
           {card.plan && showSteps && <p className="text-[11px] text-muted-foreground"><strong>Plano:</strong> {card.plan}</p>}
           {showSteps && (
-            <ol className="max-h-48 space-y-1 overflow-y-auto text-[11px]" aria-label="Passos do agente">
+            <ol className="max-h-48 space-y-1 overflow-y-auto text-[11px]" aria-label={t.steps}>
               {card.steps!.map((l, i) => <li key={i} className="rounded-md bg-secondary/60 px-2 py-1">{l}</li>)}
             </ol>
           )}

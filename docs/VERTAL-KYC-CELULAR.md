@@ -139,6 +139,26 @@ Opcional (não aplicado): limpeza agendada dos registros vencidos, se quiser gar
    a regra `KYC_CHAT_RULE` (no fim do prompt): não recusar, oferecer o "Continuar no celular", nunca gerar ou
    inventar documento, nunca mandar o navegador "criar imagem de teste".
 
+## Continuação (05/12/2026, noite) — link, painel e recusa no idioma da conversa
+
+Só atrás das flags que já estão ligadas só para o Laércio (`VERTAL_PERSONA_V3_*` / `VERTAL_KYC_HANDOFF_*` no servidor,
+`VITE_VERTAL_KYC_HANDOFF` no cliente). `VERTAL_GPU_CONFIG` não mudou; navd não mudou (sem rebuild do template).
+
+- **Link → Navigator.** "Open https://… and upload a photo of my ID on this test page" abria o cartão de compra de
+  domínio: o "page" inglês casava com "pag[ae]" (pagar) e o link contava como domínio. Com a flag, o roteamento é
+  estrito (`supabase/functions/_shared/navigatorIntentRouting.ts`): abrir/agir num link vai para o Navigator; o cartão
+  só sai para comprar, registrar ou consultar um domínio ("is x.com available?", "compra o domínio x.com.br",
+  "¿está disponible x.com?"). Vale no Vertal Chat e no Vibe Code (o /builder não muda).
+- **Painel do Navigator** (status "Trabalhando…", "Passos do agente", som, assumir controle, fechar, recibos) no
+  idioma da conversa, na mesma ordem do #441: conversa → idioma salvo da conta → navegador → pt-BR
+  (`src/lib/navigator/navLang.ts` + `navText.ts`). Flag desligada: textos de sempre. A sub-página /navegar/:id fica em pt.
+- **Recusa.** A linha do passo diz o tipo certo: formulário/envio ("Form submission/confirmation declined: nothing was
+  sent.") × pagamento ("Payment action declined."), em pt/en/es. O navd já manda `category: "write"` na recusa do envio.
+- **Resumo final** depois da recusa no idioma da conversa: linha de idioma no fim dos resultados das ferramentas
+  (persona v3, só fora do português) + dica no resultado do Navigator (cliente, flag).
+
+Rollback: reverter o squash do PR (sem migration, sem config). Ou desligar as flags acima.
+
 ## Limites conhecidos
 
 - Detecção por palavras (pt/en/es) + domínios de fornecedor + campos de arquivo + vídeo ao vivo: conservadora (frase

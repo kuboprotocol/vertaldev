@@ -1,8 +1,15 @@
 // Texto dos eventos do agente do Vertal Navigator (painel do Vertal Chat e cartão do Vibe Code).
 import type { NavigatorEvent } from './navigatorCore';
+import type { NavLang } from './navLang';
+import { navEventText } from './navText';
 
-/** Uma linha legível por evento do agente (null = não mostra). */
-export function describeNavigatorEvent(ev: NavigatorEvent): string | null {
+/**
+ * Uma linha legível por evento do agente (null = não mostra).
+ * `lang` só vem com a flag (navLang.ts): linhas no idioma da conversa e recusa com o rótulo certo
+ * (pagamento × envio/confirmação de formulário). Sem `lang`: exatamente as linhas de sempre.
+ */
+export function describeNavigatorEvent(ev: NavigatorEvent, lang?: NavLang | null): string | null {
+  if (lang) return describeLocalized(ev, lang);
   switch (ev.type) {
     case 'step': {
       const actions = Array.isArray(ev.actions) ? (ev.actions as Array<{ name?: string }>).map((a) => a.name).filter(Boolean).join(', ') : '';
@@ -24,10 +31,34 @@ export function describeNavigatorEvent(ev: NavigatorEvent): string | null {
   }
 }
 
-/** Linhas dos passos, mais recentes primeiro. */
-export function navigatorStepLines(events: NavigatorEvent[], max = 40): Array<{ seq: number; text: string }> {
+function describeLocalized(ev: NavigatorEvent, lang: NavLang): string | null {
+  const t = navEventText(lang);
+  const s = (v: unknown) => String(v ?? '');
+  switch (ev.type) {
+    case 'step': {
+      const actions = Array.isArray(ev.actions) ? (ev.actions as Array<{ name?: string }>).map((a) => a.name).filter(Boolean).join(', ') : '';
+      return t.step(s(ev.n), s(ev.goal || ev.evaluation || t.analyzing), actions);
+    }
+    case 'needs_approval': return t.askedApproval(s(ev.target || ev.action || t.paymentAction));
+    case 'approval_granted': return t.granted;
+    case 'approval_denied': return ev.category === 'write' ? t.deniedWrite : t.deniedPayment;
+    case 'needs_user_input': return t.question(s(ev.question));
+    case 'needs_secret': return t.fillingSecret(s(ev.name || t.credential), s(ev.host));
+    case 'secret_filled': return t.secretFilled(s(ev.name));
+    case 'needs_totp': return t.totp(s(ev.name), s(ev.host));
+    case 'totp_filled': return t.totpFilled;
+    case 'page_read': return t.pageRead(s(ev.chars));
+    case 'takeover': return ev.active ? t.takeover : t.released;
+    case 'done': return t.done(s(ev.result));
+    case 'input_timeout': return t.timeout;
+    default: return null;
+  }
+}
+
+/** Linhas dos passos, mais recentes primeiro. `lang` só com a flag (ver describeNavigatorEvent). */
+export function navigatorStepLines(events: NavigatorEvent[], max = 40, lang?: NavLang | null): Array<{ seq: number; text: string }> {
   return events
-    .map((ev) => ({ seq: ev.seq, text: describeNavigatorEvent(ev) }))
+    .map((ev) => ({ seq: ev.seq, text: describeNavigatorEvent(ev, lang) }))
     .filter((l): l is { seq: number; text: string } => !!l.text)
     .slice(-max)
     .reverse();
