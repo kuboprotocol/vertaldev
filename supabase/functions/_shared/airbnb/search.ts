@@ -460,19 +460,23 @@ export function parseAirbnbSearchMarkdown(md: string, q: AirbnbQuery, max: numbe
   for (let i = 0; i < hits.length && out.length < max; i++) {
     const id = hits[i][3];
     if (seen.has(id)) continue;
-    // Bloco do anúncio: do fim do link anterior de outro anúncio até o primeiro link do próximo anúncio.
+    // Bloco do anúncio: do primeiro link dele até o primeiro link do próximo anúncio (os detalhes vêm depois do
+    // link). A foto costuma vir logo ANTES do link: procura a última imagem entre o anúncio anterior e este.
     let prevEnd = 0;
     for (let j = i - 1; j >= 0; j--) if (hits[j][3] !== id) { prevEnd = (hits[j].index ?? 0) + hits[j][0].length; break; }
+    const start = hits[i].index ?? 0;
     let end = md.length;
     for (let j = i + 1; j < hits.length; j++) if (hits[j][3] !== id) { end = hits[j].index ?? md.length; break; }
-    const block = md.slice(prevEnd, end);
+    const block = md.slice(start, end);
+    const pre = md.slice(Math.max(prevEnd, start - 800), start);
     const names = hits.filter((x) => x[3] === id).map((x) => cleanName(x[1])).filter((t) => t.length >= 3 && !/^(\d|★|R\$|\$|€)/.test(t));
     const name = names.sort((a, b) => b.length - a.length)[0];
     if (!name) continue;
     seen.add(id);
     const price = block.match(PRICE_RE);
     const total = block.match(TOTAL_RE);
-    const photo = block.match(IMG_RE)?.[1];
+    const preImgs = [...pre.matchAll(new RegExp(IMG_RE.source, "gi"))];
+    const photo = preImgs.length ? preImgs[preImgs.length - 1][1] : block.match(IMG_RE)?.[1];
     out.push({
       id,
       name,
