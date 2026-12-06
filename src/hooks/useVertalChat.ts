@@ -77,6 +77,8 @@ export interface VertalMessage {
   memory?: { saved: number; forgotten: number };
   /** Arquivos anexados pelo usuário (Vertal Chat · Arquivos). */
   files?: ChatFileRef[];
+  /** Flag do KYC: quando este turno começou (o cartão ao vivo do Navigator só mostra tarefa deste turno). */
+  turnStartedAt?: number;
 }
 
 export interface PendingApproval extends ApiApprovalRequest {
@@ -436,7 +438,7 @@ export function useVertalChat(options: {
     }
     const userMessage: VertalMessage = { id: crypto.randomUUID(), role: 'user', text, extras: EMPTY_EXTRAS, ...(files.length ? { files } : {}) };
     const draftId = crypto.randomUUID();
-    const draft: VertalMessage = { id: draftId, role: 'assistant', text: '', extras: { artifacts: [], panels: [], errors: [] }, steps: [], pending: true };
+    const draft: VertalMessage = { id: draftId, role: 'assistant', text: '', extras: { artifacts: [], panels: [], errors: [] }, steps: [], pending: true, ...(kycOn ? { turnStartedAt: Date.now() } : {}) };
     const before = messagesRef.current;
     setMessages([...before, userMessage, draft]);
 

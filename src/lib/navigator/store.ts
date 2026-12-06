@@ -26,6 +26,8 @@ export interface NavigatorState {
   billedMinutes: number;
   creditsPerMinute: number;
   busy: boolean;
+  /** Quando o busy atual começou (abrir/fechar). O cartão ao vivo do chat liga o "abrindo" ao turno (flag do KYC). */
+  busyAt?: number;
   error: string | null;
   /** Painéis montados agora (o cartão global só pede o código 2FA se nenhum estiver aberto). */
   panelsMounted: number;
@@ -211,7 +213,7 @@ const RETRYABLE_START = new Set(['sandbox_error', 'error']);
 
 /** Abre (ou reaproveita) o navegador do usuário. Fase 4: tenta de novo, em silêncio, uma vez. */
 export async function startNavigator(url?: string, opts: { retryDelayMs?: number } = {}): Promise<NavigatorResponse> {
-  set({ busy: true, error: null });
+  set({ busy: true, busyAt: Date.now(), error: null });
   let res = await callNavigator('start', url ? { url } : {});
   if (!res.ok && RETRYABLE_START.has(res.status)) {
     await new Promise((r) => setTimeout(r, opts.retryDelayMs ?? 1_500));
@@ -371,7 +373,7 @@ export async function releaseNavigator(): Promise<NavigatorResponse> {
 
 export async function stopNavigator(): Promise<NavigatorResponse> {
   if (!state.sessionId) return { ok: true, status: 'ok' };
-  set({ busy: true });
+  set({ busy: true, busyAt: Date.now() });
   const res = await callNavigator('stop', { sessionId: state.sessionId });
   ended('');
   set({ error: null });
