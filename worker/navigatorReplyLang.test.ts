@@ -3,6 +3,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { navdReplyLang } from './navigatorRoutes';
+import { framedNavigatorTask } from '../supabase/functions/_shared/navigatorCore';
 
 describe('navd reply language (Worker gate)', () => {
   const env = {} as never;
@@ -24,5 +25,18 @@ describe('navd reply language (Worker gate)', () => {
     const src = readFileSync('infra/vertal-browser/navd.py', 'utf-8');
     expect(src).toContain('"pt": "responda e resuma em português do Brasil."');
     expect(src).toContain('S.lang = task_lang(body.get("lang"))');
+  });
+});
+
+describe('framed task: done language (reteste 05/12: a tarefa pedia "responda em português" e vencia a regra do navd)', () => {
+  it('default / pt: exactly as always', () => {
+    const t = framedNavigatorTask('me diga o título', 'https://example.com');
+    expect(t).toContain('na resposta final (done), responda em português e cite');
+    expect(framedNavigatorTask('x y z', 'https://example.com', { replyLang: null })).toBe(framedNavigatorTask('x y z', 'https://example.com'));
+  });
+  it('en/es: the task asks for the conversation language', () => {
+    expect(framedNavigatorTask('tell me the title', 'https://example.com', { replyLang: 'en' })).toContain('responda em INGLÊS');
+    expect(framedNavigatorTask('dime el título', 'https://example.com', { replyLang: 'es' })).toContain('responda em ESPANHOL');
+    expect(framedNavigatorTask('tell me the title', 'https://example.com', { replyLang: 'en' })).not.toContain('responda em português');
   });
 });
