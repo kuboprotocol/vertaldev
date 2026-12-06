@@ -101,6 +101,17 @@ async function requireConnected(deps: SocialDeps, userId: string, networks: Soci
   return null;
 }
 
+/** Página do Facebook / conta do Instagram: o destino tem de vir (lista com fluxos options). */
+function requireTargets(networks: SocialNetwork[], targets: Partial<Record<SocialNetwork, Record<string, string>>>): Reply | null {
+  for (const n of networks) {
+    const t = NETWORKS[n].target;
+    if (t && !targets[n]?.[t.param]) {
+      return err(400, "target_required", { network: n, param: t.param, optionsKey: t.optionsKey, app: NETWORKS[n].fluxosApp, message: `Escolha a ${t.label} (liste com fluxos options key=${t.optionsKey}).` });
+    }
+  }
+  return null;
+}
+
 /** Gera um texto novo para a rede (IA + ajuste + checagem de repetição; plano B sem IA). */
 export async function composeFor(
   deps: SocialDeps,
@@ -235,8 +246,11 @@ export async function handleSocialOp(deps: SocialDeps, user: { id: string }, raw
     const previous = await deps.store.recentTexts(user.id, network, SOCIAL_LIMITS.recentToAvoid);
     const problems = validateDraft(network, { text, link, imageUrl }, previous);
     if (problems.length) return err(400, "draft_invalid", { problems, text });
+    const target = sanitizeTarget(network, raw.target);
+    const tgate = requireTargets([network], { [network]: target });
+    if (tgate) return tgate;
     const key = typeof raw.chargeKey === "string" && UUID_RE.test(raw.chargeKey) ? raw.chargeKey : crypto.randomUUID();
-    const r = await publishOnce(deps, user.id, null, network, { text, link, imageUrl, target: sanitizeTarget(network, raw.target), itemName: null, chargeKey: `social:${key}` });
+    const r = await publishOnce(deps, user.id, null, network, { text, link, imageUrl, target, itemName: null, chargeKey: `social:${key}` });
     if (!r.ok) return err(502, "publish_failed", { errorClass: r.errorClass, message: r.message });
     return ok({ network, id: r.id, credits: r.credits, text });
   }
@@ -245,7 +259,7 @@ export async function handleSocialOp(deps: SocialDeps, user: { id: string }, raw
     // Uma vez (texto fixo) ou série recorrente (rodízio). Sem o "sim" fica pendente.
     const n = normalizeSeriesSpec(raw, now);
     if (!n.ok) return err(400, n.error);
-    const gate = await requireConnected(deps, user.id, n.spec.networks);
+    const gate = await requireConnected(deps, user.id, n.spec.networks) ?? requireTargets(n.spec.networks, n.spec.targets);
     if (gate) return gate;
     const mine = await deps.store.listSeries(user.id);
     if (mine.filter((s) => s.status === "active" || s.status === "paused" || s.status === "pending_approval").length >= SOCIAL_LIMITS.maxSeriesPerUser) {

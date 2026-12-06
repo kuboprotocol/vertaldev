@@ -1,7 +1,6 @@
 // Posts automáticos · execução da ferramenta "social" no navegador (Vertal Chat).
 // Publicar, agendar e retomar SEMPRE passam pelo cartão de aprovação (approveApi) com o texto
 // real do post; só depois o servidor recebe approved:true. Rascunho, listar e pausar não cobram.
-import { supabase } from '@/integrations/supabase/client';
 import type { SocialAction } from '../../../supabase/functions/_shared/socialPosts/chatTool';
 
 export interface SocialApproval {
@@ -39,6 +38,7 @@ const MESSAGES: Record<string, string> = {
 };
 
 async function defaultCall(body: Record<string, unknown>) {
+  const { supabase } = await import('@/integrations/supabase/client');
   const { data, error } = await supabase.functions.invoke('creative-router', { body: { tool: 'social_posts', social: body } });
   if (!error) return { ok: true, status: 200, data: (data ?? {}) as Record<string, unknown> };
   const ctx = (error as { context?: unknown }).context;
@@ -73,9 +73,7 @@ export async function runSocial(action: SocialAction, ctx: SocialCtx): Promise<S
 
   if (action.op === 'publish') {
     const network = String(args.network ?? '');
-    // Mostra o texto final (já ajustado ao limite da rede) antes de pedir o "sim".
-    const draft = await call({ op: 'compose', network, topic: null, item: { name: 'texto do usuário' }, link: args.link });
-    void draft; // o servidor revalida e ajusta de novo no publish; aqui só confirmamos que a rede existe
+    // O cartão mostra o texto exato; o servidor ainda revalida (limite, menções, repetição) antes de publicar.
     const text = String(args.text ?? '');
     const ok = await ctx.approveApi({
       method: 'PUBLICAR', url: `${NAMES[network] ?? network}`, host: 'Posts automáticos',
