@@ -16,6 +16,7 @@ import { AFFILIATE_RATE, formatCents, referralLink } from '@/lib/referral'
 import WalletSection from '@/components/profile/WalletSection'
 import AffiliateMfaSettingsNotice from '@/components/affiliates/AffiliateMfaSettingsNotice'
 import { VibePayPromo } from '@/components/vibepay/VibePayPromo'
+import { MemoryImportSettingsLink } from '@/components/memory-import/MemoryImportSettingsLink' // Importar memória (VITE_VERTAL_MEMORY_IMPORT; desligado = nada aparece)
 
 export default function ProfilePage() {
   const navigate = useNavigate()
@@ -173,6 +174,9 @@ export default function ProfilePage() {
         >
           {/* Afiliados v2: aviso de 2FA (Google Authenticator) nas configurações da conta. */}
           <AffiliateMfaSettingsNotice />
+
+          {/* Configurações → Memória (Importar memória). Some quando a flag está desligada. */}
+          <MemoryImportSettingsLink />
 
           {/* Vertal Vibe Pay shortcut at the top of the profile */}
           <VibePayPromo variant="compact" />

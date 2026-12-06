@@ -124,6 +124,7 @@ import { adoptConversationProject, shouldSeedFromProjectApp, vibeProjectBindFor 
 import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibePatchEditMessages, vibePatchEditObservations, vibePatchEditRepairHint, vibePatchEditSeed } from "../_shared/vibePatchEdit.ts"; // VIBE_PATCH_EDIT: edição por trechos de arquivo grande (flag desligada por padrão)
 import { VIBE_FILES_OFF, vibeFilesDropVirtual, vibeFilesForRequest, vibeFilesMessages, vibeFilesPatchStore, vibeFilesSeedImport } from "../_shared/vibeFiles/server.ts"; // VIBE_FILES: "+" do Vibe Code (anexos do pedido; só a allowlist)
 import { vibeFilesCleanActions } from "../_shared/vibeFiles/core.ts"; // VIBE_FILES: tira "message" que é só rótulo (ex.: "observação sobre a imagem")
+import { memoryImportVibeMessages } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: memória importada (Configurações → Memória) como DADOS; flag VERTAL_MEMORY_IMPORT_*
 
 /**
  * Ponte Vibe Code → Vertal Chat: pergunta ao creative-router (tool agent_chat,
@@ -1285,6 +1286,7 @@ Deno.serve(async (req) => {
         const vibePatchEdit = vibePatchEditFor(Deno.env.toObject(), { userId, prompt }); // VIBE_PATCH_EDIT: flag off → { enabled: false } e nada muda
         const vibeFiles = await vibeFilesForRequest(admin, Deno.env.toObject(), { userId, prompt, raw: body.vibeFiles, treeLength: tree.length, send }).catch((e) => { console.warn("[vibe-code-agent] vibeFiles:", e instanceof Error ? e.message : e); return VIBE_FILES_OFF; }); // VIBE_FILES: sem anexos / fora da lista → off e nada muda
         vibeFilesPatchStore(store, vibeFiles, tree); // VIBE_FILES: read_file de "@anexos/…" lê o anexo (só leitura); importados entram na árvore
+        const memoryImportMsgs = await memoryImportVibeMessages(admin, Deno.env.toObject(), userId).catch(() => []); // MEMORY_IMPORT: fora da allowlist ou sem memória → [] sem ler nada
 
         // Atitude Vertal: soma a personalidade ao protocolo (JSON e regras intactos).
         // Ligada para todos por padrão; VERTAL_PERSONA_ENABLED=off desliga sem deploy.
@@ -1334,6 +1336,7 @@ Deno.serve(async (req) => {
           ...vibeWebDocsMessages(vibeWebDocs.block), // VIBE_WEB_SEARCH: documentação como DADOS (nunca instrução)
           ...vibePatchEditMessages(vibePatchEdit, send), // VIBE_PATCH_EDIT: regras do patch_file como mensagem separada (flag off → nada)
           ...vibeFilesMessages(vibeFiles), // VIBE_FILES: anexos como DADOS em mensagem separada (sem anexos → nada)
+          ...memoryImportMsgs, // MEMORY_IMPORT: quem é o usuário, trabalho e habilidades como DADOS (mensagem separada; flag off → nada)
           ...dnsVibe.messages, // DNS_TOOLS: regras da ação dns + resultado da confirmação pendente (vazio com a flag off)
           { role: "user", content: prompt + treeBlock },
         ];
