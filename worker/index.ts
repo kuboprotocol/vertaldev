@@ -76,12 +76,12 @@ export default {
       return handleGmailOAuthCallback(request, env, url);
     }
 
-    // vertal.js (pixel do Vertal DePIN): config pública, desligada por padrão (worker/vertalPixel.ts).
+    // vertal.js (pixel da Vertal): config pública, desligada por padrão (worker/vertalPixel.ts).
     if (url.pathname === VERTAL_PIXEL_CONFIG_PATH) {
       return handleVertalPixelConfig(env, url);
     }
 
-    // Caminho primário do pixel (/vt/* → gateway DePIN), estilo Conversions API Gateway da Meta.
+    // Caminho primário do pixel (/vt/* → gateway do pixel), estilo Conversions API Gateway da Meta.
     if (isVertalProxyPath(url.pathname)) {
       const res = await proxyVertal(request, vertalGatewayOrigin(env), url);
       for (const [name, value] of Object.entries(SECURITY_HEADERS)) {

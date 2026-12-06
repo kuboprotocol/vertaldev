@@ -66,7 +66,7 @@
     "MAILBOX_INBOUND_ENABLED": "",
     // Opcional: destino (verificado no Email Routing) para tudo que não for caixa do Vertal Mail.
     "MAILBOX_FALLBACK_FORWARD": "",
-    // vertal.js (pixel do Vertal DePIN, worker/vertalPixel.ts): só carrega depois do "Aceitar" no banner de cookies.
+    // vertal.js (pixel da Vertal, worker/vertalPixel.ts): só carrega depois do "Aceitar" no banner de cookies.
     "VERTAL_PIXEL_ENABLED": "true",
     "VERTAL_JS_SRC": "https://vertal-depin-gateway-production.up.railway.app/sdk/v1/vertal.js",
     "VERTAL_PIXEL_LEGAL_BASIS": "consent"

@@ -244,7 +244,7 @@ Os apps chamam `POST /functions/v1/vertal-node-heartbeat` com o token do usuári
 
 ## vertal.js no Vertal Dev (consentimento reaproveitado)
 
-O app carrega o loader `vertal.js` (Vertal DePIN; snippet e API em `kuboprotocol/vertal-ai-grid`,
+O app carrega o loader `vertal.js` (snippet e API em `kuboprotocol/vertal-ai-grid`,
 `docs/VERTAL-JS.md`) só para quem **já aceitou o Vertal Node**. O painel de recompensas
 (`VertalNodeCard`) não muda: `src/lib/vertal-js.ts` apenas **lê** o aceite em
 `public.vertal_nodes.opted_in` (gravado pelo `vertal-node-heartbeat` depois da tela de consentimento

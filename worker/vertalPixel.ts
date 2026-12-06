@@ -1,4 +1,4 @@
-// vertal.js (pixel do Vertal DePIN) no vertal.dev — só o site do Vertal Dev e a UI do builder.
+// vertal.js (pixel da Vertal) no vertal.dev — só o site do Vertal Dev e a UI do builder.
 // Os apps que os clientes geram/publicam (/app/:projectId, /embed, domínios próprios) NUNCA recebem o pixel.
 //
 // DESLIGADO por padrão. Liga só com as três variáveis do Worker (wrangler vars / painel da Cloudflare):

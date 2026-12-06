@@ -725,7 +725,7 @@ export function chatMemoryCopiesOf(mem: ImportedMemory | null, rows: Array<{ id:
 }
 
 // ---------------------------------------------------------------------------
-// Data Library (livro "Vertal Dev" no vertaldephin.Knowledge-API): contrato vdm.memory.v1
+// Data Library (livro "Vertal Dev" no Knowledge-API): contrato vdm.memory.v1
 // ---------------------------------------------------------------------------
 
 export const VDM_SCHEMA = "vdm.memory.v1" as const;
