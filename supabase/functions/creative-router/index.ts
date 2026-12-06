@@ -1,5 +1,5 @@
 import { corsHeaders } from "../_shared/cors.ts";
-import { getUser, deductCredits, recordAsset, sanitizeError, withRefundOnFailure, enforceRateLimit, supaAdmin } from "../_shared/creative.ts";
+import { getUser, deductCredits, recordAsset, sanitizeError, withRefundOnFailure, enforceRateLimit, supaAdmin, refundCharge } from "../_shared/creative.ts";
 import { z } from "npm:zod@3";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { runGateway, GatewayError, emptyOutputFallbackProviders } from "../_shared/aiGateway.ts";
@@ -120,6 +120,8 @@ import { dnsToolsAllowed, loadDnsToolsConfig, wantsDns } from "../_shared/vertal
 import { dnsToolsEdge } from "../_shared/vertalDns/edge.ts"; // DNS_TOOLS: chave vt_ só no Cofre, lida no servidor
 import { camerasAllowedFor, camerasEdge } from "../_shared/vertalCameras/edge.ts"; // VERTAL_CAMERAS: flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG (desligada por padrão)
 import { wantsCameras } from "../_shared/vertalCameras/chatTool.ts"; // VERTAL_CAMERAS
+import { airbnbAccessEdge, airbnbAllowedFor, airbnbEdge } from "../_shared/airbnb/edge.ts"; // AIRBNB: flag VERTAL_AIRBNB_* no VERTAL_GPU_CONFIG (desligada por padrão)
+import { wantsAirbnb } from "../_shared/airbnb/chatTool.ts"; // AIRBNB
 import { domainBuyChatTurn, domainBuyEdge, domainBuyRememberCountry } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: "compro o domínio pra você" (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
 import { domainBuyCountryFromHeaders } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: país do pedido pelos cabeçalhos (cf-ipcountry pode não chegar no Supabase → Accept-Language)
 import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
@@ -204,6 +206,8 @@ Deno.serve(withRefundOnFailure(async (req) => {
     // Vertal Fluxos: conectar apps do catálogo por usuário e rodar ações/buscas (chat cobra por ação).
     if (body?.tool === "fluxos_apps") return await handleFluxosApps(user, body?.fluxos ?? {});
     if (body?.tool === "cameras") return await camerasEdge(user, body?.cameras ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // VERTAL_CAMERAS: fora da flag/allowlist → 404
+    if (body?.tool === "airbnb_search") return await airbnbEdge(user, body?.airbnb ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, deduct: deductCredits, refund: refundCharge, json: jsonResponse }); // AIRBNB: fora da flag/allowlist → 404; só o link quando não dá para ler
+    if (body?.tool === "airbnb_access") return airbnbAccessEdge(user?.id, Deno.env.toObject(), jsonResponse); // AIRBNB: só lê a flag (cartão em Conectores); fora da allowlist → 404
     if (body?.tool === "dns") return await dnsToolsEdge(user, body?.dns ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // DNS_TOOLS: fora da flag/allowlist → 404
     if (body?.tool === "domain_buy") domainBuyRememberCountry(user.id, domainBuyCountryFromHeaders(req.headers)); // DOMAIN_BUY: moeda do cartão do pedido quando o cf-ipcountry não vem (só guarda o país; flag off → nada usa)
     if (body?.tool === "domain_buy") domainBuyRememberTimeZone(user.id, body?.domain_buy?.timeZone); // DOMAIN_BUY: fuso do navegador mandado pelo cartão (o corpo também leva; só guarda)
@@ -808,6 +812,8 @@ async function handleAgentChat(
   const dnsAllowed = !delegated && dnsToolsAllowed(loadDnsToolsConfig(Deno.env.toObject(), "chat"), user.id); // DNS_TOOLS
   const camerasOk = !delegated && camerasAllowedFor(Deno.env.toObject(), user.id); // VERTAL_CAMERAS (fora da allowlist nada muda)
   const camerasOn = camerasOk && wantsCameras(all.filter((m) => m.role === "user").map((m) => m.content).slice(-6)); // VERTAL_CAMERAS: senão o prompt é o mesmo
+  const airbnbOk = !delegated && airbnbAllowedFor(Deno.env.toObject(), user.id); // AIRBNB (fora da allowlist nada muda)
+  const airbnbOn = airbnbOk && wantsAirbnb(all.filter((m) => m.role === "user").map((m) => m.content).slice(-6)); // AIRBNB: senão o prompt é o mesmo
   const dnsOn = dnsAllowed && wantsDns(all.filter((m) => m.role === "user").map((m) => m.content)); // DNS_TOOLS: senão o prompt é o mesmo
   // Login com Google gerenciado pelo Vertal: a oferta só entra quando o Dev fala de login.
   const authKitOn = !delegated && wantsAuthKit(all.filter((m) => m.role === "user").slice(-6));
@@ -873,6 +879,7 @@ async function handleAgentChat(
     huginn: huginnOn,
     ...(dnsOn ? { dns: true } : {}), // DNS_TOOLS
     ...(camerasOn ? { cameras: true } : {}), // VERTAL_CAMERAS
+    ...(airbnbOn ? { airbnb: true } : {}), // AIRBNB
     authKit: authKitOn,
     ...(vertalAiOn ? { vertalAi: true } : {}),
     ...(vertalAiChat ? { vertalAi: vertalAiOn || vertalAiChat.ctx.mode !== "off", vertalAiConnectors: vertalAiChat.block } : {}),
@@ -1083,6 +1090,7 @@ async function handleAgentChat(
     if (!voiceCloneOk) actions = actions.filter((a) => a.tool !== "voice_clone");
     if (!chatFilesOk) actions = actions.filter((a) => a.tool !== "files"); // CHAT_FILES
     if (!camerasOk) actions = actions.filter((a) => a.tool !== "cameras"); // VERTAL_CAMERAS: conta fora da lista nunca recebe a ação
+    if (!airbnbOk) actions = actions.filter((a) => a.tool !== "airbnb_search"); // AIRBNB: conta fora da lista nunca recebe a ação
     if (!dnsAllowed) actions = actions.filter((a) => a.tool !== "dns"); // DNS_TOOLS: conta fora da lista nunca recebe a ação
     // Pedido do Vibe Code: só leitura/pesquisa/imagem, filtrado AQUI no servidor (nunca vibe_code).
     const originFilter = filterActionsForOrigin(actions, origin);
