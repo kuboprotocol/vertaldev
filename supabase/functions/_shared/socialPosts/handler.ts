@@ -1,0 +1,391 @@
+// Posts automáticos · operações (chat) e rodada do cron. Rede, banco, IA e créditos
+// entram por `deps` (o Vitest usa dublês; edge.ts liga no Supabase e no Vertal Fluxos).
+//
+// Aprovação: o servidor nunca publica nem liga uma série sem `approved: true`, que o
+// Vertal Chat só manda depois do "Permitir" no cartão (rascunho real + plano da série).
+// A partir daí a série roda sozinha até o usuário pausar/cancelar ou a rede reclamar.
+import {
+  classifyPublishError, cleanHandle, cleanModelText, cleanTag, cleanUrl, composeSystemPrompt, composeUserPrompt, fallbackText, fitDraft,
+  isNearDuplicate, NETWORK_KEYS, NETWORKS, nextRunAt, normalizeNetwork, normalizeSeriesSpec, pickItem, postCredits, retryable, retryDelayMs,
+  SOCIAL_LIMITS, stopsSeries, validateDraft, type ErrorClass, type SeriesItem, type SeriesSpec, type SocialNetwork,
+} from "./core.ts";
+
+export type SeriesStatus = "pending_approval" | "active" | "paused" | "stopped" | "cancelled" | "done";
+
+export interface SeriesRow {
+  id: string;
+  user_id: string;
+  conversation_id: string | null;
+  title: string;
+  spec: SeriesSpec;
+  status: SeriesStatus;
+  cursor: number;
+  run_count: number;
+  attempts: number;
+  next_run_at: string | null;
+  last_run_at: string | null;
+  stop_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PostRow {
+  user_id: string;
+  series_id: string | null;
+  network: SocialNetwork;
+  text: string;
+  item_name: string | null;
+  status: "posted" | "failed";
+  external_id: string | null;
+  error: string | null;
+  error_class: ErrorClass | null;
+  credits: number;
+}
+
+export interface SocialStore {
+  connections(userId: string): Promise<Array<{ app_key: string; status: string; screen_name: string | null }>>;
+  insertSeries(row: Omit<SeriesRow, "id" | "created_at" | "updated_at">): Promise<SeriesRow>;
+  getSeries(userId: string, id: string): Promise<SeriesRow | null>;
+  listSeries(userId: string): Promise<SeriesRow[]>;
+  /** Atualiza; com `expectNextRunAt`, só se next_run_at ainda for esse (trava contra rodada dupla). */
+  updateSeries(id: string, patch: Partial<SeriesRow>, expectNextRunAt?: string | null): Promise<boolean>;
+  dueSeries(nowIso: string, limit: number): Promise<SeriesRow[]>;
+  insertPost(row: PostRow): Promise<void>;
+  recentTexts(userId: string, network: SocialNetwork, limit: number): Promise<string[]>;
+  countPostedSince(userId: string, network: SocialNetwork, sinceIso: string): Promise<number>;
+}
+
+export type PublishResult = { ok: true; id: string | null } | { ok: false; message: string; status?: number; code?: string };
+
+export interface SocialDeps {
+  store: SocialStore;
+  env: (k: string) => string | undefined;
+  now: () => Date;
+  /** IA: um texto curto. Erro = usa o plano B sem IA. */
+  generate: (system: string, user: string) => Promise<string>;
+  /** Publica com a conexão do usuário no Vertal Fluxos. */
+  publish: (userId: string, network: SocialNetwork, payload: { text: string; link: string | null; imageUrl: string | null; target: Record<string, string> }) => Promise<PublishResult>;
+  charge: (userId: string, amount: number, key: string, meta: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; error: string }>;
+  refund: (userId: string, amount: number, key: string) => Promise<void>;
+  notify: (userId: string, conversationId: string | null, text: string) => Promise<void>;
+}
+
+export type Reply = { status: number; body: Record<string, unknown> };
+const ok = (body: Record<string, unknown>): Reply => ({ status: 200, body: { ok: true, ...body } });
+const err = (status: number, error: string, extra: Record<string, unknown> = {}): Reply => ({ status, body: { ok: false, error, ...extra } });
+
+const UUID_RE = /^[0-9a-f-]{36}$/i;
+
+/** Status por rede: conectada? funciona? o que falta? */
+export async function networksStatus(deps: SocialDeps, userId: string) {
+  const conns = await deps.store.connections(userId);
+  return NETWORK_KEYS.map((k) => {
+    const spec = NETWORKS[k];
+    const c = spec.fluxosApp ? conns.find((x) => x.app_key === spec.fluxosApp) : undefined;
+    return {
+      network: k, name: spec.name, status: spec.status, connected: c?.status === "connected", account: c?.screen_name ?? null,
+      maxChars: spec.maxChars, needsImage: spec.needsImage, target: spec.target ?? null, note: spec.note,
+      connectApp: spec.fluxosApp ? `fluxos-${spec.fluxosApp}` : null,
+    };
+  });
+}
+
+async function requireConnected(deps: SocialDeps, userId: string, networks: SocialNetwork[]): Promise<Reply | null> {
+  const st = await networksStatus(deps, userId);
+  for (const n of networks) {
+    const s = st.find((x) => x.network === n)!;
+    if (s.status === "not_supported") return err(400, "network_not_supported", { network: n, note: s.note });
+    if (s.status === "needs_engine_app") return err(400, "network_not_available", { network: n, note: s.note });
+    if (!s.connected) return err(409, "not_connected", { network: n, connectApp: s.connectApp, message: `${s.name} não está conectado. Conecte em Conectores → ${s.name}.` });
+  }
+  return null;
+}
+
+/** Gera um texto novo para a rede (IA + ajuste + checagem de repetição; plano B sem IA). */
+export async function composeFor(
+  deps: SocialDeps,
+  userId: string,
+  network: SocialNetwork,
+  o: { item?: SeriesItem | null; topic?: string | null; link?: string | null; mentions: string[]; hashtags: string[]; tone?: string | null; lang: string; variant: number; extraAvoid?: string[] },
+): Promise<{ text: string; problems: string[]; usedFallback: boolean }> {
+  const previous = [...(o.extraAvoid ?? []), ...(await deps.store.recentTexts(userId, network, SOCIAL_LIMITS.recentToAvoid))];
+  const link = o.link ?? o.item?.url ?? null;
+  const imageUrl = o.item?.imageUrl ?? null;
+  let usedFallback = false;
+  let text = "";
+  for (let i = 0; i < 2; i++) {
+    try {
+      const raw = await deps.generate(composeSystemPrompt(network, o.lang), composeUserPrompt({ ...o, link, previous: i && text ? [text, ...previous] : previous }));
+      text = fitDraft(network, { text: cleanModelText(raw), link });
+    } catch {
+      text = "";
+    }
+    if (text && !isNearDuplicate(text, previous)) break;
+  }
+  if (!text || isNearDuplicate(text, previous)) {
+    usedFallback = true;
+    for (let v = 0; v < 8; v++) {
+      text = fitDraft(network, { text: fallbackText({ ...o, variant: o.variant + previous.length + v }), link });
+      if (!isNearDuplicate(text, previous)) break;
+    }
+  }
+  const problems = validateDraft(network, { text, link, imageUrl }, previous);
+  return { text, problems, usedFallback };
+}
+
+function seriesTitle(spec: SeriesSpec): string {
+  const nets = spec.networks.map((n) => NETWORKS[n].name).join(" + ");
+  if (!spec.everyHours) return `Post agendado · ${nets}`;
+  return `${nets} a cada ${spec.everyHours}h · ${spec.items.length} ${spec.items.length === 1 ? "item" : "itens"}`;
+}
+
+function publicSeries(s: SeriesRow) {
+  return {
+    id: s.id, title: s.title, status: s.status, networks: s.spec.networks, everyHours: s.spec.everyHours,
+    items: s.spec.items.map((i) => i.name), nextRunAt: s.next_run_at, lastRunAt: s.last_run_at, runCount: s.run_count,
+    stopReason: s.stop_reason,
+  };
+}
+
+/** Publica um texto já aprovado numa rede, cobrando e devolvendo se falhar. */
+async function publishOnce(
+  deps: SocialDeps,
+  userId: string,
+  seriesId: string | null,
+  network: SocialNetwork,
+  p: { text: string; link: string | null; imageUrl: string | null; target: Record<string, string>; itemName: string | null; chargeKey: string },
+): Promise<{ ok: true; id: string | null; credits: number } | { ok: false; errorClass: ErrorClass; message: string }> {
+  const since = new Date(deps.now().getTime() - 86400_000).toISOString();
+  if (await deps.store.countPostedSince(userId, network, since) >= SOCIAL_LIMITS.maxPostsPerDay) {
+    return { ok: false, errorClass: "rate_limited", message: "daily_cap" };
+  }
+  const credits = postCredits(network, !!p.link && p.text.includes(p.link), deps.env);
+  const ch = await deps.charge(userId, credits, p.chargeKey, { source: "social_posts", network, series_id: seriesId });
+  if (!ch.ok) return { ok: false, errorClass: "payment", message: ch.error };
+  let r: PublishResult;
+  try {
+    r = await deps.publish(userId, network, { text: p.text, link: p.link, imageUrl: p.imageUrl, target: p.target });
+  } catch (e) {
+    r = { ok: false, message: String((e as Error)?.message ?? e) };
+  }
+  if (r.ok) {
+    await deps.store.insertPost({ user_id: userId, series_id: seriesId, network, text: p.text, item_name: p.itemName, status: "posted", external_id: r.id, error: null, error_class: null, credits });
+    return { ok: true, id: r.id, credits };
+  }
+  if (credits > 0) await deps.refund(userId, credits, p.chargeKey);
+  const errorClass = r.code === "not_connected" ? "auth" : classifyPublishError(r.message, r.status);
+  await deps.store.insertPost({ user_id: userId, series_id: seriesId, network, text: p.text, item_name: p.itemName, status: "failed", external_id: null, error: r.message.slice(0, 500), error_class: errorClass, credits: 0 });
+  return { ok: false, errorClass, message: r.message.slice(0, 300) };
+}
+
+function sanitizeTarget(network: SocialNetwork, t: unknown): Record<string, string> {
+  const spec = NETWORKS[network].target;
+  if (!spec || !t || typeof t !== "object") return {};
+  const v = String((t as Record<string, unknown>)[spec.param] ?? "").trim();
+  return /^\d{3,30}$/.test(v) ? { [spec.param]: v } : {};
+}
+
+function cleanList<T>(v: unknown, f: (x: unknown) => T | null): T[] {
+  return [...new Set((Array.isArray(v) ? v : []).map(f).filter((x): x is T => x !== null))];
+}
+
+// ─── Operações do chat ───────────────────────────────────────────────────
+
+export async function handleSocialOp(deps: SocialDeps, user: { id: string }, raw: Record<string, unknown>): Promise<Reply> {
+  const op = String(raw.op ?? "");
+  const now = deps.now();
+  const conversationId = typeof raw.conversationId === "string" && UUID_RE.test(raw.conversationId) ? raw.conversationId : null;
+
+  if (op === "networks") return ok({ networks: await networksStatus(deps, user.id) });
+
+  if (op === "compose") {
+    // Rascunho (grátis): o chat mostra e pede o "sim" antes de publicar/agendar.
+    const nets = cleanList(Array.isArray(raw.networks) ? raw.networks : [raw.network], normalizeNetwork);
+    if (!nets.length) return err(400, "network_required");
+    const ri = (raw.item && typeof raw.item === "object" ? raw.item : null) as Record<string, unknown> | null;
+    const item: SeriesItem | null = ri && typeof ri.name === "string" && ri.name.trim()
+      ? { name: ri.name.trim().slice(0, 120), url: cleanUrl(ri.url), description: typeof ri.description === "string" ? ri.description.slice(0, 400) : null, imageUrl: cleanUrl(ri.imageUrl) }
+      : null;
+    const mentions = cleanList(raw.mentions, cleanHandle);
+    if (mentions.length > SOCIAL_LIMITS.maxMentions) return err(400, "too_many_mentions");
+    const hashtags = cleanList(raw.hashtags, cleanTag).slice(0, 10);
+    const link = cleanUrl(raw.link) ?? item?.url ?? null;
+    const drafts: Array<Record<string, unknown>> = [];
+    for (const n of nets) {
+      if (NETWORKS[n].status === "not_supported") { drafts.push({ network: n, error: "network_not_supported", note: NETWORKS[n].note }); continue; }
+      const d = await composeFor(deps, user.id, n, {
+        item, topic: typeof raw.topic === "string" ? raw.topic.slice(0, 500) : null, link, mentions, hashtags,
+        tone: typeof raw.tone === "string" ? raw.tone.slice(0, 120) : null, lang: typeof raw.lang === "string" ? raw.lang.slice(0, 12) : "pt-BR", variant: 0,
+      });
+      drafts.push({ network: n, text: d.text, problems: d.problems, credits: postCredits(n, !!link && n !== "instagram", deps.env) });
+    }
+    return ok({ drafts });
+  }
+
+  if (op === "publish") {
+    // Publicar agora um texto que o usuário viu e aprovou no cartão.
+    if (raw.approved !== true) return err(403, "approval_required");
+    const network = normalizeNetwork(raw.network);
+    if (!network) return err(400, "network_required");
+    const gate = await requireConnected(deps, user.id, [network]);
+    if (gate) return gate;
+    const link = cleanUrl(raw.link);
+    const imageUrl = typeof raw.imageUrl === "string" && /^https:\/\//.test(raw.imageUrl) ? raw.imageUrl.slice(0, 1000) : null;
+    const text = fitDraft(network, { text: String(raw.text ?? ""), link });
+    const previous = await deps.store.recentTexts(user.id, network, SOCIAL_LIMITS.recentToAvoid);
+    const problems = validateDraft(network, { text, link, imageUrl }, previous);
+    if (problems.length) return err(400, "draft_invalid", { problems, text });
+    const key = typeof raw.chargeKey === "string" && UUID_RE.test(raw.chargeKey) ? raw.chargeKey : crypto.randomUUID();
+    const r = await publishOnce(deps, user.id, null, network, { text, link, imageUrl, target: sanitizeTarget(network, raw.target), itemName: null, chargeKey: `social:${key}` });
+    if (!r.ok) return err(502, "publish_failed", { errorClass: r.errorClass, message: r.message });
+    return ok({ network, id: r.id, credits: r.credits, text });
+  }
+
+  if (op === "schedule") {
+    // Uma vez (texto fixo) ou série recorrente (rodízio). Sem o "sim" fica pendente.
+    const n = normalizeSeriesSpec(raw, now);
+    if (!n.ok) return err(400, n.error);
+    const gate = await requireConnected(deps, user.id, n.spec.networks);
+    if (gate) return gate;
+    const mine = await deps.store.listSeries(user.id);
+    if (mine.filter((s) => s.status === "active" || s.status === "paused" || s.status === "pending_approval").length >= SOCIAL_LIMITS.maxSeriesPerUser) {
+      return err(400, "too_many_series", { max: SOCIAL_LIMITS.maxSeriesPerUser });
+    }
+    // Os rascunhos do 1º post (já vistos no cartão) vão em spec.firstTexts; os seguintes são gerados de novo.
+    const approved = raw.approved === true;
+    const row = await deps.store.insertSeries({
+      user_id: user.id, conversation_id: conversationId, title: seriesTitle(n.spec), spec: n.spec,
+      status: approved ? "active" : "pending_approval", cursor: 0, run_count: 0, attempts: 0,
+      next_run_at: approved ? n.spec.startAt : null, last_run_at: null, stop_reason: null,
+    });
+    const hasLink = n.spec.items.some((i) => !!i.url);
+    return ok({ series: publicSeries(row), credits: n.spec.networks.map((x) => ({ network: x, perPost: postCredits(x, hasLink && x !== "instagram", deps.env) })) });
+  }
+
+  if (op === "list") {
+    const rows = await deps.store.listSeries(user.id);
+    return ok({ series: rows.filter((s) => s.status !== "cancelled").slice(0, 20).map(publicSeries) });
+  }
+
+  if (op === "approve" || op === "pause" || op === "resume" || op === "cancel") {
+    const id = String(raw.id ?? "");
+    if (!UUID_RE.test(id)) return err(400, "bad_id");
+    const s = await deps.store.getSeries(user.id, id);
+    if (!s) return err(404, "not_found");
+    if (op === "approve") {
+      if (raw.approved !== true) return err(403, "approval_required");
+      if (s.status !== "pending_approval") return err(409, "not_pending");
+      const start = new Date(s.spec.startAt) < now ? now.toISOString() : s.spec.startAt;
+      await deps.store.updateSeries(s.id, { status: "active", next_run_at: start });
+      return ok({ series: publicSeries({ ...s, status: "active", next_run_at: start }) });
+    }
+    if (op === "pause") {
+      if (s.status !== "active") return err(409, "not_active");
+      await deps.store.updateSeries(s.id, { status: "paused" });
+      return ok({ series: publicSeries({ ...s, status: "paused" }) });
+    }
+    if (op === "resume") {
+      if (s.status !== "paused" && s.status !== "stopped") return err(409, "not_paused");
+      if (raw.approved !== true) return err(403, "approval_required");
+      const gate = await requireConnected(deps, user.id, s.spec.networks);
+      if (gate) return gate;
+      const next = s.spec.everyHours && s.next_run_at ? nextRunAt(new Date(s.next_run_at), s.spec.everyHours, now) : now;
+      await deps.store.updateSeries(s.id, { status: "active", next_run_at: next.toISOString(), attempts: 0, stop_reason: null });
+      return ok({ series: publicSeries({ ...s, status: "active", next_run_at: next.toISOString() }) });
+    }
+    await deps.store.updateSeries(s.id, { status: "cancelled", next_run_at: null });
+    return ok({ series: publicSeries({ ...s, status: "cancelled", next_run_at: null }) });
+  }
+
+  return err(400, "invalid_op");
+}
+
+// ─── Rodada do cron ──────────────────────────────────────────────────────
+
+const STOP_TEXT: Record<string, string> = {
+  spam_or_restricted: "a rede marcou a conta ou o post como spam/restrito",
+  auth: "a conexão com a rede caiu ou perdeu permissão (reconecte em Conectores)",
+  payment: "faltou saldo (seus créditos ou o saldo da API da rede)",
+};
+
+export interface TickReport { claimed: number; posted: number; failed: number; stopped: number; retried: number }
+
+export async function socialTick(deps: SocialDeps): Promise<TickReport> {
+  const now = deps.now();
+  const rep: TickReport = { claimed: 0, posted: 0, failed: 0, stopped: 0, retried: 0 };
+  const due = await deps.store.dueSeries(now.toISOString(), SOCIAL_LIMITS.tickBatch);
+  for (const s of due) {
+    if (s.status !== "active" || !s.next_run_at) continue;
+    // Trava: empurra next_run_at 10 min antes de trabalhar (outra rodada não pega a mesma série).
+    const lease = new Date(now.getTime() + 10 * 60_000).toISOString();
+    if (!(await deps.store.updateSeries(s.id, { next_run_at: lease }, s.next_run_at))) continue;
+    rep.claimed++;
+    await runSeries(deps, s, now, rep).catch(async (e) => {
+      console.error("[social] série falhou:", String((e as Error)?.message ?? e).slice(0, 200));
+      await deps.store.updateSeries(s.id, { next_run_at: new Date(now.getTime() + retryDelayMs(1)).toISOString() });
+    });
+  }
+  return rep;
+}
+
+async function runSeries(deps: SocialDeps, s: SeriesRow, now: Date, rep: TickReport) {
+  const spec = s.spec;
+  const scheduled = new Date(s.next_run_at!);
+  const runNo = s.run_count + 1;
+  const outcomes: Array<{ network: SocialNetwork; ok: boolean; cls?: ErrorClass; message?: string }> = [];
+  let lastIndex = s.cursor;
+  for (const network of spec.networks) {
+    const { item, index } = pickItem(spec.items, s.cursor, network);
+    lastIndex = index;
+    const link = item?.url ?? null;
+    const base = { mentions: spec.mentions, hashtags: spec.hashtags, tone: spec.tone, lang: spec.lang };
+    const firstText = s.run_count === 0 && s.attempts === 0 ? spec.firstTexts?.[network] : undefined;
+    let text: string;
+    if (spec.fixedText) text = fitDraft(network, { text: spec.fixedText, link });
+    else if (firstText) text = fitDraft(network, { text: firstText, link });
+    else text = (await composeFor(deps, s.user_id, network, { ...base, item, link, variant: runNo })).text;
+    const common = { link, imageUrl: item?.imageUrl ?? null, target: spec.targets[network] ?? {}, itemName: item?.name ?? null };
+    let r = await publishOnce(deps, s.user_id, s.id, network, { ...common, text, chargeKey: `social:${s.id}:${runNo}:${network}:${s.attempts}` });
+    // Texto repetido: um texto novo na hora (só série com rodízio; texto fixo não muda sozinho).
+    if (!r.ok && r.errorClass === "duplicate" && !spec.fixedText) {
+      const again = await composeFor(deps, s.user_id, network, { ...base, item, link, variant: runNo + 7, extraAvoid: [text] });
+      r = await publishOnce(deps, s.user_id, s.id, network, { ...common, text: again.text, chargeKey: `social:${s.id}:${runNo}:${network}:${s.attempts}:dup` });
+    }
+    outcomes.push(r.ok ? { network, ok: true } : { network, ok: false, cls: r.errorClass, message: r.message });
+    if (r.ok) rep.posted++;
+    else rep.failed++;
+  }
+
+  const stop = outcomes.find((o) => !o.ok && o.cls && stopsSeries(o.cls));
+  if (stop) {
+    rep.stopped++;
+    await deps.store.updateSeries(s.id, { status: "stopped", next_run_at: null, stop_reason: `${stop.network}: ${stop.cls}`, last_run_at: now.toISOString() });
+    await deps.notify(s.user_id, s.conversation_id,
+      `Parei a série "${s.title}" no ${NETWORKS[stop.network].name}: ${STOP_TEXT[stop.cls!] ?? stop.cls}. Nada mais será publicado até você mandar retomar. Detalhe: ${stop.message ?? ""}`.slice(0, 1000));
+    return;
+  }
+
+  const failedRetryable = outcomes.filter((o) => !o.ok && o.cls && retryable(o.cls));
+  const allFailed = outcomes.every((o) => !o.ok);
+  if (allFailed && failedRetryable.length && s.attempts < SOCIAL_LIMITS.maxRetries) {
+    rep.retried++;
+    const wait = failedRetryable.some((o) => o.message === "daily_cap") ? 6 * 3600_000 : retryDelayMs(s.attempts + 1);
+    await deps.store.updateSeries(s.id, { attempts: s.attempts + 1, next_run_at: new Date(now.getTime() + wait).toISOString() });
+    return;
+  }
+  if (allFailed) {
+    await deps.notify(s.user_id, s.conversation_id,
+      `O post da série "${s.title}" não saiu (${outcomes.map((o) => `${NETWORKS[o.network].name}: ${o.message ?? o.cls}`).join("; ")}). Tentei ${s.attempts + 1} vez(es); sigo no próximo horário.`.slice(0, 1000));
+  }
+
+  // Avança: próximo item e próximo horário (ou termina).
+  const runCount = s.run_count + 1;
+  const nextCursor = spec.items.length ? (lastIndex + 1) % spec.items.length : 0;
+  let next: Date | null = spec.everyHours ? nextRunAt(scheduled, spec.everyHours, now) : null;
+  if (next && spec.endAt && next > new Date(spec.endAt)) next = null;
+  if (next && spec.maxRuns && runCount >= spec.maxRuns) next = null;
+  await deps.store.updateSeries(s.id, {
+    status: next ? "active" : "done", next_run_at: next?.toISOString() ?? null, cursor: nextCursor, run_count: runCount,
+    attempts: 0, last_run_at: now.toISOString(),
+  });
+}
