@@ -5,7 +5,10 @@
 // strips provider names, network links and network wording before answering.
 //
 // Actions (POST body "action" or ?action=):
-//   list            -> { offers: GameOffer[] } for the signed-in user (targeted by their IP / device)
+//   list            -> { offers: GameOffer[] } for the signed-in user (targeted by their IP / device).
+//                      Pictures are https://vertal.dev/api/games/img/<opaque id>: the id -> image URL
+//                      map is stored in public.games_offer_images and served by the vertal.dev Worker
+//                      (worker/gamesImageRoutes.ts), so the browser never loads the network's host.
 //   click {offerId} -> { url } the network's click tracker for this user (it must record the click
 //                      before the store, or the conversion cannot be attributed). Also records a
 //                      "pending" row for the customer's history. A click never gives a boost.
@@ -20,6 +23,7 @@ import {
   buildClickUrl,
   clientIp,
   flagOn,
+  type GameOffer,
   GAMES_NETWORK,
   isNetworkClickUrl,
   type NetworkOffer,
@@ -27,6 +31,7 @@ import {
   sanitizeOffers,
 } from "../_shared/gamesOfferwallCore.ts";
 import { gamesOfferwallConfig } from "../_shared/gamesOfferwallConfig.ts";
+import { gamesImageRefs } from "../_shared/gamesImageProxy.ts";
 import { adminClient, authUserId, json, readJson, rewardsCors } from "../_shared/rewardsHttp.ts";
 
 const API = "https://offerwall.gg/api/v1";
@@ -40,6 +45,30 @@ async function networkGet(path: string, query: Record<string, string>, secret: s
   });
   if (!res.ok) throw new Error(`upstream_${res.status}`);
   return await res.json();
+}
+
+/**
+ * Stores the opaque id -> image URL map and attaches the vertal.dev picture address. If the map
+ * cannot be stored, the offers go out without pictures (never with the network's own URL).
+ */
+async function withPictures(raw: NetworkOffer[], offers: GameOffer[]): Promise<GameOffer[]> {
+  try {
+    const shown = new Set(offers.map((o) => o.id));
+    const { rows, byOffer } = await gamesImageRefs(raw.filter((o) => shown.has(String(o.id ?? "").trim())));
+    if (rows.length === 0) return offers;
+    const now = new Date().toISOString();
+    const { error } = await adminClient()
+      .from("games_offer_images")
+      .upsert(rows.map((r) => ({ ...r, last_seen_at: now })), { onConflict: "id" });
+    if (error) {
+      console.error("games_offer_images upsert failed", error.message);
+      return offers;
+    }
+    return offers.map((o) => ({ ...o, image: byOffer.get(o.id) ?? null }));
+  } catch (e) {
+    console.error("games pictures", e instanceof Error ? e.message : String(e));
+    return offers;
+  }
 }
 
 Deno.serve(async (req) => {
@@ -72,7 +101,9 @@ Deno.serve(async (req) => {
         sort: "recommended",
         limit: "50",
       }, secret)) as { data?: { offers?: NetworkOffer[] } };
-      return json({ offers: sanitizeOffers(data?.data?.offers, category) });
+      const raw = data?.data?.offers ?? [];
+      const offers = sanitizeOffers(raw, category);
+      return json({ offers: await withPictures(raw, offers) });
     }
 
     if (action === "click") {

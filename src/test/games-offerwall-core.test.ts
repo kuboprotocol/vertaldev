@@ -2,6 +2,14 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
+  allowedImageSource,
+  bytesMatchImageType,
+  gamesImageId,
+  gamesImageRefs,
+  gamesImageType,
+  isGamesImageId,
+} from '../../supabase/functions/_shared/gamesImageProxy'
+import {
   activityKey,
   buildClickUrl,
   clientIp,
@@ -177,6 +185,11 @@ describe('games offers (white label)', () => {
     expect(out[0].description).toBe('Build a ship.')
   })
 
+  it('never sends the network image address to the browser', () => {
+    const out = sanitizeOffers([{ id: 1, name: 'Sea', categories: ['game'], image: 'https://api.lootably.com/api/offerwall/image/1-2' }])
+    expect(out[0].image).toBeNull()
+  })
+
   it('scrubs brand words and links', () => {
     expect(scrubBrand('Play on OfferWall today via AdGem https://a.b/c')).toBe('Play on today via')
   })
@@ -209,5 +222,65 @@ describe('games boost (mirror of vrc_day_breakdown)', () => {
     expect(gameBoost(-2)).toBe(0)
     expect(gameBoost(4, 2, 10)).toBe(8)
     expect(gameBoost(4, 0, 10)).toBe(0)
+  })
+})
+
+describe('games pictures through vertal.dev', () => {
+  const NET = 'https://api.lootably.com/api/offerwall/image/106-aff_1555a5d8e058'
+
+  it('allows only the image hosts and path the offers API returns', () => {
+    expect(allowedImageSource(NET)?.toString()).toBe(NET)
+    expect(allowedImageSource('https://api.lootably.com/api/offerwall/image/81-271558')).not.toBeNull()
+    for (const bad of [
+      'http://api.lootably.com/api/offerwall/image/1-2',
+      'https://api.lootably.com/api/users/1',
+      'https://api.lootably.com/api/offerwall/image/1-2?u=http://x',
+      'https://api.lootably.com/api/offerwall/image/1-2#x',
+      'https://a:b@api.lootably.com/api/offerwall/image/1-2',
+      'https://api.lootably.com:8080/api/offerwall/image/1-2',
+      'https://evil.api.lootably.com/api/offerwall/image/1-2',
+      'https://api.lootably.com.evil.example/api/offerwall/image/1-2',
+      'https://10.0.0.1/api/offerwall/image/1-2',
+      'https://[::1]/api/offerwall/image/1-2',
+      'https://cdn.example/a.png',
+      'javascript:alert(1)',
+      '',
+      null,
+    ]) expect(allowedImageSource(bad)).toBeNull()
+  })
+
+  it('maps images to opaque vertal.dev ids (same URL, same id; never the URL itself)', async () => {
+    const id = await gamesImageId(NET)
+    expect(id).toMatch(/^[a-f0-9]{32}$/)
+    expect(await gamesImageId(NET)).toBe(id)
+    expect(await gamesImageId(NET + 'x')).not.toBe(id)
+    expect(isGamesImageId(id)).toBe(true)
+    expect(isGamesImageId('../x')).toBe(false)
+
+    const { rows, byOffer } = await gamesImageRefs([
+      { id: 1, image: NET },
+      { id: 2, image: NET },
+      { id: 3, image: 'https://cdn.example/a.png' },
+      { id: 4 },
+    ])
+    expect(rows).toEqual([{ id, url: NET }])
+    expect(byOffer.get('1')).toBe(`https://vertal.dev/api/games/img/${id}`)
+    expect(byOffer.get('2')).toBe(`https://vertal.dev/api/games/img/${id}`)
+    expect(byOffer.has('3')).toBe(false)
+    expect(byOffer.has('4')).toBe(false)
+    expect([...byOffer.values()].join(' ')).not.toMatch(/lootably|offerwall/i)
+  })
+
+  it('accepts only raster image types whose bytes match', () => {
+    expect(gamesImageType('image/webp')).toBe('image/webp')
+    expect(gamesImageType('image/JPG; charset=x')).toBe('image/jpeg')
+    expect(gamesImageType('image/svg+xml')).toBeNull()
+    expect(gamesImageType('text/html')).toBeNull()
+    expect(gamesImageType(null)).toBeNull()
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0])
+    expect(bytesMatchImageType(png, 'image/png')).toBe(true)
+    expect(bytesMatchImageType(png, 'image/webp')).toBe(false)
+    expect(bytesMatchImageType(new TextEncoder().encode('<html>'), 'image/jpeg')).toBe(false)
+    expect(bytesMatchImageType(new TextEncoder().encode('GIF89a...'), 'image/gif')).toBe(true)
   })
 })

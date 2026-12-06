@@ -9,6 +9,7 @@
 // e o callback OAuth do conector Gmail em /oauth/gmail/callback (worker/gmailOAuthCallback.ts)
 // e o recebimento do Vertal Mail (handler `email`, worker/mailboxInbound.ts; só com Email Routing apontado para cá).
 // e o "KYC no celular" do Navigator em /api/kyc/* + página /k/<token> (docs/VERTAL-KYC-CELULAR.md; flag VERTAL_KYC_HANDOFF_*).
+// e as imagens dos Games de /recompensas em /api/games/img/<id> (worker/gamesImageRoutes.ts).
 import { crawlPriceFor, formatCrawlerPrice, isInBandPricing } from './payPerCrawl';
 import { isPaidPath, parsePaidPrefixes, verifyPaymentContext } from './monetizationGateway';
 import { siteVerificationResponse } from './siteVerification';
@@ -24,6 +25,7 @@ import { handleInboundEmail, type InboundEmail, type MailboxInboundEnv } from '.
 import { handleVertalPixelConfig, vertalGatewayOrigin, VERTAL_PIXEL_CONFIG_PATH, type VertalPixelEnv } from './vertalPixel';
 import { isVertalProxyPath, proxyVertal } from './vertalProxy';
 import { KYC_API_PREFIX, KYC_PHONE_PATH, handleKyc } from './kycRoutes';
+import { GAMES_IMAGE_PREFIX, handleGamesImage } from './gamesImageRoutes';
 
 export interface Env extends SpotifyRoutesEnv, BrowserFormEnv, NavigatorEnv, MediaEnv, GmailOAuthEnv, EmbedSessionEnv, VertalPixelEnv, MailboxInboundEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -115,6 +117,11 @@ export default {
 
     if (url.pathname === KYC_API_PREFIX || url.pathname.startsWith(`${KYC_API_PREFIX}/`)) {
       return handleKyc(request, env, url);
+    }
+
+    // Imagens dos Games (/recompensas): servidas pelo vertal.dev, nunca pelo host da rede.
+    if (url.pathname.startsWith(`${GAMES_IMAGE_PREFIX}/`)) {
+      return handleGamesImage(request, env, url);
     }
 
     const paid = isPaidPath(url.pathname, parsePaidPrefixes(env.MONETIZATION_GATEWAY_PATHS));
