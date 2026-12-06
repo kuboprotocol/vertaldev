@@ -69,7 +69,7 @@ export const AIRBNB_SEO_PT: AirbnbSeoCopy = {
   authLang: 'pt',
   title: 'Buscar Airbnb com IA: hospedagem pelo chat | Vertal',
   description:
-    'Diga destino, datas, pessoas e orçamento em uma frase. O Vertal Chat monta a busca no Airbnb com os filtros certos e mostra as opções. Você reserva no Airbnb.',
+    'Diga destino, datas, pessoas e orçamento numa frase. O Vertal Chat monta a busca no Airbnb com os filtros certos e mostra opções. Você reserva no Airbnb.',
   searches: [
     'buscar Airbnb com IA',
     'Airbnb chat',
