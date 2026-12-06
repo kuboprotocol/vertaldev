@@ -1256,10 +1256,17 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
             if any(p.get("kind") == "kyc" for p in S.pending.values()):
                 return ActionResult(extracted_content="Já está pausado esperando o usuário concluir no celular.")
             probe = await kyc_probe()
-            again = KYC.recently_stopped(KYCM.page_key(probe.get("url")))
+            pkey = KYCM.page_key(probe.get("url"))
+            again = KYC.recently_stopped(pkey)
             if again:
                 kyc_stop_now(again)
                 return ActionResult(error=kyc_stop_text(again))
+            if KYC.cooling(pkey):
+                # Fim recente numa tarefa ANTERIOR: não reabre o cartão sozinho e não para esta tarefa.
+                S.emit("kyc_cooldown_skip", source="tool")
+                return ActionResult(extracted_content="A verificação de identidade nesta página acabou de ser encerrada pelo usuário "
+                                                      "numa tarefa anterior: não abra outro cartão agora. Siga com o resto da tarefa; "
+                                                      "se ela depender dessa verificação, termine dizendo que o usuário pode pedir de novo.")
             det = KYCM.detect_kyc(probe)
             if not det["detected"]:
                 det = {**det, "detected": True, "kind": "identity"}
@@ -1446,7 +1453,7 @@ async def task(request: web.Request) -> web.Response:
     S.mail_task = bool(_MAIL_TASK_RE.search(text))
     S.lang = task_lang(body.get("lang"))
     if KYC is not None:
-        KYC.reset_run()
+        KYC.reset_run(text)
     S.run_id = uuid.uuid4().hex[:12]
     S.agent_task = asyncio.create_task(run_agent(text, model, api_key, max_steps, provider))
     return j({"ok": True, "runId": S.run_id})
@@ -1886,9 +1893,15 @@ async def kyc_on_step() -> None:
         if det["detected"] and key not in KYC.handled and not KYC.filled.get(key):
             again = KYC.recently_stopped(key)
             if again:
-                # Acabou de encerrar nesta página (cancelado/vencido): não abre um 2º cartão sozinho.
+                # Acabou de encerrar nesta página NESTA tarefa (cancelado/vencido): não abre um 2º cartão sozinho.
                 KYC.handled.add(key)
                 kyc_stop_now(again)
+                return
+            if KYC.cooling(key):
+                # Encerrou numa tarefa ANTERIOR (a página ainda é a do KYC antes de o agente navegar):
+                # sem cartão novo e sem parar — a tarefa nova segue normalmente.
+                KYC.handled.add(key)
+                S.emit("kyc_cooldown_skip", source="auto")
                 return
             kyc_open_request(det, probe, "auto")
     except Exception as e:

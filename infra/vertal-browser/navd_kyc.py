@@ -64,7 +64,10 @@ KYC_RULE = (
 FIELD_GUARD_MAX_HITS = 3
 # Uma passagem encerrada (cancelada/vencida/falha) não reabre sozinha na mesma página neste intervalo:
 # evita o 2º cartão aberto pelo próprio agente/chat logo depois do fim (o usuário pede de novo quando quiser).
+# Só vale para o cartão: na MESMA tarefa o agente para; numa tarefa NOVA o cartão só não reabre sozinho,
+# a tarefa nova nunca para por causa da passagem anterior (e se ela nomeia outro site, o intervalo é esquecido).
 REOPEN_COOLDOWN_S = 45
+TASK_URL_RE = re.compile(r"(?:https?://)?((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})(?=[/:?#\s\)\]\"'.,;!]|$)", re.I)
 # Quantas vezes o navd recoloca o arquivo se a página (ou o agente) esvaziar o campo.
 MAX_REAPPLY = 2
 SUBMIT_RE = re.compile(r"\b(continuar|continue|prosseguir|proximo|proxima|avancar|next|enviar|envie|send|submit|submeter|confirmar|confirm|concluir|finalizar|finish|verificar|verify|validar|validate|salvar|save|seguir|siguiente|continuar con)\b")
@@ -131,6 +134,24 @@ def detect_kyc(probe: dict | None) -> dict:
     return {"detected": True, "kind": kind, "vendor": vendor, "liveCameraOnly": live_only, "slots": len(doc_files)}
 
 
+def same_site(a: str, b: str) -> bool:
+    a, b = (a or "").lower().strip(".").removeprefix("www."), (b or "").lower().strip(".").removeprefix("www.")
+    return bool(a and b) and (a == b or a.endswith("." + b) or b.endswith("." + a))
+
+
+def task_hosts(task: Any) -> list[str]:
+    """Sites que o texto da tarefa nomeia (example.com, https://x.dev/...). Vazio = não nomeia nenhum."""
+    out: list[str] = []
+    for m in TASK_URL_RE.finditer(str(task or "")[:4000]):
+        h = m.group(1).lower().rstrip(".")
+        # "navd.py", "arquivo.png": extensão de arquivo não é site.
+        if re.search(r"\.(py|js|ts|tsx|json|png|jpe?g|gif|webp|heic|pdf|txt|md|csv|html?)$", h):
+            continue
+        if h not in out:
+            out.append(h)
+    return out[:20]
+
+
 def page_key(url: Any) -> str:
     try:
         u = urlparse(str(url or ""))
@@ -188,8 +209,10 @@ class KycState:
         # Campos que o celular já preencheu, por página (page_key): [{slot, label, name, path, reapplied}].
         self.filled: dict[str, list[dict[str, Any]]] = {}
         self.guard_hits = 0
-        # (page_key, motivo, quando) da última passagem encerrada sem sucesso.
-        self.last_stop: tuple[str, str, float] | None = None
+        # (page_key, motivo, quando, tarefa) da última passagem encerrada sem sucesso.
+        self.last_stop: tuple[str, str, float, int] | None = None
+        # Número da tarefa (/task) atual: o fim de uma passagem pertence à tarefa em que aconteceu.
+        self.run_seq = 0
 
     @property
     def armed(self) -> bool:
@@ -199,13 +222,21 @@ class KycState:
     def armed(self, value: bool) -> None:
         self.armed_until = time.time() + ARM_TTL_S if value else 0.0
 
-    def reset_run(self) -> None:
+    def reset_run(self, task: Any = None) -> None:
         self.skip_actions = False
         self.handled = set()
         self.stop_reason = None
         self.filled = {}
         self.guard_hits = 0
-        # last_stop NÃO zera: uma tarefa nova logo depois do fim (repetição automática) não reabre o cartão.
+        self.run_seq += 1
+        # last_stop NÃO zera: uma tarefa nova logo depois do fim (repetição automática) não reabre o cartão
+        # sozinha naquela página — mas também nunca para por causa dela (ver recently_stopped/cooling).
+        # Tarefa nova que nomeia outro site: a passagem anterior não tem nada a ver com ela → esquece.
+        if self.last_stop and task is not None:
+            hosts = task_hosts(task)
+            stopped = host_of(self.last_stop[0])
+            if hosts and stopped and not any(same_site(h, stopped) for h in hosts):
+                self.last_stop = None
 
     def mark_filled(self, key: str, slot: int, label: str, name: str, path: str) -> None:
         entries = [e for e in self.filled.get(key, []) if e.get("slot") != slot]
@@ -216,13 +247,25 @@ class KycState:
         return self.filled.get(page_key(url), []) if self.filled else []
 
     def note_stop(self, key: str, reason: str) -> None:
-        self.last_stop = (key, reason, time.time())
+        self.last_stop = (key, reason, time.time(), self.run_seq)
 
-    def recently_stopped(self, key: str, now: float | None = None) -> str | None:
+    def _recent(self, key: str, now: float | None) -> tuple[str, int] | None:
         if not self.last_stop or not key:
             return None
-        k, reason, t = self.last_stop
-        return reason if k == key and (now if now is not None else time.time()) - t < REOPEN_COOLDOWN_S else None
+        k, reason, t, run = self.last_stop
+        if k != key or (now if now is not None else time.time()) - t >= REOPEN_COOLDOWN_S:
+            return None
+        return reason, run
+
+    def recently_stopped(self, key: str, now: float | None = None) -> str | None:
+        """Motivo do fim recente NESTA tarefa e nesta página (o agente para). Tarefa nova → None."""
+        r = self._recent(key, now)
+        return r[0] if r and r[1] == self.run_seq else None
+
+    def cooling(self, key: str, now: float | None = None) -> str | None:
+        """Fim recente nesta página, mas numa tarefa ANTERIOR: só não reabre o cartão sozinho (não para)."""
+        r = self._recent(key, now)
+        return r[0] if r and r[1] != self.run_seq else None
 
     def file_dir(self) -> str:
         if not self.dir or not os.path.isdir(self.dir):

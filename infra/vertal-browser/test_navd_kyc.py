@@ -190,16 +190,112 @@ class KycFilledFieldTests(unittest.TestCase):
         self.assertIn("teste-documento-vertal.png", res[0].extracted_content)
         self.assertEqual(navd.S.agent.state.consecutive_failures, 0)
 
-    def test_reset_run_clears_fill_but_keeps_recent_stop(self):
+    def test_reset_run_clears_fill_and_keeps_stop_only_as_cooldown(self):
         self.st.note_stop("k", "expired")
+        self.assertEqual(self.st.recently_stopped("k"), "expired")  # mesma tarefa: para
         self.st.reset_run()
         self.assertEqual(self.st.filled, {})
-        self.assertEqual(self.st.recently_stopped("k"), "expired")
-        self.assertIsNone(self.st.recently_stopped("k", now=time.time() + navd_kyc.REOPEN_COOLDOWN_S + 1))
-        self.assertIsNone(self.st.recently_stopped("outra"))
+        # Tarefa nova: o fim anterior não para nada; só segura o cartão de reabrir sozinho.
+        self.assertIsNone(self.st.recently_stopped("k"))
+        self.assertEqual(self.st.cooling("k"), "expired")
+        self.assertIsNone(self.st.cooling("k", now=time.time() + navd_kyc.REOPEN_COOLDOWN_S + 1))
+        self.assertIsNone(self.st.cooling("outra"))
 
     def tearDown(self):
         navd.S.agent = None
+
+
+KYC_PROBE = {"url": PAGE, "title": "Verificação", "text": "Verifique sua identidade. Envie a foto do documento (frente do documento).",
+             "frames": [], "fileInputs": [{"slot": 0, "accept": "image/*", "label": "Frente do documento"}], "liveVideo": False, "links": []}
+
+
+class KycNewTaskAfterCancelTests(unittest.TestCase):
+    """Bug do teste real (05/12 23:2x): tarefa nova até 45 s depois de cancelar o KYC, na mesma sessão,
+    parava na hora com "Parei: você cancelou…" (kyc_on_step rodava na página antiga antes de navegar)."""
+
+    def setUp(self):
+        self.st = navd_kyc.KycState()
+        self.st.armed = True
+        navd.KYC = self.st
+        navd.S.agent = _Agent()
+        navd.S.pending = {}
+        self.opened = []
+        self._probe, self._open = navd.kyc_probe, navd.kyc_open_request
+
+        async def fake_probe():
+            return dict(self.probe)
+
+        def fake_open(det, probe, source):
+            self.opened.append(source)
+            return "rid"
+
+        navd.kyc_probe = fake_probe
+        navd.kyc_open_request = fake_open
+        self.probe = KYC_PROBE
+        self.st.reset_run("Abra " + PAGE + " e envie a foto do meu documento")
+        self.st.note_stop(navd_kyc.page_key(PAGE), "cancelled")  # o usuário cancelou no celular
+
+    def tearDown(self):
+        navd.kyc_probe, navd.kyc_open_request = self._probe, self._open
+        navd.S.agent = None
+        navd.KYC = navd_kyc.KycState()
+
+    def step(self):
+        import asyncio
+        asyncio.new_event_loop().run_until_complete(navd.kyc_on_step())
+
+    def test_same_task_after_cancel_does_not_reopen_card(self):
+        self.step()
+        self.assertEqual(self.opened, [])
+        self.assertTrue(navd.S.agent.stopped)
+        self.assertEqual(self.st.stop_reason, "cancelled")
+
+    def test_new_task_on_old_page_runs_normally(self):
+        self.st.reset_run("Abra https://example.com e me diga o título")
+        self.assertIsNone(self.st.last_stop)  # nomeia outro site: esquece o fim anterior
+        self.step()
+        self.assertFalse(navd.S.agent.stopped)
+        self.assertIsNone(self.st.stop_reason)
+
+    def test_new_task_without_url_never_stops_and_card_stays_closed(self):
+        self.st.reset_run("Leia o título da página atual")
+        self.assertIsNotNone(self.st.last_stop)  # sem site na tarefa: guarda só para não reabrir o cartão
+        self.step()
+        self.step()
+        self.assertFalse(navd.S.agent.stopped)
+        self.assertIsNone(self.st.stop_reason)
+        self.assertEqual(self.opened, [])
+        self.assertIn(navd_kyc.page_key(PAGE), self.st.handled)
+
+    def test_new_task_same_site_keeps_cooldown_but_does_not_stop(self):
+        self.st.reset_run("Abra " + PAGE + " de novo")
+        self.assertIsNotNone(self.st.last_stop)
+        self.step()
+        self.assertFalse(navd.S.agent.stopped)
+        self.assertEqual(self.opened, [])
+
+    def test_new_task_after_cooldown_opens_card_normally(self):
+        self.st.reset_run("Leia o título da página atual")
+        k, r, t, run = self.st.last_stop
+        self.st.last_stop = (k, r, t - navd_kyc.REOPEN_COOLDOWN_S - 1, run)
+        self.step()
+        self.assertEqual(self.opened, ["auto"])
+        self.assertFalse(navd.S.agent.stopped)
+
+    def test_task_hosts(self):
+        self.assertEqual(navd_kyc.task_hosts("read example.com please"), ["example.com"])
+        self.assertEqual(navd_kyc.task_hosts("Abra https://www.gov.br/x e veja"), ["www.gov.br"])
+        self.assertEqual(navd_kyc.task_hosts("Leia o título da página atual"), [])
+        self.assertEqual(navd_kyc.task_hosts("envie teste-documento-vertal.png"), [])
+        self.assertTrue(navd_kyc.same_site("www.example.com", "example.com"))
+        self.assertFalse(navd_kyc.same_site("example.com", "teste.vertalrun.com"))
+
+    def test_disarmed_navd_does_nothing(self):
+        self.st.armed = False  # flag desligada (todos os outros usuários): caminho padrão do navd intocado
+        self.step()
+        self.assertFalse(navd.S.agent.stopped)
+        self.assertEqual(self.opened, [])
+        self.assertNotIn(navd_kyc.page_key(PAGE), self.st.handled)
 
 
 if __name__ == "__main__":
