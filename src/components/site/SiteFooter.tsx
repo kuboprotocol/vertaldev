@@ -11,6 +11,7 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
   {
     title: 'Product',
     links: [
+      { label: 'Vertal Chat', to: '/chat', page: true },
       { label: 'Pricing', to: '/pricing' },
       { label: 'Ecosystem', to: '/ecossistema' },
       { label: 'Vertal Vibe Pay', to: '/vibe-pay' },
@@ -24,6 +25,7 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
     links: [
       { label: 'Documentation', to: '/docs' },
       { label: 'Alternatives', to: '/alternativas' },
+      { label: 'ChatGPT alternative', to: '/chatgpt-alternative', page: true },
       { label: 'Rewards', to: '/recompensas' },
       { label: 'Support', to: '/support' },
     ],

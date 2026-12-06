@@ -14,6 +14,7 @@ import {
   type AlternativeCategory,
 } from '@/config/alternatives'
 import { usePageSeo } from '@/hooks/usePageSeo'
+import { VERTAL_CHAT_COMPARISON_LINKS, VERTAL_CHAT_LANDING, chatComparisonForSlug } from '@/config/vertalChatSeoLinks'
 
 function TrademarkNotice() {
   return (
@@ -79,6 +80,26 @@ function AlternativesIndex() {
         )
       })}
 
+      {/* Páginas estáticas do Vertal Chat (HTML do build): link comum, fora do React Router. */}
+      <section className="mb-10">
+        <h2 className="text-sm font-medium text-muted-foreground mb-4">Vertal Chat e outros chats de IA</h2>
+        <p className="mb-4 text-sm text-muted-foreground max-w-2xl">
+          Para quem procura ChatGPT, Claude, Codex, DeepSeek, Hermes ou Adaptive: o{' '}
+          <a href={VERTAL_CHAT_LANDING['pt-BR']} className="text-primary hover:underline">Vertal Chat</a> conversa e cria o app.
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {VERTAL_CHAT_COMPARISON_LINKS.map((c) => (
+            <a
+              key={c.id}
+              href={c['pt-BR']}
+              className="group rounded-2xl border border-white/[0.06] bg-card/50 p-5 transition-colors hover:border-white/[0.14]"
+            >
+              <p className="font-semibold group-hover:text-primary">Vertal Chat vs {c.name}</p>
+            </a>
+          ))}
+        </div>
+      </section>
+
       <StartCta />
       <TrademarkNotice />
     </>
@@ -120,6 +141,15 @@ function AlternativeDetail({ alt }: { alt: Alternative }) {
           ))}
         </ul>
       </section>
+
+      {chatComparisonForSlug(alt.slug) && (
+        <p className="mt-6 text-sm text-muted-foreground">
+          Comparando como chat de IA?{' '}
+          <a href={chatComparisonForSlug(alt.slug)?.['pt-BR']} className="text-primary hover:underline">
+            Vertal Chat vs {alt.name}
+          </a>
+        </p>
+      )}
 
       {alt.together && (
         <section className="mt-8">
