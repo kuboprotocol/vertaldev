@@ -116,6 +116,9 @@ function subscribeLang(fn: () => void): () => void {
   return () => { langListeners.delete(fn); };
 }
 const getLangSnapshot = () => langState;
+/** Para outras telas que seguem o idioma do app (ex.: Configurações → Memória) e precisam repintar quando ele chega. */
+export const subscribeSchedulerLang = subscribeLang;
+export const getSchedulerLangSnapshot = getLangSnapshot;
 
 /** Idioma da tela do Agendador (botão e painel): Ajustes → perfil → navegador → pt-BR. Atualiza na hora. */
 export function useSchedulerUiLang(): string {

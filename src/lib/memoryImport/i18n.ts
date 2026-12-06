@@ -1,7 +1,9 @@
 // Vertal Dev · Importar memória — textos da tela em pt-BR, en e es.
 // Idioma: a mesma ordem do resto do app (Ajustes → Idioma → idioma do último pedido no chat → navegador → perfil → pt-BR),
 // pela função que o Clonador de voz já usa. Outros idiomas caem no inglês.
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { voiceUiLangCode } from '@/lib/voiceClone/i18n'
+import { getSchedulerLangSnapshot, subscribeSchedulerLang, syncSchedulerLang } from '@/lib/chatScheduler/client'
 import type { MemorySection } from './client'
 
 export type MemoryUiLang = 'pt' | 'en' | 'es'
@@ -20,6 +22,39 @@ export function currentMemoryUiLang(): MemoryUiLang {
   } catch {
     return 'pt'
   }
+}
+
+/**
+ * Idioma da tela que acompanha o app: na primeira visita (sem Ajustes → Idioma guardado neste aparelho) espera
+ * a leitura de Ajustes/perfil (no máximo LANG_WAIT_MS) antes de pintar, para não abrir em inglês só porque o
+ * navegador está em inglês; depois repinta se o idioma do app mudar.
+ */
+export const LANG_WAIT_MS = 1500
+
+export function useMemoryUiLang(): { lang: MemoryUiLang; ready: boolean } {
+  const st = useSyncExternalStore(subscribeSchedulerLang, getSchedulerLangSnapshot, getSchedulerLangSnapshot)
+  const [ready, setReady] = useState(() => !!getSchedulerLangSnapshot().setting)
+  useEffect(() => {
+    let alive = true
+    const done = () => { if (alive) setReady(true) }
+    const timer = setTimeout(done, LANG_WAIT_MS)
+    void syncSchedulerLang().finally(() => { clearTimeout(timer); done() })
+    return () => { alive = false; clearTimeout(timer) }
+  }, [])
+  // st muda quando Ajustes/perfil chegam ou mudam: recalcula pela ordem do app
+  const lang = useMemo(() => currentMemoryUiLang(), [st])
+  return { lang, ready }
+}
+
+/** Valor guardado quando a pessoa escolhe "Outro" (sem idioma); a tela mostra no idioma dela. */
+export const OTHER_SOURCE = 'other'
+
+/** "Importada de …": nome do chat como veio; "Outro/Other/Otro" (qualquer idioma) vira o rótulo do idioma da tela. */
+export function sourceLabel(source: string | null | undefined, t: Pick<MemoryUiText, 'otherChat'>): string | null {
+  const s = String(source ?? '').trim()
+  if (!s) return null
+  if (/^(?:other|others|outro|outros|otro|otros|autre|andere|altro)$/i.test(s)) return t.otherChat
+  return s
 }
 
 export interface MemoryUiText {
