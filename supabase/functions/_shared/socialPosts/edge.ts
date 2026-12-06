@@ -212,13 +212,20 @@ export async function socialPostsServiceEdge(req: Request): Promise<Response> {
   const userId = String(body.userId ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(userId)) return json(400, { error: "bad_user" });
   const op = String(body.op ?? "");
-  if (op !== "networks" && op !== "publish") return json(400, { error: "invalid_op" });
+  if (op !== "networks" && op !== "publish" && op !== "targets") return json(400, { error: "invalid_op" });
   const admin = supaAdmin();
   const { data } = await admin.auth.admin.getUserById(userId);
   if (!data?.user) return json(404, { error: "user_not_found" });
   const user = { id: userId, email: data.user.email ?? null };
   const limit = await enforceRateLimit(userId, "social_posts_service", { max: 30, windowSeconds: 60, userEmail: user.email });
   if (!limit.ok) return json(429, { error: limit.error });
+  if (op === "targets") {
+    // Página do Facebook / conta do Instagram da conexão do Vertal Fluxos (lista de opções do motor).
+    const n = NETWORKS[String(body.network) as SocialNetwork];
+    if (!n?.target || !n.fluxosApp) return json(400, { error: "no_target" });
+    const r = await handleFluxosApps(user, { op: "options", app: n.fluxosApp, key: n.target.optionsKey, parameters: {} });
+    return json(r.status, await r.json().catch(() => ({})));
+  }
   const credits = Deno.env.get("SOCIAL_POSTS_SERVICE_CREDITS") ?? "0";
   const deps = makeDeps(admin, async () => user, { SOCIAL_POSTS_CREDITS: credits, SOCIAL_POSTS_CREDITS_X_LINK: credits });
   try {
