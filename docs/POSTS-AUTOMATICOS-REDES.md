@@ -46,10 +46,10 @@ pg_cron chama o mesmo `creative-router` com o cabeçalho `x-vertal-social-key`.
 
 | Rede | Estado | Como publica | O que falta |
 |---|---|---|---|
-| **X** | pronto no código | app `twitter` do Fluxos, ação `createTweet` (POST /2/tweets) | **Saldo na API do X** (pago por uso; ver abaixo). Sem saldo a API recusa e a série para com aviso. |
+| **X** | pronto no código | app `twitter` do Fluxos (app X "Vertal Dev", OAuth 1.0a), ação `createTweet` (POST /2/tweets) | **Saldo na API do X**: a conta de desenvolvedor está em Pay Per Use com US$ 0 (sem plano grátis). Sem saldo a API recusa e a série para com aviso. |
 | **Página do Facebook** | pronto no código | app `facebook`, `createPagePost` | App Meta "Vertal Dev" está em **modo de desenvolvimento**: só funciona para quem tem papel no app. Para clientes: verificação da empresa + **App Review** de `pages_manage_posts`/`pages_read_engagement` + modo Live. |
 | **Instagram** | pronto no código | app `instagram`, `publishImage` (só com foto JPEG pública) | Mesmo app Meta: **App Review** de `instagram_business_content_publish` (ou `instagram_content_publish`), conta profissional. Texto puro não existe no Instagram. |
-| **LinkedIn** | pronto no código (perfil) | app `linkedin`, `createTextPost`/`createLinkPost` | Cliente OAuth do LinkedIn (`FLUXOS_OAUTH_LINKEDIN_*`) precisa estar configurado com o produto "Share on LinkedIn" (w_member_social, sem análise). Página de empresa = Community Management API (análise). |
+| **LinkedIn** | pronto no código (perfil) | app `linkedin`, `createTextPost`/`createLinkPost` | **Não há cliente LinkedIn do Vertal**: o LinkedIn só cria app de desenvolvedor ligado a uma Página de empresa, e a conta kuboprotocol não conseguiu criar Página. Hoje cada cliente só conecta com o próprio app (formulário). Com uma Página: criar o app, produto "Share on LinkedIn" (w_member_social, sem análise), segredos `FLUXOS_OAUTH_LINKEDIN_ID/_SECRET`. |
 | **Bluesky** | falta app no motor | senha de app (grátis, sem análise) | PR rascunho no fork `kuboprotocol/automatisch` (app `bluesky`); depois mudar o status para `ready` em `core.ts`. |
 | **Threads** | não feito | Threads API (`threads_content_publish`) | Adicionar o caso de uso Threads no app da Meta + app `threads` no motor; análise para clientes de fora. |
 | **TikTok** | sem API de texto | Content Posting API só vídeo/foto | Auditoria do TikTok; sem ela os posts saem **privados** (SELF_ONLY). |
