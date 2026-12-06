@@ -80,6 +80,9 @@ o fim anterior **nunca para** nada: o cartão só não reabre sozinho naquela p�
 nova nomeia outro site (ex.: "leia example.com") o fim anterior é esquecido. Antes (bug de 05/12), a tarefa nova feita
 logo depois do cancelamento parava na hora com "Parei: você cancelou…", porque a sonda rodava na página antiga antes
 de o agente navegar.
+Também numa tarefa nova que nomeia **outro site**, a página que sobrou da tarefa anterior (onde o agente ainda está no
+1º passo) não abre cartão nenhum, nem depois dos 45 s (teste real 06/12: "leia example.com" abria um cartão novo na
+página de KYC antiga). Depois que o agente navega, uma etapa de KYC de verdade abre o cartão normalmente.
 
 ## Peças
 

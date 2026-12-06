@@ -213,6 +213,9 @@ class KycState:
         self.last_stop: tuple[str, str, float, int] | None = None
         # Número da tarefa (/task) atual: o fim de uma passagem pertence à tarefa em que aconteceu.
         self.run_seq = 0
+        # Sites que a tarefa atual nomeia e a página em que ela começou (a que sobrou da tarefa anterior).
+        self.task_sites: list[str] = []
+        self.start_key: str | None = None
 
     @property
     def armed(self) -> bool:
@@ -229,6 +232,8 @@ class KycState:
         self.filled = {}
         self.guard_hits = 0
         self.run_seq += 1
+        self.task_sites = task_hosts(task) if task is not None else []
+        self.start_key = None
         # last_stop NÃO zera: uma tarefa nova logo depois do fim (repetição automática) não reabre o cartão
         # sozinha naquela página — mas também nunca para por causa dela (ver recently_stopped/cooling).
         # Tarefa nova que nomeia outro site: a passagem anterior não tem nada a ver com ela → esquece.
@@ -261,6 +266,17 @@ class KycState:
         """Motivo do fim recente NESTA tarefa e nesta página (o agente para). Tarefa nova → None."""
         r = self._recent(key, now)
         return r[0] if r and r[1] == self.run_seq else None
+
+    def on_start_page_of_other_site(self, key: str, url: Any) -> bool:
+        """A 1ª sonda da tarefa marca a página em que ela começou. Enquanto o agente ainda está nela e a tarefa
+        nomeia OUTRO site (ex.: "leia example.com" com a página de KYC da tarefa anterior aberta), essa página
+        não abre cartão: é resto da tarefa anterior, não o que esta tarefa pediu."""
+        if self.start_key is None:
+            self.start_key = key or ""
+        if not self.task_sites or not key or key != self.start_key:
+            return False
+        host = host_of(url)
+        return not any(same_site(h, host) for h in self.task_sites)
 
     def cooling(self, key: str, now: float | None = None) -> str | None:
         """Fim recente nesta página, mas numa tarefa ANTERIOR: só não reabre o cartão sozinho (não para)."""

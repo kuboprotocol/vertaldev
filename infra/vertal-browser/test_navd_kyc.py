@@ -282,6 +282,31 @@ class KycNewTaskAfterCancelTests(unittest.TestCase):
         self.assertEqual(self.opened, ["auto"])
         self.assertFalse(navd.S.agent.stopped)
 
+    def test_new_task_for_other_site_never_opens_card_on_leftover_page(self):
+        # Teste real 06/12 (B4): "leia https://example.com" 70 s depois do cancelamento (intervalo já passado),
+        # o 1º passo ainda estava na página de KYC da tarefa anterior → abria cartão novo → "Parei: você cancelou…".
+        self.st.reset_run("Use o navegador na nuvem e leia https://example.com, qual é o título?")
+        self.st.last_stop = None  # intervalo já passou
+        self.step()
+        self.step()
+        self.assertEqual(self.opened, [])
+        self.assertFalse(navd.S.agent.stopped)
+        self.assertIsNone(self.st.stop_reason)
+        # Depois de navegar: página nova com KYC de verdade abre o cartão normalmente.
+        self.probe = {**KYC_PROBE, "url": "https://example.com/verify"}
+        self.step()
+        self.assertEqual(self.opened, ["auto"])
+
+    def test_task_on_same_site_or_without_site_still_detects_start_page(self):
+        self.st.last_stop = None
+        self.st.reset_run("Abra " + PAGE + " e envie a foto do meu documento")
+        self.step()
+        self.assertEqual(self.opened, ["auto"])
+        self.opened.clear()
+        self.st.reset_run("Envie a foto do meu documento nesta página")
+        self.step()
+        self.assertEqual(self.opened, ["auto"])
+
     def test_task_hosts(self):
         self.assertEqual(navd_kyc.task_hosts("read example.com please"), ["example.com"])
         self.assertEqual(navd_kyc.task_hosts("Abra https://www.gov.br/x e veja"), ["www.gov.br"])
