@@ -2,7 +2,7 @@
 // Bug do teste real (05/12): num navegador em inglês, com o chat em português, o cartão e a página do celular
 // saíam em inglês.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { readFileSync } from 'node:fs';
 import {
@@ -127,7 +127,9 @@ describe('aprovação de envio depois da passagem', () => {
   it('sem passagem recente: textos de sempre (pt)', () => {
     expect(approvalCopy({ category: 'write' })).toMatchObject({ isWrite: true, title: 'Aprovar envio/confirmação?', approveLabel: 'Aprovar e enviar' });
     expect(approvalCopy({ category: 'write' }, 'pt')).toEqual(approvalCopy({ category: 'write' }));
-    expect(approvalCopy({}, 'en')).toMatchObject({ isWrite: false, title: 'Aprovar ação de pagamento?' });
+    expect(approvalCopy({})).toMatchObject({ isWrite: false, title: 'Aprovar ação de pagamento?' });
+    // Continuação (PR #443): com idioma (flag/passagem), o cartão de pagamento também segue a conversa.
+    expect(approvalCopy({}, 'en')).toMatchObject({ isWrite: false, title: 'Approve payment action?' });
     expect(writeDetailsCopy(null)).toBe(WRITE_DETAILS_PT);
   });
   it('passagem em inglês: aprovação inteira em inglês; some depois de 30 min', () => {
@@ -167,7 +169,7 @@ describe('página do celular', () => {
     expect(await screen.findByText(KYC_TEXTS.pt.phoneIntro.document)).toBeTruthy();
     expect(screen.getByText(KYC_TEXTS.pt.phoneTitle)).toBeTruthy();
     expect(screen.queryByText(KYC_TEXTS.en.phoneTitle)).toBeNull();
-    expect(document.documentElement.lang).toBe('pt-BR');
+    await waitFor(() => expect(document.documentElement.lang).toBe('pt-BR')); // o efeito do <html lang> roda depois do texto
   });
   it('conversa em inglês → página em inglês (celular em português)', async () => {
     setBrowserLang('pt-BR');
@@ -175,7 +177,7 @@ describe('página do celular', () => {
     await renderPhone();
     expect(await screen.findByText(KYC_TEXTS.en.phoneIntro.document)).toBeTruthy();
     expect(screen.queryByText(KYC_TEXTS.pt.phoneTitle)).toBeNull();
-    expect(document.documentElement.lang).toBe('en');
+    await waitFor(() => expect(document.documentElement.lang).toBe('en'));
   });
   it('erro sem view (aberto em outro aparelho) usa o idioma da passagem', async () => {
     setBrowserLang('en-US');
