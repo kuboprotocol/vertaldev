@@ -15,7 +15,7 @@ import { NavigatorRequestCard } from '@/components/navigator/NavigatorSecureForm
 import { KycNavigatorSlot } from '@/components/kyc/KycNavigatorSlot'; // KYC no celular (flag VITE_VERTAL_KYC_HANDOFF; desligada = null)
 import { isRequestCardKind } from '@/components/navigator/navigatorUi';
 import { hostOf, NAV_STATUS_LABEL, navBtnSm, navigatorSessionPath, navigatorStepLines, navPrimarySm } from '@/components/navigator/navigatorUi';
-import { useNavLang } from '@/lib/navigator/navLang'; // painel no idioma da conversa (flag; null = textos de sempre)
+import { useNavigatorKycFlag, useNavLang } from '@/lib/navigator/navLang'; // painel no idioma da conversa (flag; null = textos de sempre)
 import { navText } from '@/lib/navigator/navText';
 import { useNavigatorFullscreen } from '@/components/navigator/useNavigatorFullscreen';
 import { currentTaskEvents, inlineApprovalMounted, panelMounted, useNavigator } from '@/lib/navigator/store';
@@ -152,9 +152,26 @@ function LiveBody({ card }: { card: NavigatorCardData }) {
   );
 }
 
+/**
+ * Flag do KYC: um cartão "rodando" só mostra a tela ao vivo se a tarefa atual do navegador é a dele (ou se a dele
+ * ainda vai começar). Se uma tarefa MAIS NOVA já usa o navegador, o cartão é de um pedido anterior: não mostra o
+ * status/tela de outra tarefa. Sem a flag: como sempre (state === 'running').
+ */
+export function vibeCardShowsLive(
+  card: Pick<NavigatorCardData, 'state' | 'taskId' | 'startedAt'>,
+  current: { id: string; startedAt: number } | null | undefined,
+  flagOn: boolean,
+): boolean {
+  if (card.state !== 'running') return false;
+  if (!flagOn || !current || current.id === card.taskId) return true;
+  return current.startedAt < card.startedAt;
+}
+
 export function VibeNavigatorCard({ card, onUse, onContinue, onRun, disabled }: Props) {
   const [showSteps, setShowSteps] = useState(false);
-  const live = card.state === 'running';
+  const navNow = useNavigator();
+  const flagOn = useNavigatorKycFlag();
+  const live = vibeCardShowsLive(card, navNow.currentTask, flagOn);
   const finished = card.state === 'done' || card.state === 'failed' || card.state === 'cancelled';
   const t = navText(useNavLang());
 

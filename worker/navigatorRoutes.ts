@@ -942,6 +942,18 @@ export async function navdReplyLang(
   return (await access(env as KycEnv, authorization, userId).catch(() => false)) ? raw : null;
 }
 
+/**
+ * Leitura de página v2 no navd (título/H1 do conteúdo da aba ativa; ação com parâmetro obrigatório vazio não gasta
+ * passo). Só com a flag do KYC no celular ligada para o usuário (hoje só a conta do Laércio); fora dela o navd fica
+ * exatamente como sempre (o campo pageRead nem vai no corpo).
+ */
+export async function navdPageRead(
+  env: NavigatorEnv, authorization: string | null, userId: string,
+  access: (env: KycEnv, authorization: string | null, userId: string) => Promise<boolean> = kycAccess,
+): Promise<boolean> {
+  return access(env as KycEnv, authorization, userId).catch(() => false);
+}
+
 /** Tentativas de abrir o sandbox antes de mostrar erro (a 2ª é silenciosa). */
 export const NAVIGATOR_START_ATTEMPTS = 2;
 
@@ -1003,6 +1015,7 @@ async function withSession(request: Request, env: NavigatorEnv, userId: string, 
       // Resposta final no idioma da conversa (en/es): o cliente manda o idioma, mas só vale com a flag
       // do KYC ligada para este usuário. Fora dela (ou pt) nada muda: navd e tarefa em português, como sempre.
       const replyLang = await navdReplyLang(env, request.headers.get('Authorization'), userId, body.lang);
+      const pageRead = await navdPageRead(env, request.headers.get('Authorization'), userId);
       const task = framedNavigatorTask(parsed.data.task, startUrl, { currentUrl, replyLang });
       const model = pickNavigatorModel(parsed.data.model, { defaultModel: env.NAVIGATOR_MODEL, allowed: env.NAVIGATOR_ALLOWED_MODELS, provider });
       const res = await navd<{ ok?: boolean; runId?: string; error?: string }>(env, target, 'POST', '/task', {
@@ -1010,6 +1023,7 @@ async function withSession(request: Request, env: NavigatorEnv, userId: string, 
         model, llmPrivacy: llmPrivacy(env),
         maxSteps: parsed.data.maxSteps, secrets: usable,
         ...(replyLang ? { lang: replyLang } : {}),
+        ...(pageRead ? { pageRead: true } : {}),
       });
       if (res.status === 409) return fail(request, 'busy', {}, 409);
       // Defesa em profundidade: o navd também recusa senha/PIN/código com valor no texto.

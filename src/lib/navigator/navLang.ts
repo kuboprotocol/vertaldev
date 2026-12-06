@@ -29,6 +29,16 @@ function subscribe(fn: () => void): () => void {
   return () => { subs.delete(fn); };
 }
 
+/** A flag do KYC no celular está ligada para este usuário (o chat chamou setNavigatorI18n(true)). */
+export function navigatorKycFlagOn(): boolean {
+  return enabled;
+}
+
+/** Versão React de navigatorKycFlagOn (atualiza quando a flag muda). */
+export function useNavigatorKycFlag(): boolean {
+  return useSyncExternalStore(subscribe, navigatorKycFlagOn, () => false);
+}
+
 /** Idioma do painel para componentes React (atualiza quando a conversa muda de idioma). */
 export function useNavLang(): NavLang | null {
   return useSyncExternalStore(subscribe, navUiLang, () => null);

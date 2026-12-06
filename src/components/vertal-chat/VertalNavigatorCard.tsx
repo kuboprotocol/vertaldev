@@ -5,16 +5,16 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, ChevronDown, Globe, Quote, XCircle } from 'lucide-react';
 import type { Artifact } from '@/lib/chatAgent/artifacts';
-import { attachNavigatorSession, currentTaskEvents, getNavigatorState, inlineApprovalMounted, panelMounted, useNavigator } from '@/lib/navigator/store';
+import { attachNavigatorSession, currentTaskEvents, getNavigatorState, inlineApprovalMounted, panelMounted, useNavigator, type NavigatorState } from '@/lib/navigator/store';
 import { NavigatorApprovalInline, NavigatorControls, NavigatorFilling, NavigatorLiveFrame, NavigatorReceipts, NavigatorStepList } from '@/components/navigator/NavigatorParts';
 import { NavigatorRequestCard } from '@/components/navigator/NavigatorSecureForms';
 import { KycNavigatorSlot } from '@/components/kyc/KycNavigatorSlot'; // KYC no celular (flag VITE_VERTAL_KYC_HANDOFF; desligada = null)
-import { useNavLang } from '@/lib/navigator/navLang'; // painel no idioma da conversa (flag; null = textos de sempre)
+import { useNavigatorKycFlag, useNavLang } from '@/lib/navigator/navLang'; // painel no idioma da conversa (flag; null = textos de sempre)
 import { navText } from '@/lib/navigator/navText';
 import { hasLiveChatNavigatorTask, hostOf, isRequestCardKind, NAV_STATUS_LABEL } from '@/components/navigator/navigatorUi';
 
 
-export function VertalNavigatorLiveCard({ taskText }: { taskText?: string } = {}) {
+export function VertalNavigatorLiveCard({ taskText, turnStartedAt }: { taskText?: string; turnStartedAt?: number } = {}) {
   const nav = useNavigator();
   useEffect(() => {
     // Este cartão é o "painel": pedidos e aprovações aparecem aqui, não em diálogo ou painel lateral.
@@ -25,7 +25,8 @@ export function VertalNavigatorLiveCard({ taskText }: { taskText?: string } = {}
       inlineApprovalMounted(-1);
     };
   }, []);
-  const task = nav.currentTask;
+  // Flag do KYC (turnStartedAt só vem com ela): tarefa de um turno anterior não é desta resposta (nem status, nem passos).
+  const task = typeof turnStartedAt === 'number' ? ownTurnTask(nav.currentTask, turnStartedAt) : nav.currentTask;
   const events = task ? currentTaskEvents(nav, task) : [];
   const approval = nav.pending.find((p) => p.kind === 'approval') ?? null;
   const requests = nav.pending.filter((p) => isRequestCardKind(p.kind));
@@ -41,7 +42,7 @@ export function VertalNavigatorLiveCard({ taskText }: { taskText?: string } = {}
           <span className={`h-1.5 w-1.5 rounded-full ${opening ? 'bg-amber-400' : nav.agentStatus === 'waiting' ? 'bg-sky-400' : 'bg-emerald-500'} animate-pulse`} />
           {opening ? t.opening : statusLabel ?? nav.agentStatus}
           {nav.sessionId ? ` · ${nav.billedMinutes} ${t.minLabel} · ${nav.creditsPerMinute} ${t.creditPerMin}` : ''}
-          {nav.url ? ` · ${hostOf(nav.url)}` : ''}
+          {nav.url && !(typeof turnStartedAt === 'number' && !task) ? ` · ${hostOf(nav.url)}` : ''}
         </span>
       </header>
       {(task?.task || taskText) && <p className="line-clamp-2 text-xs text-foreground/90">{task?.task ?? taskText}</p>}
@@ -153,13 +154,33 @@ function NavigatorReceiptCard({ artifact }: { artifact: Extract<Artifact, { kind
   );
 }
 
-/** Usado no MessageRow: cartão ao vivo enquanto a tarefa deste chat roda. */
-export function VertalNavigatorInline({ pending }: { pending?: boolean }) {
-  const nav = useNavigator();
-  if (!pending || !hasLiveChatNavigatorTask(nav.currentTask?.origin, nav.agentStatus)) {
-    // Abrindo (sem tarefa ainda) também mostra, para o usuário ver o navegador subir.
-    if (!pending || !nav.busy) return null;
-  }
-  return <VertalNavigatorLiveCard />;
+/** Tarefa do navegador que começou neste turno (null = é de um turno anterior ou não há). */
+export function ownTurnTask<T extends { startedAt: number }>(task: T | null | undefined, turnStartedAt: number): T | null {
+  return task && task.startedAt >= turnStartedAt ? task : null;
 }
 
+/**
+ * Cartão ao vivo deste turno? Flag do KYC (turnStartedAt definido): só a tarefa (ou a abertura do navegador) que
+ * começou DEPOIS do pedido atual. Sem a flag (turnStartedAt undefined): regra de sempre (sessão).
+ */
+export function showLiveForTurn(
+  nav: Pick<NavigatorState, 'currentTask' | 'agentStatus' | 'busy' | 'busyAt'>,
+  pending: boolean | undefined,
+  turnStartedAt?: number,
+): boolean {
+  if (!pending) return false;
+  if (typeof turnStartedAt !== 'number') return hasLiveChatNavigatorTask(nav.currentTask?.origin, nav.agentStatus) || nav.busy;
+  const own = ownTurnTask(nav.currentTask, turnStartedAt);
+  if (own && hasLiveChatNavigatorTask(own.origin, nav.agentStatus)) return true;
+  // Abrindo o navegador para este pedido (o busy começou neste turno).
+  return nav.busy && typeof nav.busyAt === 'number' && nav.busyAt >= turnStartedAt;
+}
+
+/** Usado no MessageRow: cartão ao vivo enquanto a tarefa deste chat (e deste turno, com a flag) roda. */
+export function VertalNavigatorInline({ pending, turnStartedAt }: { pending?: boolean; turnStartedAt?: number }) {
+  const nav = useNavigator();
+  const flagOn = useNavigatorKycFlag();
+  const bound = flagOn && typeof turnStartedAt === 'number' ? turnStartedAt : undefined;
+  if (!showLiveForTurn(nav, pending, bound)) return null;
+  return <VertalNavigatorLiveCard {...(bound !== undefined ? { turnStartedAt: bound } : {})} />;
+}

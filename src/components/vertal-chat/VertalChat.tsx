@@ -810,7 +810,7 @@ function MessageRow({
         </p>
       )}
       {message.text && <ChatMarkdown text={message.text} />}
-      <VertalNavigatorInline pending={message.pending} />
+      <VertalNavigatorInline pending={message.pending} turnStartedAt={message.turnStartedAt} />
       {message.steps && message.steps.length > 0 && (
         <ul className="space-y-1.5" role="status" aria-live="polite">
           {message.steps.map((s, i) => (
