@@ -62,6 +62,9 @@ import { ADVERTISING_PRIVACY } from "../src/config/advertisingPrivacy";
 // DeepSeek, Hermes Agent, Adaptive) em HTML estático. Interruptor: VERTAL_CHAT_SEO=false.
 import { CHAT_COMPARISONS, CHAT_LANDING_PATHS, isVertalChatSeoEnabled } from "../src/config/vertalChatSeo";
 import { renderVertalChatSeoPages, vertalChatSeoUrls } from "./vertalChatSeo";
+// Importar memória (ChatGPT, Claude, Gemini, DeepSeek → Vertal Dev), en + pt-BR em HTML estático. Interruptor: VERTAL_MEMORY_IMPORT_SEO=false.
+import { isMemoryImportSeoEnabled, memoryImportDocsLive } from "../src/config/memoryImportDocs";
+import { memoryImportDocsUrls, renderMemoryImportDocsPages, setMemoryImportDocsLive } from "./memoryImportDocs";
 
 /** Rotas públicas indexáveis (sem login). */
 const PUBLIC_ROUTES = [
@@ -88,6 +91,7 @@ export function sitemapUrls(origin: string = SITE_ORIGIN): string[] {
     ...(isVertalNodeSeoEnabled() ? vertalNodeSeoUrls(origin) : []),
     ...(isAgentCommandsSeoEnabled() ? agentDocsUrls(origin) : []),
     ...(isVertalChatSeoEnabled() ? vertalChatSeoUrls(origin) : []),
+    ...(isMemoryImportSeoEnabled() ? memoryImportDocsUrls(origin) : []), // Importar memória
   ];
 }
 
@@ -393,6 +397,7 @@ export function renderAllStaticPages(
     ...(isVigiaMesasSeoEnabled() ? renderVigiaMesasSeoPages() : []),
     ...(isAgentCommandsSeoEnabled() ? renderAgentDocsPages({ live: agentLive }) : []),
     ...(isVertalChatSeoEnabled() ? renderVertalChatSeoPages() : []),
+    ...(isMemoryImportSeoEnabled() ? renderMemoryImportDocsPages() : []), // Importar memória
   ]);
 }
 
@@ -420,6 +425,7 @@ export function seoPlugin(): Plugin {
     name: "vertal-seo",
     configResolved(cfg) {
       agentLive = agentCommandsLive(cfg.env);
+      setMemoryImportDocsLive(memoryImportDocsLive(cfg.env)); // Importar memória: selo "Em breve" até VITE_VERTAL_MEMORY_IMPORT_PUBLIC
     },
     // "pre" roda antes da substituição de %ENV% do próprio Vite, que avisaria
     // sobre %SITE_ORIGIN% por não ser variável de ambiente.
