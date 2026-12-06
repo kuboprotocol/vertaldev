@@ -50,6 +50,16 @@ export type Artifact =
   | (Base & { kind: 'podcast_studio'; topic: string; duration?: number; style?: string; podcastId?: string })
   | (Base & { kind: 'download'; url: string; format: string })
   | (Base & { kind: 'api'; method: string; host: string; status: number; ok: boolean; body: string })
+  /** AIRBNB: hospedagens do Airbnb (até 6) + link da busca com os filtros. Preço só quando o Airbnb mostrou. */
+  | (Base & {
+    kind: 'stays';
+    lang: 'pt' | 'en' | 'es';
+    url: string;
+    label: string;
+    source: 'airbnb' | 'web' | 'none';
+    listings: StayListing[];
+    note: string;
+  })
   | (Base & { kind: 'navigator' } & NavigatorArtifactData)
   /** Formulário de site lido/preenchido/enviado pelo navegador na nuvem. */
   | (Base & {
@@ -64,6 +74,19 @@ export type Artifact =
     confirmation?: string;
     notes?: string[];
   });
+
+/** Uma hospedagem do cartão do Airbnb (AIRBNB). */
+export interface StayListing {
+  id: string;
+  name: string;
+  url: string;
+  price?: string;
+  total?: string;
+  rating?: string;
+  reviews?: number;
+  photo?: string;
+  subtitle?: string;
+}
 
 /** Resultado de uma tarefa do Vertal Navigator feita inline no chat (o cartão ao vivo vira este recibo). */
 export interface NavigatorArtifactData {
@@ -194,6 +217,7 @@ export const KIND_LABEL: Record<ArtifactKind, string> = {
   api: 'Resposta da API',
   browser_form: 'Formulário',
   navigator: 'Navegador',
+  stays: 'Hospedagens',
 };
 
 /** O que o agente enxerga do histórico: o texto e uma nota por artefato, com o id para editar. */
@@ -243,6 +267,8 @@ export function artifactSourceText(a: Artifact): string {
       return [a.url, ...a.fields.map((f) => `${f.label}: ${f.value ?? ''}`), a.confirmation ?? ''].filter(Boolean).join('\n');
     case 'vibe':
       return `${a.title}\n${a.summary}`;
+    case 'stays':
+      return [a.label, a.url, ...a.listings.map((l) => `${l.name}${l.price ? ` · ${l.price}` : ''}${l.rating ? ` · ${l.rating}` : ''} · ${l.url}`)].join('\n');
     default:
       return a.title;
   }
