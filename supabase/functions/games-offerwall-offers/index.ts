@@ -14,7 +14,7 @@
 //   GAMES_OFFERWALL_ENABLED     "true" to serve (default off: 503)
 //   GAMES_OFFERWALL_PUBLIC_KEY  32-char public key of the vertal.dev placement (not MusKAI's)
 //   GAMES_OFFERWALL_SECRET      placement secret key
-//   GAMES_OFFERWALL_CATEGORY    category key for games (default "games")
+//   GAMES_OFFERWALL_CATEGORY    category key for games (default "game"; the network's keys come from GET /api/v1/categories)
 // ENABLED, PUBLIC_KEY and SECRET fall back to Supabase Vault (see _shared/gamesOfferwallConfig.ts).
 import {
   buildClickUrl,
@@ -51,7 +51,7 @@ Deno.serve(async (req) => {
   const publicKey = cfg.publicKey;
   const secret = cfg.secret;
   if (!/^[a-f0-9]{32}$/.test(publicKey) || !secret) return json({ error: "not_configured" }, 503);
-  const category = Deno.env.get("GAMES_OFFERWALL_CATEGORY") || "games";
+  const category = Deno.env.get("GAMES_OFFERWALL_CATEGORY") || "game";
 
   const userId = await authUserId(req);
   if (!userId) return json({ error: "unauthorized" }, 401);
