@@ -38,6 +38,7 @@ import {
   parseAgentBridgeOp, parseAgentesBrokerOp, verifyAgentToken,
 } from "../_shared/agentesFluxos.ts";
 import { handleChatBrainOp, loadChatBrain, saveChatBrain } from "../_shared/chatBrain.ts";
+import { memoryImportChatMessage, memoryImportEdge } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: Configurações → Memória (flag VERTAL_MEMORY_IMPORT_*, só a allowlist)
 import { callWithTierFallback, chooseAgentTier, ORCHESTRATOR_LIMITS, type AgentTier } from "../_shared/chatOrchestrator.ts";
 import {
   AGENT_LIMITS,
@@ -197,6 +198,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     // Vertal Chat: busca/leitura na web e memória. Grátis (sem créditos), com
     // limite próprio por usuário; fica aqui porque o projeto está no teto de edge functions.
     if (body?.tool === "agent_op") return jsonResponse(...(await handleChatBrainOp(user, body?.op_input ?? {})));
+    if (body?.tool === "memory_import") return await memoryImportEdge(user, body?.memory_import ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, warn: (m) => console.warn(m) }); // MEMORY_IMPORT: tela Configurações → Memória, grátis; fora da allowlist → 404
     if (body?.tool === "chat_files") return jsonResponse(...(await handleChatFilesRequest(user, body?.files ?? {}))); // CHAT_FILES: grátis, limite por usuário; fora da allowlist responde 404
     if (body?.tool === "kyc_access") return jsonResponse(...kycAccessResponse(user?.id, Deno.env.toObject())); // KYC_HANDOFF: só lê a flag; fora da allowlist responde 404
     // Vertal Fluxos: conectar apps do catálogo por usuário e rodar ações/buscas (chat cobra por ação).
@@ -889,6 +891,8 @@ async function handleAgentChat(
   const system = withPersonaV3(projectRecall?.block ? `${systemBase}\n\n${projectRecall.block}` : systemBase, personaV3On, [...all].reverse().find((m) => m.role === "user")?.content) + (kycChatOn ? `\n\n${KYC_CHAT_RULE}` : ""); // PROJECT_RECALL + PERSONA_V3 (bloco curto no fim + idioma; desligada = igual) // KYC_HANDOFF: regra no fim (flag desligada = igual)
   const final = agent.data.final === true || brain.planPhase === "final";
   const autoContinueSegmentEnd = autoContinueOn && agent.data.auto_continue === true && agent.data.final === true && !brain.planPhase; // AUTO_CONTINUE: fim de ciclo do cliente → próximas ações voltam e o cliente segue sozinho
+  const memoryImportMsg = delegated ? null : await memoryImportChatMessage(supaAdmin(), Deno.env.toObject(), user.id); // MEMORY_IMPORT: memória importada como DADOS (mensagem separada, nunca no system); fora da allowlist → null sem ler nada
+  if (memoryImportMsg) brain.window = [memoryImportMsg, ...brain.window]; // MEMORY_IMPORT: entra antes do histórico; sem memória o array é o mesmo
   const convo = results.length
     ? [...brain.window, { role: "user" as const, content: formatToolResults(results, { final }) }]
     : brain.window;

@@ -148,6 +148,7 @@ export function checkEngine(base = 'origin/main') {
   vibeInstantPreviewAllow(violations, mergeBase); // VIBE_INSTANT_PREVIEW: preview no navegador na aba Preview (ver abaixo)
   dnsToolsAllow(violations, mergeBase); // DNS_TOOLS: DNS do cliente no Vertal Chat/Vertal Code, só as próprias linhas novas (ver abaixo)
   domainBuyAllow(violations, mergeBase); // DOMAIN_BUY: "compro o domínio pra você", só as próprias linhas novas (ver abaixo)
+  memoryImportAllow(violations); // MEMORY_IMPORT: Importar memória (Configurações → Memória), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -445,6 +446,27 @@ export function domainBuyAllow(violations, mergeBase) {
   return violations;
 }
 
+/**
+ * Importar memória (VERTAL_MEMORY_IMPORT_*, só a allowlist; ver docs/VERTAL-IMPORTAR-MEMORIA.md).
+ * Mesma regra: só linhas NOVAS no motor, e toda linha nova nestes arquivos tem que ser do recurso (MEMORY_IMPORT_LINE).
+ * Lista fechada; coberta por src/test/memory-import-engine.test.ts ("engine guard"). Aplicada por memoryImportAllow() no
+ * fim de checkEngine: remove só violações de "linha nova" destes arquivos cujo texto é do recurso; linhas existentes
+ * removidas/alteradas e qualquer outro arquivo continuam falhando.
+ */
+export const MEMORY_IMPORT_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/vibe-code-agent/index.ts',
+  'src/App.tsx',
+];
+export const MEMORY_IMPORT_LINE = /MEMORY_IMPORT|memoryImport|MemoryImport/;
+export function memoryImportAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && MEMORY_IMPORT_FLAGGED.includes(m[1]) && MEMORY_IMPORT_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const i = process.argv.indexOf('--base');
   const base = i > -1 ? process.argv[i + 1] : 'origin/main';
@@ -455,3 +477,4 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   console.log(`motor intacto: ${changed.length} arquivo(s) mudados desde ${mergeBase.slice(0, 8)}, nenhum do motor (exceto linhas do VERTAL Code AI atrás do interruptor)`);
 }
+

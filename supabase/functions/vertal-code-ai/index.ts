@@ -24,6 +24,7 @@
 // não cobra créditos na v1 (modelos grátis). Chaves só por variável de ambiente.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { memoryImportVcaHistory } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: Configurações → Memória (flag VERTAL_MEMORY_IMPORT_*)
 import {
   buildChain,
   buildOptionChain,
@@ -1289,6 +1290,7 @@ Deno.serve(async (req) => {
     )
     : null;
   vcaDlRun?.started();
+  history.splice(0, history.length, ...(await memoryImportVcaHistory(admin, Deno.env.toObject(), userId, history))); // MEMORY_IMPORT: memória importada vira o 1º turno de DADOS (cabe nos 8 turnos); fora da allowlist ou sem memória → igual
   // Varejo em créditos (desligado por padrão: VERTAL_CODE_AI_CHARGE_ENABLED=true). Preço da tabela
   // (VERTAL_CODE_AI_PRICING); checa o saldo para o pior caso da cadeia ANTES e cobra uma vez DEPOIS,
   // pelo modelo mais caro que respondeu, com idempotência por pedido.
