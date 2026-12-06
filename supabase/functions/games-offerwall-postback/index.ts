@@ -12,6 +12,7 @@
 //   GAMES_OFFERWALL_ENABLED     "true" to accept postbacks (default off: answers 503, the network retries)
 //   GAMES_OFFERWALL_SECRET      placement secret key (HMAC). Missing = fail closed (503).
 //   GAMES_OFFERWALL_ALLOWED_IPS optional comma-separated allowlist (the network publishes none today)
+// ENABLED and SECRET fall back to Supabase Vault (see _shared/gamesOfferwallConfig.ts).
 //
 // No JWT (the network calls it): verify_jwt = false in supabase/config.toml.
 import {
@@ -24,6 +25,7 @@ import {
   rawUserId,
   verifyPostbackSignature,
 } from "../_shared/gamesOfferwallCore.ts";
+import { gamesOfferwallConfig } from "../_shared/gamesOfferwallConfig.ts";
 import { adminClient } from "../_shared/rewardsHttp.ts";
 
 const text = (body: string, status = 200) =>
@@ -32,8 +34,9 @@ const text = (body: string, status = 200) =>
 Deno.serve(async (req) => {
   if (req.method !== "GET" && req.method !== "POST") return text("METHOD_NOT_ALLOWED", 405);
 
-  if (!flagOn(Deno.env.get("GAMES_OFFERWALL_ENABLED"))) return text("DISABLED", 503);
-  const secret = Deno.env.get("GAMES_OFFERWALL_SECRET") ?? "";
+  const cfg = await gamesOfferwallConfig();
+  if (!flagOn(cfg.enabled)) return text("DISABLED", 503);
+  const secret = cfg.secret;
   if (!secret) return text("NOT_CONFIGURED", 503);
 
   const ip = clientIp(req.headers);
