@@ -1,0 +1,93 @@
+# Posts automáticos nas redes do usuário (Vertal Chat)
+
+O usuário conecta as PRÓPRIAS contas em **Conectores** (Vertal Fluxos, `fluxos_connections`) e pede no chat:
+"poste sobre a minha loja a cada 3 horas, girando meus produtos". O chat escreve, mostra o 1º post num
+cartão, e com o **Permitir** a série roda sozinha no servidor, com texto novo a cada vez.
+
+**Flag desligada por padrão.** Nada muda para ninguém até `SOCIAL_POSTS_ENABLED=true` + `SOCIAL_POSTS_USER_IDS`.
+
+## Peças
+
+| Peça | Arquivo |
+|---|---|
+| Regras puras (redes, limites, X conta link = 23, menções ≤ 3, rodízio, erros, preço proposto, flag) | `supabase/functions/_shared/socialPosts/core.ts` |
+| Operações do chat + rodada do cron (aprovação, tentativas, parar em spam) | `supabase/functions/_shared/socialPosts/handler.ts` |
+| Ligação Supabase (tabelas, Vertal Fluxos, IA, créditos, aviso no chat, tick) | `supabase/functions/_shared/socialPosts/edge.ts` |
+| Ferramenta `social` do chat (prompt, regras, parser) | `supabase/functions/_shared/socialPosts/chatTool.ts` |
+| Cliente (cartão de aprovação) | `src/lib/socialPosts/runSocial.ts` |
+| Tabelas `social_post_series`, `social_posts` (RLS: só leitura do dono) | `supabase/migrations/20261207010000_social_posts.sql` |
+| Testes (30) | `src/lib/socialPosts/*.test.ts` |
+
+Sem edge function nova (o projeto está no teto): o chat usa `creative-router` com `tool: "social_posts"`, e o
+pg_cron chama o mesmo `creative-router` com o cabeçalho `x-vertal-social-key`.
+
+## Ferramenta no chat
+
+`{"tool":"social","op":"networks|compose|publish|schedule|list|pause|resume|cancel", ...}`
+
+- `compose` (grátis): rascunho por rede (IA + ajuste ao limite + sem repetir os últimos 12 posts; plano B sem IA).
+- `publish`: cartão com o texto exato → só então `approved: true` vai ao servidor.
+- `schedule`: uma vez (`text` + `startAt`) ou série (`items[]` + `everyHours ≥ 1`). O cartão mostra o 1º rascunho
+  real e o plano; aprovado, o 1º post é exatamente o do cartão e os seguintes são gerados de novo a cada vez.
+- `list`, `pause`, `cancel` (sem cartão), `resume` (com cartão).
+- `approved` vindo do modelo é descartado pelo parser: só o cartão liga.
+
+## Rodada do cron
+
+- Pega até 20 séries vencidas; trava cada uma (empurra `next_run_at` 10 min, com condição) para não rodar duas vezes.
+- Cobra por post (chave idempotente `social:<série>:<execução>:<rede>:<tentativa>`), publica pelo Vertal Fluxos,
+  devolve os créditos se falhar.
+- Texto repetido (X recusa duplicado): gera outro na hora.
+- Erro passageiro / limite: no máximo **2** novas tentativas (5 min, 20 min); depois avisa no chat e segue no próximo horário.
+- **Spam/restrição, conexão caída, sem saldo**: PARA a série (`stopped`) e avisa na conversa. Só volta com "retomar" + cartão.
+- Teto: 12 posts por rede por usuário em 24 h; intervalo mínimo 1 h; até 5 séries por usuário; ≤ 3 @menções.
+
+## Redes: o que funciona hoje
+
+| Rede | Estado | Como publica | O que falta |
+|---|---|---|---|
+| **X** | pronto no código | app `twitter` do Fluxos, ação `createTweet` (POST /2/tweets) | **Saldo na API do X** (pago por uso; ver abaixo). Sem saldo a API recusa e a série para com aviso. |
+| **Página do Facebook** | pronto no código | app `facebook`, `createPagePost` | App Meta "Vertal Dev" está em **modo de desenvolvimento**: só funciona para quem tem papel no app. Para clientes: verificação da empresa + **App Review** de `pages_manage_posts`/`pages_read_engagement` + modo Live. |
+| **Instagram** | pronto no código | app `instagram`, `publishImage` (só com foto JPEG pública) | Mesmo app Meta: **App Review** de `instagram_business_content_publish` (ou `instagram_content_publish`), conta profissional. Texto puro não existe no Instagram. |
+| **LinkedIn** | pronto no código (perfil) | app `linkedin`, `createTextPost`/`createLinkPost` | Cliente OAuth do LinkedIn (`FLUXOS_OAUTH_LINKEDIN_*`) precisa estar configurado com o produto "Share on LinkedIn" (w_member_social, sem análise). Página de empresa = Community Management API (análise). |
+| **Bluesky** | falta app no motor | senha de app (grátis, sem análise) | PR rascunho no fork `kuboprotocol/automatisch` (app `bluesky`); depois mudar o status para `ready` em `core.ts`. |
+| **Threads** | não feito | Threads API (`threads_content_publish`) | Adicionar o caso de uso Threads no app da Meta + app `threads` no motor; análise para clientes de fora. |
+| **TikTok** | sem API de texto | Content Posting API só vídeo/foto | Auditoria do TikTok; sem ela os posts saem **privados** (SELF_ONLY). |
+| **YouTube** | sem API | não há API de posts da Comunidade; Shorts = upload de vídeo | Verificação do app Google para vídeo público; cota de upload. |
+
+## Custo da API do X (docs.x.com/x-api/getting-started/pricing, lido em 06/12/2026)
+
+- Não existe mais plano grátis/assinatura: **pago por uso**, créditos comprados no Developer Console (dono do app paga).
+- **Post sem link: US$ 0,015** · **Post com link: US$ 0,20** (13x).
+- Limites: POST /2/tweets **100 por 15 min por usuário** e **10.000 por 24 h por app**.
+- Exemplo: 1 cliente com série a cada 3 h com link = 8 posts/dia × US$ 0,20 = **US$ 1,60/dia ≈ US$ 48/mês**.
+  Sem link: 8 × 0,015 = US$ 0,12/dia ≈ US$ 3,60/mês.
+- Bônus (opcional, exige cartão): US$ 20 no 1º crédito comprado + até US$ 50 na 1ª recarga automática.
+
+## Créditos (PROPOSTA — decisão do Laércio)
+
+- Padrão igual ao Vertal Fluxos: **2 créditos por post publicado**, devolvidos se falhar. Rascunho/listar/pausar grátis.
+- Ajustável sem código: `SOCIAL_POSTS_CREDITS` (todas as redes) e `SOCIAL_POSTS_CREDITS_X_LINK` (X com link).
+- Recomendação: X **com link** mais caro que os outros (a API custa US$ 0,20 por post) — definir pelo valor do crédito.
+
+## Ligar (quando aprovado)
+
+1. Merge + aplicar a migração `20261207010000_social_posts.sql`.
+2. Segredos: `SOCIAL_POSTS_ENABLED=true`, `SOCIAL_POSTS_USER_IDS=<seu id ou e-mail>`, `SOCIAL_POSTS_CRON_KEY=<aleatória>`.
+3. Job do pg_cron (à mão, a cada minuto):
+
+```sql
+select vault.create_secret('<mesma chave>', 'social_posts_cron_key');
+select cron.schedule('social-posts-tick', '* * * * *', $$
+  select net.http_post(
+    url := 'https://sccizjlpwezsgaxkclot.supabase.co/functions/v1/creative-router',
+    headers := jsonb_build_object('Content-Type', 'application/json',
+      'x-vertal-social-key', (select decrypted_secret from vault.decrypted_secrets where name = 'social_posts_cron_key')),
+    body := '{}'::jsonb,
+    timeout_milliseconds := 10000)
+$$);
+```
+
+Desligar tudo na hora: `SOCIAL_POSTS_ENABLED=false` (o tick não faz nada) ou `select cron.unschedule('social-posts-tick');`.
+Tirar alguém da allowlist esconde a ferramenta, mas séries já ligadas dessa pessoa continuam até `SOCIAL_POSTS_ENABLED=false`
+ou cancelamento (`update social_post_series set status='cancelled' where user_id=…`).
