@@ -1890,6 +1890,11 @@ async def kyc_on_step() -> None:
         key = KYCM.page_key(probe.get("url"))
         if KYC.filled:
             await kyc_keep_files(str(probe.get("url") or ""))
+        if KYC.on_start_page_of_other_site(key, probe.get("url")):
+            # Tarefa nova que pede outro site, ainda na página que sobrou da anterior (antes de navegar): sem cartão.
+            if det["detected"]:
+                S.emit("kyc_start_page_skip")
+            return
         if det["detected"] and key not in KYC.handled and not KYC.filled.get(key):
             again = KYC.recently_stopped(key)
             if again:
