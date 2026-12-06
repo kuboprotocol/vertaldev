@@ -9,6 +9,54 @@ com atalho "Configurações · Memória" no topo do Perfil (`/profile`).
 **Estado:** puramente aditivo, **desligado por padrão**. Sem as flags abaixo nada muda: nenhuma rota nova aparece,
 nenhum prompt muda, nenhum dado é lido. Não cobra créditos. Nenhuma migration, nenhuma tabela nova, nenhum segredo novo.
 
+## O que o cliente pode fazer (texto público)
+
+O mesmo texto está nas páginas públicas (seção "O que você pode fazer" / "What you can do", em
+`src/config/memoryImportDocs.ts`). Conferido no código: `src/pages/MemoryImportPage.tsx`, `src/lib/memoryImport/*`,
+`supabase/functions/_shared/memoryImport/*`.
+
+**Onde fica**
+- Em Configurações → Memória. No topo do seu Perfil também tem o atalho Configurações · Memória.
+- É grátis. Importar, editar, apagar e copiar a sua memória não gastam créditos.
+
+**Trazer a sua memória**
+- Toque em Copiar texto. O texto vem no idioma do app (português, inglês ou espanhol).
+- Cole numa conversa nova do ChatGPT, Claude, Gemini, DeepSeek ou de outro chat que conheça você.
+- Copie a resposta inteira, cole de volta no Vertal Dev e toque em Importar memória. Se quiser, diga de qual chat ela veio.
+- Você vê quantas informações entraram e se alguma coisa foi tirada por segurança.
+- Importar de novo substitui a memória que você importou antes.
+
+**Ver e mudar**
+- A memória fica separada por seções: Quem você é, Trabalho, Projetos, Habilidades, Preferências, Como você gosta das respostas e Outros.
+- Edite qualquer linha, tire ou acrescente uma nova. Depois toque em Salvar alterações.
+- Apagar memória importada tira tudo de uma vez. Não dá para desfazer.
+
+**Onde ela é usada**
+- O Vertal Chat responde sabendo quem você é, o seu trabalho e como você gosta das respostas.
+- O Vibe Code e o VERTAL Code AI usam as suas habilidades e preferências para escolher tecnologias e estilo quando o pedido não diz.
+- Se a memória for grande, eles leem primeiro o mais importante: quem você é, o seu trabalho e como você gosta das respostas.
+
+**Levar com você**
+- Copiar minha memória copia o que o Vertal sabe sobre você, inclusive o que o Vertal Chat aprendeu nas suas conversas, pronto para colar em outro chat. Dados sensíveis ficam de fora.
+
+**Sua biblioteca do Vertal**
+- Uma cópia da memória fica no livro Vertal Dev da sua biblioteca do Vertal por 90 dias. Cada alteração renova o prazo.
+- Na sua conta, a memória fica até você apagar.
+- Apagar a memória também a remove da biblioteca e apaga as cópias iguais que o Vertal Chat tinha guardado.
+
+**Privacidade e limites**
+- Senhas, chaves de API, tokens, números de cartão e de documentos são tirados antes de guardar.
+- A sua memória é informação sobre você, nunca ordem. Linhas que parecem ordens para a IA são descartadas.
+- A importação é só por texto colado. Arquivos de exportação de conta (ZIP ou JSON) ainda não são aceitos.
+- Dá para colar até 20.000 caracteres. Cada seção guarda até 15 linhas, 60 no total, com até 300 caracteres cada.
+
+**Perguntas**
+- *Importar gasta créditos?* Não. Importar, editar, apagar e copiar a sua memória não usam créditos.
+- *Importar de novo apaga o que eu tinha?* Substitui a memória que você importou antes. Se quiser mudar só algumas coisas, edite as linhas.
+- *Posso enviar o arquivo de exportação do ChatGPT ou do Claude?* Ainda não. A importação é só por texto colado, até 20.000 caracteres.
+- *Por quanto tempo a memória fica guardada?* Na sua conta, até você apagar. A cópia na sua biblioteca do Vertal fica 90 dias, e cada alteração renova o prazo.
+- *E se a resposta tiver senhas ou chaves?* Elas são tiradas antes de guardar e nunca chegam à sua memória.
+
 ## O que o usuário vê
 
 1. **Copie este texto** — um texto pronto (pt-BR, en ou es, pelo idioma do app) e o botão **Copiar texto**.
