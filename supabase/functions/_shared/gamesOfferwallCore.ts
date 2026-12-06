@@ -45,6 +45,11 @@ function pick(params: URLSearchParams, ...names: string[]): string {
   return "";
 }
 
+/** The user id exactly as the network sent it (the signature covers this string). */
+export function rawUserId(params: URLSearchParams): string {
+  return pick(params, "userId", "user_id", "user", "subid");
+}
+
 /** Reads the postback from the query string and, for POST, the form body (body wins). */
 export function collectParams(url: string, formBody?: string | null): URLSearchParams {
   const params = new URLSearchParams(new URL(url).search);
@@ -196,9 +201,11 @@ const BRAND_RE =
 
 export function scrubBrand(text: string | undefined | null): string {
   return String(text ?? "")
+    .replace(/\b(powered|provided|offered)\s+by\b/gi, "")
     .replace(BRAND_RE, "")
     .replace(/https?:\/\/\S+/gi, "")
     .replace(/\s{2,}/g, " ")
+    .replace(/\s+([.,;:!?])/g, "$1")
     .trim();
 }
 

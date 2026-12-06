@@ -21,6 +21,7 @@ import {
   GAMES_NETWORK,
   ipAllowed,
   parsePostback,
+  rawUserId,
   verifyPostbackSignature,
 } from "../_shared/gamesOfferwallCore.ts";
 import { adminClient } from "../_shared/rewardsHttp.ts";
@@ -54,12 +55,11 @@ Deno.serve(async (req) => {
     }
   }
   const params = collectParams(req.url, body);
-  const rawUserId = params.get("userId") ?? params.get("user_id") ?? params.get("user") ?? params.get("subid") ?? "";
   const parsed = parsePostback(params);
   if (!parsed.ok) return text(parsed.error.toUpperCase(), 400);
   const p = parsed.postback;
 
-  if (!(await verifyPostbackSignature(secret, p, rawUserId))) return text("BAD_SIGNATURE", 403);
+  if (!(await verifyPostbackSignature(secret, p, rawUserId(params)))) return text("BAD_SIGNATURE", 403);
 
   // Raw copy for the admin, without the signature.
   const raw: Record<string, string> = {};
