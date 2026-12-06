@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Vertal Dev · Importar memória: servidor (supabase/functions/_shared/memoryImport/server.ts) com banco/storage falsos.
 import { describe, expect, it } from "vitest";
 import {
@@ -33,9 +34,9 @@ function fakeAdmin(seed: { files?: Record<string, string>; memories?: Row[] } = 
             calls.download++;
             return path in files ? { data: new Blob([files[path]]), error: null } : { data: null, error: { message: "not found" } };
           },
-          async upload(path: string, body: Blob) {
+          async upload(path: string, body: string | Blob) {
             calls.upload++;
-            files[path] = await body.text();
+            files[path] = typeof body === "string" ? body : await body.text();
             return { data: { path }, error: null };
           },
           async remove(paths: string[]) {

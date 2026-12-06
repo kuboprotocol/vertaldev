@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Vertal Dev · Importar memória: engine guard — o motor (creative-router, vibe-code-agent) e o App só ganham
 // linhas NOVAS marcadas MEMORY_IMPORT; nenhuma linha existente muda. Lista fechada no scripts/vertal-code-ai/engine-guard.mjs.
 import { readFileSync } from "node:fs";

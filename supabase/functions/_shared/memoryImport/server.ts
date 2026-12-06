@@ -55,14 +55,14 @@ export async function readImportedMemory(admin: MemoryAdmin, userId: string): Pr
   if (!UUID_RE.test(userId)) return null;
   const { data, error } = await admin.storage.from(MEMORY_IMPORT_BUCKET).download(memoryImportPath(userId));
   if (error || !data) return null;
-  const text = typeof data === "string" ? data : await data.text();
+  const text = typeof data === "string" ? data : typeof data.text === "function" ? await data.text() : await new Response(data).text();
   if (text.length > 64_000) return null;
   return parseStoredMemory(text);
 }
 
 async function writeImportedMemory(admin: MemoryAdmin, userId: string, mem: ImportedMemory): Promise<boolean> {
   const body = JSON.stringify(mem);
-  const { error } = await admin.storage.from(MEMORY_IMPORT_BUCKET).upload(memoryImportPath(userId), new Blob([body], { type: "application/json" }), {
+  const { error } = await admin.storage.from(MEMORY_IMPORT_BUCKET).upload(memoryImportPath(userId), body, {
     upsert: true,
     contentType: "application/json",
     cacheControl: "no-store",
