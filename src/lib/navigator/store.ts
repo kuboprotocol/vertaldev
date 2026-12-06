@@ -6,6 +6,7 @@ import { callNavigator, type NavigatorResponse } from './client';
 import { NAVIGATOR_MESSAGES, eventsForTask, isDoneForTask, looksLikeCredentials, type NavigatorEvent, type NavigatorPending } from './navigatorCore';
 import { localizeKycStopText } from '../../../supabase/functions/_shared/kycHandoff'; // KYC no celular
 import { kycChatLang, kycSessionLang } from '@/lib/kyc/chatLang'; // KYC no celular: frase de fim no idioma da conversa
+import { navUiLang } from './navLang'; // flag: resposta final do agente no idioma da conversa (o Worker confere a flag)
 
 export type AgentStatus = NonNullable<NavigatorResponse['agentStatus']>;
 
@@ -269,9 +270,12 @@ export async function runNavigatorTask(
     if (!started.ok) return { ok: false, message: messageOf(started), steps: 0 };
   }
   const baseSeq = state.lastSeq;
+  const navLang = navUiLang(); // null = flag desligada → nada vai (navd em português, como sempre)
+  const replyLang = navLang === 'en' || navLang === 'es' ? navLang : null;
   const res = await callNavigator('task', {
     sessionId: state.sessionId, task, ...(url ? { url } : {}), ...(opts.maxSteps ? { maxSteps: opts.maxSteps } : {}), ...(opts.model ? { model: opts.model } : {}),
     ...(opts.automation ? { automation: opts.automation } : {}),
+    ...(replyLang ? { lang: replyLang } : {}),
   });
   if (!res.ok) return { ok: false, message: messageOf(res), steps: 0 };
   const runId = res.runId ?? `run-${Date.now().toString(36)}`;

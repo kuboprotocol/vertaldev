@@ -41,6 +41,18 @@ export function navigatorReplyLangLine(lang: 'pt' | 'en' | 'es' | null | undefin
   return '';
 }
 
+const NAV_ACTION_LABEL: Record<NavLang, { stop: string; open: string; task: string }> = {
+  pt: { stop: 'Fechando o navegador (salvando o login)', open: 'Abrindo o navegador na nuvem', task: 'Navegando no site (você acompanha ao vivo)' },
+  en: { stop: 'Closing the browser (saving your login)', open: 'Opening the cloud browser', task: 'Browsing the site (watch it live)' },
+  es: { stop: 'Cerrando el navegador (guardando el inicio de sesión)', open: 'Abriendo el navegador en la nube', task: 'Navegando en el sitio (lo ves en vivo)' },
+};
+
+/** Linha de status do chat para a ação navigator. lang null (flag desligada) = textos de sempre (pt). */
+export function navigatorActionLabel(op: string | undefined, lang: NavLang | null | undefined): string {
+  const t = NAV_ACTION_LABEL[lang ?? 'pt'] ?? NAV_ACTION_LABEL.pt;
+  return op === 'stop' ? t.stop : op === 'open' ? t.open : t.task;
+}
+
 /** Só para testes. */
 export function __resetNavigatorI18n(): void {
   enabled = false;
