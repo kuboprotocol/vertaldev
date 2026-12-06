@@ -110,7 +110,7 @@ import { feedMailToCrm } from "../_shared/vertalCrm/handler.ts";
 import { vertalPersonaEnabled } from "../_shared/vertalPersona.ts";
 import { loadConnectorConfig, withVertalAiHint } from "../_shared/vertalAiConnector.ts";
 import { loadSniperPayConfig, withSniperPayHint } from "../_shared/sniperpay.ts"; // Maria Pay: app brasileiro com pagamento (flag VERTAL_SNIPERPAY_ENABLED)
-// VERTAL Code AI → Vertal Data Library (Vertaldephin): desligado por padrão (config VERTAL_DATA_LIBRARY); só com consentimento gravado.
+// VERTAL Code AI → Vertal Data Library: desligado por padrão (config VERTAL_DATA_LIBRARY); só com consentimento gravado.
 import {
   dataLibraryConfig as vcaDataLibraryConfig,
   decideConsent as vcaDlDecideConsent,
@@ -321,7 +321,7 @@ async function probeFreeModels(e: Record<string, string | undefined>): Promise<R
   return out;
 }
 
-// ── VERTAL Code AI → Data Library (Vertaldephin). Sem config = null = nada muda (nem consulta ao banco). ──
+// ── VERTAL Code AI → Data Library. Sem config = null = nada muda (nem consulta ao banco). ──
 let vcaDlSender: { sig: string; sender: VcaDataLibrarySender } | null = null;
 const vcaDlDefer = (p: Promise<unknown>) => (globalThis as Loose).EdgeRuntime?.waitUntil?.(p);
 function vcaDataLibrary(admin: Loose, userId: string, body: Record<string, Loose>): { sender: VcaDataLibrarySender; consent: Promise<VcaConsentDecision> } | null {

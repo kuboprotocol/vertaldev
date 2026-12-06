@@ -5,7 +5,7 @@ import { isCustomerAppPath } from '../src/lib/vertalPixel';
 
 const ON = {
   VERTAL_PIXEL_ENABLED: 'true',
-  VERTAL_JS_SRC: 'https://vertal-depin-gateway-production.up.railway.app/sdk/v1/vertal.js',
+  VERTAL_JS_SRC: 'https://gateway.example/sdk/v1/vertal.js',
   VERTAL_PIXEL_LEGAL_BASIS: 'legitimate_interest',
 };
 
@@ -54,7 +54,7 @@ describe('vertal.js pixel (Vertal Dev)', () => {
       }), env);
       expect(sdk.status).toBe(200);
       expect(sdk.headers.get('Set-Cookie')).toBeNull();
-      expect(seen[0].url).toBe('https://vertal-depin-gateway-production.up.railway.app/sdk/v1/vertal.js');
+      expect(seen[0].url).toBe('https://gateway.example/sdk/v1/vertal.js');
       const h = seen[0].init.headers as Headers;
       expect(h.get('Cookie')).toBeNull();
       expect(h.get('X-Forwarded-For')).toBe('177.10.20.30');
@@ -63,9 +63,9 @@ describe('vertal.js pixel (Vertal Dev)', () => {
         method: 'POST', headers: { Origin: 'https://vertal.dev', 'Content-Type': 'text/plain' }, body: '{}',
       }), env);
       expect(ev.status).toBe(200);
-      expect(seen[1].url).toBe('https://vertal-depin-gateway-production.up.railway.app/v1/pixel/events?app=vertal-dev');
+      expect(seen[1].url).toBe('https://gateway.example/v1/pixel/events?app=vertal-dev');
       expect((seen[1].init.headers as Headers).get('Origin')).toBe('https://vertal.dev');
-      expect((await worker.fetch(new Request('https://vertal.dev/vt/admin/depin'), env)).status).toBe(404);
+      expect((await worker.fetch(new Request('https://vertal.dev/vt/admin/painel'), env)).status).toBe(404);
       expect((await worker.fetch(new Request('https://vertal.dev/vt/v1/pixel/server', { method: 'POST', body: '{}' }), env)).status).toBe(404);
       expect(seen.length).toBe(2);
     } finally {

@@ -12,7 +12,7 @@ import { redirectNativeToMobileClient } from "./lib/nativeEntry";
 import { installServiceWorkerAutoReload } from "./lib/swAutoReload";
 // Deploy novo com a aba aberta: pedaço (chunk) antigo sumiu → recarrega uma vez, respeitando a trava do pageBusy.
 import { installStaleChunkRecovery } from "./lib/staleChunk";
-// vertal.js (Vertal DePIN): só com VITE_VERTAL_JS_SRC + VITE_VERTAL_APP_ID e aceite do Vertal Node.
+// vertal.js: só com VITE_VERTAL_JS_SRC + VITE_VERTAL_APP_ID e aceite do Vertal Node.
 import { startVertalJs } from "./lib/vertal-js";
 // vertal.dev/embed: página mínima que qualquer site pode emoldurar (worker/embedPolicy.ts).
 import EmbedRoot from "./embed/app/EmbedRoot";
@@ -127,7 +127,7 @@ if (!(window as { __VERTAL_EMBED_BLOCKED__?: boolean }).__VERTAL_EMBED_BLOCKED__
   </ErrorBoundary>
 );
 
-// vertal.js (DePIN) never runs inside the embed on other people's sites.
+// vertal.js never runs inside the embed on other people's sites.
 if (!IS_EMBED) startVertalJs();
 
 // Embed sign-in popup: if the sign-in provider sent this tab to another page

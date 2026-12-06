@@ -1,5 +1,5 @@
-// First-party path for the Vertal DePIN pixel (like Meta's Conversions API Gateway / first-party domain).
-// vertal.dev/vt/* is proxied to the DePIN gateway, so the SDK and its events come from this domain
+// First-party path for the Vertal pixel (like Meta's Conversions API Gateway / first-party domain).
+// vertal.dev/vt/* is proxied to the pixel gateway, so the SDK and its events come from this domain
 // and blockers that cut the gateway host do not cut the pixel. Only the paths below go through;
 // cookies never go upstream. The visitor IP goes as X-Forwarded-For / X-Vertal-Client-IP and the
 // gateway stores it only truncated (/24, /48). Consent is still enforced in the browser (vertal.js loads
@@ -24,7 +24,7 @@ function plain(status: number, text: string): Response {
   return new Response(text, { status, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" } });
 }
 
-/** gatewayOrigin: e.g. https://vertal-depin-gateway-production.up.railway.app */
+/** gatewayOrigin: e.g. https://gateway.example */
 export async function proxyVertal(request: Request, gatewayOrigin: string | undefined, url: URL = new URL(request.url)): Promise<Response> {
   let origin: string;
   try {

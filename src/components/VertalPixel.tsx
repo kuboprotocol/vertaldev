@@ -7,7 +7,7 @@ import { exposeConsentGlobal, mountConsentBanner, onConsentGranted } from '@/lib
 const PRIVACY_HREF = '/privacy';
 
 /**
- * vertal.js (pixel do Vertal DePIN) no site e no builder do Vertal Dev.
+ * vertal.js (pixel da Vertal) no site e no builder do Vertal Dev.
  * Pergunta ao Worker (/api/vertal-pixel/config) se está ligado; desligado = nada carrega.
  * Mesmo snippet do docs/VERTAL-JS.md (vertal-ai-grid): o script só baixa no consent.grant().
  * PageView a cada troca de rota, exceto nos apps dos clientes (/app/*, /embed).

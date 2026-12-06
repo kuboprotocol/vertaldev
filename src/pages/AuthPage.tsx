@@ -235,7 +235,7 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
           },
         })
         if (error) throw error
-        // Pixel do Vertal DePIN: só o nome do evento (sem e-mail, nome ou campos do formulário).
+        // Pixel da Vertal: só o nome do evento (sem e-mail, nome ou campos do formulário).
         vtrack('CompleteRegistration')
         clearStoredReferralCode()
         toast.success(T.accountCreated)

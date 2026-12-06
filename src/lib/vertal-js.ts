@@ -1,5 +1,5 @@
 /**
- * vertal.js (Vertal DePIN) no Vertal Dev.
+ * vertal.js no Vertal Dev.
  *
  * O aceite que o usuário já deu no Vertal Node (painel de recompensas em /recompensas, consentimento
  * do parceiro dentro do app nativo) vale como consentimento para o script. Este módulo só LÊ esse

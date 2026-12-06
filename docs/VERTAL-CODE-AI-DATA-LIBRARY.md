@@ -1,7 +1,7 @@
-# VERTAL Code AI → Vertal Data Library (Vertaldephin)
+# VERTAL Code AI → Vertal Data Library
 
 "Logística reversa de dados": o VERTAL Code AI devolve o **uso** dele para o próprio livro
-**"Vertal Code AI"** no Knowledge Book (repo `kuboprotocol/vertaldephin.Knowledge-API`, Data Library / Fase 7).
+**"Vertal Code AI"** no Knowledge Book (repo Knowledge-API, repo privado, Data Library / Fase 7).
 É a versão de **servidor** do mesmo protocolo do `vertal-collect.js`: mesma chave de ingestão por app
 (`vdl_…`), mesmo hash de usuário (`sha256("vertal-code-ai:user:<id>")`), mesmo formato de lote com consentimento.
 

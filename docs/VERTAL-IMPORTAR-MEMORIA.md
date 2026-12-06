@@ -105,9 +105,9 @@ Também em `src/App.tsx` (2 rotas + lazy import atrás de `VITE_VERTAL_MEMORY_IM
 `scripts/vertal-code-ai/engine-guard.mjs` ganhou `MEMORY_IMPORT_FLAGGED`/`memoryImportAllow` (lista fechada, só linhas novas),
 coberto por `src/test/memory-import-engine.test.ts`.
 
-## Biblioteca (Data Library · Vertaldephin)
+## Biblioteca (Data Library)
 
-Livro **"Vertal Dev"** (`vertal-dev`) no `kuboprotocol/vertaldephin.Knowledge-API`, mesmo caminho servidor→servidor do
+Livro **"Vertal Dev"** (`vertal-dev`) no Knowledge-API, repo privado, mesmo caminho servidor→servidor do
 PR #272 (chave de ingestão por livro, lote com consentimento):
 
 - `POST /api/collect/vertal-dev/erase` `{subject_hash}` e depois `POST /api/collect/vertal-dev/events` com um registro
@@ -117,7 +117,7 @@ PR #272 (chave de ingestão por livro, lote com consentimento):
   registros (o `/erase` do Knowledge-API só apaga registros `vdm.memory.v1`).
 - Apagar a memória chama o `/erase` (mesmo se a sincronização tiver sido desligada depois, desde que a config exista).
 - Biblioteca fora do ar: a memória fica salva no Vertal, a tela segue normal, o status fica `failed` (nada é logado do conteúdo).
-- O lado do Knowledge-API (contrato, rota `/erase`, `other` no livro vertal-dev) está no PR do `vertaldephin.Knowledge-API`.
+- O lado do Knowledge-API (contrato, rota `/erase`, `other` no livro vertal-dev) está no PR do Knowledge-API.
 
 ## Flags
 

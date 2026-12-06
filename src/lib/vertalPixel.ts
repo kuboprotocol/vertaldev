@@ -1,5 +1,5 @@
 /**
- * vertal.js (pixel do Vertal DePIN) no Vertal Dev — helpers do navegador.
+ * vertal.js (pixel da Vertal) no Vertal Dev — helpers do navegador.
  * Tudo aqui é no-op até o <VertalPixel/> montar (o Worker disse que está ligado).
  * Só nomes de evento: nunca prompt, código, mensagem, e-mail, valores de formulário ou segredos.
  */

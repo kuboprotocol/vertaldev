@@ -1,4 +1,4 @@
-// vertal.js (pixel do Vertal DePIN) — eventos do servidor do Vertal Dev (estilo Conversions API).
+// vertal.js (pixel da Vertal) — eventos do servidor do Vertal Dev (estilo Conversions API).
 // DESLIGADO por padrão. Liga só com os segredos das Edge Functions:
 //   VERTAL_PIXEL_ENABLED=true, VERTAL_JS_SRC=https://<gateway>/sdk/v1/vertal.js,
 //   VERTAL_PIXEL_LEGAL_BASIS=<decisão LGPD do dono>, VERTAL_PIXEL_SERVER_TOKEN=<token do app vertal-dev>.

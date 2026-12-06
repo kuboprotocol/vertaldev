@@ -247,7 +247,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
           <BrowserRouter>
             <AdGate />
             <VrcPresence />
-            {/* vertal.js (pixel do Vertal DePIN): desligado por padrão; nunca nos apps dos clientes. */}
+            {/* vertal.js (pixel da Vertal): desligado por padrão; nunca nos apps dos clientes. */}
             <VertalPixel />
             {/* ?ref= (afiliados): guarda o código e aplica depois do login, inclusive Google. */}
             <ReferralTracker />
