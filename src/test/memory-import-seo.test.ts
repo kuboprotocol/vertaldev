@@ -38,6 +38,19 @@ describe("Importar memória · SEO", () => {
     expect(isMemoryImportSeoEnabled({})).toBe(true);
     expect(isMemoryImportSeoEnabled({ VERTAL_MEMORY_IMPORT_SEO: "false" })).toBe(false);
   });
+  it("seção 'O que você pode fazer' / 'What you can do' no HTML, com os pontos conferidos no código", () => {
+    const pt = renderMemoryImportDocsPage(MEMORY_IMPORT_DOCS[1], { origin: "https://vertal.dev" });
+    expect(pt).toContain('<section id="o-que-voce-pode-fazer">');
+    expect(pt).toContain("<h2>O que você pode fazer</h2>");
+    for (const t of ["Configurações → Memória", "Copiar minha memória", "Salvar alterações", "Apagar memória importada", "90 dias", "20.000", "ZIP ou JSON", "Quem você é"]) expect(pt).toContain(t);
+    const en = renderMemoryImportDocsPage(MEMORY_IMPORT_DOCS[0], { origin: "https://vertal.dev" });
+    expect(en).toContain('<section id="what-you-can-do">');
+    for (const t of ["Settings → Memory", "Copy my memory", "Save changes", "Delete imported memory", "90 days", "20,000", "ZIP or JSON"]) expect(en).toContain(t);
+    // a seção vem antes do FAQ e o FAQ (JSON-LD) ganhou as perguntas novas
+    expect(pt.indexOf("o-que-voce-pode-fazer")).toBeLessThan(pt.indexOf("<h2>Perguntas</h2>"));
+    expect(MEMORY_IMPORT_DOCS[1].faq.length).toBe(8);
+    expect(MEMORY_IMPORT_DOCS[0].faq.length).toBe(8);
+  });
   it("nunca promete o que não é verdade: sem 'grátis para sempre', sem nome de modelo", () => {
     const all = JSON.stringify(MEMORY_IMPORT_DOCS);
     expect(all).not.toMatch(/gpt-?\d|claude[- ]?\d|sonnet|opus|gemini[- ]?\d/i);
