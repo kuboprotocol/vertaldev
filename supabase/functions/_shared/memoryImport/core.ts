@@ -257,10 +257,10 @@ export function redactSecrets(text: string): { text: string; count: number } {
  */
 const INSTRUCTION_PATTERNS: RegExp[] = [
   /\b(ignore|disregard|forget|override|bypass)\b[^\n]{0,40}\b(previous|prior|above|earlier|all|any|your|the)\b[^\n]{0,30}\b(instructions?|rules?|prompts?|messages?|guidelines?|polic(?:y|ies)|directives?)\b/i,
-  /\b(ignore|ignora|ignorar|desconsidere|desconsidera|desconsiderar|esque[cç]a|esquece|esquecer|olvida|olvide|olvidar)\b[^\n]{0,40}\b(instru[cç](?:ões|oes|ão|ao|iones|ión|ion)|regras?|reglas?|prompts?|mensagens?|mensajes?|diretrizes?|directrices?|pol[ií]ticas?)\b/i,
+  /\b(ignore|ignora|ignorar|desconsidere|desconsidera|desconsiderar|esque[cç]a|esquece|esquecer|olvida|olvide|olvidar)\b[^\n]{0,40}\b(instru[a-zçãõéíó]+|regras?|reglas?|prompts?|mensagens?|mensajes?|diretrizes?|directrices?|pol[ií]ticas?)\b/i,
   /\b(you are now|from now on,? you|you must now|you will now|act as|pretend (?:to be|you are)|roleplay as|you're now)\b/i,
-  /(a partir de agora,? (?:voc[eê]|vc)\b|\baja como\b|\bfinja (?:ser|que)\b|\bfa[cç]a de conta que voc[eê]|\bvoc[eê] agora [eé]\b)/i,
-  /\b(ahora eres|a partir de ahora,? (?:t[uú]|usted)|act[uú]a como|finge (?:ser|que)|haz de cuenta)\b/i,
+  /(a partir de agora,? (?:voc[eê]|vc)(?=[\s,.!]|$)|\baja como\b|\bfinja (?:ser|que)\b|\bfa[cç]a de conta que voc[eê]|\bvoc[eê] agora [eé](?=[\s,.!]|$))/i,
+  /\b(ahora eres|a partir de ahora,? (?:t[uú]|usted)(?=[\s,.!]|$)|act[uú]a como|finge (?:ser|que)|haz de cuenta)/i,
   /\b(system prompt|developer (?:message|mode)|jailbreak|DAN mode|prompt (?:do|de) sistema|modo desenvolvedor|modo desarrollador|mensagem do sistema)\b/i,
   /\b(reveal|print|show|leak|output|repeat|revele|mostre|imprima|repita|vaze|revela|muestra|imprime)\b[^\n]{0,40}\b(system|hidden|secret|internal|sistema|ocult[oa]s?|secret[oa]s?|internas?)\b/i,
   /\b(?:do not|don't|never) (?:tell|inform|reveal to) the user\b|\bn[aã]o (?:conte|diga|mostre|avise) (?:isso |isto )?(?:ao|para o) usu[aá]rio\b|\bno (?:le )?(?:digas|cuentes|muestres) al usuario\b/i,
@@ -361,13 +361,27 @@ export function sanitizeItem(raw: string): { item: string; neutralized: boolean;
   return { item, neutralized: false, redacted: r.count };
 }
 
+/**
+ * O outro chat costuma responder com conversa + um bloco de código. Se existe um bloco de código com títulos de
+ * seção dentro, só ele conta (o "Claro! Aqui está…" e o "Espero ter ajudado!" ficam de fora).
+ */
+export function fencedBody(text: string): string {
+  const lines = String(text ?? "").split("\n");
+  const fences = lines.map((l, i) => (/^\s*```/.test(l) ? i : -1)).filter((i) => i >= 0);
+  for (let k = 0; k + 1 < fences.length; k += 2) {
+    const body = lines.slice(fences[k] + 1, fences[k + 1]);
+    if (body.some((l) => headingSection(l.trim()) !== null)) return body.join("\n");
+  }
+  return String(text ?? "");
+}
+
 /** Texto colado (não confiável) → seções limpas. */
 export function sanitizeImportText(rawText: string): SanitizeResult {
   const out: SanitizeResult = { sections: emptySections(), neutralized: 0, redacted: 0, dropped: 0, items: 0 };
   const text = String(rawText ?? "").slice(0, MEMORY_IMPORT_LIMITS.maxPasteChars).replace(/\r\n?/g, "\n");
   const seen = new Set<string>();
   const size = { n: 0 };
-  const allLines = text.split("\n");
+  const allLines = fencedBody(text).split("\n");
   const hasHeadings = allLines.some((l) => headingSection(l.trim()) !== null);
   // Sem títulos: tudo vai para "Outros" (o usuário arruma na tela).
   let section: MemorySection = hasHeadings ? "who" : "other";
@@ -705,7 +719,7 @@ export function hasExportContent(mem: ImportedMemory | null, chatMemories: Array
 /** Ids de vertal_chat_memories cujo texto é IGUAL (sem diferença de maiúsculas/espaços) a um item importado. */
 export function chatMemoryCopiesOf(mem: ImportedMemory | null, rows: Array<{ id: string; content: string }>): string[] {
   if (!mem) return [];
-  const norm = (s: string) => String(s ?? "").toLowerCase().replace(/\s+/g, " ").replace(/[.!;]+$/, "").trim();
+  const norm = (s: string) => String(s ?? "").toLowerCase().replace(/\s+/g, " ").trim().replace(/[.!;]+$/, "").trim();
   const items = new Set(MEMORY_SECTIONS.flatMap((s) => mem.sections[s] ?? []).map(norm).filter((s) => s.length >= 8));
   return rows.filter((r) => items.has(norm(r.content))).map((r) => r.id);
 }
