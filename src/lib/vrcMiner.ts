@@ -10,6 +10,8 @@ export interface VrcToday {
   video: number;
   node: boolean;
   games: number;
+  /** Parte de jogos no multiplicador (migração 20261206200000). Ausente em servidores antigos. */
+  game_bonus?: number;
   /** Atividades de hoje ainda pendentes do checklist (já incluídas nas contagens acima). Só na prévia de hoje. */
   pending?: number;
   presence_seconds: number;
@@ -142,7 +144,7 @@ export function ratePerHour(projectedVrc: number): number {
 }
 
 export interface MinerBoost {
-  id: 'task' | 'music' | 'video' | 'presence' | 'node';
+  id: 'task' | 'music' | 'video' | 'presence' | 'node' | 'game';
   label: string;
   detail: string;
   done: number;
@@ -150,14 +152,36 @@ export interface MinerBoost {
   active: boolean;
 }
 
+/** Jogos (offerwall): +1x por jogo verificado no dia, até 10x (espelha vrc_rules). */
+export const MINER_GAME_PER_PLAY = 1;
+export const MINER_GAME_MAX_MULTIPLIER = 10;
+
+export interface MinerBoostOptions {
+  /** Mostra a linha "Games" (VITE_GAMES_OFFERWALL_ENABLED). Sem a opção, a lista é a de sempre. */
+  games?: boolean;
+}
+
 /** Lista dos impulsos do dia, na ordem em que o usuário costuma fazê-los. */
-export function minerBoosts(today: VrcToday): MinerBoost[] {
+export function minerBoosts(today: VrcToday, opts: MinerBoostOptions = {}): MinerBoost[] {
   const presenceMin = Math.floor(today.presence_seconds / 60);
-  return [
+  const list: MinerBoost[] = [
     { id: 'task', label: 'Daily checklist', detail: '+1 VRC base', done: Math.min(today.tasks, MINER_CAPS.task), goal: MINER_CAPS.task, active: today.tasks > 0 },
     { id: 'music', label: 'Kubo songs', detail: '+1 VRC base each', done: Math.min(today.music, MINER_CAPS.music), goal: MINER_CAPS.music, active: today.music > 0 },
     { id: 'video', label: 'Reward videos', detail: '+1 VRC base each', done: Math.min(today.video, MINER_CAPS.video), goal: MINER_CAPS.video, active: today.video > 0 },
     { id: 'presence', label: 'Time in app', detail: '3 min = +1x multiplier', done: Math.min(presenceMin, 3), goal: 3, active: today.presence_seconds >= MINER_PRESENCE_MIN_SECONDS },
     { id: 'node', label: 'Vertal Node', detail: 'Doubles the day (x2)', done: today.node ? 1 : 0, goal: 1, active: today.node },
   ];
+  if (opts.games) {
+    const steps = Math.ceil(MINER_GAME_MAX_MULTIPLIER / MINER_GAME_PER_PLAY);
+    const games = Math.max(0, Math.floor(today.games || 0));
+    list.push({
+      id: 'game',
+      label: 'Games',
+      detail: `+${MINER_GAME_PER_PLAY}x per verified game, up to ${MINER_GAME_MAX_MULTIPLIER}x`,
+      done: Math.min(games, steps),
+      goal: steps,
+      active: games > 0,
+    });
+  }
+  return list;
 }

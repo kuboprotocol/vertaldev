@@ -42,6 +42,8 @@ const FILES = [
   'components/shortlinks/RewardedVideoPanel.tsx',
   'components/shortlinks/KuboMusicPanel.tsx',
   'components/shortlinks/VertalNodeCard.tsx',
+  'components/shortlinks/GamesCard.tsx',
+  'lib/gamesOfferwall.ts',
   'pages/AffiliateProgramPage.tsx',
   'components/affiliate/AffiliateInstallsManager.tsx',
   // Connector pages (batch 3)
@@ -84,6 +86,7 @@ const FILES = [
   // Admin and internal
   'pages/AdminPage.tsx',
   'components/admin/AdminRewardsActivity.tsx',
+  'components/admin/AdminGamesOfferwall.tsx',
   'pages/AdminSkillsPage.tsx',
   'pages/OrchestratorPage.tsx',
   'pages/PwaTelemetry.tsx',

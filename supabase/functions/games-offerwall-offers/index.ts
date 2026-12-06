@@ -1,0 +1,107 @@
+// Games (offerwall): the game list for Vertal's own "Games" card on /recompensas (white label).
+//
+// The browser never talks to the network and never sees its name: this function reads the
+// network's JSON API server-side (secret key in the X-Api-Key header), keeps only game offers and
+// strips provider names, network links and network wording before answering.
+//
+// Actions (POST body "action" or ?action=):
+//   list            -> { offers: GameOffer[] } for the signed-in user (targeted by their IP / device)
+//   click {offerId} -> { url } the network's click tracker for this user (it must record the click
+//                      before the store, or the conversion cannot be attributed). Also records a
+//                      "pending" row for the customer's history. A click never gives a boost.
+//
+// Env:
+//   GAMES_OFFERWALL_ENABLED     "true" to serve (default off: 503)
+//   GAMES_OFFERWALL_PUBLIC_KEY  32-char public key of the vertal.dev placement (not MusKAI's)
+//   GAMES_OFFERWALL_SECRET      placement secret key
+//   GAMES_OFFERWALL_CATEGORY    category key for games (default "games")
+import {
+  buildClickUrl,
+  clientIp,
+  flagOn,
+  GAMES_NETWORK,
+  isNetworkClickUrl,
+  type NetworkOffer,
+  sanitizeOffer,
+  sanitizeOffers,
+} from "../_shared/gamesOfferwallCore.ts";
+import { adminClient, authUserId, json, readJson, rewardsCors } from "../_shared/rewardsHttp.ts";
+
+const API = "https://offerwall.gg/api/v1";
+
+async function networkGet(path: string, query: Record<string, string>, secret: string): Promise<unknown> {
+  const url = new URL(`${API}${path}`);
+  for (const [k, v] of Object.entries(query)) if (v) url.searchParams.set(k, v);
+  const res = await fetch(url, {
+    headers: { "X-Api-Key": secret, Accept: "application/json" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`upstream_${res.status}`);
+  return await res.json();
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: rewardsCors });
+  if (req.method !== "POST" && req.method !== "GET") return json({ error: "method_not_allowed" }, 405);
+
+  if (!flagOn(Deno.env.get("GAMES_OFFERWALL_ENABLED"))) return json({ error: "disabled" }, 503);
+  const publicKey = Deno.env.get("GAMES_OFFERWALL_PUBLIC_KEY") ?? "";
+  const secret = Deno.env.get("GAMES_OFFERWALL_SECRET") ?? "";
+  if (!/^[a-f0-9]{32}$/.test(publicKey) || !secret) return json({ error: "not_configured" }, 503);
+  const category = Deno.env.get("GAMES_OFFERWALL_CATEGORY") || "games";
+
+  const userId = await authUserId(req);
+  if (!userId) return json({ error: "unauthorized" }, 401);
+
+  const body = await readJson(req);
+  const action = String(body.action ?? new URL(req.url).searchParams.get("action") ?? "list");
+  const ip = clientIp(req.headers) ?? "";
+  const userAgent = (req.headers.get("user-agent") ?? "").slice(0, 512);
+
+  try {
+    if (action === "list") {
+      const data = (await networkGet("/offers", {
+        appId: publicKey,
+        userId,
+        category,
+        ip,
+        userAgent,
+        sort: "recommended",
+        limit: "50",
+      }, secret)) as { data?: { offers?: NetworkOffer[] } };
+      return json({ offers: sanitizeOffers(data?.data?.offers, category) });
+    }
+
+    if (action === "click") {
+      const offerId = String(body.offerId ?? "");
+      if (!/^[0-9A-Za-z_-]{1,64}$/.test(offerId)) return json({ error: "bad_offer" }, 400);
+
+      const detail = (await networkGet(`/offers/${encodeURIComponent(offerId)}`, {
+        appId: publicKey,
+        userId,
+        ip,
+        userAgent,
+      }, secret)) as { data?: NetworkOffer & { offer?: NetworkOffer } };
+      const offer: NetworkOffer | undefined = detail?.data?.offer ?? detail?.data;
+      const safe = offer ? sanitizeOffer(offer) : null;
+      if (!offer || !safe) return json({ error: "offer_unavailable" }, 404);
+
+      const url = isNetworkClickUrl(offer.clickUrl, publicKey) ? offer.clickUrl! : buildClickUrl(publicKey, offerId, userId);
+
+      const { error } = await adminClient().rpc("games_offerwall_record_click", {
+        _user_id: userId,
+        _offer_id: offerId,
+        _external_id: String(offer.externalId ?? ""),
+        _offer_name: safe.name,
+        _network: GAMES_NETWORK,
+      });
+      if (error) console.error("games_offerwall_record_click failed", error.message);
+      return json({ url });
+    }
+
+    return json({ error: "unknown_action" }, 400);
+  } catch (e) {
+    console.error("games-offerwall-offers", e instanceof Error ? e.message : String(e));
+    return json({ error: "unavailable" }, 502);
+  }
+});
