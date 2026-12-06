@@ -119,6 +119,21 @@ PR #272 (chave de ingestão por livro, lote com consentimento):
 - Biblioteca fora do ar: a memória fica salva no Vertal, a tela segue normal, o status fica `failed` (nada é logado do conteúdo).
 - O lado do Knowledge-API (contrato, rota `/erase`, `other` no livro vertal-dev) está no PR do `vertaldephin.Knowledge-API`.
 
+### Estado em produção (desde 2026-12-06)
+
+- **Sincronização com a biblioteca LIGADA** desde 2026-12-06 (OK do Laércio): `VERTAL_MEMORY_IMPORT_LIBRARY_SYNC="true"` e
+  `VERTAL_MEMORY_IMPORT_LIBRARY` (endpoint `https://vertal-api-production.up.railway.app`, política `v1`) no `VERTAL_GPU_CONFIG`.
+- Livro `vertal-dev` no banco do Knowledge-API = Supabase **`msefvjabjlqodbmzdlgj`** (projeto vertal-knowledge-api, não o
+  kubovibe): coleta ligada, `allowed_kinds` = **só `other`**, política v1, **retenção de 90 dias**, origens vertal.dev/www,
+  uma chave de ingestão própria do livro. Nenhum outro livro ou kind foi ligado.
+- **Apagar a memória também apaga os registros da biblioteca** (`/erase`); conferido no smoke ao vivo (4 registros → 0).
+- Railway `vertal-api` agora faz **deploy automático do `main`** do Knowledge-API (com `DATA_LIBRARY_INGEST_ENABLED=true`).
+- **Rollback:** desligar `VERTAL_MEMORY_IMPORT_LIBRARY_SYNC` (tirar a chave ou `"off"`) no `VERTAL_GPU_CONFIG`; a memória
+  continua funcionando só no Vertal.
+- Correções no PR **#455**: o leitor de seções aceita títulos sem `##`, numerados, em negrito, com emoji ou `~~~`, em 2ª pessoa
+  ("Quem você é", "Seu trabalho") e `**Trabalho:** …` na mesma linha; "Outro" é salvo como `other` e mostrado traduzido; a
+  tela espera o idioma de Ajustes/perfil antes de desenhar.
+
 ## Flags
 
 Servidor (dentro do `VERTAL_GPU_CONFIG` — o projeto está no teto de 100 segredos; um segredo avulso de mesmo nome vence):
