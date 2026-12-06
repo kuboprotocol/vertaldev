@@ -183,7 +183,7 @@ export interface NetworkOffer {
   clickUrl?: string;
 }
 
-/** What the browser gets. No provider, no network URL, no network wording. */
+/** What the browser gets. No provider, no network URL, no network wording; image is a vertal.dev URL or null. */
 export interface GameOffer {
   id: string;
   name: string;
@@ -234,7 +234,9 @@ export function sanitizeOffer(o: NetworkOffer): GameOffer | null {
     name,
     description: scrubBrand(o.description).slice(0, 400),
     requirements: scrubBrand(o.requirements).slice(0, 400),
-    image: safeImage(o.image),
+    // Pictures reach the browser only through vertal.dev (see _shared/gamesImageProxy.ts): the
+    // offers function attaches https://vertal.dev/api/games/img/<id> after this step.
+    image: null,
     devices: Array.isArray(o.devices) ? o.devices.filter((d) => typeof d === "string").slice(0, 6) : [],
     multiStep: o.type === "multistep",
     featured: o.featured === true,
