@@ -4,7 +4,7 @@
 import { useSyncExternalStore } from 'react';
 import { callNavigator, type NavigatorResponse } from './client';
 import { NAVIGATOR_MESSAGES, eventsForTask, isDoneForTask, looksLikeCredentials, type NavigatorEvent, type NavigatorPending } from './navigatorCore';
-import { localizeKycStopText } from '../../../supabase/functions/_shared/kycHandoff'; // KYC no celular
+import { KYC_STOP_TEXTS, isKycStopText, kycStopReasonFromEvents, localizeKycStopText, type KycStopReason } from '../../../supabase/functions/_shared/kycHandoff'; // KYC no celular
 import { kycChatLang, kycSessionLang } from '@/lib/kyc/chatLang'; // KYC no celular: frase de fim no idioma da conversa
 import { navUiLang } from './navLang'; // flag: resposta final do agente no idioma da conversa (o Worker confere a flag)
 
@@ -240,6 +240,8 @@ export interface TaskOutcome {
   /** Id local da tarefa (fase 4). */
   taskId?: string;
   runId?: string | null;
+  /** KYC no celular: a verificação no celular terminou nesta tarefa (evento kyc_stopped; só existe com o KYC armado = flag). */
+  kycStop?: KycStopReason;
   /** Última captura da tela quando a tarefa terminou (data:image/jpeg). */
   screenshot?: string | null;
   receipts?: NavigatorReceipt[];
@@ -300,7 +302,13 @@ export async function runNavigatorTask(
   const base = { steps, url: state.url, taskId: current.id, runId, screenshot: state.screenshot, receipts: state.receipts };
   if (!done) return { ok: false, message: 'A tarefa do navegador não terminou a tempo (ou a sessão foi encerrada).', ...base };
   // KYC no celular: a frase de fim do navd (sempre pt-BR) sai no idioma da conversa; qualquer outro texto fica igual.
-  const result = localizeKycStopText(typeof done.result === 'string' ? done.result : '', kycSessionLang(state.sessionId) ?? kycChatLang());
+  const lang = kycSessionLang(state.sessionId) ?? kycChatLang();
+  let result = localizeKycStopText(typeof done.result === 'string' ? done.result : '', lang);
+  // KYC no celular (06/12): o resultado às vezes é o texto do último passo ("🔗 Navigated to …"), não a frase de fim.
+  // O evento kyc_stopped desta tarefa (só existe com o KYC armado = flag) manda: a tarefa parou na verificação.
+  const kycStop = kycStopReasonFromEvents(eventsForTask(state.events, current)) ?? undefined;
+  if (kycStop && !isKycStopText(result)) result = KYC_STOP_TEXTS[lang ?? 'pt'][kycStop];
+  if (kycStop) return { ok: false, message: result, result, ...base, kycStop };
   return { ok: done.success === true, message: result || (done.success ? 'Tarefa concluída.' : 'A tarefa não foi concluída.'), result, ...base };
 }
 

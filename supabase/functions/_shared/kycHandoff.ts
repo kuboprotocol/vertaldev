@@ -615,6 +615,54 @@ export function kycStopReasonOf(text: string | null | undefined): KycStopReason 
   return null;
 }
 
+/**
+ * Motivo do fim do KYC visto nos eventos DESTA tarefa (evento "kyc_stopped" do navd, que só existe com o
+ * KYC armado = flag do usuário). Bug do teste 06/12: o resultado final da tarefa às vezes é o texto do
+ * último passo ("🔗 Navigated to …") e não a frase de fim; o evento é a fonte confiável. null = sem fim de KYC.
+ */
+export function kycStopReasonFromEvents(events: ReadonlyArray<{ type?: unknown; result?: unknown }> | null | undefined): KycStopReason | null {
+  let found: KycStopReason | null = null;
+  for (const e of events ?? []) {
+    if (!e || e.type !== "kyc_stopped") continue;
+    const r = String(e.result ?? "");
+    found = (["cancelled", "expired", "failed", "disarmed", "field_loop"] as string[]).includes(r) ? (r as KycStopReason) : "other";
+  }
+  return found;
+}
+
+/** Resposta curta do chat quando a verificação no celular terminou neste pedido (o chat para e espera o usuário). */
+export const KYC_CHAT_STOP_REPLIES: Record<KycLang, Record<KycStopReason, string>> = {
+  pt: {
+    cancelled: "Parei, como você pediu. Nada foi enviado. Quando quiser continuar, é só me pedir.",
+    expired: "Parei: o link do celular expirou e nada foi enviado. Quando quiser, é só me pedir de novo.",
+    failed: "Parei: não consegui colocar o arquivo na página e nada foi enviado. Quando quiser, é só me pedir de novo.",
+    disarmed: "Parei na verificação de identidade e nada foi enviado. Quando quiser continuar, é só me pedir.",
+    field_loop: "Parei: o arquivo do celular já está no campo e eu não vou mexer nele. Confira a página e me diga como seguir.",
+    other: "Parei na verificação de identidade. Quando quiser continuar, é só me pedir.",
+  },
+  en: {
+    cancelled: "Stopped, as you asked. Nothing was sent. Just ask when you want to continue.",
+    expired: "Stopped: the phone link expired and nothing was sent. Just ask again when you're ready.",
+    failed: "Stopped: I couldn't put the file on the page, and nothing was sent. Just ask again when you're ready.",
+    disarmed: "Stopped at the identity check, and nothing was sent. Just ask when you want to continue.",
+    field_loop: "Stopped: the file from your phone is already in the field and I won't touch it. Check the page and tell me how to go on.",
+    other: "Stopped at the identity check. Just ask when you want to continue.",
+  },
+  es: {
+    cancelled: "Me detuve, como pediste. No se envió nada. Pídemelo cuando quieras continuar.",
+    expired: "Me detuve: el enlace del celular venció y no se envió nada. Pídemelo de nuevo cuando quieras.",
+    failed: "Me detuve: no pude poner el archivo en la página y no se envió nada. Pídemelo de nuevo cuando quieras.",
+    disarmed: "Me detuve en la verificación de identidad y no se envió nada. Pídemelo cuando quieras continuar.",
+    field_loop: "Me detuve: el archivo del celular ya está en el campo y no lo voy a tocar. Revisa la página y dime cómo seguir.",
+    other: "Me detuve en la verificación de identidad. Pídemelo cuando quieras continuar.",
+  },
+};
+
+export function kycChatStopReply(reason: KycStopReason | null | undefined, lang: KycLang | null | undefined): string {
+  const l: KycLang = lang && KYC_CHAT_STOP_REPLIES[lang] ? lang : "pt";
+  return KYC_CHAT_STOP_REPLIES[l][reason ?? "other"] ?? KYC_CHAT_STOP_REPLIES[l].other;
+}
+
 /** Troca a frase de fim do navd pela do idioma da conversa. Qualquer outro texto volta igual. */
 export function localizeKycStopText(text: string, lang: KycLang | null | undefined): string {
   if (!lang || lang === "pt") return text;
