@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import AdminTeamsPanel from "@/components/admin/AdminTeamsPanel";
 import AdminRewardsActivity from "@/components/admin/AdminRewardsActivity";
+import AdminGamesOfferwall from "@/components/admin/AdminGamesOfferwall";
+import { GAMES_OFFERWALL_UI_ENABLED } from "@/lib/gamesOfferwall";
 import { Input } from "@/components/ui/input";
 import { Loader2, Shield, Users, Bot, FileText, ScrollText } from "lucide-react";
 import AppShell, { AppTopBar, PanelHeader } from "@/components/site/AppShell";
@@ -101,6 +103,11 @@ export default function AdminPage() {
 
           <TabsContent value="rewards">
             <AdminRewardsActivity />
+            {GAMES_OFFERWALL_UI_ENABLED && (
+              <div className="mt-4">
+                <AdminGamesOfferwall />
+              </div>
+            )}
           </TabsContent>
 
           <TabsContent value="jobs">

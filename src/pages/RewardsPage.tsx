@@ -14,6 +14,8 @@ import VertalNodeCard from '@/components/shortlinks/VertalNodeCard'
 import KuboMusicPanel from '@/components/shortlinks/KuboMusicPanel'
 import VrcMinerCard from '@/components/shortlinks/VrcMinerCard'
 import DailyChecklistCard from '@/components/shortlinks/DailyChecklistCard'
+import GamesCard from '@/components/shortlinks/GamesCard'
+import { GAMES_OFFERWALL_UI_ENABLED } from '@/lib/gamesOfferwall'
 import { fetchDailyChecklist, reportTerraUnavailable, type DailyChecklist } from '@/lib/dailyRewards'
 import { toast } from 'sonner'
 import { motion } from 'framer-motion'
@@ -207,6 +209,17 @@ export default function RewardsPage() {
             <RewardedVideoPanel onCredited={onActivity} />
             <KuboMusicPanel checklist={checklist} onProgress={applyChecklist} />
           </motion.div>
+
+          {/* Games (flag VITE_GAMES_OFFERWALL_ENABLED, off by default): verified games boost the Miner */}
+          {GAMES_OFFERWALL_UI_ENABLED && (
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5, delay: 0.25 }}
+            >
+              <GamesCard />
+            </motion.div>
+          )}
 
           {/* Optional bonus: Vertal Node (desktop/Android app), not part of the checklist */}
           <motion.div

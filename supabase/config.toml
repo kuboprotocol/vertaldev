@@ -75,3 +75,7 @@ project_id = "sccizjlpwezsgaxkclot"
   # Vertal Dev -> GitMoon: gatilho (segredo próprio) + Conectores > GitMoon (sessão do dono, checada na função).
   [functions.gitmoon-sync]
     verify_jwt = false
+  # Jogos (offerwall): a rede chama servidor-a-servidor sem JWT; a função confere a assinatura HMAC.
+  # Desligada por padrão (GAMES_OFFERWALL_ENABLED). Entrada aditiva.
+  [functions.games-offerwall-postback]
+    verify_jwt = false

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { Pickaxe, Loader2, ListChecks, Music2, PlayCircle, Timer, Cpu, Check, Zap, TrendingUp } from 'lucide-react'
+import { Pickaxe, Loader2, ListChecks, Music2, PlayCircle, Timer, Cpu, Check, Zap, TrendingUp, Gamepad2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -19,6 +19,7 @@ import {
   type PendingCounts,
   type VrcSummary,
 } from '@/lib/vrcMiner'
+import { GAMES_OFFERWALL_UI_ENABLED } from '@/lib/gamesOfferwall'
 import { cn } from '@/lib/utils'
 
 // Chamada sem tipagem gerada: as funções reward_engine_* ainda não estão no types.ts.
@@ -40,6 +41,7 @@ const BOOST_ICON: Record<MinerBoost['id'], typeof Music2> = {
   video: PlayCircle,
   presence: Timer,
   node: Cpu,
+  game: Gamepad2,
 }
 
 /** Data de hoje (YYYY-MM-DD) em America/Sao_Paulo, igual ao reward_day do servidor. */
@@ -196,7 +198,7 @@ export default function VrcMinerCard() {
   const projected = today?.amount_vrc ?? 0
   const mined = useMinedTicker(projected, reduceMotion)
   const mining = projected > 0
-  const boosts = useMemo(() => (today ? minerBoosts(today) : []), [today])
+  const boosts = useMemo(() => (today ? minerBoosts(today, { games: GAMES_OFFERWALL_UI_ENABLED }) : []), [today])
   // Potência do rig: quanto dos impulsos do dia já foi feito (cada tarefa enche o anel).
   const boostPower = boosts.length ? boosts.reduce((acc, b) => acc + Math.min(1, b.done / b.goal), 0) / boosts.length : 0
 
