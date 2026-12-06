@@ -1000,11 +1000,11 @@ async function withSession(request: Request, env: NavigatorEnv, userId: string, 
       // Fase 4: plano curto, leitura do texto da página e resposta citando o que foi lido.
       // Escopo: só o que foi pedido; busca sempre no DuckDuckGo; Gmail direto no login.
       const startUrl = parsed.data.url ? navigatorStartUrl(parsed.data.url) : undefined;
-      const task = framedNavigatorTask(parsed.data.task, startUrl, { currentUrl });
-      const model = pickNavigatorModel(parsed.data.model, { defaultModel: env.NAVIGATOR_MODEL, allowed: env.NAVIGATOR_ALLOWED_MODELS, provider });
-      // Resposta final no idioma da conversa (en/es): o cliente manda o idioma, mas só vai ao navd com a flag
-      // do KYC ligada para este usuário. Fora dela (ou pt) nada é enviado e o navd fica no português de sempre.
+      // Resposta final no idioma da conversa (en/es): o cliente manda o idioma, mas só vale com a flag
+      // do KYC ligada para este usuário. Fora dela (ou pt) nada muda: navd e tarefa em português, como sempre.
       const replyLang = await navdReplyLang(env, request.headers.get('Authorization'), userId, body.lang);
+      const task = framedNavigatorTask(parsed.data.task, startUrl, { currentUrl, replyLang });
+      const model = pickNavigatorModel(parsed.data.model, { defaultModel: env.NAVIGATOR_MODEL, allowed: env.NAVIGATOR_ALLOWED_MODELS, provider });
       const res = await navd<{ ok?: boolean; runId?: string; error?: string }>(env, target, 'POST', '/task', {
         task, provider, apiKey: llmKey,
         model, llmPrivacy: llmPrivacy(env),

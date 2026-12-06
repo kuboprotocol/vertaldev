@@ -362,7 +362,10 @@ export const NAVIGATOR_SEARCH_RULE =
  * tarefa, abandonando o Gmail aberto). Site conhecido citado na tarefa (ex.: Gmail)
  * abre direto na página de login certa, sem passar por busca.
  */
-export function framedNavigatorTask(task: string, url?: string, opts: { currentUrl?: string | null } = {}): string {
+/** Idioma da resposta final (done). Ausente/pt = "responda em português", como sempre. en/es só chegam com a flag (Worker). */
+const DONE_LANG: Record<"pt" | "en" | "es", string> = { pt: "português", en: "INGLÊS (a conversa do usuário é em inglês)", es: "ESPANHOL (a conversa do usuário é em espanhol)" };
+
+export function framedNavigatorTask(task: string, url?: string, opts: { currentUrl?: string | null; replyLang?: "en" | "es" | null } = {}): string {
   const current = typeof opts.currentUrl === "string" && normalizeNavigatorUrl(opts.currentUrl) ? opts.currentUrl : null;
   const site = url ? null : knownSiteUrlForTask(task);
   let head: string;
@@ -376,7 +379,7 @@ export function framedNavigatorTask(task: string, url?: string, opts: { currentU
   return [
     `${head}${task}`,
     "",
-    "Como trabalhar: 1) no 1º passo, escreva em next_goal um plano curto (2–4 etapas) só com o que a tarefa pede; 2) para ler respostas, use read_page_text (se não existir, a ação de extrair conteúdo) em vez de adivinhar pela imagem; 3) abra outra aba só se a tarefa pedir para comparar páginas; 4) não responda de memória: a resposta precisa vir do que você abriu e leu na página; 5) na resposta final (done), responda em português e cite entre aspas o trecho exato lido na página que comprova a resposta, com a URL.",
+    `Como trabalhar: 1) no 1º passo, escreva em next_goal um plano curto (2–4 etapas) só com o que a tarefa pede; 2) para ler respostas, use read_page_text (se não existir, a ação de extrair conteúdo) em vez de adivinhar pela imagem; 3) abra outra aba só se a tarefa pedir para comparar páginas; 4) não responda de memória: a resposta precisa vir do que você abriu e leu na página; 5) na resposta final (done), responda em ${DONE_LANG[opts.replyLang === "en" || opts.replyLang === "es" ? opts.replyLang : "pt"]} e cite entre aspas o trecho exato lido na página que comprova a resposta, com a URL.`,
     NAVIGATOR_SCOPE_RULES,
     NAVIGATOR_SEARCH_RULE,
   ].join("\n");

@@ -26,3 +26,18 @@ describe('navd reply language (Worker gate)', () => {
     expect(src).toContain('S.lang = task_lang(body.get("lang"))');
   });
 });
+
+import { framedNavigatorTask } from '../supabase/functions/_shared/navigatorCore';
+
+describe('framed task: done language (reteste 05/12: a tarefa pedia "responda em português" e vencia a regra do navd)', () => {
+  it('default / pt: exactly as always', () => {
+    const t = framedNavigatorTask('me diga o título', 'https://example.com');
+    expect(t).toContain('na resposta final (done), responda em português e cite');
+    expect(framedNavigatorTask('x y z', 'https://example.com', { replyLang: null })).toBe(framedNavigatorTask('x y z', 'https://example.com'));
+  });
+  it('en/es: the task asks for the conversation language', () => {
+    expect(framedNavigatorTask('tell me the title', 'https://example.com', { replyLang: 'en' })).toContain('responda em INGLÊS');
+    expect(framedNavigatorTask('dime el título', 'https://example.com', { replyLang: 'es' })).toContain('responda em ESPANHOL');
+    expect(framedNavigatorTask('tell me the title', 'https://example.com', { replyLang: 'en' })).not.toContain('responda em português');
+  });
+});
