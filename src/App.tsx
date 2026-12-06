@@ -28,6 +28,7 @@ import { isVertalCodeAiChatAliasesEnabled } from "@/lib/vertalCodeAi/chatAliases
 // VertalCrm (aditivo, desligado por padrão: VITE_VERTAL_CRM=true liga a rota /crm; o servidor libera por usuário; tela carregada sob demanda).
 import { isVertalCrmEnabled, VERTAL_CRM_ROUTE } from "@/lib/vertalCrm/client";
 import { kycHandoffBuildEnabled } from "@/lib/kyc/flags"; // KYC no celular
+import { isMemoryImportEnabled, MEMORY_IMPORT_ROUTE, MEMORY_IMPORT_ROUTE_EN } from "@/lib/memoryImport/client"; // MEMORY_IMPORT: Configurações → Memória (VITE_VERTAL_MEMORY_IMPORT)
 const VertalCrmPage = lazy(() => import("./pages/VertalCrmPage"));
 
 // Lazy loading all pages
@@ -126,6 +127,7 @@ const DocsPage = lazy(() => import("./pages/DocsPage"));
 const VibeCodePage = lazy(() => import("./pages/VibeCodePage"));
 const NavigatorSessionPage = lazy(() => import("./pages/NavigatorSessionPage"));
 const KycPhonePage = lazy(() => import("./pages/KycPhonePage")); // KYC no celular (flag VITE_VERTAL_KYC_HANDOFF)
+const MemoryImportPage = lazy(() => import("./pages/MemoryImportPage")); // MEMORY_IMPORT: Importar memória (flag VITE_VERTAL_MEMORY_IMPORT)
 const MobileAgentPage = lazy(() => import("./pages/MobileAgentPage"));
 const AnywherePage = lazy(() => import("./pages/AnywherePage"));
 const AffiliateProgramPage = lazy(() => import("./pages/AffiliateProgramPage"));
@@ -348,6 +350,8 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 {/* Vertal Navigator em outra tela: só abre pelo botão do cartão ao vivo do projeto. */}
                 <Route path="/navegar" element={<ProtectedRoute><NavigatorSessionPage /></ProtectedRoute>} />
                 {kycHandoffBuildEnabled() && <Route path="/k/:token" element={<KycPhonePage />} />}
+                {isMemoryImportEnabled() && <Route path={MEMORY_IMPORT_ROUTE} element={<ProtectedRoute><MemoryImportPage /></ProtectedRoute>} />}{/* MEMORY_IMPORT */}
+                {isMemoryImportEnabled() && <Route path={MEMORY_IMPORT_ROUTE_EN} element={<ProtectedRoute><MemoryImportPage /></ProtectedRoute>} />}{/* MEMORY_IMPORT */}
                 <Route path="/navegar/:sessionId" element={<ProtectedRoute><NavigatorSessionPage /></ProtectedRoute>} />
                 {isVertalCodeAiEnabled() && <Route path={VERTAL_CODE_AI_ROUTE} element={<ProtectedRoute><VertalCodeAIPage /></ProtectedRoute>} />}
                 {isVertalProspectorEnabled() && <Route path={VERTAL_PROSPECTOR_ROUTE} element={<ProtectedRoute><VertalProspectorPage /></ProtectedRoute>} />}
