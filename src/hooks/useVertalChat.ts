@@ -12,7 +12,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { beginPageBusy } from '@/lib/pageBusy';
 import { kycHandoffClientAllowed } from '@/lib/kyc/flags'; // KYC no celular
 import { useKycChatLangSync } from '@/lib/kyc/useKycChatLang'; // KYC no celular: idioma da conversa (flag)
-import { isKycStopText } from '../../supabase/functions/_shared/kycHandoff'; // KYC no celular
+import { isKycStopText, kycChatStopReply, kycStopReasonOf, type KycStopReason } from '../../supabase/functions/_shared/kycHandoff'; // KYC no celular
+import { kycChatLang, kycSessionLang } from '@/lib/kyc/chatLang'; // KYC no celular: resposta de parada no idioma da conversa
+import { kycLangOfText } from '@/lib/kyc/chatLangDetect';
+import { getNavigatorState } from '@/lib/navigator/store';
 import { activeConversationKey, readActiveConversation, writeActiveConversation } from '@/lib/vertalChat/activeConversation';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
@@ -402,6 +405,9 @@ export function useVertalChat(options: {
     // KYC no celular (flag + allowlist no cliente): turno guardado assim que o navegador começa; sem repetir sozinho após o fim da verificação.
     const kycOn = kycHandoffClientAllowed(user.id);
     let kycStoppedThisTurn = false;
+    /** KYC no celular: por que a verificação terminou neste pedido (o chat encerra o pedido aqui e espera o usuário). */
+    let kycStopReason: KycStopReason | null = null;
+    const kycStopReply = () => kycChatStopReply(kycStopReason, kycLangOfText(text) ?? kycSessionLang(getNavigatorState().sessionId) ?? kycChatLang());
     /** Linha já gravada deste turno (o fim troca o conteúdo em vez de inserir outra). */
     let savedRowId: string | null = null;
     let liveNav: Artifact | null = null;
@@ -560,7 +566,10 @@ export function useVertalChat(options: {
         }));
         if (action.tool === 'app') setLivePreview(null);
         if (v3 && isDenialResult(outcome.result)) deniedThisTurn.add(action.tool); // PERSONA_V3
-        if (kycOn && action.tool === 'navigator' && outcome.artifact?.kind === 'navigator' && isKycStopText(outcome.artifact.answer)) kycStoppedThisTurn = true;
+        if (kycOn && action.tool === 'navigator' && (outcome.kycStop || (outcome.artifact?.kind === 'navigator' && isKycStopText(outcome.artifact.answer)))) {
+          kycStoppedThisTurn = true;
+          kycStopReason = outcome.kycStop ?? (outcome.artifact?.kind === 'navigator' ? kycStopReasonOf(outcome.artifact.answer) : null) ?? 'other';
+        }
         if (outcome.error) errors.push(outcome.error);
         if (outcome.panel && !panels.includes(outcome.panel)) panels.push(outcome.panel);
         if (outcome.artifact) {
@@ -631,6 +640,16 @@ export function useVertalChat(options: {
             checkStop();
             outcomes.push(...(group.length > 1 ? await Promise.all(group.map(runOne)) : [await runOne(group[0])]));
           }
+          if (kycOn && kycStoppedThisTurn) {
+            // KYC no celular (06/12): a verificação terminou (cancelada, vencida…) neste pedido. O chat NÃO pede
+            // outra rodada ao modelo (era assim que ele "tentava de novo uma vez"): responde curto e espera.
+            replies.push(kycStopReply());
+            if (opts.show) {
+              shownText = replies.join('\n\n');
+              patchDraft((m) => ({ ...m, text: shownText }));
+            }
+            break;
+          }
           // Resultados acumulam entre rodadas (ex.: a busca continua visível quando o agente lê uma página).
           toolResults = [...toolResults, ...outcomes.map((o) => o.result)].slice(-MAX_TOOL_RESULTS);
           let followUp = outcomes.some((o) => o.needsFollowUp);
@@ -655,6 +674,7 @@ export function useVertalChat(options: {
         let position = 0;
         while (state.phase === 'execute') {
           checkStop();
+          if (kycOn && kycStoppedThisTurn) break; // KYC no celular: a verificação terminou neste pedido; o plano para aqui
           // Sempre sobra uma chamada para a síntese final.
           const budget = MAX_AGENT_CALLS - 1 - calls;
           const batch = readyPlanTasks(state, Math.min(PLAN_LIMITS.maxParallelTasks, budget));
@@ -680,6 +700,11 @@ export function useVertalChat(options: {
           }
         }
         if (state.phase !== 'final') state = { ...state, current: undefined, phase: 'final' };
+        if (kycOn && kycStoppedThisTurn) {
+          // KYC no celular: sem síntese (seria outra rodada do modelo); só o que já saiu + a resposta curta.
+          await finish([intro, kycStopReply()].filter(Boolean).join('\n\n'));
+          return;
+        }
         const finalStep = pushStep('Revisando e escrevendo a resposta final');
         let synthesis: string[] = [];
         if (calls < MAX_AGENT_CALLS) {

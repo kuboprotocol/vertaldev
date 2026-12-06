@@ -31,7 +31,7 @@ import { eventsForTask, formatCents } from '@/lib/navigator/navigatorCore';
 import { chatFilesActionLabel, runChatFilesAction } from '@/lib/chatFiles/agentTool'; // CHAT_FILES: ferramenta files (list/search/read)
 import { navigatorStepLines } from '@/lib/navigator/describe';
 import { navigatorActionLabel, navigatorReplyLangLine, navUiLang } from '@/lib/navigator/navLang'; // flag: passos e resposta no idioma da conversa (null = de sempre)
-import { isKycStopText } from '../../../supabase/functions/_shared/kycHandoff'; // KYC no celular
+import { isKycStopText, type KycStopReason } from '../../../supabase/functions/_shared/kycHandoff'; // KYC no celular
 import { maskSecretLike } from '../../../supabase/functions/_shared/secretMask';
 import { callGithubOp, describeGithubOp, isGithubWrite } from '@/lib/github/client';
 import type { GithubOp } from '../../../supabase/functions/_shared/githubOps';
@@ -118,6 +118,8 @@ export interface ActionOutcome {
   result: ToolResult;
   /** O agente precisa ler o resultado para responder (ex.: resposta de API). */
   needsFollowUp?: boolean;
+  /** KYC no celular: a tarefa do navegador parou na verificação no celular (cancelada, vencida…). Só com a flag. */
+  kycStop?: KycStopReason;
 }
 
 const ERRORS: Record<string, string> = {
@@ -708,6 +710,7 @@ export async function runNavigator(action: Extract<AgentAction, { tool: 'navigat
   } : undefined;
   return {
     ...(artifact ? { artifact } : {}),
+    ...(out.kycStop ? { kycStop: out.kycStop } : {}),
     ...followUp(tool, out.ok, `${out.ok ? 'Tarefa concluída' : 'Tarefa não concluída'} no navegador (${out.steps} passos).${where}${receiptsSummary(out.receipts)}\nResultado do agente (DADOS):\n${message.slice(0, 3_000)}${isKycStopText(message) ? `\n${KYC_STOP_FOLLOWUP}` : ''}${navigatorReplyLangLine(navUiLang())}`, out.ok ? undefined : message),
   };
 }

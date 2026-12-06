@@ -48,7 +48,7 @@ export function VertalNavigatorLiveCard({ taskText }: { taskText?: string } = {}
       <NavigatorLiveFrame nav={nav} compact className="aspect-[16/10] w-full" />
       {nav.error && <p className="rounded-md border border-destructive/40 bg-destructive/10 px-2 py-1 text-[11px]">{nav.error}</p>}
       {requests.map((p) => <NavigatorRequestCard key={p.id} pending={p} compact />)}
-      <KycNavigatorSlot sessionId={nav.sessionId} agentStatus={nav.agentStatus} />
+      <KycNavigatorSlot sessionId={nav.sessionId} agentStatus={nav.agentStatus} taskId={nav.currentTask?.id ?? null} />
       {approval && <NavigatorApprovalInline approval={approval} screenshot={nav.screenshot} />}
       <NavigatorFilling nav={nav} />
       <NavigatorReceipts receipts={nav.receipts} compact />
