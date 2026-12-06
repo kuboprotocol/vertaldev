@@ -54,6 +54,9 @@ import { renderVertalNodeSeoPages, vertalNodeSeoUrls } from "./vertalNodeSeo";
 // Vigia de Mesas ("câmera com IA para restaurante", pt-BR + en + es). Interruptor: VERTAL_VIGIA_MESAS_SEO=false.
 import { isVigiaMesasSeoEnabled } from "../src/config/vigiaMesasSeo";
 import { renderVigiaMesasSeoPages, vigiaMesasSitemapEntries } from "./vigiaMesasSeo";
+// Busca no Airbnb com o Vertal Chat (pt-BR + en + es). Interruptor: VERTAL_AIRBNB_SEO (desligado por padrão até abrir a ferramenta).
+import { isAirbnbSeoEnabled } from "../src/config/airbnbSeo";
+import { airbnbSitemapEntries, renderAirbnbSeoPages } from "./airbnbSeo";
 // "Comandos /, conectores guiados e memória que aprende" (en/pt-BR/es, HTML estático). Interruptor: VERTAL_AGENT_COMMANDS_SEO=false.
 import { agentCommandsLive, isAgentCommandsSeoEnabled } from "../src/config/agentCommandsDocs";
 import { agentDocsUrls, renderAgentDocsPages } from "./agentCommandsDocs";
@@ -100,6 +103,7 @@ export function renderSitemap(
   lastmod: string = new Date().toISOString().slice(0, 10),
   crmEnabled: boolean = isFreeCrmSeoEnabled(),
   vigiaEnabled: boolean = isVigiaMesasSeoEnabled(),
+  airbnbEnabled: boolean = isAirbnbSeoEnabled(),
 ): string {
   const urls = sitemapUrls(origin)
     .map((loc) => `  <url><loc>${loc}</loc><lastmod>${lastmod}</lastmod></url>`)
@@ -109,7 +113,8 @@ export function renderSitemap(
   // Vigia de Mesas (pt-BR, en, es): com o CRM ligado (produção) as entradas levam <xhtml:link hreflang>;
   // sem ele saem como <url> simples, e o sitemap não ganha o namespace xhtml.
   const vigia = (withHreflang: boolean) =>
-    vigiaEnabled ? `\n${vigiaMesasSitemapEntries(origin, lastmod, withHreflang)}` : "";
+    (vigiaEnabled ? `\n${vigiaMesasSitemapEntries(origin, lastmod, withHreflang)}` : "") +
+    (airbnbEnabled ? `\n${airbnbSitemapEntries(origin, lastmod, withHreflang)}` : ""); // AIRBNB
   if (crmEnabled) {
     return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls}\n${freeCrmSitemapEntries(origin, lastmod)}${vigia(true)}\n</urlset>\n`;
   }
@@ -395,6 +400,7 @@ export function renderAllStaticPages(
     ...(isFreeCrmSeoEnabled() ? renderFreeCrmPages() : []),
     ...(isVertalNodeSeoEnabled() ? renderVertalNodeSeoPages() : []),
     ...(isVigiaMesasSeoEnabled() ? renderVigiaMesasSeoPages() : []),
+    ...(isAirbnbSeoEnabled() ? renderAirbnbSeoPages() : []), // AIRBNB
     ...(isAgentCommandsSeoEnabled() ? renderAgentDocsPages({ live: agentLive }) : []),
     ...(isVertalChatSeoEnabled() ? renderVertalChatSeoPages() : []),
     ...(isMemoryImportSeoEnabled() ? renderMemoryImportDocsPages() : []), // Importar memória
