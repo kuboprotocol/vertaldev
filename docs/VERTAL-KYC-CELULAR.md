@@ -167,3 +167,9 @@ Rollback: reverter o squash do PR (sem migration, sem config). Ou desligar as fl
 - A heurística de óculos é só uma dica; o oval é aproximado quando a câmera entrega proporção diferente da tela.
 - Não há sessão de emulador Android hoje; o Vibe Code preview roda no aparelho do próprio usuário (câmera real dele),
   então não precisa de passagem. Quando existir sessão de emulador, ela usa o mesmo `/api/kyc/*`.
+
+## Continuação 2 (05/12/2026, só nas flags do Laércio)
+
+- **Resumo final do agente no idioma da conversa.** O navd aceita `lang` ("en"/"es") no `POST /task`; sem ele (ou qualquer outro valor) a regra continua "responda e resuma em português do Brasil". O cliente manda o idioma da conversa (mesma ordem do #441: conversa → conta → navegador → pt-BR) só com a flag do painel ligada; o Worker só repassa ao navd se `kycAccess` (VERTAL_KYC_HANDOFF_*) for verdadeiro para o usuário. Exige template `vertal-browser` reconstruído.
+- **Linha de status do chat** ("Navegando no site (você acompanha ao vivo)…", abrir/fechar o navegador, "Conferindo o domínio e o preço", "Preparando o pedido do domínio") no idioma da conversa com a flag; sem ela, os textos de sempre.
+- Fora do escopo (abertos): composer e diálogo de pagamento do Vibe Code.

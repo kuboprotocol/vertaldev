@@ -234,3 +234,17 @@ class AudioMediaTests(unittest.TestCase):
     def test_media_route_registered(self):
         src = (HERE / "navd.py").read_text(encoding="utf-8")
         self.assertIn('web.post("/media", media)', src)
+
+
+class ReplyLangTests(unittest.TestCase):
+    def test_default_is_portuguese(self):
+        self.assertEqual(navd.task_lang(None), "pt")
+        self.assertEqual(navd.task_lang("fr"), "pt")
+        self.assertEqual(navd.task_lang("pt"), "pt")
+        self.assertEqual(navd.reply_lang_rule("pt"), "responda e resuma em português do Brasil.")
+
+    def test_en_es(self):
+        self.assertEqual(navd.task_lang("en"), "en")
+        self.assertEqual(navd.task_lang("es"), "es")
+        self.assertIn("INGLÊS", navd.reply_lang_rule("en"))
+        self.assertIn("ESPANHOL", navd.reply_lang_rule("es"))

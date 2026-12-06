@@ -39,6 +39,7 @@ import { createSandbox, e2bDomain, E2BError, killSandbox, navd, navdStream, setS
 import { mediaResult, parseMediaAction, signAudioTicket, verifyAudioTicket } from './navigatorAudio';
 import { decryptWithConnectorKey, encryptWithConnectorKey, EncKeyMissingError, randomPassword, randomToken } from './navigatorCrypto';
 import { isAllowedOrigin } from './spotifyRoutes';
+import { kycAccess, type KycEnv } from './kycRoutes'; // idioma da resposta final do navd: só com a flag do KYC (conta do Laércio)
 import { auditWriteKey, openAuditDetail, sealAuditDetail } from '../supabase/functions/_shared/navigatorAuditVault.ts';
 import { safeErrorMessage } from '../supabase/functions/_shared/logRedact.ts';
 import { getUserId, rpc, table, type SupabaseEnv } from './supabaseRest';
@@ -929,6 +930,18 @@ async function start(request: Request, env: NavigatorEnv, userId: string, body: 
   throw lastError ?? new E2BError('start_failed');
 }
 
+/**
+ * Idioma da resposta final do agente (navd). Só "en"/"es" e só com a flag do KYC no celular ligada para o usuário
+ * (VERTAL_KYC_HANDOFF_*, hoje só a conta do Laércio). Qualquer outro caso = null (navd em português, como sempre).
+ */
+export async function navdReplyLang(
+  env: NavigatorEnv, authorization: string | null, userId: string, raw: unknown,
+  access: (env: KycEnv, authorization: string | null, userId: string) => Promise<boolean> = kycAccess,
+): Promise<'en' | 'es' | null> {
+  if (raw !== 'en' && raw !== 'es') return null;
+  return (await access(env as KycEnv, authorization, userId).catch(() => false)) ? raw : null;
+}
+
 /** Tentativas de abrir o sandbox antes de mostrar erro (a 2ª é silenciosa). */
 export const NAVIGATOR_START_ATTEMPTS = 2;
 
@@ -989,10 +1002,14 @@ async function withSession(request: Request, env: NavigatorEnv, userId: string, 
       const startUrl = parsed.data.url ? navigatorStartUrl(parsed.data.url) : undefined;
       const task = framedNavigatorTask(parsed.data.task, startUrl, { currentUrl });
       const model = pickNavigatorModel(parsed.data.model, { defaultModel: env.NAVIGATOR_MODEL, allowed: env.NAVIGATOR_ALLOWED_MODELS, provider });
+      // Resposta final no idioma da conversa (en/es): o cliente manda o idioma, mas só vai ao navd com a flag
+      // do KYC ligada para este usuário. Fora dela (ou pt) nada é enviado e o navd fica no português de sempre.
+      const replyLang = await navdReplyLang(env, request.headers.get('Authorization'), userId, body.lang);
       const res = await navd<{ ok?: boolean; runId?: string; error?: string }>(env, target, 'POST', '/task', {
         task, provider, apiKey: llmKey,
         model, llmPrivacy: llmPrivacy(env),
         maxSteps: parsed.data.maxSteps, secrets: usable,
+        ...(replyLang ? { lang: replyLang } : {}),
       });
       if (res.status === 409) return fail(request, 'busy', {}, 409);
       // Defesa em profundidade: o navd também recusa senha/PIN/código com valor no texto.

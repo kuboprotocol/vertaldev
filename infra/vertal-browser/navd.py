@@ -612,6 +612,7 @@ class State:
         # Formulários seguros: tentativas de login por site (loop guard) e se a tarefa é de e-mail.
         self.login_attempts: dict[str, int] = {}
         self.mail_task = False
+        self.lang = "pt"  # idioma da resposta final (o servidor só manda en/es com a flag do usuário)
         # Pagamentos: tentativas de cartão por tarefa e o cartão preenchido (só o final, para o cartão de aprovação).
         self.card_attempts = 0
         self.card_filled: dict[str, str] | None = None
@@ -907,6 +908,25 @@ def openrouter_provider_prefs(privacy: dict | None) -> dict:
     if p.get("zdr") is True:
         prefs["zdr"] = True
     return prefs
+
+
+# Idioma da resposta final do agente. Padrão = português (como sempre). O Worker só manda "en"/"es"
+# quando a flag de idioma da conversa (KYC no celular) está ligada para o usuário.
+REPLY_LANG_RULES = {
+    "pt": "responda e resuma em português do Brasil.",
+    "en": "responda e resuma em INGLÊS (a conversa do usuário é em inglês): o texto final do done inteiro em inglês; "
+          "o trecho citado da página fica como está na página.",
+    "es": "responda e resuma em ESPANHOL (a conversa do usuário é em espanhol): o texto final do done inteiro em espanhol; "
+          "o trecho citado da página fica como está na página.",
+}
+
+
+def task_lang(raw: Any) -> str:
+    return raw if raw in ("en", "es") else "pt"
+
+
+def reply_lang_rule(lang: str) -> str:
+    return REPLY_LANG_RULES.get(lang, REPLY_LANG_RULES["pt"])
 
 
 def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: str = "openrouter"):
@@ -1251,7 +1271,7 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
     secrets_hint = ", ".join(f"{n} (vinculado a {b})" for n, b in S.allowed_secrets.items()) or "nenhum"
     totp_hint = ", ".join(str(b) for b in S.totp_secrets.values() if b)
     extend = (
-        "Regras do Vertal Navigator: responda e resuma em português do Brasil. "
+        "Regras do Vertal Navigator: " + reply_lang_rule(S.lang) + " "
         "Para senhas/tokens use SEMPRE fill_secret com o nome do segredo; nunca peça senha ao usuário. "
         + AUTH_RULES + " "
         f"Segredos disponíveis: {secrets_hint}. "
@@ -1424,6 +1444,7 @@ async def task(request: web.Request) -> web.Response:
     S.card_attempts = 0
     S.card_filled = None
     S.mail_task = bool(_MAIL_TASK_RE.search(text))
+    S.lang = task_lang(body.get("lang"))
     if KYC is not None:
         KYC.reset_run()
     S.run_id = uuid.uuid4().hex[:12]

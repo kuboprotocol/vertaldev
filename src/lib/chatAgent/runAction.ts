@@ -30,7 +30,7 @@ import { getNavigatorState, runNavigatorTask, startNavigator, stopNavigator } fr
 import { eventsForTask, formatCents } from '@/lib/navigator/navigatorCore';
 import { chatFilesActionLabel, runChatFilesAction } from '@/lib/chatFiles/agentTool'; // CHAT_FILES: ferramenta files (list/search/read)
 import { navigatorStepLines } from '@/lib/navigator/describe';
-import { navigatorReplyLangLine, navUiLang } from '@/lib/navigator/navLang'; // flag: passos e resposta no idioma da conversa (null = de sempre)
+import { navigatorActionLabel, navigatorReplyLangLine, navUiLang } from '@/lib/navigator/navLang'; // flag: passos e resposta no idioma da conversa (null = de sempre)
 import { isKycStopText } from '../../../supabase/functions/_shared/kycHandoff'; // KYC no celular
 import { maskSecretLike } from '../../../supabase/functions/_shared/secretMask';
 import { callGithubOp, describeGithubOp, isGithubWrite } from '@/lib/github/client';
@@ -1659,7 +1659,7 @@ async function runFigcraft(action: Extract<AgentAction, { tool: 'figcraft' }>, c
 
 /** Texto curto do que o agente está fazendo (cartão de progresso). */
 export function actionLabel(action: AgentAction): string {
-  if ((action as { tool: string }).tool === 'domain_buy') return domainBuyActionLabel(action as unknown as DomainBuyAction); // DOMAIN_BUY
+  if ((action as { tool: string }).tool === 'domain_buy') return domainBuyActionLabel(action as unknown as DomainBuyAction, navUiLang()); // DOMAIN_BUY (flag: idioma da conversa)
   switch (action.tool) {
     case 'image': return 'Criando imagem';
     case 'design': return 'Criando design no Design Premium';
@@ -1688,7 +1688,7 @@ export function actionLabel(action: AgentAction): string {
     case 'browser_form':
       return action.op === 'inspect' ? 'Abrindo o formulário no navegador na nuvem' : action.op === 'preview' ? 'Preenchendo o formulário (sem enviar)' : 'Preparando o envio do formulário (você revisa antes)';
     case 'navigator':
-      return action.op === 'stop' ? 'Fechando o navegador (salvando o login)' : action.op === 'open' ? 'Abrindo o navegador na nuvem' : 'Navegando no site (você acompanha ao vivo)';
+      return navigatorActionLabel(action.op, navUiLang()); // flag: no idioma da conversa (null = de sempre)
     case 'github': return action.op === 'list_repos' ? 'Lendo seus repositórios no GitHub' : 'Preparando ação no GitHub (você confirma antes)';
     case 'youtube': return action.url ? 'Abrindo o vídeo no player' : 'Buscando no YouTube';
     case 'automatisch': return 'Falando com o seu Vertal Fluxos (você aprova cada chamada)';
