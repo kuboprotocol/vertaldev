@@ -116,6 +116,58 @@ describe("leitura do texto colado", () => {
     expect(headingSection("## Algo diferente")).toBe("other");
     expect(headingSection("Trabalho com React")).toBeNull();
   });
+  it("regressão: resposta copiada já formatada (sem ##) cai nas seções certas, não em Outros", () => {
+    const pasted = [
+      "Claro! Aqui está o que sei sobre você:",
+      "",
+      "Quem você é",
+      "Laércio, mora em São Paulo.",
+      "Seu trabalho",
+      "Fundador da Vertal Company.",
+      "Seus projetos",
+      "Vertal Dev, construtor de apps com IA.",
+      "Suas habilidades",
+      "React, TypeScript e Supabase.",
+      "Suas preferências",
+      "Visual escuro e premium.",
+      "Como você gosta das respostas",
+      "Curtas e diretas.",
+    ].join("\n");
+    const r = sanitizeImportText(pasted);
+    expect(r.sections.who).toEqual(["Laércio, mora em São Paulo."]);
+    expect(r.sections.work).toEqual(["Fundador da Vertal Company."]);
+    expect(r.sections.projects).toEqual(["Vertal Dev, construtor de apps com IA."]);
+    expect(r.sections.skills).toEqual(["React, TypeScript e Supabase."]);
+    expect(r.sections.preferences).toEqual(["Visual escuro e premium."]);
+    expect(r.sections.answer_style).toEqual(["Curtas e diretas."]);
+    expect(r.sections.other).toEqual([]);
+    expect(JSON.stringify(r.sections)).not.toContain("Claro!");
+  });
+  it("regressão: títulos em pt/en/es com e sem ##, numerados, em negrito, com emoji e em ~~~", () => {
+    const cases: Array<[string, string]> = [
+      ["## Quem você é", "who"], ["Quem eu sou", "who"], ["Quem sou eu", "who"], ["### 👤 Quem eu sou", "who"],
+      ["1. **Quem eu sou**", "who"], ["- **Trabalho:**", "work"], ["**Trabalho:**", "work"], ["2) Projetos", "projects"],
+      ["Who you are", "who"], ["About me", "who"], ["Your work", "work"], ["My projects", "projects"], ["Skills", "skills"],
+      ["Quién eres", "who"], ["Tu trabajo", "work"], ["Proyectos", "projects"], ["Cómo te gustan las respuestas", "answer_style"],
+      ["## Como você gosta das respostas", "answer_style"], ["Outros", "other"], ["🛠️ Habilidades", "skills"],
+    ];
+    for (const [line, section] of cases) expect([line, headingSection(line)]).toEqual([line, section]);
+    // Fatos soltos continuam sendo fatos, não títulos
+    for (const fact of ["Trabalho com React", "Projetos open source no GitHub", "Gosta de café", "Mora em São Paulo"]) {
+      expect([fact, headingSection(fact)]).toEqual([fact, null]);
+    }
+    const tilde = "Aqui está:\n~~~markdown\nQuem eu sou\n- Laércio\nTrabalho\n- Vertal Company\n~~~\nAbraço!";
+    const r = sanitizeImportText(tilde);
+    expect(r.sections.who).toEqual(["Laércio"]);
+    expect(r.sections.work).toEqual(["Vertal Company"]);
+  });
+  it("regressão: título com o texto na mesma linha (**Trabalho:** …, Projetos: …)", () => {
+    const r = sanitizeImportText("**Quem eu sou:** Laércio, de São Paulo\n**Trabalho:** fundador da Vertal\nProjetos: Vertal Dev e Vertal Run\n- Dona Maria Pix");
+    expect(r.sections.who).toEqual(["Laércio, de São Paulo"]);
+    expect(r.sections.work).toEqual(["fundador da Vertal"]);
+    expect(r.sections.projects).toEqual(["Vertal Dev e Vertal Run", "Dona Maria Pix"]);
+    expect(r.sections.other).toEqual([]);
+  });
   it("sem títulos: tudo vai para Outros", () => {
     const r = sanitizeImportText("- Gosta de café\n- Trabalha com dados");
     expect(r.sections.other).toEqual(["Gosta de café", "Trabalha com dados"]);

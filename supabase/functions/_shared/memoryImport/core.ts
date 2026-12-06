@@ -280,26 +280,79 @@ export function looksLikeInstruction(line: string): boolean {
 // ---------------------------------------------------------------------------
 
 const HEADING_WORDS: Array<[MemorySection, RegExp]> = [
-  ["answer_style", /(como (?:eu )?gosto (?:das|de) respostas?|how i like (?:answers|responses)|c[oó]mo me gustan las respuestas|estilo de resposta|answer style|^respostas?$|^answers?$|^respuestas?$)/i],
-  ["who", /(quem (?:eu )?sou|sobre mim|about me|who i am|qui[eé]n soy|sobre m[ií]|identidade|identity|^perfil$|^profile$)/i],
-  ["work", /\b(trabalho|carreira|profiss[aã]o|work|job|career|trabajo|empleo|neg[oó]cio|business)\b/i],
+  ["answer_style", /(como (?:eu )?gosto (?:das|de) respostas?|como (?:voc[eê]|vc) gosta (?:das|de) respostas?|how (?:i|you) like (?:answers|responses|replies)|c[oó]mo (?:me|te|le) gustan las respuestas|estilo (?:de|das) respostas?|estilo de respuesta|answer style|response style|^respostas?$|^answers?$|^respuestas?$)/i],
+  ["who", /(quem (?:eu )?sou|quem sou eu|quem (?:voc[eê]|vc) [eé]|sobre mim|sobre (?:voc[eê]|vc)|about me|about you|who i am|who you are|qui[eé]n soy|qui[eé]n eres|sobre m[ií]|sobre ti|identidade|identity|identidad|dados pessoais|personal (?:info|information|details)|informa[cç][aã]o pessoal|^perfil$|^profile$)/i],
+  ["work", /\b(trabalho|carreira|profiss[aã]o|work|job|career|trabajo|empleo|neg[oó]cio|business|ocupa[cç][aã]o|occupation)\b/i],
   ["projects", /\b(projetos?|projects?|proyectos?)\b/i],
-  ["skills", /\b(habilidades|compet[eê]ncias|skills|conhecimentos|stack|tecnologias|technologies|tecnolog[ií]as|ferramentas|tools|herramientas)\b/i],
+  ["skills", /\b(habilidades|compet[eê]ncias|skills|conhecimentos|stack|tecnologias|technologies|tecnolog[ií]as|ferramentas|tools|herramientas|expertise)\b/i],
   ["preferences", /\b(prefer[eê]ncias|preferences|preferencias|gostos|likes)\b/i],
   ["other", /\b(outros?|outras informa[cç][oõ]es|other|others|misc|otros?|notas?|notes?)\b/i],
 ];
 
-/** "## Projetos", "**Projects:**", "Proyectos:" → seção. null = não é título. */
+/**
+ * Títulos SEM marcação ("Quem eu sou" sozinho numa linha). Acontece quando a pessoa copia a resposta já formatada
+ * do outro chat em vez do bloco de código: o "## " some. Só vale a frase inteira, de uma lista fechada, para não
+ * confundir um fato ("Trabalho com React") com um título.
+ */
+const BARE_HEADINGS: Array<[MemorySection, RegExp]> = [
+  ["answer_style", /^(?:como (?:eu )?gosto (?:das|de) respostas|como (?:voc[eê]|vc) gosta (?:das|de) respostas|how (?:i|you) like (?:answers|responses|replies)|c[oó]mo (?:me|te|le) gustan las respuestas|estilo de respostas?|estilo de respuestas?|answer style|response style)$/i],
+  ["who", /^(?:quem (?:eu )?sou|quem sou eu|quem (?:voc[eê]|vc) [eé]|sobre mim|sobre (?:voc[eê]|vc)|about me|about you|who i am|who you are|qui[eé]n soy(?: yo)?|qui[eé]n eres(?: t[uú])?|sobre m[ií]|sobre ti|identidade|identity|identidad|perfil|profile)$/i],
+  ["work", /^(?:(?:o )?(?:meu|seu) trabalho|trabalho(?: e carreira)?|carreira|profiss[aã]o|(?:my |your )?work|(?:my |your )?job|(?:my |your )?career|work and career|(?:mi |tu |su )?trabajo|empleo)$/i],
+  ["projects", /^(?:(?:os )?(?:meus|seus) projetos|projetos|(?:my |your )?projects|(?:mis |tus |sus )?proyectos)$/i],
+  ["skills", /^(?:(?:as )?(?:minhas|suas) habilidades|habilidades(?: t[eé]cnicas)?|compet[eê]ncias|conhecimentos|(?:my |your )?skills|technical skills|(?:mis |tus |sus )?habilidades|tecnologias|technologies|tecnolog[ií]as|stack)$/i],
+  ["preferences", /^(?:(?:as )?(?:minhas|suas) prefer[eê]ncias|prefer[eê]ncias|(?:my |your )?preferences|(?:mis |tus |sus )?preferencias|gostos)$/i],
+  ["other", /^(?:outros|outras informa[cç][oõ]es|other|others|other (?:info|information|notes)|otros|otra informaci[oó]n|notas|notes)$/i],
+];
+
+/** Tira do começo da linha o que enfeita um título: "1.", "1)", "-", "•", emoji, "#"… */
+function stripHeadingDecor(raw: string): string {
+  return raw
+    .replace(/^#{1,6}\s+/, "")
+    .replace(/^(?:[-*•·–—>]\s+)/, "")
+    .replace(/^\d{1,2}[.)]\s+/, "")
+    .replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, "")
+    .replace(/^\d{1,2}[.)]\s+/, "")
+    .trim();
+}
+
+/** Seção de um texto de título já limpo (sem #, *, :). null = nenhuma das palavras conhecidas. */
+function sectionOfHeadingText(text: string, strict: boolean): MemorySection | null {
+  const t = text.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").replace(/\s+/g, " ").replace(/[.:\s]+$/, "").trim();
+  if (!t || t.length > 60) return null;
+  for (const [section, re] of strict ? BARE_HEADINGS : HEADING_WORDS) if (re.test(t)) return section;
+  return null;
+}
+
+/**
+ * "## Projetos", "**Projects:**", "Proyectos:", "1. **Trabalho**", "- **Skills**", "👤 Quem eu sou", "Quem você é"
+ * → seção. null = não é título. Títulos com o texto na mesma linha ("**Trabalho:** engenheiro") ficam com
+ * headingWithInline.
+ */
 export function headingSection(line: string): MemorySection | null {
   const raw = String(line ?? "").trim();
+  if (!raw || raw.length > 80) return null;
   const isMdHeading = /^#{1,6}\s+\S/.test(raw);
-  const isBoldHeading = /^\*\*[^*]{2,60}\*\*:?$/.test(raw) || /^__[^_]{2,60}__:?$/.test(raw);
-  const isColonHeading = /^[\p{L} ()/&-]{2,50}:$/u.test(raw);
-  if (!isMdHeading && !isBoldHeading && !isColonHeading) return null;
-  const text = raw.replace(/^#{1,6}\s+/, "").replace(/[*_:]/g, "").trim();
-  if (text.length > 60) return null;
-  for (const [section, re] of HEADING_WORDS) if (re.test(text)) return section;
-  return isMdHeading || isBoldHeading ? "other" : null;
+  const body = stripHeadingDecor(raw);
+  const isBoldHeading = /^\*\*[^*]{2,60}\*\*:?$/.test(body) || /^__[^_]{2,60}__:?$/.test(body) || /^\*\*[^*]{2,60}:\*\*$/.test(body);
+  const isColonHeading = /^[\p{L} ()/&-]{2,50}:$/u.test(body);
+  const text = body.replace(/[*_:]/g, "").trim();
+  if (isMdHeading || isBoldHeading || isColonHeading) {
+    if (text.length > 60) return null;
+    const s = sectionOfHeadingText(text, false);
+    if (s) return s;
+    return isMdHeading || isBoldHeading ? "other" : null;
+  }
+  // Sem marcação: só a frase inteira de um título conhecido.
+  return sectionOfHeadingText(text, true);
+}
+
+/** "**Trabalho:** engenheiro na Vertal" / "Projetos: Vertal Dev, Vertal Run" → seção + o texto que veio junto. */
+export function headingWithInline(line: string): { section: MemorySection; rest: string } | null {
+  const body = stripHeadingDecor(String(line ?? "").trim());
+  const m = body.match(/^\*\*([^*]{2,40}?):?\*\*:?\s+(.+)$/) ?? body.match(/^__([^_]{2,40}?):?__:?\s+(.+)$/) ?? body.match(/^([\p{L} ]{2,40}):\s+(.+)$/u);
+  if (!m) return null;
+  const section = sectionOfHeadingText(m[1], true);
+  return section ? { section, rest: m[2].trim() } : null;
 }
 
 function cleanItem(line: string): string {
@@ -367,7 +420,7 @@ export function sanitizeItem(raw: string): { item: string; neutralized: boolean;
  */
 export function fencedBody(text: string): string {
   const lines = String(text ?? "").split("\n");
-  const fences = lines.map((l, i) => (/^\s*```/.test(l) ? i : -1)).filter((i) => i >= 0);
+  const fences = lines.map((l, i) => (/^\s*(?:```|~~~)/.test(l) ? i : -1)).filter((i) => i >= 0);
   for (let k = 0; k + 1 < fences.length; k += 2) {
     const body = lines.slice(fences[k] + 1, fences[k + 1]);
     if (body.some((l) => headingSection(l.trim()) !== null)) return body.join("\n");
@@ -382,22 +435,29 @@ export function sanitizeImportText(rawText: string): SanitizeResult {
   const seen = new Set<string>();
   const size = { n: 0 };
   const allLines = fencedBody(text).split("\n");
-  const hasHeadings = allLines.some((l) => headingSection(l.trim()) !== null);
+  const hasHeadings = allLines.some((l) => headingSection(l.trim()) !== null || headingWithInline(l.trim()) !== null);
   // Sem títulos: tudo vai para "Outros" (o usuário arruma na tela).
   let section: MemorySection = hasHeadings ? "who" : "other";
   let sawHeading = false;
   for (const rawLine of allLines) {
     const line = rawLine.trim();
-    if (!line || /^```/.test(line) || /^[-=_*]{3,}$/.test(line)) continue;
+    if (!line || /^(?:```|~~~)/.test(line) || /^[-=_*]{3,}$/.test(line)) continue;
     const h = headingSection(line);
     if (h) {
       section = h;
       sawHeading = true;
       continue;
     }
+    const inline = headingWithInline(line);
+    let itemLine = line;
+    if (inline) {
+      section = inline.section;
+      sawHeading = true;
+      itemLine = inline.rest;
+    }
     // Frases soltas antes do primeiro título ("Claro! Aqui está o resumo.") são conversa do outro chat, não fatos.
     if (hasHeadings && !sawHeading && !/^\s*(?:[-*•·]|\d{1,2}[.)])\s+/.test(rawLine)) continue;
-    const cleaned = cleanItem(line);
+    const cleaned = cleanItem(itemLine);
     if (looksLikeInstruction(cleaned)) {
       out.neutralized++;
       continue; // a linha não é guardada; só contamos para avisar o usuário

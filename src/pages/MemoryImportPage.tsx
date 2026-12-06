@@ -1,7 +1,7 @@
 // Vertal Dev · Configurações → Memória ("Importar memória" / "Import memory").
 // 1) copiar o texto pronto, 2) colar a resposta do outro chat, 3) ver/editar/apagar o que ficou, 4) "Copiar minha memória".
 // Linguagem simples, sem nome de modelo (só os nomes dos chats nas instruções). Nada aqui cobra créditos.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Check, Copy, Loader2, Plus, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import AppShell, { AppTopBar, PanelHeader } from '@/components/site/AppShell'
@@ -33,7 +33,7 @@ import {
   type MemorySections,
   type MemoryImportStatus,
 } from '@/lib/memoryImport/client'
-import { MEMORY_UI, currentMemoryUiLang, fill, formatMemoryDate } from '@/lib/memoryImport/i18n'
+import { MEMORY_UI, OTHER_SOURCE, fill, formatMemoryDate, sourceLabel, useMemoryUiLang } from '@/lib/memoryImport/i18n'
 
 const card = 'rounded-2xl border border-white/[0.06] bg-card/50 p-6 sm:p-8'
 
@@ -47,7 +47,7 @@ async function copyText(text: string): Promise<boolean> {
 }
 
 export default function MemoryImportPage() {
-  const lang = useMemo(() => currentMemoryUiLang(), [])
+  const { lang, ready: langReady } = useMemoryUiLang()
   const t = MEMORY_UI[lang]
   const [status, setStatus] = useState<MemoryImportStatus | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'disabled' | 'error'>('loading')
@@ -78,8 +78,8 @@ export default function MemoryImportPage() {
   }, [lang, applyMemory])
 
   useEffect(() => {
-    void load()
-  }, [load])
+    if (langReady) void load()
+  }, [load, langReady])
 
   const errorText = (e: unknown) => {
     if (e instanceof MemoryImportError) {
@@ -188,8 +188,9 @@ export default function MemoryImportPage() {
   const perSection = status?.limits.perSection ?? 15
 
   return (
-    <AppShell width="narrow" topBar={<AppTopBar back={{ to: '/profile', label: t.back }} />}>
-      <PanelHeader title={t.title} description={t.intro} />
+    <AppShell width="narrow" topBar={<AppTopBar back={{ to: '/profile', label: langReady ? t.back : '' }} />}>
+      {/* Só pinta texto depois de saber o idioma do app (senão a 1ª visita abria em inglês com navegador em inglês) */}
+      {langReady && <PanelHeader title={t.title} description={t.intro} />}
 
       {state === 'loading' && (
         <div className="flex justify-center py-16">
@@ -231,7 +232,7 @@ export default function MemoryImportPage() {
             <div>
               <p className="mb-2 text-sm text-muted-foreground">{t.from}</p>
               <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t.from}>
-                {[...SOURCE_CHATS, t.otherChat].map((name) => (
+                {[...SOURCE_CHATS, OTHER_SOURCE].map((name) => (
                   <button
                     key={name}
                     type="button"
@@ -240,7 +241,7 @@ export default function MemoryImportPage() {
                     onClick={() => setSource((cur) => (cur === name ? null : name))}
                     className={`rounded-full border px-3 py-1 text-sm transition-colors ${source === name ? 'border-primary bg-primary/10 text-foreground' : 'border-white/10 text-muted-foreground hover:text-foreground'}`}
                   >
-                    {name}
+                    {name === OTHER_SOURCE ? t.otherChat : name}
                   </button>
                 ))}
               </div>
@@ -269,7 +270,7 @@ export default function MemoryImportPage() {
                 <h2 id="mi-saved" className="text-lg font-medium">{t.savedTitle}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{t.savedHelp}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {memory.source ? `${fill(t.importedFrom, { source: memory.source })} · ` : ''}
+                  {sourceLabel(memory.source, t) ? `${fill(t.importedFrom, { source: sourceLabel(memory.source, t) as string })} · ` : ''}
                   {fill(t.updatedOn, { date: formatMemoryDate(memory.updated_at, lang) })}
                 </p>
               </div>
