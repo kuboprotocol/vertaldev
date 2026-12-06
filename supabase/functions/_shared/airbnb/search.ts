@@ -226,7 +226,7 @@ export function extractFromText(text: string): Record<string, unknown> {
   if (kids) out.children = kids;
   if (babies) out.infants = babies;
   if (/(^|[^\p{L}])(pet|pets|cachorro|cachorra|c[ãa]o|gato|dog|cat|perro|mascota)(?=$|[^\p{L}])/u.test(s)) out.pets = 1;
-  const money = String.raw`(?:r\$|us\$|\$|€|eur|usd|brl)?\s*(\d[\d.,]*)`;
+  const money = String.raw`(?:r\$|us\$|\$|€|eur|usd|brl)?\s*(\d+(?:[.,]\d+)*)`;
   const range = s.match(new RegExp(`(?:entre|between)\\s*${money}\\s*(?:e|and|y|a)\\s*${money}`));
   if (range) { out.price_min = range[1]; out.price_max = range[2]; }
   const max = s.match(new RegExp(`(?:at[ée]|no m[áa]ximo|m[áa]ximo|under|up to|max(?:imum)?|hasta|menos de|below)\\s*${money}`));
