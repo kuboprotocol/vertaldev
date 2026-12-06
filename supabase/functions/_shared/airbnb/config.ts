@@ -72,11 +72,12 @@ export function airbnbConfig(envIn: AirbnbEnv): AirbnbConfig {
     .split(/[\s,;]+/)
     .map((s) => s.trim().toLowerCase())
     .filter((s) => s === "*" || UUID_RE.test(s));
+  const listed = ids.filter((s) => s !== "*");
   const mode = String(env.VERTAL_AIRBNB_MODE ?? "").trim().toLowerCase();
   return {
     enabled: TRUE.test(String(env.VERTAL_AIRBNB_ENABLED ?? "").trim()),
     allUsers: ids.includes("*"),
-    userIds: ids.filter((s) => s !== "*").length ? ids.filter((s) => s !== "*") : [...AIRBNB_OWNER_IDS],
+    userIds: listed.length ? listed : [...AIRBNB_OWNER_IDS],
     mode: mode === "link" ? "link" : "read",
     credits: Math.round(num(env.VERTAL_AIRBNB_CREDITS, 1, 0, 100)),
     chargeAdmins: TRUE.test(String(env.VERTAL_AIRBNB_CHARGE_ADMINS ?? "").trim()),

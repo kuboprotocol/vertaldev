@@ -18,6 +18,7 @@ import { isYoutubeVideoId, youtubeEmbedUrl, youtubeWatchUrl } from '@/lib/media/
 import { vibeCodeHref } from '@/lib/chatAgent/vibeBridge';
 import { NavigatorResultCard } from './VertalNavigatorCard';
 import { isDomainBuyLink } from '@/lib/domainBuyLink';
+import { StaysCard } from './StaysCard'; // AIRBNB
 
 /** Player oficial do Spotify embutido (toca sem Premium). O id já vem validado pelo servidor. */
 function SpotifyEmbed({ trackId, title, compact = false }: { trackId: string; title: string; compact?: boolean }) {
@@ -80,6 +81,7 @@ const KIND_ICON: Record<ArtifactKind, typeof FileText> = {
   api: Globe,
   browser_form: ClipboardCheck,
   navigator: Globe,
+  stays: Globe, // AIRBNB (o cartão próprio tem o ícone de cama)
 };
 
 /** Imagem guardada no bucket privado: renova a URL assinada quando a conversa é reaberta. */
@@ -185,6 +187,7 @@ function summary(a: Artifact): string {
     case 'browser_form':
       return `${a.host} · ${{ inspect: 'campos lidos', preview: 'prévia, não enviado', submitted: 'enviado', cancelled: 'cancelado', failed: 'não enviado' }[a.stage]}`;
     case 'download': return a.format.toUpperCase();
+    case 'stays': return a.label; // AIRBNB
     case 'email': return 'Rascunho';
     case 'design': return `${a.images.length} variação${a.images.length === 1 ? '' : 'ões'}`;
     default: return '';
@@ -196,6 +199,7 @@ export function ArtifactCard({ artifact, onOpen, active }: { artifact: Artifact;
   const Icon = KIND_ICON[artifact.kind];
   // Tarefa do navegador feita inline: o recibo fica na conversa, sem abrir outra tela.
   if (artifact.kind === 'navigator') return <NavigatorResultCard artifact={artifact} />;
+  if (artifact.kind === 'stays') return <StaysCard artifact={artifact} />; // AIRBNB: hospedagens + Abrir no Airbnb na própria conversa
   const visual =
     artifact.kind === 'image' ? [artifact.image] : artifact.kind === 'design' ? artifact.images : null;
 
@@ -891,6 +895,9 @@ export function ArtifactViewer({ artifact, actions }: { artifact: Artifact; acti
           {a.screenshot && <StoredImg image={a.screenshot} alt={`Captura de ${a.host}`} className="w-full rounded-xl border border-border/50" />}
         </div>
       );
+      break;
+    case 'stays': // AIRBNB
+      body = <StaysCard artifact={a} wide />;
       break;
     case 'api':
       toolbar = <CopyButton text={a.body} label="Copiar resposta" />;

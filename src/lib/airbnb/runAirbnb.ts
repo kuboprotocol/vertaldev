@@ -24,6 +24,8 @@ interface Outcome {
 }
 
 const LANGS: AirbnbLang[] = ['pt', 'en', 'es']
+const AIRBNB_URL = /^https:\/\/(www\.)?airbnb\.[a-z.]{2,8}\//
+const AIRBNB_ROOM_URL = /^https:\/\/(www\.)?airbnb\.[a-z.]{2,8}\/rooms\//
 
 function localToday(): string {
   const d = new Date()
@@ -38,16 +40,16 @@ function deviceTimeZone(): string | undefined {
   }
 }
 
-/** Resposta do servidor → resultado válido (descarta campos estranhos; URLs só do airbnb). */
+/** Resposta do servidor → resultado válido (descarta campos estranhos; links só do Airbnb, fotos só do CDN dele). */
 export function parseAirbnbResponse(data: unknown): AirbnbSearchResult | null {
   if (!data || typeof data !== 'object') return null
   const d = data as Record<string, unknown>
-  const url = typeof d.url === 'string' && /^https:\/\/(www\.)?airbnb\.[a-z.]+\//.test(d.url) ? d.url : ''
+  const url = typeof d.url === 'string' && AIRBNB_URL.test(d.url) ? d.url : ''
   if (!url) return null
   const lang = (LANGS.includes(d.lang as AirbnbLang) ? d.lang : 'pt') as AirbnbLang
   const listings = (Array.isArray(d.listings) ? d.listings : [])
     .filter((l): l is Record<string, unknown> => !!l && typeof l === 'object')
-    .filter((l) => typeof l.url === 'string' && /^https:\/\/(www\.)?airbnb\.[a-z.]+\/rooms\//.test(l.url as string) && typeof l.name === 'string')
+    .filter((l) => typeof l.url === 'string' && AIRBNB_ROOM_URL.test(l.url) && typeof l.name === 'string')
     .slice(0, 6)
     .map((l) => ({
       id: String(l.id ?? ''),
@@ -74,11 +76,10 @@ export function parseAirbnbResponse(data: unknown): AirbnbSearchResult | null {
   }
 }
 
-/** Só o link, montado no navegador (servidor fora do ar ou conta sem a flag). */
-export function localLinkResult(action: AirbnbAction, lang?: string): AirbnbSearchResult | null {
-  const n = normalizeAirbnbQuery(action as unknown as Record<string, unknown>, { today: localToday(), lang })
+/** Só o link, montado no navegador (servidor fora do ar). */
+export function localLinkResult(action: AirbnbAction, lang?: string, today: string = localToday()): AirbnbSearchResult | null {
+  const n = normalizeAirbnbQuery(action as unknown as Record<string, unknown>, { today, lang })
   if (!n.ok) return null
-  const t = AIRBNB_TEXT[n.query.lang]
   return {
     ok: true,
     lang: n.query.lang,
@@ -87,7 +88,7 @@ export function localLinkResult(action: AirbnbAction, lang?: string): AirbnbSear
     mode: 'link',
     source: 'none',
     listings: [],
-    note: t.unreadable,
+    note: AIRBNB_TEXT[n.query.lang].unreadable,
     credits: 0,
   }
 }

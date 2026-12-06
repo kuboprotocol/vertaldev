@@ -20,6 +20,7 @@ import {
   robotsAllows,
   type AirbnbLang,
   type AirbnbListing,
+  type AirbnbQuery,
   type AirbnbSearchResult,
   type AirbnbSource,
 } from "./search.ts";
@@ -64,8 +65,8 @@ async function robotsTxtFor(deps: AirbnbServerDeps, host: string): Promise<strin
   return txt || null;
 }
 
-/** Lê as hospedagens (uma página). Devolve a origem e a lista (pode vir vazia). */
-async function readListings(deps: AirbnbServerDeps, searchUrl: string, q: Parameters<typeof parseAirbnbSearchMarkdown>[1]): Promise<CachedListings> {
+/** Lê as hospedagens (uma página). source "none" = a página não pôde ser lida. */
+async function readListings(deps: AirbnbServerDeps, searchUrl: string, q: AirbnbQuery): Promise<CachedListings> {
   const u = new URL(searchUrl);
   const robots = await robotsTxtFor(deps, u.host);
   if (robots && robotsAllows(robots, `${u.pathname}${u.search}`)) {
@@ -77,7 +78,7 @@ async function readListings(deps: AirbnbServerDeps, searchUrl: string, q: Parame
 }
 
 /**
- * Corpo: { action: AirbnbAction, text?: último pedido do usuário, lang?: idioma do app }.
+ * Corpo: { action: AirbnbAction, text?: último pedido do usuário, lang?: idioma do app, timezone? }.
  * 404 fora da flag/allowlist. Sempre 200 com o link quando a busca não pôde mostrar hospedagens.
  */
 export async function runAirbnbSearch(deps: AirbnbServerDeps, userId: string, raw: unknown): Promise<AirbnbServerResponse> {
@@ -93,10 +94,21 @@ export async function runAirbnbSearch(deps: AirbnbServerDeps, userId: string, ra
   const url = buildAirbnbSearchUrl(q);
   const dateNote = norm.notes.includes("dates_dropped") ? t.datesDropped : !q.checkin ? t.datesMissing : "";
   const base = { ok: true, lang: q.lang as AirbnbLang, url, label: airbnbQueryLabel(q), mode: deps.cfg.mode };
-  const linkOnly = (note: string, extra: Partial<AirbnbSearchResult> = {}): AirbnbServerResponse => ({
-    status: 200,
-    body: { ...base, source: "none", listings: [], note: [note, dateNote].filter(Boolean).join(" "), credits: 0, ...extra } satisfies AirbnbSearchResult,
-  });
+  const linkOnly = (note: string): AirbnbServerResponse => {
+    const res: AirbnbSearchResult = { ...base, source: "none", listings: [], note: [note, dateNote].filter(Boolean).join(" "), credits: 0 };
+    return { status: 200, body: { ...res } };
+  };
+  const withListings = (got: CachedListings, credits: number, cached = false): AirbnbServerResponse => {
+    const res: AirbnbSearchResult = {
+      ...base,
+      source: got.source,
+      listings: got.listings,
+      note: [got.source === "airbnb" ? t.fromAirbnb : t.fromWeb, dateNote].filter(Boolean).join(" "),
+      credits,
+      ...(cached ? { cached: true } : {}),
+    };
+    return { status: 200, body: { ...res } };
+  };
 
   if (deps.cfg.mode === "link") return linkOnly(t.linkOnly);
 
@@ -108,12 +120,7 @@ export async function runAirbnbSearch(deps: AirbnbServerDeps, userId: string, ra
   if (fromCache) {
     try {
       const c = JSON.parse(fromCache) as CachedListings;
-      if (Array.isArray(c.listings) && c.listings.length) {
-        return {
-          status: 200,
-          body: { ...base, source: c.source, listings: c.listings, note: [c.source === "airbnb" ? t.fromAirbnb : t.fromWeb, dateNote].filter(Boolean).join(" "), credits: 0, cached: true } satisfies AirbnbSearchResult,
-        };
-      }
+      if (Array.isArray(c.listings) && c.listings.length && (c.source === "airbnb" || c.source === "web")) return withListings(c, 0, true);
     } catch { /* cache ruim = lê de novo */ }
   }
 
@@ -138,16 +145,7 @@ export async function runAirbnbSearch(deps: AirbnbServerDeps, userId: string, ra
     return linkOnly(got.source === "none" ? t.unreadable : t.noResults);
   }
   await deps.cacheSet(cacheKey, JSON.stringify(got), deps.cfg.cacheMinutes).catch(() => undefined);
-  return {
-    status: 200,
-    body: {
-      ...base,
-      source: got.source,
-      listings: got.listings,
-      note: [got.source === "airbnb" ? t.fromAirbnb : t.fromWeb, dateNote].filter(Boolean).join(" "),
-      credits: paid?.credits ?? 0,
-    } satisfies AirbnbSearchResult,
-  };
+  return withListings(got, paid?.credits ?? 0);
 }
 
 /** Rota de acesso (creative-router, tool "airbnb_access"): 200 só para quem está na flag; senão 404. */
