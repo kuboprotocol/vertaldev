@@ -95,8 +95,8 @@ export function postIdFrom(result: unknown): string | null {
   return m ? m[1] : null;
 }
 
-function makeDeps(admin: Admin, userRef: (id: string) => Promise<User>): SocialDeps {
-  const env = (k: string) => Deno.env.get(k);
+function makeDeps(admin: Admin, userRef: (id: string) => Promise<User>, envOverride: Record<string, string> = {}): SocialDeps {
+  const env = (k: string) => envOverride[k] ?? Deno.env.get(k);
   return {
     store: supabaseSocialStore(admin),
     env,
@@ -195,4 +195,37 @@ export async function socialPostsTickEdge(req: Request): Promise<Response> {
   if (rt?.waitUntil) { rt.waitUntil(work); return json(202, { ok: true, queued: true }); }
   await work;
   return json(200, { ok: true });
+}
+
+/**
+ * Ponte de serviço (Dona Maria → Vertal Dev): publica com a conexão do Vertal Fluxos do MESMO usuário
+ * Vertal (users.vertal_user_id na Dona Maria = auth.users.id aqui). Nada de OAuth novo: a pessoa conecta
+ * em vertal.dev/connectors. Só "networks" e "publish"; o "sim" é o cartão da própria Dona Maria.
+ * Cabeçalho x-vertal-social-service = SOCIAL_POSTS_SERVICE_KEY; liga com SOCIAL_POSTS_SERVICE_ENABLED=true.
+ * Créditos do Vertal Dev: SOCIAL_POSTS_SERVICE_CREDITS (padrão 0 — a Dona Maria é grátis para o lojista).
+ */
+export async function socialPostsServiceEdge(req: Request): Promise<Response> {
+  const key = req.headers.get("x-vertal-social-service") ?? "";
+  if (!timingSafeEqual(key, Deno.env.get("SOCIAL_POSTS_SERVICE_KEY") ?? "")) return json(401, { error: "unauthorized" });
+  if ((Deno.env.get("SOCIAL_POSTS_SERVICE_ENABLED") ?? "").toLowerCase() !== "true") return json(404, { error: "not_found" });
+  const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+  const userId = String(body.userId ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) return json(400, { error: "bad_user" });
+  const op = String(body.op ?? "");
+  if (op !== "networks" && op !== "publish") return json(400, { error: "invalid_op" });
+  const admin = supaAdmin();
+  const { data } = await admin.auth.admin.getUserById(userId);
+  if (!data?.user) return json(404, { error: "user_not_found" });
+  const user = { id: userId, email: data.user.email ?? null };
+  const limit = await enforceRateLimit(userId, "social_posts_service", { max: 30, windowSeconds: 60, userEmail: user.email });
+  if (!limit.ok) return json(429, { error: limit.error });
+  const credits = Deno.env.get("SOCIAL_POSTS_SERVICE_CREDITS") ?? "0";
+  const deps = makeDeps(admin, async () => user, { SOCIAL_POSTS_CREDITS: credits, SOCIAL_POSTS_CREDITS_X_LINK: credits });
+  try {
+    const r = await handleSocialOp(deps, user, { ...body, op, conversationId: undefined, approved: op === "publish" ? body.approved === true : undefined });
+    return json(r.status, r.body);
+  } catch (e) {
+    console.error("[social] serviço falhou:", sanitizeError(e));
+    return json(500, { error: "social_failed" });
+  }
 }

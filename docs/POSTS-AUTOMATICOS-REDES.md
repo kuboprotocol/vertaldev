@@ -91,3 +91,26 @@ $$);
 Desligar tudo na hora: `SOCIAL_POSTS_ENABLED=false` (o tick não faz nada) ou `select cron.unschedule('social-posts-tick');`.
 Tirar alguém da allowlist esconde a ferramenta, mas séries já ligadas dessa pessoa continuam até `SOCIAL_POSTS_ENABLED=false`
 ou cancelamento (`update social_post_series set status='cancelled' where user_id=…`).
+
+## Dona Maria usa as MESMAS conexões (sem OAuth novo)
+
+A Dona Maria entra com a conta Vertal (`users.vertal_user_id` = `auth.users.id` daqui). Para publicar, ela chama o
+`creative-router` com `x-vertal-social-service: <SOCIAL_POSTS_SERVICE_KEY>` e `{ userId, op: "networks" | "publish", ... }`.
+O lojista conecta X/Facebook/Instagram/LinkedIn uma vez em vertal.dev/connectors e as duas apps usam a mesma conexão.
+Liga com `SOCIAL_POSTS_SERVICE_ENABLED=true`; créditos do Vertal Dev nessa ponte: `SOCIAL_POSTS_SERVICE_CREDITS` (padrão 0).
+O "sim" é o cartão da Dona Maria; a série e o agendador ficam no Railway da Dona Maria.
+
+## OAuth de cada rede hoje (conferido em 06/12/2026)
+
+| Rede | Conectar hoje? | Permissão de postar | O que falta |
+|---|---|---|---|
+| X | Sim — app "Vertal Dev" (ID 33675462), OAuth 1.0a **Read and write**, callbacks vertal.dev/fluxos/oauth/twitter e /x já cadastrados (console.x.com) | Sim | **US$ 0,00 de saldo, sem cartão** (Pay Per Use): o login funciona, mas POST /2/tweets é recusado até comprar créditos. |
+| Facebook (Página) | Só para quem tem papel no app Meta "Vertal Dev" (modo desenvolvimento) | Escopo `pages_manage_posts` já pedido | Verificação da empresa + App Review de pages_manage_posts/pages_read_engagement + modo Live. |
+| Instagram | Idem (modo desenvolvimento) | Escopo `instagram_content_publish` já pedido | App Review do instagram_content_publish (e/ou config_id do Unified Login) + modo Live. |
+| LinkedIn | Só com o app do próprio cliente | `w_member_social` no app do motor | **Não há cliente LinkedIn do Vertal** (LinkedIn exige Página de empresa para criar o app). |
+| Threads | Não | — | Não existe conector; exige caso de uso Threads no app Meta + análise. |
+| TikTok | Não (só TikTok Ads, sem postar) | — | Content Posting API não ligada; auditoria do TikTok para posts públicos. |
+| YouTube | Sim para usuários de teste (cliente Google "Vertal Fluxos" em Testing, até 100) | Escopo `youtube.upload` já pedido | Não há ação de postar (sem API de Comunidade; Shorts = upload de vídeo); verificação do Google para público geral. |
+
+Nenhum desses é falta de escopo ou de URL de volta no código: os escopos de postar já estão no motor e as URLs já
+estão cadastradas no X. O que falta é saldo (X), análise/modo Live (Meta), cliente (LinkedIn) ou não existe API (TikTok/YouTube/Threads).

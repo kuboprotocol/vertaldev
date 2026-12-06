@@ -122,7 +122,7 @@ import { camerasAllowedFor, camerasEdge } from "../_shared/vertalCameras/edge.ts
 import { wantsCameras } from "../_shared/vertalCameras/chatTool.ts"; // VERTAL_CAMERAS
 import { domainBuyChatTurn, domainBuyEdge, domainBuyRememberCountry } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: "compro o domínio pra você" (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
 import { domainBuyCountryFromHeaders } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: país do pedido pelos cabeçalhos (cf-ipcountry pode não chegar no Supabase → Accept-Language)
-import { socialPostsEdge, socialPostsTickEdge } from "../_shared/socialPosts/edge.ts"; // SOCIAL_POSTS: posts automáticos (flag SOCIAL_POSTS_*, desligada por padrão)
+import { socialPostsEdge, socialPostsServiceEdge, socialPostsTickEdge } from "../_shared/socialPosts/edge.ts"; // SOCIAL_POSTS: posts automáticos (flag SOCIAL_POSTS_*, desligada por padrão)
 import { wantsSocial } from "../_shared/socialPosts/chatTool.ts"; // SOCIAL_POSTS
 import { socialPostsAllowed } from "../_shared/socialPosts/core.ts"; // SOCIAL_POSTS
 import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
@@ -188,6 +188,8 @@ Deno.serve(withRefundOnFailure(async (req) => {
   if (req.headers.get(AGENT_TOKEN_HEADER)) return await handleAgentBridge(req);
   // Posts automáticos: o pg_cron chama com x-vertal-social-key (= SOCIAL_POSTS_CRON_KEY); flag desligada = não faz nada.
   if (req.headers.get("x-vertal-social-key")) return await socialPostsTickEdge(req);
+  // Posts automáticos · ponte para a Dona Maria (mesmas conexões do Vertal Fluxos; chave de serviço; flag própria).
+  if (req.headers.get("x-vertal-social-service")) return await socialPostsServiceEdge(req);
 
   const user = await getUser(req.headers.get("Authorization"));
   if (!user) {
