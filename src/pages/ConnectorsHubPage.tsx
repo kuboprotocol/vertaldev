@@ -27,6 +27,9 @@ import { useVertalPageTitle, vertalConnectorsTitle } from '@/lib/vertalCrm/pageT
 // GitMoon: conector automático (Vertal ID), fixado no topo só para quem o servidor libera.
 import { gitmoonConnector, withGitMoonConnector } from '@/lib/gitmoonConnector/config'
 import { useGitMoonConnectorAccess } from '@/lib/gitmoonConnector/client'
+// Airbnb (busca de hospedagens no Vertal Chat): cartão só com VITE_VERTAL_AIRBNB e o servidor liberando.
+import { airbnbConnector, withAirbnbConnector } from '@/lib/airbnb/connector'
+import { useAirbnbAccess } from '@/lib/airbnb/access'
 
 type Availability = 'all' | 'available' | 'coming_soon'
 
@@ -57,8 +60,9 @@ export default function ConnectorsHubPage() {
   // Maria Pay (Pix e boleto): cartão fixado no topo só para quem o servidor libera (VERTAL_SNIPERPAY_*).
   const sniperpayAccess = useSniperPayAccess()
   const gitmoonAccess = useGitMoonConnectorAccess()
+  const airbnbAccess = useAirbnbAccess().access
   const allConnectors = useMemo(
-    () => withGitMoonConnector(withSniperPayConnector(
+    () => withAirbnbConnector(withGitMoonConnector(withSniperPayConnector(
       withDonaMariaPixConnectors(
         filterMetaMaskByAccess(vertalCrmAccess === 'allowed' ? [CRM_CONNECTOR, ...connectors] : connectors, metamaskAccess),
         donaMariaPixCatalog().map(localizeConnector),
@@ -66,8 +70,8 @@ export default function ConnectorsHubPage() {
       ),
       localizeConnector(sniperpayConnector),
       sniperpayAccess,
-    ), gitmoonConnector, gitmoonAccess),
-    [vertalCrmAccess, metamaskAccess, donaMariaAccess, sniperpayAccess, gitmoonAccess],
+    ), gitmoonConnector, gitmoonAccess), airbnbConnector, airbnbAccess),
+    [vertalCrmAccess, metamaskAccess, donaMariaAccess, sniperpayAccess, gitmoonAccess, airbnbAccess],
   )
   // Vertal CRM: título da aba "Conectores" (só para quem tem o CRM liberado; os demais ficam como estão).
   useVertalPageTitle(vertalCrmAccess === 'allowed' ? vertalConnectorsTitle() : null)

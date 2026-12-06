@@ -29,6 +29,7 @@ import { isVertalCodeAiChatAliasesEnabled } from "@/lib/vertalCodeAi/chatAliases
 import { isVertalCrmEnabled, VERTAL_CRM_ROUTE } from "@/lib/vertalCrm/client";
 import { kycHandoffBuildEnabled } from "@/lib/kyc/flags"; // KYC no celular
 import { isMemoryImportEnabled, MEMORY_IMPORT_ROUTE, MEMORY_IMPORT_ROUTE_EN } from "@/lib/memoryImport/client"; // MEMORY_IMPORT: Configurações → Memória (VITE_VERTAL_MEMORY_IMPORT)
+import { isAirbnbConnectorEnabled } from "@/lib/airbnb/flags"; // AIRBNB
 const VertalCrmPage = lazy(() => import("./pages/VertalCrmPage"));
 
 // Lazy loading all pages
@@ -67,6 +68,7 @@ const ConnectorWeb3Page = lazy(() => import("./pages/ConnectorWeb3Page"));
 const ConnectorWeb3HubPage = lazy(() => import("./pages/ConnectorWeb3HubPage"));
 const ConnectorGmailPage = lazy(() => import("./pages/ConnectorGmailPage"));
 const ConnectorGitMoonPage = lazy(() => import("./pages/ConnectorGitMoonPage"));
+const ConnectorAirbnbPage = lazy(() => import("./pages/ConnectorAirbnbPage")); // AIRBNB (VITE_VERTAL_AIRBNB)
 const ConnectorSpotifyPage = lazy(() => import("./pages/ConnectorSpotifyPage"));
 const ConnectorSlackPage = lazy(() => import("./pages/ConnectorSlackPage"));
 const ConnectorChannelPage = lazy(() => import("./pages/ConnectorChannelPage"));
@@ -299,6 +301,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/connectors/web3" element={<ProtectedRoute><ConnectorWeb3HubPage /></ProtectedRoute>} />
                 <Route path="/connectors/web3/:provider" element={<ProtectedRoute><ConnectorWeb3Page /></ProtectedRoute>} />
                 <Route path="/connectors/gitmoon" element={<ProtectedRoute><ConnectorGitMoonPage /></ProtectedRoute>} />
+                {isAirbnbConnectorEnabled() && <Route path="/connectors/airbnb" element={<ProtectedRoute><ConnectorAirbnbPage /></ProtectedRoute>} />}
                 <Route path="/connectors/gmail" element={<ProtectedRoute><ConnectorGmailPage /></ProtectedRoute>} />
                 {/* VertalMail: subpágina de cada conta de e-mail conectada (só com o Vertal Mail liberado; senão volta ao conector) */}
                 <Route path="/connectors/gmail/:accountId/inbox" element={<ProtectedRoute><VertalMailAccountPage source="gmail" /></ProtectedRoute>} />
