@@ -158,13 +158,14 @@ describe('games offers (white label)', () => {
       image: 'https://cdn.example/offers/4021.png',
       previewUrl: 'https://offerwall.gg/track/Xk9',
       type: 'singlestep',
-      categories: ['games'],
+      categories: ['app', 'game', 'mobilegame'],
       devices: ['android'],
       clickUrl: `https://offerwall.gg/wall/${PK}/click/4021?userId=${USER}`,
     },
-    { id: 5000, name: 'Survey', categories: ['surveys'] },
-    { id: 4021, name: 'World of Sea Battle', categories: ['games'] },
-    { id: 7, name: 'Lootably', categories: ['games'] },
+    { id: 5000, name: 'Survey', categories: ['survey'] },
+    { id: 4021, name: 'World of Sea Battle', categories: ['game'] },
+    { id: 7, name: 'Lootably', categories: ['game'] },
+    { id: 8, name: 'Cash app', categories: ['app', 'signup'] },
   ]
 
   it('keeps only games, without duplicates, provider, network links or network names', () => {
@@ -184,6 +185,9 @@ describe('games offers (white label)', () => {
     expect(safeImage('https://cdn.example/a.png')).toBe('https://cdn.example/a.png')
     expect(safeImage('http://cdn.example/a.png')).toBeNull()
     expect(safeImage('https://offerwall.gg/logo.png')).toBeNull()
+    expect(safeImage('https://api.lootably.com/api/offerwall/image/32-21837')).toBeNull()
+    expect(safeImage('https://cdn.cpalead.com/a.png')).toBeNull()
+    expect(safeImage('https://cdndn.s3.us-west-1.amazonaws.com/creatives/a.png')).toBe('https://cdndn.s3.us-west-1.amazonaws.com/creatives/a.png')
     expect(safeImage('javascript:alert(1)')).toBeNull()
   })
 

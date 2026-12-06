@@ -197,7 +197,7 @@ export interface GameOffer {
 
 /** Brand words that must never reach the customer (network and the networks it aggregates). */
 const BRAND_RE =
-  /\b(offerwall(\.gg)?|offer\s?wall|lootably|adgem|ayet|revu|torox|notik|adscend|cpx|bitlabs|tapjoy|ironsource|adgate|monlix|kiwiwall|wannads|timewall|mylead|zerads|aesha)\b/gi;
+  /\b(offerwall(\.gg)?|offer\s?wall|lootably|adgem|ayet|revu|torox|notik|adscend|cpx|cpalead|bitlabs|tapjoy|ironsource|adgate|monlix|kiwiwall|wannads|timewall|mylead|zerads|aesha)\b/gi;
 
 export function scrubBrand(text: string | undefined | null): string {
   return String(text ?? "")
@@ -209,13 +209,15 @@ export function scrubBrand(text: string | undefined | null): string {
     .trim();
 }
 
-/** Only https images, and never from the network's own domain. */
+/** Only https images, never from the network's own domain, and with no network name in the URL. */
 export function safeImage(url: string | undefined | null): string | null {
   if (!url) return null;
   try {
     const u = new URL(url);
     if (u.protocol !== "https:") return null;
     if (/(^|\.)offerwall\.gg$/i.test(u.hostname)) return null;
+    // No network or sub-network name anywhere in the address (e.g. api.<network>.com/.../image).
+    if (new RegExp(BRAND_RE.source, "i").test(`${u.hostname} ${u.pathname}`.replace(/[./_-]/g, " "))) return null;
     return u.toString();
   } catch {
     return null;
@@ -239,8 +241,8 @@ export function sanitizeOffer(o: NetworkOffer): GameOffer | null {
   };
 }
 
-/** Keeps only game offers (the network's "games" category), sanitized, without duplicates. */
-export function sanitizeOffers(offers: NetworkOffer[] | undefined | null, category = "games"): GameOffer[] {
+/** Keeps only game offers (the network's "game" category key, per GET /api/v1/categories), sanitized, without duplicates. */
+export function sanitizeOffers(offers: NetworkOffer[] | undefined | null, category = "game"): GameOffer[] {
   const seen = new Set<string>();
   const out: GameOffer[] = [];
   for (const o of offers ?? []) {
