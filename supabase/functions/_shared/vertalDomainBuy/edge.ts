@@ -10,6 +10,7 @@
  */
 import { domainDeskUrlFrom } from "../vertalDomainDesk.ts";
 import { detectLang, isDomainPurchase } from "../vertalPersonaV21.ts";
+import { domainAsk } from "../navigatorIntentRouting.ts"; // roteamento estrito (só flags do Laércio)
 import { domainFromText } from "../vertalDomainDesk.ts";
 import { dnsServiceSecretFrom, isExplicitYes } from "../vertalDns/core.ts";
 import {
@@ -334,13 +335,15 @@ const SUGGESTED_RE = /(?:Sugiro|I suggest|Te sugiero)\s+\*\*([a-z0-9.-]+\.[a-z.]
 const PLAIN_SUGGESTED_RE = /(?:Sugiro|I suggest|Te sugiero)\s+([a-z0-9.-]+\.[a-z.]{2,}):/i;
 
 /** Qual pedido de domínio é este? offer = cotar e oferecer; prepare = o cliente disse "compre" à oferta anterior. */
-export function domainBuyIntent(lastUserText: string, previousAssistant: string): { kind: "offer" } | { kind: "prepare"; domain: string } | null {
+export function domainBuyIntent(lastUserText: string, previousAssistant: string, opts: { strict?: boolean } = {}): { kind: "offer" } | { kind: "prepare"; domain: string } | null {
   const text = String(lastUserText ?? "").split(/\n\nAttached files:/)[0];
   if (isBuyForMeReply(text) && OFFER_MARK_RE.test(previousAssistant ?? "")) {
     const domain = normalizeBuyDomain(domainFromText(text)) ?? normalizeBuyDomain(SUGGESTED_RE.exec(previousAssistant)?.[1]);
     if (domain) return { kind: "prepare", domain };
   }
-  if (isDomainPurchase(text)) return { kind: "offer" };
+  // strict (flags do Laércio: VERTAL_PERSONA_V3_* / VERTAL_KYC_HANDOFF_*): abrir/agir num link vai para o Navigator;
+  // o cartão só sai para comprar, registrar ou consultar um domínio. Fora da flag: o detector de sempre.
+  if (domainAsk(text, opts.strict === true, isDomainPurchase)) return { kind: "offer" };
   return null;
 }
 
@@ -352,11 +355,11 @@ async function quoteOffer(deps: DomainBuyDeps, userId: string, surface: DomainBu
 }
 
 /** Vertal Chat (creative-router, 1ª rodada). null = segue o fluxo de sempre. */
-export async function domainBuyChatTurn(input: { env: Env; admin: Admin; userId: string; messages: Array<{ role: string; content: string }>; requestCountry?: string | null }): Promise<{ reply: string; actions: Array<Record<string, unknown>> } | null> {
+export async function domainBuyChatTurn(input: { env: Env; admin: Admin; userId: string; messages: Array<{ role: string; content: string }>; requestCountry?: string | null; strictRouting?: boolean }): Promise<{ reply: string; actions: Array<Record<string, unknown>> } | null> {
   const users = input.messages.filter((m) => m.role === "user");
   const last = users[users.length - 1]?.content ?? "";
   const prevAssistant = [...input.messages].reverse().find((m) => m.role === "assistant")?.content ?? "";
-  const intent = domainBuyIntent(last, prevAssistant);
+  const intent = domainBuyIntent(last, prevAssistant, { strict: input.strictRouting });
   if (!intent) return null;
   const deps = await domainBuyDeps(input.env, input.admin, input.userId, "chat", { requestCountry: input.requestCountry });
   if (!deps) return null;
@@ -377,6 +380,8 @@ export async function domainBuyVibeTurn(input: {
   lastMessages: Array<{ role?: unknown; content?: unknown; steps?: unknown }>; send: Send;
   /** Cabeçalho cf-ipcountry (moeda: 3º na ordem). */
   requestCountry?: string | null;
+  /** Flags do Laércio: roteamento estrito link → Navigator (ver navigatorIntentRouting.ts). */
+  strictRouting?: boolean;
 }): Promise<string | null> {
   if (input.origin === "vertal_chat") return null; // pedido delegado pelo chat: o chat cuida do domínio
   const prevAssistant = input.lastMessages.find((m) => m?.role === "assistant"); // mais nova primeiro
@@ -389,7 +394,7 @@ export async function domainBuyVibeTurn(input: {
   const typedYes = !!pendingStep && (isExplicitYes(input.prompt) || isBuyForMeReply(String(input.prompt ?? "").split(/\n\nAttached files:/)[0]));
   const intent = typedYes
     ? { kind: "prepare" as const, domain: normalizeBuyDomain(domainFromText(input.prompt)) ?? normalizeBuyDomain(((pendingStep!.domainBuy ?? {}) as Row).domain) ?? normalizeBuyDomain(SUGGESTED_RE.exec(prevText)?.[1]) ?? normalizeBuyDomain(PLAIN_SUGGESTED_RE.exec(prevText)?.[1]) ?? "" }
-    : domainBuyIntent(input.prompt, prevText);
+    : domainBuyIntent(input.prompt, prevText, { strict: input.strictRouting });
   if (!intent || (intent.kind === "prepare" && !intent.domain)) return null;
   const deps = await domainBuyDeps(input.env, input.admin, input.userId, "code", { requestCountry: input.requestCountry });
   if (!deps) return null;

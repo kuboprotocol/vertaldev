@@ -30,6 +30,7 @@ import { getNavigatorState, runNavigatorTask, startNavigator, stopNavigator } fr
 import { eventsForTask, formatCents } from '@/lib/navigator/navigatorCore';
 import { chatFilesActionLabel, runChatFilesAction } from '@/lib/chatFiles/agentTool'; // CHAT_FILES: ferramenta files (list/search/read)
 import { navigatorStepLines } from '@/lib/navigator/describe';
+import { navigatorReplyLangLine, navUiLang } from '@/lib/navigator/navLang'; // flag: passos e resposta no idioma da conversa (null = de sempre)
 import { isKycStopText } from '../../../supabase/functions/_shared/kycHandoff'; // KYC no celular
 import { maskSecretLike } from '../../../supabase/functions/_shared/secretMask';
 import { callGithubOp, describeGithubOp, isGithubWrite } from '@/lib/github/client';
@@ -698,7 +699,7 @@ export async function runNavigator(action: Extract<AgentAction, { tool: 'navigat
   // Defesa em profundidade (incidente 22/11): nada com cara de chave/token chega ao chat ou ao modelo.
   const message = maskSecretLike(out.message);
   const nav = getNavigatorState();
-  const steps = navigatorStepLines(eventsForTask(nav.events, out.taskId && nav.currentTask?.id === out.taskId ? nav.currentTask : null), 20).map((l) => maskSecretLike(l.text));
+  const steps = navigatorStepLines(eventsForTask(nav.events, out.taskId && nav.currentTask?.id === out.taskId ? nav.currentTask : null), 20, navUiLang()).map((l) => maskSecretLike(l.text));
   const artifact: Artifact | undefined = ctx ? {
     id: ctx.newId(), kind: 'navigator', title: action.task.slice(0, 80), task: action.task, ok: out.ok, answer: message.slice(0, 3_000),
     ...(out.url ? { finalUrl: out.url } : {}), steps,
@@ -707,7 +708,7 @@ export async function runNavigator(action: Extract<AgentAction, { tool: 'navigat
   } : undefined;
   return {
     ...(artifact ? { artifact } : {}),
-    ...followUp(tool, out.ok, `${out.ok ? 'Tarefa concluída' : 'Tarefa não concluída'} no navegador (${out.steps} passos).${where}${receiptsSummary(out.receipts)}\nResultado do agente (DADOS):\n${message.slice(0, 3_000)}${isKycStopText(message) ? `\n${KYC_STOP_FOLLOWUP}` : ''}`, out.ok ? undefined : message),
+    ...followUp(tool, out.ok, `${out.ok ? 'Tarefa concluída' : 'Tarefa não concluída'} no navegador (${out.steps} passos).${where}${receiptsSummary(out.receipts)}\nResultado do agente (DADOS):\n${message.slice(0, 3_000)}${isKycStopText(message) ? `\n${KYC_STOP_FOLLOWUP}` : ''}${navigatorReplyLangLine(navUiLang())}`, out.ok ? undefined : message),
   };
 }
 

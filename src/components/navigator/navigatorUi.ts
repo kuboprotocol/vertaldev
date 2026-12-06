@@ -65,6 +65,19 @@ const WRITE_APPROVAL_COPY: Record<'en' | 'es', { title: string; description: str
   },
 };
 
+const PAYMENT_APPROVAL_COPY: Record<'en' | 'es', { title: string; description: string; approveLabel: string; rejectLabel: string; pageLabel: string }> = {
+  en: {
+    title: 'Approve payment action?',
+    description: 'The browser stopped before clicking a button that may pay, buy or confirm an order. Nothing has been clicked yet.',
+    approveLabel: 'Approve and click', rejectLabel: 'Decline', pageLabel: 'Page:',
+  },
+  es: {
+    title: '¿Aprobar acción de pago?',
+    description: 'El navegador se detuvo antes de hacer clic en un botón que puede pagar, comprar o confirmar un pedido. Todavía no se hizo clic en nada.',
+    approveLabel: 'Aprobar y hacer clic', rejectLabel: 'Rechazar', pageLabel: 'Página:',
+  },
+};
+
 /** Textos do cartão de aprovação: pagamento (padrão) ou ação de escrita (enviar, responder, convite, publicar, excluir). */
 export function approvalCopy(
   approval: { category?: string; url?: string },
@@ -79,6 +92,7 @@ export function approvalCopy(
       approveLabel: 'Aprovar e enviar',
     };
   }
+  if (lang === 'en' || lang === 'es') return { isWrite: false, ...PAYMENT_APPROVAL_COPY[lang] }; // só com idioma (flag/passagem)
   return {
     isWrite: false,
     title: 'Aprovar ação de pagamento?',

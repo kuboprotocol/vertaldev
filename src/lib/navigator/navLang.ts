@@ -1,0 +1,48 @@
+// Idioma do painel do Vertal Navigator (textos em volta da tela ao vivo, passos, som, controles).
+// Só com a flag do "KYC no celular" ligada para este usuário (VITE_VERTAL_KYC_HANDOFF, hoje só a conta do Laércio):
+// a mesma ordem do #441 — idioma da conversa → idioma salvo da conta → navegador → pt-BR.
+// Desligada: navUiLang() = null e cada texto fica exatamente como sempre foi.
+import { useSyncExternalStore } from 'react';
+import { kycHandoffLang, onKycChatLangChange } from '@/lib/kyc/chatLang';
+
+export type NavLang = 'pt' | 'en' | 'es';
+
+let enabled = false;
+const subs = new Set<() => void>();
+const emit = () => subs.forEach((fn) => fn());
+onKycChatLangChange(emit);
+
+/** Liga/desliga o painel no idioma da conversa (o chat chama com a flag do usuário). */
+export function setNavigatorI18n(on: boolean): void {
+  if (enabled === on) return;
+  enabled = on;
+  emit();
+}
+
+/** null = flag desligada (textos de sempre). */
+export function navUiLang(): NavLang | null {
+  return enabled ? kycHandoffLang() : null;
+}
+
+function subscribe(fn: () => void): () => void {
+  subs.add(fn);
+  return () => { subs.delete(fn); };
+}
+
+/** Idioma do painel para componentes React (atualiza quando a conversa muda de idioma). */
+export function useNavLang(): NavLang | null {
+  return useSyncExternalStore(subscribe, navUiLang, () => null);
+}
+
+/** Flag (idioma da conversa): a resposta final ao usuário sai no idioma da conversa, não no dos DADOS acima. pt/off = nada. */
+export function navigatorReplyLangLine(lang: 'pt' | 'en' | 'es' | null | undefined): string {
+  if (lang === 'en') return '\nIdioma da resposta ao usuário: INGLÊS (a conversa é em inglês; os dados acima em português não mudam isso).';
+  if (lang === 'es') return '\nIdioma da resposta ao usuário: ESPANHOL (a conversa é em espanhol; os dados acima em português não mudam isso).';
+  return '';
+}
+
+/** Só para testes. */
+export function __resetNavigatorI18n(): void {
+  enabled = false;
+  emit();
+}

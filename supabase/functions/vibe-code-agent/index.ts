@@ -97,6 +97,7 @@ import { vertalPersonaEnabled, withVertalPersona } from "../_shared/vertalPerson
 import { loadPersonaV2Config, personaV2Allowed } from "../_shared/vertalPersonaV2.ts"; // PERSONA_V21: handoff robusto do Vertal Chat
 import { detectLang, VIBE_HEARTBEAT_MS } from "../_shared/vertalPersonaV21.ts"; // PERSONA_V21 (+ detectLang: PERSONA_V3)
 import { guardVibeFileClaims, loadPersonaV3Config, personaV3Allowed, personaV3ScrubVibeStep } from "../_shared/vertalPersonaV3.ts"; // PERSONA_V3 (flag própria, desligada = nada muda)
+import { kycAllowed, loadKycConfig } from "../_shared/kycHandoff.ts"; // KYC_HANDOFF: só a flag (roteamento estrito do domínio)
 import {
   AUTH_KIT_OFFER_PROMPT,
   buildAuthKitFiles,
@@ -1236,7 +1237,7 @@ Deno.serve(async (req) => {
         const history = buildHistory([...(lastMessages ?? [])].reverse());
         domainBuyRememberCountry(userId, domainBuyCountryFromHeaders(req.headers)); // DOMAIN_BUY: moeda da oferta no Vibe Code sem cf-ipcountry (só guarda o país; flag off → nada usa)
         domainBuyRememberTimeZone(userId, (body as { domainBuyTimeZone?: unknown }).domainBuyTimeZone); // DOMAIN_BUY: fuso do navegador mandado pelo Vibe Code → país da moeda da oferta (só guarda; flag off → nada usa)
-        const domainBuyReply = await domainBuyVibeTurn({ env: Deno.env.toObject(), admin, userId, origin, prompt, projectId, lastMessages: lastMessages ?? [], send, requestCountry: req.headers.get("cf-ipcountry") }).catch(() => null); if (domainBuyReply !== null) { replyText = domainBuyReply; return; } // DOMAIN_BUY: compra de domínio responde sem modelo e sem custo (flag off → null, nada muda)
+        const domainBuyReply = await domainBuyVibeTurn({ env: Deno.env.toObject(), admin, userId, origin, prompt, projectId, lastMessages: lastMessages ?? [], send, requestCountry: req.headers.get("cf-ipcountry"), strictRouting: personaV3User || kycAllowed(loadKycConfig(Deno.env.toObject()), userId) }).catch(() => null); if (domainBuyReply !== null) { replyText = domainBuyReply; return; } // DOMAIN_BUY: compra de domínio responde sem modelo e sem custo (flag off → null, nada muda)
         const dnsVibe = await dnsVibeSetup({ env: Deno.env.toObject(), admin, userId, origin, prompt, lastMessages: lastMessages ?? [], historyUserTexts: history.filter((m) => m.role === "user").map((m) => m.content), send }); // DNS_TOOLS: off → nada muda
         const [tree, connected] = await Promise.all([
           store.list().then(filterRepoTree).catch((e) => {

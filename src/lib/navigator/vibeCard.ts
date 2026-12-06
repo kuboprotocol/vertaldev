@@ -3,6 +3,7 @@
 import type { VibeStep } from '@/lib/vibeCodeAgentTypes';
 import type { NavigatorEvent } from './navigatorCore';
 import { navigatorPlanOf, navigatorStepLines } from './describe';
+import { navUiLang } from './navLang'; // flag: passos no idioma da conversa (null = de sempre)
 import { VIBE_RECORD_LIMITS } from '../../../supabase/functions/_shared/vibeRecord';
 
 export type NavigatorCardState = 'requested' | 'running' | 'done' | 'failed' | 'cancelled';
@@ -79,7 +80,7 @@ export function finishNavigatorCard(
     answer: outcome.message.slice(0, VIBE_RECORD_LIMITS.maxStepText),
     ...(outcome.url ? { finalUrl: outcome.url } : {}),
     ...(plan ? { plan: plan.slice(0, 600) } : {}),
-    steps: navigatorStepLines(events, VIBE_RECORD_LIMITS.maxStepLines).map((l) => l.text.slice(0, 300)),
+    steps: navigatorStepLines(events, VIBE_RECORD_LIMITS.maxStepLines, navUiLang()).map((l) => l.text.slice(0, 300)),
     stepsCount: outcome.steps ?? events.filter((e) => e.type === 'step').length,
     ...(shot ? { screenshot: shot } : {}),
     finishedAt: Date.now(),

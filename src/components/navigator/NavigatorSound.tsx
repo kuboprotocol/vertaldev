@@ -14,6 +14,8 @@ import {
   type MediaEmbed, type NavigatorSoundMode, type NavigatorSoundPrefs,
 } from '@/lib/navigator/sound';
 import { navBtn, navBtnSm } from './navigatorUi';
+import { useNavLang } from '@/lib/navigator/navLang'; // flag: idioma da conversa (null = textos de sempre)
+import { navText } from '@/lib/navigator/navText';
 
 /**
  * Ouvir o áudio que o navegador da nuvem está tocando (stream /audio via Worker) — opção
@@ -22,7 +24,7 @@ import { navBtn, navBtnSm } from './navigatorUi';
  * novo. Com o som ligado: mudo e volume (o iOS ignora o volume; lá só vale o mudo) e
  * correção de atraso (se o buffer passar de ~2,5 s, pula para perto da ponta).
  */
-export function NavigatorAudioButton({ sessionId, compact = false, label = 'Ouvir no celular', volume = 1, onVolumeChange }: {
+export function NavigatorAudioButton({ sessionId, compact = false, label: labelIn, volume = 1, onVolumeChange }: {
   sessionId: string | null | undefined;
   compact?: boolean;
   /** Texto do botão parado (o painel com a escolha de som usa "Ouvir som da nuvem"). */
@@ -31,6 +33,8 @@ export function NavigatorAudioButton({ sessionId, compact = false, label = 'Ouvi
   volume?: number;
   onVolumeChange?: (volume: number) => void;
 }) {
+  const t = navText(useNavLang());
+  const label = labelIn ?? t.hearPhone;
   const [on, setOn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [muted, setMuted] = useState(false);
@@ -84,7 +88,7 @@ export function NavigatorAudioButton({ sessionId, compact = false, label = 'Ouvi
     if (!wantOn.current) return;
     cached.current = null;
     stop();
-    setError(`O áudio parou. Toque em “${label}” para reconectar.`);
+    setError(t.audioStopped(label));
   };
 
   const catchUp = () => {
@@ -132,11 +136,11 @@ export function NavigatorAudioButton({ sessionId, compact = false, label = 'Ouvi
       wantOn.current = false;
       el.removeAttribute('src');
       el.load();
-      setError(`Toque em “${label}” de novo para liberar o som neste aparelho.`);
+      setError(t.tapAgain(label));
     }
   };
 
-  const text = busy ? 'Conectando…' : on ? 'Parar áudio' : label;
+  const text = busy ? t.connecting : on ? t.stopAudio : label;
   const small = compact ? 'text-[10px]' : 'text-xs';
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -154,14 +158,14 @@ export function NavigatorAudioButton({ sessionId, compact = false, label = 'Ouvi
       {on && (
         <>
           <button type="button" className={compact ? navBtnSm : navBtn} aria-pressed={muted} onClick={() => setMuted((m) => !m)}>
-            {muted ? <VolumeX className="h-4 w-4" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />} {muted ? 'Ativar som' : 'Mudo'}
+            {muted ? <VolumeX className="h-4 w-4" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />} {muted ? t.unmute : t.mute}
           </button>
           <input
-            type="range" min={0} max={1} step={0.05} value={volume} aria-label="Volume do som da nuvem"
+            type="range" min={0} max={1} step={0.05} value={volume} aria-label={t.volumeAria}
             onChange={(e) => onVolumeChange?.(Number(e.target.value))}
             className="h-1 w-24 accent-primary"
           />
-          <span className={`text-white/80 ${small}`}>Tocando o áudio do navegador</span>
+          <span className={`text-white/80 ${small}`}>{t.playingCloud}</span>
         </>
       )}
       {error && <span role="alert" className={`text-amber-300 ${small}`}>{error}</span>}
@@ -208,10 +212,11 @@ export function NavigatorSoundControl({ nav, compact = false }: { nav: Pick<Navi
   }, [userId]);
 
   const small = compact ? 'text-[10px]' : 'text-xs';
+  const t = navText(useNavLang());
   return (
     <div className="space-y-2" data-testid="navigator-sound">
-      <div role="radiogroup" aria-label="Som do navegador" className="flex flex-wrap items-center gap-1.5">
-        <span className={`mr-1 text-white/70 ${small}`}>Som:</span>
+      <div role="radiogroup" aria-label={t.soundAria} className="flex flex-wrap items-center gap-1.5">
+        <span className={`mr-1 text-white/70 ${small}`}>{t.soundLabel}</span>
         {SOUND_MODES.map((m) => {
           const Icon = MODE_ICON[m.id];
           const active = prefs.mode === m.id;
@@ -221,11 +226,11 @@ export function NavigatorSoundControl({ nav, compact = false }: { nav: Pick<Navi
               type="button"
               role="radio"
               aria-checked={active}
-              title={m.hint}
+              title={t.soundModes[m.id]?.hint ?? m.hint}
               onClick={() => update({ mode: m.id })}
               className={`${compact ? navBtnSm : navBtn} ${active ? 'border-primary bg-primary/20 text-white' : 'opacity-80'}`}
             >
-              <Icon className="h-3.5 w-3.5" aria-hidden /> {m.label}
+              <Icon className="h-3.5 w-3.5" aria-hidden /> {t.soundModes[m.id]?.label ?? m.label}
             </button>
           );
         })}
@@ -234,13 +239,13 @@ export function NavigatorSoundControl({ nav, compact = false }: { nav: Pick<Navi
         <NavigatorAudioButton
           sessionId={nav.sessionId}
           compact={compact}
-          label="Ouvir som da nuvem"
+          label={t.hearCloud}
           volume={prefs.volume}
           onVolumeChange={(volume) => update({ volume })}
         />
       )}
       {prefs.mode === 'device' && <NavigatorDevicePlayer sessionId={nav.sessionId} url={nav.url} compact={compact} />}
-      {prefs.mode === 'off' && <p className={`text-white/60 ${small}`}>Sem som. Escolha “Som da nuvem” ou “Tocar no meu aparelho” quando quiser ouvir.</p>}
+      {prefs.mode === 'off' && <p className={`text-white/60 ${small}`}>{t.noSound}</p>}
     </div>
   );
 }
@@ -255,6 +260,7 @@ export function NavigatorDevicePlayer({ sessionId, url, compact = false }: { ses
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const small = compact ? 'text-[10px]' : 'text-xs';
+  const t = navText(useNavLang());
 
   // Sessão trocou/acabou: fecha o player.
   useEffect(() => { setPlaying(null); setNote(null); }, [sessionId]);
@@ -265,7 +271,7 @@ export function NavigatorDevicePlayer({ sessionId, url, compact = false }: { ses
     const timeout = new Promise<null>((r) => setTimeout(() => r(null), PAUSE_WAIT_MS));
     const r = await Promise.race([pauseNavigatorMedia(sessionId).catch(() => null), timeout]);
     if (!r) {
-      setNote('Não consegui confirmar a pausa na nuvem; se ouvir eco, pause o vídeo na tela ao vivo.');
+      setNote(t.pauseUnconfirmed);
       return 0;
     }
     if (r.ok === false) {
@@ -287,8 +293,7 @@ export function NavigatorDevicePlayer({ sessionId, url, compact = false }: { ses
   if (!embed && !playing) {
     return (
       <p className={`text-white/60 ${small}`}>
-        Esta página não tem um player oficial para tocar no seu aparelho. Funciona com YouTube, YouTube Music, Spotify, SoundCloud e Vimeo;
-        nas outras páginas use “Som da nuvem”.
+        {t.noPlayer}
       </p>
     );
   }
@@ -299,7 +304,7 @@ export function NavigatorDevicePlayer({ sessionId, url, compact = false }: { ses
         <div className="overflow-hidden rounded-lg border border-border/60 bg-black">
           <iframe
             key={playing.embedUrl}
-            title={`Player oficial do ${playing.label}`}
+            title={t.playerTitle(playing.label)}
             src={playing.embedUrl}
             className={playing.kind === 'video' ? 'aspect-video w-full' : 'h-[152px] w-full'}
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
@@ -311,12 +316,12 @@ export function NavigatorDevicePlayer({ sessionId, url, compact = false }: { ses
       <div className="flex flex-wrap items-center gap-2">
         {!playing && embed && (
           <button type="button" className={compact ? navBtnSm : navBtn} disabled={busy} onClick={() => void playHere()}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />} Tocar aqui ({embed.label})
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Volume2 className="h-4 w-4" aria-hidden />} {t.playHere(embed.label)}
           </button>
         )}
         {playing && embed && !sameMedia(embed, playing) && (
           <button type="button" className={compact ? navBtnSm : navBtn} disabled={busy} onClick={() => void playHere()}>
-            <Volume2 className="h-4 w-4" aria-hidden /> Tocar o que está na aba agora
+            <Volume2 className="h-4 w-4" aria-hidden /> {t.playTabNow}
           </button>
         )}
         {(playing ?? embed) && (
@@ -327,16 +332,16 @@ export function NavigatorDevicePlayer({ sessionId, url, compact = false }: { ses
             onClick={() => { void pauseCloud(); }}
             className={compact ? navBtnSm : navBtn}
           >
-            <ExternalLink className="h-4 w-4" aria-hidden /> Abrir no app do {(playing ?? embed)!.label}
+            <ExternalLink className="h-4 w-4" aria-hidden /> {t.openInApp((playing ?? embed)!.label)}
           </a>
         )}
         {playing && (
           <button type="button" className={compact ? navBtnSm : navBtn} onClick={() => setPlaying(null)}>
-            <X className="h-4 w-4" aria-hidden /> Fechar player
+            <X className="h-4 w-4" aria-hidden /> {t.closePlayer}
           </button>
         )}
       </div>
-      {playing && <p className={`text-white/60 ${small}`}>Tocando no seu aparelho pelo player oficial. A aba na nuvem foi pausada.</p>}
+      {playing && <p className={`text-white/60 ${small}`}>{t.playingDevice}</p>}
       {note && <p role="status" className={`text-amber-300 ${small}`}>{note}</p>}
     </div>
   );

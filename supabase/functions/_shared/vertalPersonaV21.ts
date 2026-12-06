@@ -17,6 +17,7 @@
  */
 
 import { DEFAULT_DOMAIN_DESK_URL, domainFromText, finishDomainPurchase, isBuildRequest, THIRD_PARTY_REGISTRAR_RE } from "./vertalDomainDesk.ts"; // DOMAIN_DESK
+import { domainAsk } from "./navigatorIntentRouting.ts"; // roteamento estrito (só flags do Laércio)
 
 type Action = { tool?: unknown; to?: unknown; [k: string]: unknown };
 
@@ -45,8 +46,20 @@ const PURCHASE_RE = /\b(compr[aeo]|comprar|compre|comprem|adquir[aei]r?|assin[ae
 
 export type V21Intent = "outbound" | "purchase" | "recommend" | "other";
 
-export function detectIntent(lastUserText: string): V21Intent {
+/**
+ * Roteamento estrito (só flags do Laércio): "page" em inglês não é "pag[ae]" (pagar) e o link não conta como verbo.
+ * Teste ao vivo 05/12: "Open https://… and upload a photo of my ID on this test page" virava compra.
+ */
+const PURCHASE_STRICT_RE = new RegExp(PURCHASE_RE.source.replace("pag[ae]r?|", "pag(?:ar|a|ue|uem|o)|"), "i");
+const LINK_RE = /\b(?:https?:\/\/|www\.)\S+/gi;
+
+export function detectIntent(lastUserText: string, opts: { strict?: boolean } = {}): V21Intent {
   const t = String(lastUserText ?? "");
+  if (opts.strict) {
+    const plain = t.replace(LINK_RE, " ");
+    const intent = detectIntent(plain);
+    return intent === "purchase" && !PURCHASE_STRICT_RE.test(plain) ? "other" : intent;
+  }
   if (OUTBOUND_RE.test(t) && !(READ_MAIL_RE.test(t) && !/\b(mand|envi|send|escrev|write)/i.test(t))) return "outbound";
   if (PURCHASE_RE.test(t) && !/\b(app|aplicativo|site|sistema|loja virtual|e-?commerce)\b.*\b(compra|pagamento|checkout)/i.test(t)) return "purchase";
   if (/\b(recomend\w*|indic[ae]\w*|suger[ei]\w*|sugest\w*|recommend\w*|suggest\w*|recomi[eé]nd\w*|onde (?:comer|ir|jantar|almo[çc]ar))\b/i.test(t)) return "recommend";
@@ -89,6 +102,8 @@ export interface V21CheckInput {
   actions: Action[];
   /** Texto que o usuário escreveu e resultados de ferramentas (um endereço daqui não é inventado). */
   knownText?: string;
+  /** Flags do Laércio (persona v3 / KYC): roteamento estrito de compra/domínio. Ausente = como sempre. */
+  strict?: boolean;
 }
 
 export interface V21CheckOutput {
@@ -127,7 +142,7 @@ export function hasDraft(reply: string, actions: Action[]): boolean {
 export function checkPersonaV21Turn(input: V21CheckInput): V21CheckOutput {
   const reply = String(input.reply ?? "");
   const actions = Array.isArray(input.actions) ? input.actions : [];
-  const intent = detectIntent(input.lastUserText);
+  const intent = detectIntent(input.lastUserText, { strict: input.strict });
   const issues: V21Issue[] = [];
   const tools = new Set(actions.map((a) => String(a.tool)));
 
@@ -268,6 +283,8 @@ export interface V21FinishInput {
   knownText?: string;
   /** DOMAIN_DESK: página de compra de domínios (domainDeskUrlFrom); null = "em breve"; ausente = padrão. */
   domainDeskUrl?: string | null;
+  /** Flags do Laércio (persona v3 / KYC): roteamento estrito de compra/domínio. Ausente = como sempre. */
+  strict?: boolean;
 }
 
 /** DOMAIN_DESK: pedido de compra de domínio ("compra um domínio pra mim", "quero comprar vertalteste.com.br"). */
@@ -289,7 +306,7 @@ export interface V21FinishOutput {
  */
 export function finishPersonaV21Turn(input: V21FinishInput): V21FinishOutput {
   const lang = detectLang(input.lastUserText);
-  const intent = detectIntent(input.lastUserText);
+  const intent = detectIntent(input.lastUserText, { strict: input.strict });
   let reply = String(input.reply ?? "");
   let actions = Array.isArray(input.actions) ? [...input.actions] : [];
   const fixes: string[] = [];
@@ -323,7 +340,7 @@ export function finishPersonaV21Turn(input: V21FinishInput): V21FinishOutput {
       reply = cleaned;
       fixes.push("cant_buy_dropped");
     }
-    const domainBuy = isDomainPurchase(input.lastUserText); // DOMAIN_DESK
+    const domainBuy = domainAsk(input.lastUserText, input.strict === true, isDomainPurchase); // DOMAIN_DESK (estrito só nas flags do Laércio)
     if (!searching && !PRICE_RE.test(reply) && domainBuy) {
       // A estimativa vem antes do pedido de sinal verde (se o modelo já pediu, entra logo antes).
       const paras = reply.trimEnd().split(/\n{2,}/);

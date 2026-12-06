@@ -10,6 +10,13 @@ import { storedUiLang } from '@/lib/vertalUiLang';
 const KEY = 'vertal-kyc-chat-lang';
 let current: KycLang | null = null;
 let loaded = false;
+// Quem quer saber quando o idioma da conversa muda (painel do Navigator, com a flag).
+const listeners = new Set<() => void>();
+/** Avisa quando o idioma da conversa muda. Devolve a função que para de avisar. */
+export function onKycChatLangChange(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
 
 function load(): KycLang | null {
   if (loaded) return current;
@@ -26,11 +33,13 @@ function load(): KycLang | null {
 /** Idioma da conversa (o chat já detectou). null/inválido: mantém o último conhecido. */
 export function setKycChatLang(l: KycLang | null | undefined): void {
   if (!l || !isKycLang(l)) return;
+  const changed = load() !== l;
   current = l;
   loaded = true;
   try {
     if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(KEY, l);
   } catch { /* modo privado */ }
+  if (changed) listeners.forEach((fn) => fn());
 }
 
 /** Idioma da conversa conhecido nesta aba (ou null). */

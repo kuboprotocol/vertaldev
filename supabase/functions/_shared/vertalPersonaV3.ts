@@ -22,6 +22,7 @@
  * No chat a v3 só vale para quem também está na v2 (ela é uma camada por cima).
  */
 import { detectLang, isDomainPurchase, type V21Lang } from "./vertalPersonaV21.ts";
+import { domainAsk } from "./navigatorIntentRouting.ts"; // roteamento estrito link → Navigator (só v3)
 
 type Vars = Record<string, string | undefined>;
 
@@ -105,6 +106,21 @@ const LANG_HINT: Record<Exclude<V21Lang, "pt">, string> = {
 export function personaV3LangHint(lastUserText: string | undefined): string {
   const lang = detectLang(lastUserText ?? "");
   return lang === "pt" ? "" : LANG_HINT[lang];
+}
+
+const RESULTS_LANG_LINE: Record<Exclude<V21Lang, "pt">, string> = {
+  en: "Idioma da resposta: INGLÊS — a conversa é em inglês. Escreva o \"reply\" inteiro em inglês, mesmo que os resultados acima estejam em português.",
+  es: "Idioma da resposta: ESPANHOL — a conversa é em espanhol. Escreva o \"reply\" inteiro em espanhol, mesmo que os resultados acima estejam em português.",
+};
+
+/**
+ * v3.2 (teste ao vivo 05/12, KYC): depois de uma ferramenta (ex.: Recusar no Navigator) o resumo final saía em
+ * português numa conversa em inglês — os resultados das ferramentas (em português) vêm por último no contexto.
+ * Esta linha vai no FIM da mensagem de resultados quando a conversa não é em português. Links não contam.
+ */
+export function personaV3ResultsLangLine(lastUserText: string | undefined): string {
+  const lang = detectLang(String(lastUserText ?? "").replace(/\b(?:https?:\/\/|www\.)\S+/gi, " "));
+  return lang === "pt" ? "" : RESULTS_LANG_LINE[lang];
 }
 
 /** Junta o bloco v3 no fim do prompt (idempotente) e, fora do português, a linha de idioma. */
@@ -212,6 +228,8 @@ export interface V3TurnInput {
   actions: Action[];
   /** Resultados de ferramentas deste pedido (acumulados pelo cliente). */
   toolResults?: ToolResultLike[];
+  /** Roteamento estrito de domínio (a v3 já é só para a allowlist). Ausente = como antes. */
+  strict?: boolean;
 }
 
 export interface V3TurnOutput {
@@ -250,7 +268,7 @@ export function finishPersonaV3Turn(input: V3TurnInput): V3TurnOutput {
 
   // 3) v3.1 — compra de domínio: o preço (estimativa marcada) aparece antes do botão, mesmo depois de uma busca
   //    que não trouxe valor; some a frase "não consigo finalizar a compra…" (o botão leva à compra).
-  if (isDomainPurchase(input.lastUserText) && !actions.some((a) => a.tool === "web_search")) {
+  if (domainAsk(input.lastUserText, input.strict === true, isDomainPurchase) && !actions.some((a) => a.tool === "web_search")) {
     const kept = reply.split("\n").map((line) => line.replace(CANT_BUY_RE, "").trim()).filter((line, i, arr) => line || (i > 0 && arr[i - 1]));
     let next = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
     if (!PRICE_RE.test(next)) {
