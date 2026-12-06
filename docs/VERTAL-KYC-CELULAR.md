@@ -74,6 +74,13 @@ saem no mesmo idioma. As frases pt de `KYC_STOP_TEXTS` têm de ser iguais às de
 Ainda em pt: o resto do cartão do Navigator ("Trabalhando…", "Passos do agente") e o cartão de pagamento.
 Visual sóbrio (Hallmark): uma superfície, texto curto, um botão principal, sem gradiente nem brilho.
 
+**Depois de cancelar/expirar (navd, `REOPEN_COOLDOWN_S` = 45 s):** na **mesma tarefa**, a página onde a passagem acabou
+não abre outro cartão sozinha (o agente para com a frase "Parei: …"). Numa **tarefa nova** (cada `/task` é uma tarefa)
+o fim anterior **nunca para** nada: o cartão só não reabre sozinho naquela página até o intervalo passar, e se a tarefa
+nova nomeia outro site (ex.: "leia example.com") o fim anterior é esquecido. Antes (bug de 05/12), a tarefa nova feita
+logo depois do cancelamento parava na hora com "Parei: você cancelou…", porque a sonda rodava na página antiga antes
+de o agente navegar.
+
 ## Peças
 
 | Arquivo | O quê |
