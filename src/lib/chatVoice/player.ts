@@ -1,0 +1,256 @@
+// Vertal Chat · Voz — toca uma resposta em trechos: pede o trecho 1 (curto) e já os próximos (até 2 à frente),
+// toca cada um assim que fica pronto. O motor (Modal) dorme quando ninguém usa: o 1º trecho pode levar até
+// ~2 min ("Preparando a voz…"). Passou do prazo ou falhou → cancela no servidor (crédito volta se nada foi
+// ouvido) e lê o resto com a voz do navegador, avisando "Voz do navegador (reserva)".
+import { planSpeech } from './text';
+import { bcp47, cancelReply, chunkStatus, replySpeechLang, speakChunk } from './client';
+
+export type PlayerPhase = 'idle' | 'preparing' | 'playing' | 'fallback' | 'blocked' | 'error';
+export type PlayerNote = 'fallbackWhy' | 'noCredits' | 'engineOff' | 'noSpeech' | 'tapToPlay' | null;
+export interface PlayerState {
+  messageId: string | null;
+  phase: PlayerPhase;
+  /** Esperando o motor ligar há mais de alguns segundos. */
+  cold: boolean;
+  voiceLabel?: string;
+  note: PlayerNote;
+  /** A resposta passou do máximo; só os primeiros N caracteres foram lidos. */
+  truncatedAt?: number;
+}
+
+export interface PlayerDeps {
+  speakChunk: typeof speakChunk;
+  chunkStatus: typeof chunkStatus;
+  cancelReply: typeof cancelReply;
+  playUrl: (url: string, isCurrent: () => boolean) => Promise<void>;
+  browserSpeak: (text: string, lang: string, isCurrent: () => boolean) => Promise<void>;
+  sleep: (ms: number) => Promise<void>;
+  newKey: () => string;
+}
+
+export const FIRST_CHUNK_DEADLINE_MS = 120_000;
+export const NEXT_CHUNK_DEADLINE_MS = 90_000;
+export const COLD_AFTER_MS = 12_000;
+const POLL_MS = 2_500;
+const LOOKAHEAD = 2;
+
+class Aborted extends Error {}
+class Deadline extends Error {}
+
+function codeOf(e: unknown): string {
+  return (e as { code?: string })?.code ?? '';
+}
+
+export class ChatVoicePlayer {
+  private state: PlayerState = { messageId: null, phase: 'idle', cold: false, note: null };
+  private listeners = new Set<(s: PlayerState) => void>();
+  private run = 0;
+  private audio: HTMLAudioElement | null = null;
+  private skipWait: (() => void) | null = null;
+  private live: { replyKey: string; heard: () => boolean } | null = null;
+  private deps: PlayerDeps;
+
+  constructor(deps?: Partial<PlayerDeps>) {
+    this.deps = {
+      speakChunk, chunkStatus, cancelReply,
+      playUrl: (url, isCurrent) => this.playUrlDefault(url, isCurrent),
+      browserSpeak: browserSpeakDefault,
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      newKey: () => `r${(globalThis.crypto?.randomUUID?.() ?? `${Date.now()}${Math.random()}`).replace(/[^A-Za-z0-9]/g, '')}`.slice(0, 40),
+      ...deps,
+    };
+  }
+
+  getState(): PlayerState { return this.state; }
+  subscribe(fn: (s: PlayerState) => void): () => void {
+    this.listeners.add(fn);
+    return () => { this.listeners.delete(fn); };
+  }
+  private set(patch: Partial<PlayerState>) {
+    this.state = { ...this.state, ...patch };
+    this.listeners.forEach((l) => l(this.state));
+  }
+
+  /** Chame num toque do usuário (Ouvir, ligar "Falar automaticamente", Enviar): libera o áudio no celular. */
+  unlock(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      if (!this.audio) this.audio = new Audio();
+      const a = this.audio;
+      if (!a.src) {
+        // 0,1 s de silêncio: o iOS/Android passam a aceitar play() neste elemento sem novo toque.
+        a.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+        void a.play().catch(() => undefined);
+      }
+    } catch { /* sem áudio */ }
+  }
+
+  /** Ouvir já com a voz do navegador (enquanto o motor liga). */
+  useBrowserNow(): void {
+    this.skipWait?.();
+  }
+
+  stop(): void {
+    this.run++;
+    this.skipWait = null;
+    try { this.audio?.pause(); } catch { /* nada */ }
+    try { globalThis.speechSynthesis?.cancel(); } catch { /* nada */ }
+    if (this.live) {
+      void this.deps.cancelReply(this.live.replyKey, this.live.heard());
+      this.live = null;
+    }
+    this.set({ messageId: null, phase: 'idle', cold: false, note: null, truncatedAt: undefined });
+  }
+
+  async speak(messageId: string, markdown: string, opts: { voice: string; voiceLabel?: string }): Promise<void> {
+    this.stop();
+    const myRun = this.run;
+    const isCurrent = () => this.run === myRun;
+    const plan = planSpeech(markdown);
+    if (!plan.chunks.length) return;
+    const lang = replySpeechLang(plan.text);
+    this.set({ messageId, phase: 'preparing', cold: false, note: null, voiceLabel: opts.voiceLabel, truncatedAt: plan.truncated ? plan.text.length : undefined });
+
+    if (opts.voice === 'browser') {
+      this.set({ phase: 'playing' });
+      await this.browserFrom(plan.chunks, 0, lang, isCurrent, null);
+      return;
+    }
+
+    const replyKey = this.deps.newKey();
+    let heard = false;
+    this.live = { replyKey, heard: () => heard };
+    const totalChars = plan.text.length;
+    const submitted: Array<Promise<string>> = [];
+    const results: Array<Promise<string>> = [];
+    const start = (i: number) => {
+      if (i >= plan.chunks.length || results[i]) return;
+      const prev = i === 0 ? Promise.resolve('') : submitted[i - 1];
+      submitted[i] = prev.then(async () => {
+        if (!isCurrent()) throw new Aborted();
+        const r = await this.deps.speakChunk({ text: plan.chunks[i], replyKey, chunkIndex: i, totalChars, voice: opts.voice, speechLanguage: lang });
+        // Parou enquanto o pedido ia: cancela de novo (o 1º cancelamento pode ter chegado antes do trecho existir).
+        if (!isCurrent()) {
+          void this.deps.cancelReply(replyKey, heard);
+          throw new Aborted();
+        }
+        return r.job_id;
+      });
+      results[i] = submitted[i].then((jobId) => this.poll(jobId, isCurrent));
+      submitted[i].catch(() => undefined);
+      results[i].catch(() => undefined);
+    };
+
+    for (let i = 0; i < plan.chunks.length; i++) {
+      for (let k = i; k <= i + LOOKAHEAD; k++) start(k);
+      let url: string;
+      try {
+        url = await this.waitChunk(results[i], i === 0 ? FIRST_CHUNK_DEADLINE_MS : NEXT_CHUNK_DEADLINE_MS, i === 0, isCurrent);
+      } catch (e) {
+        if (!isCurrent() || e instanceof Aborted) return;
+        const code = codeOf(e);
+        const note: PlayerNote = code === 'insufficient_credits' ? 'noCredits' : code === 'unavailable' || code === 'disabled' ? 'engineOff' : 'fallbackWhy';
+        void this.deps.cancelReply(replyKey, heard);
+        this.live = null;
+        await this.browserFrom(plan.chunks, i, lang, isCurrent, note);
+        return;
+      }
+      if (!isCurrent()) return;
+      this.set({ phase: 'playing', cold: false });
+      try {
+        await this.deps.playUrl(url, isCurrent);
+      } catch {
+        if (!isCurrent()) return;
+        // O navegador bloqueou o som (celular sem toque): para e pede um toque. Nada ouvido → crédito volta.
+        void this.deps.cancelReply(replyKey, heard);
+        this.live = null;
+        this.set({ phase: 'blocked', note: 'tapToPlay' });
+        return;
+      }
+      if (!isCurrent()) return;
+      heard = true;
+    }
+    if (isCurrent()) {
+      this.live = null;
+      this.set({ messageId: null, phase: 'idle', cold: false, note: null });
+    }
+  }
+
+  private async poll(jobId: string, isCurrent: () => boolean): Promise<string> {
+    for (;;) {
+      if (!isCurrent()) throw new Aborted();
+      let st: Awaited<ReturnType<typeof chunkStatus>> | null = null;
+      try {
+        st = await this.deps.chunkStatus(jobId);
+      } catch (e) {
+        // Uma consulta que falha não derruba o trecho (o prazo total decide); erro de permissão derruba.
+        if (codeOf(e) === 'disabled') throw e;
+      }
+      if (st?.status === 'completed' && st.audio_url) return st.audio_url;
+      if (st && st.status !== 'processing' && st.status !== 'completed') throw Object.assign(new Error('failed'), { code: 'failed' });
+      await this.deps.sleep(POLL_MS);
+    }
+  }
+
+  private waitChunk(p: Promise<string>, deadlineMs: number, first: boolean, isCurrent: () => boolean): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+      const timers: Array<ReturnType<typeof setTimeout>> = [];
+      const done = () => { timers.forEach(clearTimeout); this.skipWait = null; };
+      timers.push(setTimeout(() => { done(); reject(new Deadline('deadline')); }, deadlineMs));
+      if (first) timers.push(setTimeout(() => { if (isCurrent() && this.state.phase === 'preparing') this.set({ cold: true }); }, COLD_AFTER_MS));
+      this.skipWait = () => { done(); reject(new Deadline('skip')); };
+      p.then((v) => { done(); resolve(v); }, (e) => { done(); reject(e); });
+    });
+  }
+
+  private async browserFrom(chunks: string[], from: number, lang: string, isCurrent: () => boolean, note: PlayerNote) {
+    if (note) this.set({ phase: 'fallback', cold: false, note });
+    try {
+      for (let i = from; i < chunks.length; i++) {
+        if (!isCurrent()) return;
+        await this.deps.browserSpeak(chunks[i], bcp47(lang), isCurrent);
+      }
+    } catch {
+      if (isCurrent()) this.set({ phase: 'error', note: 'noSpeech' });
+      return;
+    }
+    if (isCurrent()) this.set({ messageId: null, phase: 'idle', cold: false, note: null });
+  }
+
+  private playUrlDefault(url: string, isCurrent: () => boolean): Promise<void> {
+    if (!this.audio) this.audio = new Audio();
+    const a = this.audio;
+    return new Promise<void>((resolve, reject) => {
+      const cleanup = () => { a.onended = null; a.onerror = null; a.onpause = null; };
+      a.onended = () => { cleanup(); resolve(); };
+      a.onerror = () => { cleanup(); reject(new Error('audio_error')); };
+      a.onpause = () => { if (!isCurrent()) { cleanup(); resolve(); } };
+      a.src = url;
+      a.play().catch((e) => { cleanup(); reject(e); });
+    });
+  }
+}
+
+function browserSpeakDefault(text: string, lang: string, isCurrent: () => boolean): Promise<void> {
+  const synth = globalThis.speechSynthesis;
+  const Utter = (globalThis as { SpeechSynthesisUtterance?: typeof SpeechSynthesisUtterance }).SpeechSynthesisUtterance;
+  if (!synth || !Utter) return Promise.reject(new Error('no_speech'));
+  return new Promise<void>((resolve, reject) => {
+    const u = new Utter(text);
+    u.lang = lang;
+    const base = lang.toLowerCase().split('-')[0];
+    const voices = synth.getVoices?.() ?? [];
+    const v = voices.find((x) => x.lang?.toLowerCase() === lang.toLowerCase()) ?? voices.find((x) => x.lang?.toLowerCase().startsWith(base));
+    if (v) u.voice = v;
+    u.onend = () => resolve();
+    u.onerror = (ev) => {
+      const err = (ev as SpeechSynthesisErrorEvent).error;
+      if (!isCurrent() || err === 'interrupted' || err === 'canceled') resolve();
+      else reject(new Error(err || 'speech_error'));
+    };
+    synth.speak(u);
+  });
+}
+
+/** Um só tocador para a tela inteira (uma resposta por vez). */
+export const chatVoicePlayer = new ChatVoicePlayer();
