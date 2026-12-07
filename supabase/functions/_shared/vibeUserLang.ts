@@ -9,7 +9,7 @@
 // pt ou flag desligada → nada muda (mesmos textos de sempre).
 //
 // Flags (secret avulso ou chave dentro de VERTAL_GPU_CONFIG; o secret avulso vence):
-//   VERTAL_VIBE_USER_LANG_ENABLED   desligada por padrão
+//   VERTAL_VIBE_USER_LANG_ENABLED   sem valor = só a conta do Laércio; "false" = desligada para todos; "true" = lista abaixo
 //   VERTAL_VIBE_USER_LANG_USER_IDS  lista de uuids; vazia = só a conta do Laércio; "*" = todos (decisão dele)
 // Módulo PURO (sem Deno, sem rede).
 import { detectLang, type V21Lang } from "./vertalPersonaV21.ts";
@@ -41,7 +41,12 @@ function flagEnv(env: Env): Env {
 export function vibeUserLangAllowed(envIn: Env | null | undefined, userId: string | null | undefined): boolean {
   try {
     const env = flagEnv(envIn ?? {});
-    if (!truthy(env.VERTAL_VIBE_USER_LANG_ENABLED) || !userId) return false;
+    if (!userId) return false;
+    const flag = (env.VERTAL_VIBE_USER_LANG_ENABLED ?? "").trim();
+    // Sem valor = ligado SÓ para a conta do Laércio (o VERTAL_GPU_CONFIG é compartilhado e o projeto está no limite
+    // de 100 secrets); "false" desliga para todos; "true" + _USER_IDS escolhe quem.
+    if (!flag) return VIBE_USER_LANG_OWNER_IDS.includes(String(userId).toLowerCase());
+    if (!truthy(flag)) return false;
     const raw = (env.VERTAL_VIBE_USER_LANG_USER_IDS ?? "").trim();
     const ids = (raw || VIBE_USER_LANG_OWNER_IDS.join(",")).split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
     if (ids.includes("*")) return true;

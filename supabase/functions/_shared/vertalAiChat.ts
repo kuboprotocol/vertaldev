@@ -24,7 +24,7 @@ import { shouldAttachChatProject } from "./vibeFreshProject.ts"; // VIBE_FRESH_P
 
 /** O pedido é de app/site/sistema (inclui "web app", "website", "platform", "tool"). */
 const APP_RE =
-  /\b(apps?|aplicativos?|aplicaci[óo]n|web ?apps?|webapp|sites?|websites?|sistemas?|plataformas?|platforms?|saas|ferramentas?|tools?|herramientas?|gerador(?:es)?|generators?|dashboards?|mvp|landing(?: page)?|studio|est[úu]dio)\b/i;
+  /\b(apps?|aplicativos?|aplicaci[óo]n|web ?apps?|webapp|sites?|websites?|sistemas?|plataformas?|platforms?|saas|ferramentas?|tools?|herramientas?|gerador(?:es)?|generators?|dashboards?|mvp|landing(?: page)?|studio|est[úu]dio|chat ?bots?|bots?|assistentes? virtua(?:l|is)|virtual assistants?|asistentes? virtual(?:es)?)\b/i; // chatbot/bot/assistente: VERTAL_AI_CHATBOT (07/12, "chatbot com IA para pizzaria" não ganhava o cartão)
 
 /** O Dev pediu, com todas as letras, a Vertal AI / a LLM da Vertal. */
 const VERTAL_AI_NAMED =
