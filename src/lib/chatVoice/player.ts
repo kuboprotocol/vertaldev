@@ -28,6 +28,11 @@ export interface PlayerDeps {
   newKey: () => string;
 }
 
+/** O botão da resposta mostra "Parar" só enquanto algo prepara/toca; em erro/bloqueado volta a "Ouvir" (tocar de novo). */
+export function voiceButtonActive(mine: boolean, phase: PlayerPhase): boolean {
+  return mine && phase !== 'idle' && phase !== 'error' && phase !== 'blocked';
+}
+
 export const FIRST_CHUNK_DEADLINE_MS = 120_000;
 export const NEXT_CHUNK_DEADLINE_MS = 90_000;
 export const COLD_AFTER_MS = 12_000;

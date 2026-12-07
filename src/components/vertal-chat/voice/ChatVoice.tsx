@@ -12,7 +12,7 @@ import {
   bcp47, chatLangCode, chatVoiceBuildEnabled, effectiveVoice, getChatVoicePrefs, setChatVoicePrefs, useChatVoiceConfig, useChatVoicePrefs,
   type ChatVoiceConfig,
 } from '@/lib/chatVoice/client';
-import { chatVoicePlayer, type PlayerState } from '@/lib/chatVoice/player';
+import { chatVoicePlayer, voiceButtonActive, type PlayerState } from '@/lib/chatVoice/player';
 import { chatVoiceUiLang, tv } from '@/lib/chatVoice/texts';
 
 const PRESET_SAMPLE_BASE = '/voices/presets';
@@ -68,11 +68,12 @@ export function ChatVoiceReplyButton({ messageId, text, pending }: { messageId: 
   const st = usePlayerState();
   if (!chatVoiceBuildEnabled() || !cfg?.enabled || pending || !text.trim()) return null;
   const mine = st.messageId === messageId;
-  const active = mine && st.phase !== 'idle';
+  // CHAT_VOICE (07/12): em erro ("sem voz no navegador") ou bloqueado (toque para tocar) nada está tocando → botão volta a "Ouvir".
+  const active = voiceButtonActive(mine, st.phase);
   const voice = effectiveVoice(cfg, prefs, chatLangCode());
 
   const onClick = () => {
-    if (active && st.phase !== 'blocked' && st.phase !== 'error') {
+    if (active) {
       chatVoicePlayer.stop();
       return;
     }
