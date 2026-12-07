@@ -57,16 +57,16 @@ describe('hub /agents: linha de agent_jobs', () => {
   });
 
   it('reembolso usa execute_atomic_credit_topup, idempotente por job; nada a devolver quando não cobrou', async () => {
-    const rpc = vi.fn(async () => ({ data: { success: true }, error: null }));
+    const rpc = vi.fn(async (_fn: string, _args: Record<string, unknown>) => ({ data: { success: true } as unknown, error: null }));
     const ok = await refundAgentJob({ rpc }, { userId: 'u', agentSlug: 'image-editor', jobId: 'j1', charged: 3, error: 'x' });
     expect(ok).toEqual({ refunded: true, amount: 3 });
     expect(rpc).toHaveBeenCalledWith('execute_atomic_credit_topup', expect.objectContaining({
       _user_id: 'u', _amount: 3, _idempotency_key: agentRefundKey('j1'), _category: 'agent_refund',
     }));
-    const rpc0 = vi.fn();
+    const rpc0 = vi.fn(async (_fn: string, _args: Record<string, unknown>) => ({ data: null as unknown, error: null }));
     expect(await refundAgentJob({ rpc: rpc0 }, { userId: 'u', agentSlug: 'a', jobId: 'j', charged: 0 })).toEqual({ refunded: true, amount: 0 });
     expect(rpc0).not.toHaveBeenCalled();
-    const bad = await refundAgentJob({ rpc: async () => ({ data: null, error: { message: 'boom' } }) }, { userId: 'u', agentSlug: 'a', jobId: 'j', charged: 2 });
+    const bad = await refundAgentJob({ rpc: async (_fn: string, _args: Record<string, unknown>) => ({ data: null as unknown, error: { message: 'boom' } }) }, { userId: 'u', agentSlug: 'a', jobId: 'j', charged: 2 });
     expect(bad).toEqual({ refunded: false, amount: 2, error: 'boom' });
   });
 
@@ -124,12 +124,12 @@ describe('imagem criativa: FLUX próprio → OpenRouter', () => {
   });
 
   it('guarda data URL em public-assets/<user>/<pasta>/ e devolve o link público', async () => {
-    const upload = vi.fn(async () => ({ error: null }));
+    const upload = vi.fn(async (_p: string, _b: Uint8Array, _o: { contentType: string; upsert: boolean }) => ({ error: null }));
     const bucket = { upload, getPublicUrl: (p: string) => ({ data: { publicUrl: `https://cdn/${p}` } }) };
     const url = await hostCreativeImage(bucket, PNG, { userId: 'u1', folder: 'design', id: 'x' });
     expect(url).toBe('https://cdn/u1/design/x.png');
     expect(upload.mock.calls[0][0]).toBe('u1/design/x.png');
-    const failing = { upload: async () => ({ error: { message: 'no' } }), getPublicUrl: bucket.getPublicUrl };
+    const failing = { upload: async (_p: string, _b: Uint8Array, _o: { contentType: string; upsert: boolean }) => ({ error: { message: 'no' } }), getPublicUrl: bucket.getPublicUrl };
     expect(await hostCreativeImage(failing, PNG, { userId: 'u1', folder: 'design' })).toBeNull();
   });
 
