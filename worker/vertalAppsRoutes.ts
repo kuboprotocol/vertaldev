@@ -26,6 +26,8 @@ export interface VertalAppsEnv extends SupabaseEnv {
   VERTAL_APPS_INSTALL_USER_IDS?: string;
   /** Opcional: segredo próprio para assinar tickets. Sem ele, deriva da chave secreta do Supabase (HKDF). */
   VERTAL_APPS_TICKET_SECRET?: string;
+  /** Notificações com o app fechado (worker/vertalAppsPush.ts). "true" põe o tratamento de push no service worker. */
+  VERTAL_APPS_PUSH_ENABLED?: string;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -228,7 +230,7 @@ export function iconSvg(name: string, color: string): string {
 // ---------------------------------------------------------------------------------------------------------------
 // Service worker de cada app (escopo /apps/<id>/). Versão no nome do cache: app novo → SW novo → cache trocado.
 // ---------------------------------------------------------------------------------------------------------------
-export function serviceWorkerSource(id: string, version: string): string {
+export function serviceWorkerSource(id: string, version: string, opts: { push?: boolean } = {}): string {
   return `// Vertal Apps · service worker do app ${id} (versão ${version}). Gerado por worker/vertalAppsRoutes.ts.
 const ID = ${JSON.stringify(id)};
 const V = ${JSON.stringify(version)};
@@ -309,7 +311,7 @@ self.addEventListener("fetch", (event) => {
     })());
   }
 });
-self.addEventListener("notificationclick", (event) => {
+${opts.push ? PUSH_SW_SOURCE : ""}self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   event.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -319,6 +321,18 @@ self.addEventListener("notificationclick", (event) => {
 });
 `;
 }
+
+/**
+ * Notificações com o app FECHADO (Web Push, worker/vertalAppsPush.ts): o serviço de push acorda este service worker,
+ * que mostra o aviso com o ícone do app. Só entra no SW com VERTAL_APPS_PUSH_ENABLED.
+ */
+export const PUSH_SW_SOURCE = `self.addEventListener("push", (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch (_) { d = { title: event.data ? event.data.text() : "" }; }
+  const title = String(d.title || "Novo aviso").slice(0, 120);
+  event.waitUntil(self.registration.showNotification(title, { body: String(d.body || "").slice(0, 400), tag: d.tag ? String(d.tag).slice(0, 64) : undefined, icon: SCOPE + "icon-192.png", badge: SCOPE + "icon-192.png", data: { url: typeof d.url === "string" && d.url.startsWith(SCOPE) ? d.url : SCOPE } }));
+});
+`;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Ticket do QR code: HMAC-SHA256 de {p: projeto, u: dono, e: expira}. Só o dono (na allowlist) gera.
@@ -459,7 +473,7 @@ export async function handleVertalApps(request: Request, env: VertalAppsEnv, url
     });
   }
   if (file === 'sw.js') {
-    return new Response(serviceWorkerSource(id, cleanVersion(url.searchParams.get('v'))), {
+    return new Response(serviceWorkerSource(id, cleanVersion(url.searchParams.get('v')), { push: /^(1|true|yes|on|sim)$/i.test(String(env.VERTAL_APPS_PUSH_ENABLED ?? '').trim()) }), {
       headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Robots-Tag': 'noindex' },
     });
   }

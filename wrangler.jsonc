@@ -70,6 +70,11 @@
     // worker, ícones e QR de cada app em /apps/<id>/. "" = desligado. USER_IDS vazio = só o Laércio gera QR; "*" = todos (decisão dele).
     "VERTAL_APPS_INSTALL_ENABLED": "true",
     "VERTAL_APPS_INSTALL_USER_IDS": "",
+    // Vertal Apps · notificações com o app FECHADO (Web Push, worker/vertalAppsPush.ts). "" = desligado. Só apps de donos da
+    // lista acima recebem assinaturas; só o dono envia. Chave privada VAPID = segredo do Worker VERTAL_APPS_VAPID_PRIVATE_KEY.
+    "VERTAL_APPS_PUSH_ENABLED": "true",
+    "VERTAL_APPS_VAPID_PUBLIC_KEY": "BG4NEvwOZ4fVHGdUlLvtYyUxvsib1xNrDRs78nMKNXk8WYGiKe4RuEi9do1kMx_QgoPU37tfBfgOE0AbANn0tjc",
+    "VERTAL_APPS_VAPID_SUBJECT": "mailto:contato@vertal.dev",
     // vertal.js (pixel do Vertal DePIN, worker/vertalPixel.ts): só carrega depois do "Aceitar" no banner de cookies.
     "VERTAL_PIXEL_ENABLED": "true",
     "VERTAL_JS_SRC": "https://vertal-depin-gateway-production.up.railway.app/sdk/v1/vertal.js",
@@ -79,6 +84,8 @@
   // Cloudflare Browser Run. Funciona no plano Workers Free com limites baixos
   // (10 min/dia); para uso real, Workers Paid. Guia: docs/BROWSER_FORM_AGENT.md.
   "browser": { "binding": "BROWSER" },
+  // Vertal Apps · assinaturas de notificação por app (worker/vertalAppsPush.ts). KV grátis, uma chave por app.
+  "kv_namespaces": [{ "binding": "VERTAL_APPS_PUSH", "id": "e12a24799ced4a8384e1b2fb517096e9" }],
   // Logs do Worker (Workers Logs, cota grátis do plano): sem isso não há como ver
   // falhas de /api/browser/* depois que acontecem.
   "observability": { "enabled": true, "head_sampling_rate": 1 },
