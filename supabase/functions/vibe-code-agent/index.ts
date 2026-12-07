@@ -1197,7 +1197,7 @@ Deno.serve(async (req) => {
         userPrompt = prompt;
         const mode = body.mode === "apply" ? "apply" : "preview";
 
-        projectId = (await vibeFreshProjectFor({ enabled: vibeFreshProjectEnabled(Deno.env.toObject()), admin, userClient, userId, prompt, projectId, conversationId: body.conversationId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send })) ?? projectId; // VIBE_FRESH_PROJECT: app novo numa conversa nova → projeto novo, sem semente do app velho
+        projectId = (await vibeFreshProjectFor({ enabled: vibeFreshProjectEnabled(Deno.env.toObject()), admin, userClient, userId, prompt, projectId, conversationId: body.conversationId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send })) ?? projectId; // VIBE_FRESH_PROJECT: app novo numa conversa nova → projeto novo, sem semente do app velho (VIBE_USER_LANG: idioma do passo)
         const conv = await resolveConversation(true, prompt);
         conversationId = conv?.id ?? null;
         // PERSONA_V21: o pedido já fica na conversa (listada e com o que foi pedido) mesmo se o build demorar.

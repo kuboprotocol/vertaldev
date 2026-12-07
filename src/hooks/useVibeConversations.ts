@@ -46,7 +46,8 @@ export function useVibeConversations(projectId?: string) {
     if (fresh) includeChatHandoffs = true;
     const scope = vibeConversationScope(projectId, { includeChatHandoffs });
     const openId = fresh ? activeIdRef.current : null;
-    if (scope) query = query.or(withOpenConversation(scope, openId));
+    if (scope && openId) query = query.or(withOpenConversation(scope, openId));
+    else if (scope) query = query.or(scope);
     else if (projectId) query = openId ? query.or(withOpenConversation(`project_id.eq.${projectId}`, openId)) : query.eq("project_id", projectId);
     const { data, error } = await query;
     if (!error) setConversations((data ?? []) as unknown as VibeConversation[]);
