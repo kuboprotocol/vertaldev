@@ -63,6 +63,8 @@ export interface VibeFastConfig {
   userIds: string[];
   model: string;
   concurrency: number;
+  /** SPEED_FIX: tier flash sem raciocínio no loop antigo (VERTAL_VIBE_FAST_FLASH_CHAT, desligado por padrão). */
+  flashChat?: boolean;
 }
 
 export function loadVibeFastConfig(envIn: Env): VibeFastConfig {
@@ -75,7 +77,8 @@ export function loadVibeFastConfig(envIn: Env): VibeFastConfig {
   const model = (env.VERTAL_VIBE_FAST_MODEL ?? "").trim() || "deepseek-chat";
   const c = Number.parseInt(env.VERTAL_VIBE_FAST_CONCURRENCY ?? "", 10);
   const concurrency = Number.isFinite(c) ? Math.min(8, Math.max(1, c)) : 5;
-  return { enabled, allUsers, userIds, model, concurrency };
+  const flashChat = TRUTHY.test((env.VERTAL_VIBE_FAST_FLASH_CHAT ?? "").trim());
+  return { enabled, allUsers, userIds, model, concurrency, flashChat };
 }
 
 export function vibeFastAllowed(cfg: VibeFastConfig, userId: string | null | undefined): boolean {
@@ -852,4 +855,32 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
     deps.send({ kind: "message", status: "skipped", title: "Seguindo pelo caminho completo" });
     return { ok: false, reason, timing, calls };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Tier "flash" sem raciocínio no loop antigo (07/12/2026, SPEED_FIX)
+// ---------------------------------------------------------------------------
+// Medido em 07/12: no loop antigo do Vibe Code o orquestrador de modelos escolhia deepseek-reasoner até no tier
+// "flash" (nota de código maior); cada volta gastava os 18 000 tokens de saída pensando (60–70 s), voltava cortada e
+// era repetida no "pro" (outros 60 s) — por isso um build direto chegava a ~5 min. Com VERTAL_VIBE_FAST_FLASH_CHAT
+// ligado (desligado por padrão; só para quem tem o Vibe Code rápido), o "flash" usa primeiro um modelo sem
+// raciocínio (deepseek-chat); o "pro" continua igual.
+export function vibeFastFlashChatOn(cfg: VibeFastConfig, userId: string | null | undefined, env: Env = {}): boolean {
+  const e = vibeFastEnvFrom(env);
+  const on = cfg.flashChat ?? TRUTHY.test((e.VERTAL_VIBE_FAST_FLASH_CHAT ?? "").trim());
+  return on && vibeFastAllowed(cfg, userId);
+}
+
+const REASONING_MODEL_RE = /reasoner|\br1\b|deepseek-r1|thinking/i;
+
+/** Põe modelos sem raciocínio na frente; sem nenhum, cria deepseek-chat a partir do provedor DeepSeek. */
+export function preferChatOnFlash<T extends { routedProviders?: Array<{ name: string; url: string; model: string; key?: string }> }>(route: T): T {
+  const list = route.routedProviders;
+  if (!list?.length) return route;
+  const plain = list.filter((p) => !REASONING_MODEL_RE.test(p.model));
+  const thinking = list.filter((p) => REASONING_MODEL_RE.test(p.model));
+  if (!thinking.length) return route;
+  const ds = thinking.find((p) => /api\.deepseek\.com/.test(p.url));
+  const extra = !plain.some((p) => p.model === "deepseek-chat") && ds ? [{ ...ds, name: "deepseek-chat", model: "deepseek-chat" }] : [];
+  return { ...route, routedProviders: [...extra, ...plain, ...thinking] as typeof list };
 }

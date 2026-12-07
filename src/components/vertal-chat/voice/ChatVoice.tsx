@@ -9,7 +9,7 @@ import { Check, Loader2, Mic, Play, Square, Volume2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
-  bcp47, chatLangCode, chatVoiceBuildEnabled, effectiveVoice, getChatVoicePrefs, setChatVoicePrefs, useChatVoiceConfig, useChatVoicePrefs,
+  bcp47, chatLangCode, chatVoiceBuildEnabled, effectiveVoice, warmChatVoice, getChatVoicePrefs, setChatVoicePrefs, useChatVoiceConfig, useChatVoicePrefs,
   type ChatVoiceConfig,
 } from '@/lib/chatVoice/client';
 import { chatVoicePlayer, voiceButtonActive, type PlayerState } from '@/lib/chatVoice/player';
@@ -54,6 +54,7 @@ export function useChatDictationLang(): string {
 export function chatVoiceUnlockOnSend(): void {
   if (!chatVoiceBuildEnabled() || !getChatVoicePrefs().auto) return;
   chatVoicePlayer.unlock();
+  warmChatVoice('send'); // liga o motor enquanto a resposta é escrita (07/12/2026)
 }
 
 function speakMessage(cfg: ChatVoiceConfig | null, messageId: string, text: string, voice: string) {
@@ -163,7 +164,7 @@ export function ChatVoiceSettingsButton({ onOpenCloner }: { onOpenCloner: () => 
     <>
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => { setOpen(true); warmChatVoice('picker'); }}
         aria-label={tv('settingsTitle')}
         title={tv('settingsTitle')}
         className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/60 text-muted-foreground transition hover:border-primary/50 hover:text-foreground"
@@ -245,7 +246,7 @@ function ChatVoiceSettingsDialog({
             checked={prefs.auto}
             onChange={(e) => {
               setChatVoicePrefs({ auto: e.target.checked });
-              if (e.target.checked) chatVoicePlayer.unlock();
+              if (e.target.checked) { chatVoicePlayer.unlock(); warmChatVoice('auto'); }
             }}
           />
           <span>

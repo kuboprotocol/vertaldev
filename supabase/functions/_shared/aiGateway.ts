@@ -304,6 +304,7 @@ export interface GatewayRequest {
    * Vibe Code: não trocar de "cérebro" no meio de uma tarefa sem o dev ver.
    */
   deepseekOnly?: boolean;
+  onDiag?: (d: { provider: string; model: string; content: string; finishReason?: string; reasoningChars?: number; durationMs: number }) => void; // SPEED_FIX: diagnóstico opcional da resposta (saída vazia do Vertal Chat), sem efeito quando ausente
   /** Cadeia já escolhida pelo roteador de modelos; substitui a cadeia padrão. */
   providers?: Provider[];
   /** Orçamento de contexto (caracteres) desta chamada; substitui o da rota. */
@@ -433,6 +434,7 @@ export async function runGateway(req: GatewayRequest, deps: GatewayDeps = {}): P
         if (data?.choices?.[0]?.finish_reason === "length") console.warn(`[ai-gateway] ${p.name}/${p.model} cortado em max_tokens (${body.max_tokens})`);
         const usage: Usage | null = data?.usage ?? null;
         attempts.push(`${p.name}:ok`);
+        try { req.onDiag?.({ provider: p.name, model: p.model, content, finishReason: data?.choices?.[0]?.finish_reason, reasoningChars: String(data?.choices?.[0]?.message?.reasoning_content ?? "").length, durationMs: Date.now() - started }); } catch { /* SPEED_FIX: diagnóstico nunca quebra o pedido */ }
         if (key && deps.cache && content) {
           await deps.cache.set(key, content, { kind, model: p.model }).catch(() => {});
         }

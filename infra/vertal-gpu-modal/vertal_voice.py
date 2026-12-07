@@ -18,7 +18,9 @@ API assíncrona (Bearer = VERTAL_VOICE_TOKEN, segredo Modal `vertal-voice-auth`)
 As URLs são links assinados de curta duração do bucket privado "uploads" do Supabase (a edge function gera).
 
 Custos (L4 ≈ US$0,80/h): fala curta ~10–20 s de GPU; música de 2–3 min ~1–2 min de GPU + ~60 s a frio.
-Limite do workspace Modal: US$30/mês (não aumentar). max_containers=1 e scaledown 60 s.
+Limite do workspace Modal: US$30/mês (não aumentar). max_containers=1 e scaledown 180 s (07/12/2026: era 60 s; a
+voz do Vertal Chat liga o motor antes — POST /warm — ao abrir o seletor de voz, ligar a leitura automática ou enviar
+com a leitura ligada, e fica quente só 3 min depois do último uso; nunca fica ligado sem uso, sem min_containers).
 
 Deploy (depois do OK do Laércio):
   modal secret create vertal-voice-auth VERTAL_VOICE_TOKEN=...
@@ -111,7 +113,8 @@ def download():
     image=gpu_image,
     gpu=["L4", "A10G"],
     volumes={"/cache/hf": hf_vol},
-    scaledown_window=60,
+    # 07/12/2026: 60 → 180 s. Janela curta depois do último uso (custo: no máximo ~2 min extras de L4 por sessão).
+    scaledown_window=180,
     max_containers=1,
     timeout=900,
 )
@@ -142,6 +145,11 @@ class Voice:
             return torch.cuda.get_device_name(0)[:40]
         except Exception:  # noqa: BLE001
             return ""
+
+    @modal.method()
+    def warm(self) -> dict:
+        # Pré-aquecimento (07/12/2026): só faz o contêiner subir e carregar o modelo (@modal.enter); não gera nada.
+        return {"ok": True, "load_s": getattr(self, "load_s", None)}
 
     @modal.method()
     def speak(self, req: dict) -> dict:
@@ -244,7 +252,7 @@ def _split_text(text: str, limit: int = 280) -> list[str]:
     return parts or [text[:limit]]
 
 
-@app.function(image=web_image, secrets=[modal.Secret.from_name("vertal-voice-auth")], scaledown_window=60, max_containers=1)
+@app.function(image=web_image, secrets=[modal.Secret.from_name("vertal-voice-auth")], scaledown_window=180, max_containers=1)
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
 def web():
@@ -281,6 +289,13 @@ def web():
     def health(req: Request):
         auth(req)
         return {"ok": True}
+
+    @api.post("/warm")
+    def warm(req: Request):
+        # Liga o motor antes do 1º "Ouvir" (não espera: a GPU sobe sozinha e fica quente por scaledown_window).
+        auth(req)
+        fc = Voice().warm.spawn()
+        return {"ok": True, "id": fc.object_id}
 
     @api.post("/submit")
     def submit(req: Request, body: dict):
