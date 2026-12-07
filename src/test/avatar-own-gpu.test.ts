@@ -1,5 +1,3 @@
-// @vitest-environment node
-//
 // Vertal Avatar AI na GPU própria (2026-12-07, pedido do Laércio "Arrume totalmente o Avatar"):
 // sem FAL_KEY o Avatar respondia 503 "avatar_ai_not_configured" e a tela mostrava "Em breve" (#479).
 // Agora, para quem está liberado em VERTAL_OWN_AVATAR_* (padrão: só a conta dele), o Avatar roda no app Modal
