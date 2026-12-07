@@ -298,7 +298,7 @@ export class ErrorBoundary extends Component<Props, State> {
     }
     const subject = encodeURIComponent(`[${APP_NAME}] Crash em ${this.props.resourceName ?? "App"}`);
     const body = encodeURIComponent(this.buildReport().slice(0, 1800));
-    window.location.href = `mailto:support@kubovibe.dev?subject=${subject}&body=${body}`;
+    window.location.href = `mailto:contato@vertal.dev?subject=${subject}&body=${body}`;
   };
 
   public render() {

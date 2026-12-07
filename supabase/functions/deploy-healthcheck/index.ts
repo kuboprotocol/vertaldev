@@ -18,7 +18,7 @@ Deno.serve(async (req) => {
       { headers: { ...corsHeaders, "content-type": "application/json" } });
   }
 
-  const healthUrl = current.url || "https://kubovibe.dev";
+  const healthUrl = current.url || "https://vertal.dev";
   let healthy = false;
   let detail = "";
   try {

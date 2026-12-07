@@ -40,12 +40,13 @@ describe('welcome v2 · fluxo', () => {
     expect(sends[0]).toMatchObject({
       to: 'ana@example.test',
       fromName: 'Vertal',
-      replyTo: 'support@kubovibe.dev',
+      replyTo: 'contato@vertal.dev',
+      fromAddress: 'ola@vertalrun.com',
       idempotencyKey: 'vertal-welcome-11111111-2222-4333-8444-555555555555',
       label: 'vertal_welcome',
     });
     expect(sends[0].email.subject).toBe('Welcome to Vertal Dev, Ana');
-    expect(logs).toEqual([{ status: 'sent', recipient: 'ana@example.test' }]);
+    expect(logs).toEqual([{ status: 'sent', recipient: 'ana@example.test', template: 'vertal_welcome' }]);
   });
 
   it('dedupe: segunda chamada (cadastro + confirmação, duas abas…) não envia de novo', async () => {
@@ -82,12 +83,12 @@ describe('welcome v2 · fluxo', () => {
     const s = fakeDeps();
     s.deps.send = vi.fn(async () => ({ sent: false, reason: 'recipient_suppressed' }));
     expect(await runWelcomeV2(cfg, user(), s.deps)).toEqual({ status: 'skipped', reason: 'suppressed' });
-    expect(s.logs).toEqual([{ status: 'suppressed', recipient: 'ana@example.test' }]);
+    expect(s.logs).toEqual([{ status: 'suppressed', recipient: 'ana@example.test', template: 'vertal_welcome' }]);
     const f = fakeDeps();
     f.deps.send = vi.fn(async () => {
       throw new Error('boom');
     });
     expect(await runWelcomeV2(cfg, user(), f.deps)).toEqual({ status: 'failed', error: 'boom' });
-    expect(f.logs).toEqual([{ status: 'failed', recipient: 'ana@example.test', error: 'boom' }]);
+    expect(f.logs).toEqual([{ status: 'failed', recipient: 'ana@example.test', error: 'boom', template: 'vertal_welcome' }]);
   });
 });

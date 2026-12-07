@@ -23,9 +23,9 @@ interface Domain {
 }
 
 const DOMAINS: Domain[] = [
-  { name: 'kubovibe.dev', status: 'active', type: 'Primary', expires: '2027-05-20' },
-  { name: 'app.kubovibe.dev', status: 'active', type: 'Alias', expires: '2027-05-20' },
-  { name: 'staging.kubovibe.dev', status: 'verifying', type: 'Preview', expires: '2027-05-20' },
+  { name: 'vertal.dev', status: 'active', type: 'Primary', expires: '2027-05-20' },
+  { name: 'www.vertal.dev', status: 'active', type: 'Alias', expires: '2027-05-20' },
+  { name: 'staging.vertal.dev', status: 'verifying', type: 'Preview', expires: '2027-05-20' },
 ];
 
 export function VibeDomainsPanel() {

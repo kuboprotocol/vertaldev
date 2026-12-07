@@ -15,9 +15,11 @@ const corsHeaders = {
 }
 
 // Configuration
-const SITE_NAME = "KUBO VIBE DEV"
+const SITE_NAME = "Vertal Dev"
 const SENDER_DOMAIN = "notify.kubovibe.dev"
-const ROOT_DOMAIN = "kubovibe.dev"
+// Links e nome do site: vertal.dev (kubovibe.dev saiu do ar). O remetente continua no domínio antigo
+// porque este hook (Lovable) não está ligado no Supabase Auth; ver docs/EMAIL-PROVIDER.md.
+const ROOT_DOMAIN = "vertal.dev"
 const FROM_DOMAIN = "kubovibe.dev"
 const SITE_URL = `https://${ROOT_DOMAIN}`
 
@@ -36,7 +38,7 @@ const EMAIL_TEMPLATES: Record<string, React.ComponentType<any>> = {
 // The sample email uses a fixed placeholder (RFC 6761 .test TLD) so the Go backend
 // can always find-and-replace it with the actual recipient when sending test emails,
 // even if the project's domain has changed since the template was scaffolded.
-const SAMPLE_PROJECT_URL = "https://kubovibe.dev"
+const SAMPLE_PROJECT_URL = "https://vertal.dev"
 const SAMPLE_EMAIL = "user@example.test"
 const SAMPLE_DATA: Record<string, object> = {
   signup: {

@@ -922,9 +922,9 @@ testimonials and a waitlist form.`}</Pre>
       <>
         <H2>Email Infrastructure</H2>
         <P>
-          Emails are sent through the verified subdomain <Code>notify.kubovibe.dev</Code>{' '}
-          using React Email templates and managed delivery, with each feature sending its
-          own email from its own server function.
+          Transactional emails are sent through Resend from the verified domain{' '}
+          <Code>vertalrun.com</Code>, with each feature sending its own email from its own
+          server function.
         </P>
 
         <H3>Triggers</H3>

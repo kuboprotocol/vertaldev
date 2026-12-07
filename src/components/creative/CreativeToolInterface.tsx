@@ -380,7 +380,7 @@ function StandardToolInterface({ toolKey, onSuccess }: Props) {
     if (loading) return;
 
     if (toolKey === "shorts") {
-      window.open("https://muskai.kubovibe.dev", "_blank");
+      window.open("https://muskai-staging.up.railway.app", "_blank");
       toast.info("Redirecionando para MusKAI...");
       return;
     }
