@@ -19,9 +19,11 @@ export const WELCOME_DEFAULTS = {
   docsUrl: "https://vertal.dev/docs",
   /** PNG público do logo Vertal (ícone do PWA, 512×512, fundo escuro), já servido pelo site. */
   logoUrl: "https://vertal.dev/pwa-512x512.png",
-  /** Endereço de suporte que já existe no repo (src/components/ErrorBoundary.tsx). */
-  replyTo: "support@kubovibe.dev",
+  /** Responder vai para a caixa do vertal.dev (kubovibe.dev saiu do ar). Mesmo reply-to do aviso do 1º app. */
+  replyTo: "contato@vertal.dev",
   fromName: "Vertal",
+  /** Remetente no domínio verificado do Resend (vertalrun.com). Outro domínio é ignorado (ver vertalEmail/resend.ts). */
+  fromAddress: "ola@vertalrun.com",
   /** Janela para mandar depois da confirmação do e-mail (ou 1º login com Google). */
   maxAccountAgeHours: 168,
   /** Estado real hoje: CRM e Vibe Pay ainda fechados para o público (allowlist / "em desenvolvimento"). */
@@ -36,6 +38,7 @@ export interface WelcomeConfig {
   siteUrl: string;
   replyTo: string;
   fromName: string;
+  fromAddress: string;
   maxAccountAgeHours: number;
   crmOpen: boolean;
   vibePayOpen: boolean;
@@ -76,6 +79,7 @@ export function welcomeConfig(env: Env): WelcomeConfig | null {
     replyTo: email(c.replyTo, WELCOME_DEFAULTS.replyTo),
     fromName:
       typeof c.fromName === "string" && /^[\w .-]{1,40}$/.test(c.fromName.trim()) ? c.fromName.trim() : WELCOME_DEFAULTS.fromName,
+    fromAddress: email(c.fromAddress, WELCOME_DEFAULTS.fromAddress),
     maxAccountAgeHours: Number.isFinite(hours) && hours > 0 ? Math.min(720, hours) : WELCOME_DEFAULTS.maxAccountAgeHours,
     crmOpen: c.crmOpen === undefined ? WELCOME_DEFAULTS.crmOpen : truthy(c.crmOpen),
     vibePayOpen: c.vibePayOpen === undefined ? WELCOME_DEFAULTS.vibePayOpen : truthy(c.vibePayOpen),

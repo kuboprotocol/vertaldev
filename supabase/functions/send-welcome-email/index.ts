@@ -1,12 +1,32 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { sendTemplateEmail } from '../_shared/transactional-email-templates/send-email.ts'
 import { logEmailSend } from '../_shared/email-send-log.ts'
-import { welcomeAppliesTo, welcomeConfig, WELCOME_V2_TEMPLATE } from '../_shared/vertalWelcome/welcomeEmail.ts'
+import {
+  buildWelcomeEmail,
+  firstNameFrom,
+  welcomeAppliesTo,
+  welcomeConfig,
+  WELCOME_V2_TEMPLATE,
+} from '../_shared/vertalWelcome/welcomeEmail.ts'
 import { runWelcomeV2, type WelcomeDeps } from '../_shared/vertalWelcome/welcomeFlow.ts'
+import {
+  bearerIs,
+  modeNeedsServiceRole,
+  testAllowed,
+  welcomeMode,
+  WELCOME_TEST_TEMPLATE,
+} from '../_shared/vertalWelcome/welcomeRequest.ts'
+import { safeFrom, sendViaResend } from '../_shared/vertalEmail/resend.ts'
 
-// Sends the welcome email for a freshly created account.
-// The recipient is NEVER taken from the request body — it is derived from the
-// auth user record, and only for accounts created in the last few minutes.
+// Envia o e-mail de boas-vindas de uma conta nova.
+// O destinatário NUNCA vem do corpo da requisição — sai do registro do auth.users.
+//
+// Provedor: Resend (saímos da Lovable — não há LOVABLE_API_KEY). Chave: segredo RESEND_API_KEY se existir,
+// senão a do Vault "resend_api_key_vertalrun" (lida pela RPC get_first_app_notice_config, só service_role).
+// Remetente: Vertal <ola@vertalrun.com> (único domínio verificado no Resend).
+//
+// Só o v2 (VERTAL_GPU_CONFIG.VERTAL_WELCOME_EMAIL) envia. O "welcome" antigo (KUBO VIBE, kubovibe.dev)
+// foi desligado: sem v2 para a conta → 200 { reason: "disabled" } (antes dava 500 para todo cadastro).
+// Modos "dry_run" e "test" (service role): ver _shared/vertalWelcome/welcomeRequest.ts.
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -14,13 +34,23 @@ const corsHeaders = {
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const MAX_ACCOUNT_AGE_MS = 15 * 60 * 1000
 
 function json(body: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, 'Content-Type': 'application/json' },
   })
+}
+
+// deno-lint-ignore no-explicit-any
+async function resendKey(admin: any): Promise<{ key: string; source: string }> {
+  const env = Deno.env.get('RESEND_API_KEY')
+  if (env) return { key: env, source: 'env:RESEND_API_KEY' }
+  const { data, error } = await admin.rpc('get_first_app_notice_config')
+  const row = Array.isArray(data) ? data[0] : data
+  const key = String(row?.resend_api_key ?? '')
+  if (error || !key) return { key: '', source: 'none' }
+  return { key, source: 'vault:resend_api_key_vertalrun' }
 }
 
 Deno.serve(async (req) => {
@@ -31,108 +61,93 @@ Deno.serve(async (req) => {
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
   if (!supabaseUrl || !serviceKey) return json({ error: 'server_configuration_error' }, 500)
 
-  let userId: string
-  // "session" = chamada do front depois da confirmação do e-mail / 1º login (só existe no v2).
-  let trigger = ''
+  // deno-lint-ignore no-explicit-any
+  let body: any
   try {
-    const body = await req.json()
-    userId = String(body?.userId ?? '')
-    trigger = String(body?.trigger ?? '')
+    body = await req.json()
   } catch {
     return json({ error: 'invalid_json' }, 400)
   }
-
+  const userId = String(body?.userId ?? '')
+  const mode = welcomeMode(body)
   if (!UUID_RE.test(userId)) return json({ error: 'invalid_user_id' }, 400)
+  if (modeNeedsServiceRole(mode) && !bearerIs(req.headers.get('Authorization'), serviceKey)) {
+    return json({ error: 'unauthorized' }, 401)
+  }
 
-  // Boas-vindas v2 (VERTAL_GPU_CONFIG.VERTAL_WELCOME_EMAIL, desligado por padrão).
-  // Desligado: o gatilho "session" não faz nada e o fluxo antigo abaixo segue idêntico.
   const welcomeV2 = welcomeConfig({
     VERTAL_WELCOME_EMAIL: Deno.env.get('VERTAL_WELCOME_EMAIL'),
     VERTAL_GPU_CONFIG: Deno.env.get('VERTAL_GPU_CONFIG'),
   })
-  const useV2 = welcomeAppliesTo(welcomeV2, userId)
-  if (!useV2 && trigger === 'session') return json({ success: false, reason: 'disabled' })
-
   const admin = createClient(supabaseUrl, serviceKey)
+
+  if (mode === 'dry_run') {
+    const { data: d } = await admin.auth.admin.getUserById(userId)
+    const u = d?.user
+    if (!u) return json({ error: 'user_not_found' }, 404)
+    const provider = await resendKey(admin)
+    const cfg = welcomeV2
+    const email = cfg ? buildWelcomeEmail({ firstName: firstNameFrom(u.user_metadata ?? null), cfg }) : null
+    return json({
+      dryRun: true,
+      sent: false,
+      enabledForUser: welcomeAppliesTo(welcomeV2, userId),
+      provider: provider.key ? 'resend' : null,
+      providerKeySource: provider.source,
+      from: safeFrom(cfg?.fromName ?? 'Vertal', cfg?.fromAddress),
+      replyTo: cfg?.replyTo ?? null,
+      toIsAccountEmail: Boolean(u.email),
+      subject: email?.subject ?? null,
+      links: email ? Array.from(new Set(email.html.match(/https:\/\/[^"'<>\s)]+/g) ?? [])) : [],
+    })
+  }
+
+  const useV2 = welcomeAppliesTo(welcomeV2, userId)
+  if (mode === 'test') {
+    if (!welcomeV2 || !testAllowed(welcomeV2.userIds, userId)) return json({ error: 'test_not_allowed' }, 403)
+  } else if (!useV2) {
+    // Fluxo antigo desligado de propósito (era Lovable + marca KUBO VIBE + kubovibe.dev, fora do ar).
+    return json({ success: false, reason: 'disabled' })
+  }
 
   // Rate limit: at most a handful of attempts per user per hour.
   const { data: hits } = await admin.rpc('bump_rate_limit', {
-    _bucket: 'welcome_email',
+    _bucket: mode === 'test' ? 'welcome_email_test' : 'welcome_email',
     _user: userId,
     _window_seconds: 3600,
   })
   if (typeof hits === 'number' && hits > 3) return json({ error: 'rate_limited' }, 429)
 
-  if (useV2 && welcomeV2) {
-    const { data: v2Data, error: v2Error } = await admin.auth.admin.getUserById(userId)
-    const u = v2Data?.user
-    if (v2Error || !u) return json({ error: 'user_not_found' }, 404)
-    const outcome = await runWelcomeV2(
-      welcomeV2,
-      {
-        id: u.id,
-        email: u.email ?? null,
-        createdAt: u.created_at ?? null,
-        emailConfirmedAt: u.email_confirmed_at ?? null,
-        meta: (u.user_metadata as Record<string, unknown> | null) ?? null,
-      },
-      welcomeV2Deps(admin),
-    )
-    if (outcome.status === 'failed') return json({ error: 'send_failed' }, 500)
-    return json(outcome.status === 'sent' ? { success: true } : { success: false, reason: outcome.reason })
+  const { data: v2Data, error: v2Error } = await admin.auth.admin.getUserById(userId)
+  const u = v2Data?.user
+  if (v2Error || !u) return json({ error: 'user_not_found' }, 404)
+  const provider = await resendKey(admin)
+  if (!provider.key) {
+    console.error('send-welcome-email: no email provider key (RESEND_API_KEY / vault resend_api_key_vertalrun)')
+    return json({ success: false, reason: 'no_provider_key' })
   }
-
-  const { data: userData, error: userError } = await admin.auth.admin.getUserById(userId)
-  const user = userData?.user
-  if (userError || !user?.email) return json({ error: 'user_not_found' }, 404)
-
-  const createdAtMs = user.created_at ? new Date(user.created_at).getTime() : 0
-  if (!createdAtMs || Date.now() - createdAtMs > MAX_ACCOUNT_AGE_MS) {
-    return json({ error: 'account_not_new' }, 400)
+  const outcome = await runWelcomeV2(
+    welcomeV2!,
+    {
+      id: u.id,
+      email: u.email ?? null,
+      createdAt: u.created_at ?? null,
+      emailConfirmedAt: u.email_confirmed_at ?? null,
+      meta: (u.user_metadata as Record<string, unknown> | null) ?? null,
+    },
+    welcomeV2Deps(admin, provider.key),
+    mode === 'test' ? { test: { template: WELCOME_TEST_TEMPLATE } } : {},
+  )
+  if (outcome.status === 'failed') {
+    console.error('Welcome email send failed', { error: outcome.error })
+    return json({ success: false, error: 'send_failed' }, 502)
   }
-
-  const recipient = user.email
-  const name =
-    (user.user_metadata as Record<string, unknown> | null)?.display_name ?? undefined
-
-  try {
-    const result = await sendTemplateEmail('welcome', recipient, {
-      templateData: { name },
-      idempotencyKey: `welcome-${userId}`,
-    })
-
-    if (!result.sent) {
-      await logEmailSend(admin, {
-        templateName: 'welcome',
-        recipientEmail: recipient,
-        status: 'suppressed',
-      })
-      return json({ success: false, reason: result.reason })
-    }
-
-    await logEmailSend(admin, {
-      templateName: 'welcome',
-      recipientEmail: recipient,
-      status: 'sent',
-    })
-    return json({ success: true })
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    await logEmailSend(admin, {
-      templateName: 'welcome',
-      recipientEmail: recipient,
-      status: 'failed',
-      errorMessage: message,
-    })
-    console.error('Welcome email send failed', { message })
-    return json({ error: 'send_failed' }, 500)
-  }
+  return json(outcome.status === 'sent' ? { success: true, test: mode === 'test' } : { success: false, reason: outcome.reason })
 })
 
 // Dependências reais do v2 (o módulo do fluxo é puro e testado com dublês — nenhum teste envia e-mail).
 // deno-lint-ignore no-explicit-any
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function welcomeV2Deps(admin: any): WelcomeDeps {
+function welcomeV2Deps(admin: any, apiKey: string): WelcomeDeps {
   return {
     async alreadySent(recipient, templates) {
       const { count, error } = await admin
@@ -146,39 +161,29 @@ function welcomeV2Deps(admin: any): WelcomeDeps {
       return (count ?? 0) > 0
     },
     async send(input) {
-      const apiKey = Deno.env.get('LOVABLE_API_KEY')
-      if (!apiKey) throw new Error('LOVABLE_API_KEY is not configured')
-      const { sendLovableEmail, EmailAPIError } = await import('npm:@lovable.dev/email-js@0.1.0')
-      try {
-        await sendLovableEmail(
-          {
-            to: input.to,
-            from: `${input.fromName} <noreply@kubovibe.dev>`,
-            sender_domain: 'notify.kubovibe.dev',
-            subject: input.email.subject,
-            html: input.email.html,
-            text: input.email.text,
-            purpose: 'transactional',
-            label: input.label,
-            idempotency_key: input.idempotencyKey,
-            reply_to: input.replyTo,
-          },
-          { apiKey, sendUrl: Deno.env.get('LOVABLE_SEND_URL') },
-        )
-      } catch (error) {
-        if (error instanceof EmailAPIError && error.code === 'recipient_suppressed') {
-          return { sent: false, reason: 'recipient_suppressed' }
-        }
-        throw error
-      }
-      return { sent: true }
+      const r = await sendViaResend(
+        apiKey,
+        {
+          from: safeFrom(input.fromName, input.fromAddress),
+          to: input.to,
+          subject: input.email.subject,
+          html: input.email.html,
+          text: input.email.text,
+          replyTo: input.replyTo,
+          idempotencyKey: input.idempotencyKey,
+          tags: { kind: input.label },
+        },
+        fetch,
+      )
+      return r.sent ? { sent: true, id: r.id } : { sent: false, reason: r.reason }
     },
     async log(entry) {
       await logEmailSend(admin, {
-        templateName: WELCOME_V2_TEMPLATE,
+        templateName: entry.template ?? WELCOME_V2_TEMPLATE,
         recipientEmail: entry.recipient,
         status: entry.status,
         errorMessage: entry.error ?? null,
+        messageId: entry.messageId ?? null,
       })
     },
     now: () => Date.now(),
