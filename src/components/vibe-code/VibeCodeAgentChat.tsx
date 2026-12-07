@@ -82,6 +82,8 @@ import { VibeNavigatorCard } from "@/components/vibe-code/VibeNavigatorCard";
 import { finishNavigatorCard, navigatorCardFromStep, navigatorReplyText, navigatorResultForAgent, navigatorStep, withNavigatorCard, type NavigatorCardData } from "@/lib/navigator/vibeCard";
 import { currentTaskEvents, getNavigatorState, runNavigatorTask } from "@/lib/navigator/store";
 import { useKycChatLangSync } from "@/lib/kyc/useKycChatLang"; // KYC no celular: idioma da conversa (flag)
+import { useNavLang } from "@/lib/navigator/navLang"; // VIBE_UI_LANG: rótulos no idioma da conversa (flag; null = de sempre)
+import { vibeActivityToggleLabel, vibeLangSourceMessages } from "@/lib/vibeConversationLang"; // VIBE_UI_LANG
 import { NavigatorApprovalDialog } from "@/components/vertal-chat/NavigatorApprovalDialog";
 import { GithubConfirmDialog } from "@/components/vibe-code/GithubConfirmDialog";
 import { confirmGithubAction } from "@/lib/github/confirm";
@@ -259,7 +261,9 @@ export function VibeCodeAgentChat({
       return next;
     });
   const { messages, setMessages, setActiveId, refresh, open, startNew } = conversations;
-  useKycChatLangSync(messages); // KYC no celular (só com a flag)
+  const langSource = useMemo(() => vibeLangSourceMessages(messages as never), [messages]); // VIBE_UI_LANG: a especificação escrita pelo Vertal Chat não decide o idioma
+  useKycChatLangSync(langSource); // KYC no celular (só com a flag)
+  const vibeUiLang = useNavLang(); // VIBE_UI_LANG
   const activeIdRef = useRef<string | null>(conversations.activeId);
   activeIdRef.current = conversations.activeId;
   const activeTitle = conversations.conversations.find((c) => c.id === conversations.activeId)?.title;
@@ -1346,7 +1350,7 @@ export function VibeCodeAgentChat({
                       aria-expanded={showActivity}
                     >
                       <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showActivity ? "" : "-rotate-90"}`} />
-                      {showActivity ? "Ocultar" : "Ver"} o que o agente fez ({activity.length} passo{activity.length > 1 ? "s" : ""})
+                      {vibeActivityToggleLabel(showActivity, activity.length, vibeUiLang)}
                     </button>
                   </div>
                 )}
