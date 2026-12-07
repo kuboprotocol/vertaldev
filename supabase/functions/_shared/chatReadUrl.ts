@@ -69,12 +69,18 @@ export function ensureReadUrlAction<T extends { tool: string }>(input: {
   actions: T[];
   reply: string;
   lang: "pt" | "en" | "es";
-}): { actions: T[]; reply: string; forced: boolean } {
+}): { actions: T[]; reply: string; forced: boolean; replyFixed?: boolean } {
   const same = { actions: input.actions, reply: input.reply, forced: false };
   if (!input.enabled || !input.firstRound || input.final) return same;
   const url = readUrlRequest(input.lastUserText);
   if (!url) return same;
-  if (input.actions.some((a) => READ_TOOLS.has((a as unknown as Loose).tool))) return same;
+  if (input.actions.some((a) => READ_TOOLS.has((a as unknown as Loose).tool))) {
+    // 07/12 (rodada 3): o modelo já escolheu ler, mas a 1ª frase dizia "não consigo ler…" e depois corrigia.
+    // A 1ª rodada vira a linha neutra "Lendo <host>…"; o resumo vem na rodada seguinte com o conteúdo lido.
+    const start = readUrlStartReply(url, input.lang);
+    if ((input.reply ?? "").trim() === start) return same;
+    return { actions: input.actions, reply: start, forced: false, replyFixed: true };
+  }
   return {
     actions: [...input.actions, { tool: "web_read", url } as unknown as T],
     reply: readUrlStartReply(url, input.lang),

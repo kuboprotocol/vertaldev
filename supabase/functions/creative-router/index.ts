@@ -96,7 +96,7 @@ import { validatePublicUrl } from "../_shared/security.ts";
 import { wantsAuthKit } from "../_shared/vertalAuthKit.ts";
 import { connectorAllowed, detectAiNeeds, loadConnectorConfig } from "../_shared/vertalAiConnector.ts"; // Vertal AI
 import { chatReadUrlFixEnabled, ensureReadUrlAction, readUrlLang } from "../_shared/chatReadUrl.ts"; // CHAT_READ_URL
-import { applyVertalAiChat, attachChatProject, lastChatApp } from "../_shared/vertalAiChat.ts"; import { vibeFreshProjectEnabled } from "../_shared/vibeFreshProject.ts"; // Vertal AI no chat: app com IA → Vibe Code com o conector
+import { applyVertalAiChat, attachChatProject, lastChatApp, wantsVertalAiApp } from "../_shared/vertalAiChat.ts"; import { vibeFreshProjectEnabled } from "../_shared/vibeFreshProject.ts"; // Vertal AI no chat: app com IA → Vibe Code com o conector
 import { loadVertalAiChat } from "../_shared/vertalAiChatStore.ts"; // Vertal AI: conectores do Dev (só nomes/status)
 import { decodeImageDataUrl, generateChatImage } from "../_shared/chatImage.ts";
 import { generateCreativeImage } from "../_shared/creativeImageGen.ts";
@@ -807,7 +807,7 @@ async function handleAgentChat(
     hasPlan: !!agent.data.plan,
     delegated,
     previous: all.slice(0, -1).slice(-4), // "sim"/"ok"/"splittpecas" no meio de um pedido não é trivial (fix 2026-12-07)
-  });
+  }) && !wantsVertalAiApp([[...all].reverse().find((m) => m.role === "user")?.content ?? ""]).on; // VERTAL_AI_CHATBOT (07/12): "chatbot com IA para pizzaria" ia pelo prompt curto, sem o cartão Ativar Vertal AI
 
   // Só os NOMES dos segredos vão para o modelo; os valores ficam no cofre.
   let secretNames: string[] = [];
@@ -1120,7 +1120,7 @@ async function handleAgentChat(
       const chatProject = attachChatProject(actions, chatApp?.projectId ?? null, { chatAppTitle: chatApp?.title, freshProject: vibeFreshProjectEnabled(Deno.env.toObject()) });
       if (chatProject.attached) { actions = chatProject.actions as typeof actions; console.warn(`[creative-router] agent_chat projeto do app anexado a ${chatProject.attached} ação(ões) vibe_code`); }
     }
-    { const readFix = ensureReadUrlAction({ enabled: !delegated && chatReadUrlFixEnabled(Deno.env.toObject()), firstRound: results.length === 0, final, lastUserText, actions, reply: turn.reply, lang: readUrlLang(lastUserText, detectLang(lastUserText)) }); if (readFix.forced) { actions = readFix.actions as typeof actions; turn = { ...turn, reply: readFix.reply }; console.warn("[creative-router] agent_chat web_read garantido para o link pedido"); } } // CHAT_READ_URL: "Read <url>" sempre lê a página (kill switch VERTAL_CHAT_READ_URL_FIX)
+    { const readFix = ensureReadUrlAction({ enabled: !delegated && chatReadUrlFixEnabled(Deno.env.toObject()), firstRound: results.length === 0, final, lastUserText, actions, reply: turn.reply, lang: readUrlLang(lastUserText, detectLang(lastUserText)) }); if (readFix.replyFixed) turn = { ...turn, reply: readFix.reply }; /* CHAT_READ_URL: sem "não consigo ler" antes de ler */ if (readFix.forced) { actions = readFix.actions as typeof actions; turn = { ...turn, reply: readFix.reply }; console.warn("[creative-router] agent_chat web_read garantido para o link pedido"); } } // CHAT_READ_URL: "Read <url>" sempre lê a página (kill switch VERTAL_CHAT_READ_URL_FIX)
     if (brain.planPhase) actions = actions.filter((a) => a.tool !== "plan");
     // Clonador de voz: conta fora da lista nunca recebe a ação (o creative-music também recusa).
     if (!voiceCloneOk) actions = actions.filter((a) => a.tool !== "voice_clone");

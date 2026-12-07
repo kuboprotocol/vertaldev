@@ -144,6 +144,8 @@ const STEP_DETAILS: Dict = [
 
 /** Frases fixas da resposta (composeAgentReply etc.). */
 const REPLY_PARTS: Dict = [
+  // Antes das frases: a lista de arquivos ("`a`, `b` e mais 9") também traduz (bug 07/12: "e mais 9" ficava em pt).
+  [/(`[^`\n]+`) e mais (\d+)/, (m) => `${m[1]} and ${m[2]} more`, (m) => `${m[1]} y ${m[2]} más`],
   [/Preparei (\d+) arquivo\(s\) para você revisar: ([^\n]*?)\. Toque numa caixinha de código para abrir o arquivo; quando estiver bom, aplique as alterações\./,
     (m) => `I prepared ${m[1]} file(s) for you to review: ${m[2]}. Tap a code box to open the file; when it looks good, apply the changes.`,
     (m) => `Preparé ${m[1]} archivo(s) para que los revises: ${m[2]}. Toca una caja de código para abrir el archivo; cuando esté bien, aplica los cambios.`],
