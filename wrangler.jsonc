@@ -50,6 +50,9 @@
     // Prefixos cobrados via Monetization Gateway (x402), separados por
     // vírgula — ex.: "/api/paid". Vazio = nenhuma rota exige pagamento.
     "MONETIZATION_GATEWAY_PATHS": "",
+    // Isolamento dos apps publicados /app/<id> (worker/vertalAppIsolation.ts, docs/VERTAL-APP-ISOLATION.md): CSP reforçada
+    // para TODO visitante (o Worker não sabe quem está logado). "" = desligado (padrão). Ligar junto com VITE_VERTAL_APP_ISOLATION_USER_IDS="*".
+    "VERTAL_APP_ISOLATION_CSP": "",
     // Conector Spotify (/api/spotify/*, worker/spotifyRoutes.ts). Valores públicos;
     // os segredos ficam no painel (Worker → Settings → Variables and Secrets):
     // SPOTIFY_CLIENT_SECRET, SPOTIFY_TOKEN_ENC_KEY e SUPABASE_SECRET_KEY.

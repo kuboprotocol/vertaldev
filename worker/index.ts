@@ -30,6 +30,8 @@ import { GAMES_IMAGE_PREFIX, handleGamesImage } from './gamesImageRoutes';
 import { handleVertalApps, isVertalAppPage, vertalAppsEnabled, vertalAppsPermissionsPolicy, type VertalAppsEnv } from './vertalAppsRoutes';
 // Vertal Apps · notificações com o app fechado (Web Push): desligado sem VERTAL_APPS_PUSH_ENABLED.
 import { handleVertalAppsPush, type VertalAppsPushEnv } from './vertalAppsPush';
+// Isolamento dos apps publicados /app/<id> (docs/VERTAL-APP-ISOLATION.md): CSP reforçada só com VERTAL_APP_ISOLATION_CSP.
+import { isPublicAppPath, PUBLIC_APP_CSP, vertalAppIsolationCspEnabled, type VertalAppIsolationEnv } from './vertalAppIsolation';
 
 export interface Env extends SpotifyRoutesEnv, BrowserFormEnv, NavigatorEnv, MediaEnv, GmailOAuthEnv, EmbedSessionEnv, VertalPixelEnv, MailboxInboundEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -166,6 +168,11 @@ export default {
       // Vertal Apps: o app roda num iframe isolado; câmera/microfone/local só chegam a ele se o dono liberar (allow do iframe).
       response.headers.set('Permissions-Policy', vertalAppsPermissionsPolicy());
       response.headers.set('X-Robots-Tag', 'noindex');
+    }
+
+    if (vertalAppIsolationCspEnabled(env as Env & VertalAppIsolationEnv) && isPublicAppPath(url.pathname)) {
+      // App publicado: sem plugins, <base> só https e http:// → https:// (vale também dentro do iframe srcdoc do app).
+      response.headers.set('Content-Security-Policy', PUBLIC_APP_CSP);
     }
 
     if (isInBandPricing(request)) {
