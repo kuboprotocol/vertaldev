@@ -18,6 +18,9 @@ import {
   isAvatarVoice,
   quoteAvatar,
 } from "../_shared/avatarConfig.ts";
+// Avatar na GPU própria (app Modal vertal-avatar), só para quem está liberado em VERTAL_OWN_AVATAR_*.
+import { avatarEnvFrom, avatarOwnAllowed } from "../_shared/avatarOwn.ts";
+import { avatarOwnCapabilities, avatarOwnStatus, avatarOwnSubmit } from "./avatarOwn.ts";
 
 const FAL_RUN = "https://fal.run/";
 const FAL_QUEUE = "https://queue.fal.run/";
@@ -34,12 +37,21 @@ Deno.serve(withRefundOnFailure(async (req) => {
     const body = await req.json().catch(() => ({}));
     // Recursos disponíveis neste servidor (sem custo): a tela mostra "Em breve" no Avatar e esconde as
     // qualidades com IA do Video Studio quando falta a chave do fal.ai, em vez de deixar o usuário bater no erro.
+    const avatarEnv = avatarEnvFrom(Deno.env.toObject());
+    const ownAvatar = avatarOwnAllowed(avatarEnv, user.id);
     if (body.action === "capabilities") {
       const fal = !!Deno.env.get("FAL_KEY");
-      return j(200, { ok: true, avatar: fal, video_ai: fal });
+      const own = ownAvatar ? await avatarOwnCapabilities(user.id, avatarEnv) : {};
+      return j(200, { ok: true, avatar: fal || ownAvatar, video_ai: fal, avatar_engine: ownAvatar ? "own" : fal ? "fal" : null, ...own });
     }
     if (body.mode === "avatar") {
-      if (body.action === "status") return await avatarStatus(user.id, body.asset_id);
+      if (body.action === "status") {
+        // O status segue o motor de quem criou o trabalho (metadata.engine), mesmo se a flag mudar depois.
+        const own = await avatarOwnStatus(user.id, body.asset_id, avatarEnv);
+        if (own) return own;
+        return await avatarStatus(user.id, body.asset_id);
+      }
+      if (ownAvatar) return await avatarOwnSubmit(user, body, idempotencyKey, avatarEnv);
       return await avatarSubmit(user, body, idempotencyKey);
     }
 
