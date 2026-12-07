@@ -5,6 +5,7 @@ import { fetchCreditBalance } from '@/lib/creditBalance';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Coins, TrendingDown, TrendingUp } from 'lucide-react';
+import { creditCategoryLabel, creditReasonLabel } from '@/lib/creditLabels';
 
 interface Tx {
   id: string;
@@ -74,8 +75,8 @@ export default function CreditLedger({ userId }: { userId: string }) {
                   ? <TrendingDown className="w-4 h-4 text-destructive shrink-0" />
                   : <TrendingUp className="w-4 h-4 text-emerald-400 shrink-0" />}
                 <div className="min-w-0">
-                  <div className="truncate">{t.reason}</div>
-                  <div className="text-xs text-muted-foreground">{t.category} · {new Date(t.created_at).toLocaleTimeString()}</div>
+                  <div className="truncate" title={t.reason}>{creditReasonLabel(t.reason)}</div>
+                  <div className="text-xs text-muted-foreground">{creditCategoryLabel(t.category)} · {new Date(t.created_at).toLocaleTimeString()}</div>
                 </div>
               </div>
               <span className={`font-mono shrink-0 ml-3 ${t.delta < 0 ? 'text-destructive' : 'text-emerald-400'}`}>
