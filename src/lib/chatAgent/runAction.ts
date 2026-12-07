@@ -30,6 +30,7 @@ import { getNavigatorState, runNavigatorTask, startNavigator, stopNavigator } fr
 import { eventsForTask, formatCents } from '@/lib/navigator/navigatorCore';
 import { chatFilesActionLabel, runChatFilesAction } from '@/lib/chatFiles/agentTool'; // CHAT_FILES: ferramenta files (list/search/read)
 import { navigatorStepLines } from '@/lib/navigator/describe';
+import { appPromptWithLang, cardText } from '@/lib/chatAgent/chatCardLang'; // CHAT_CARD_LANG
 import { navigatorActionLabel, navigatorReplyLangLine, navUiLang } from '@/lib/navigator/navLang'; // flag: passos e resposta no idioma da conversa (null = de sempre)
 import { isKycStopText, type KycStopReason } from '../../../supabase/functions/_shared/kycHandoff'; // KYC no celular
 import { maskSecretLike } from '../../../supabase/functions/_shared/secretMask';
@@ -384,12 +385,17 @@ async function runApp(action: Extract<AgentAction, { tool: 'app' }>, ctx: Action
         { role: 'user', content: action.prompt },
       ]
     : [{ role: 'user', content: action.prompt }];
+  // CHAT_CARD_LANG (07/12): app no idioma da conversa — só a última mensagem que vai ao gerador ganha a linha (flag; pt/null = igual).
+  const appLang = navUiLang();
+  const genMessages: CodeMsg[] = appLang && appLang !== 'pt'
+    ? messages.map((m, i) => (i === messages.length - 1 ? { ...m, content: appPromptWithLang(m.content, appLang) } : m))
+    : messages;
 
   await ctx.chargeAppEdit();
   let text = '';
   let streamError: string | null = null;
   await streamChat({
-    messages,
+    messages: genMessages, // CHAT_CARD_LANG
     mode: 'flow',
     onDelta: (chunk) => {
       text += chunk;
@@ -1679,7 +1685,7 @@ export function actionLabel(action: AgentAction): string {
     case 'slides': return 'Montando apresentação no Vertal Office';
     case 'email': return 'Redigindo e-mail';
     case 'canvas': return 'Desenhando no Canvas';
-    case 'app': return 'Construindo aplicativo no Dev Code';
+    case 'app': return cardText('buildingApp', navUiLang()); // CHAT_CARD_LANG: no idioma da conversa (null = de sempre)
     case 'music': return 'Compondo música (1 a 3 min)';
     case 'spotify': return 'Falando com o Spotify';
     case 'ebook': return 'Escrevendo ebook (pode levar alguns minutos)';
