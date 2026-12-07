@@ -188,6 +188,29 @@ export class StripeTestGateway implements PayGateway {
 }
 
 /** Modo simulado: nada sai daqui. Referências sim_… nunca existem no Stripe. */
+/**
+ * Cartão da FASE 1 (só teste). O modo simulado usa um cartão de teste simulado (nada sai para o Stripe) e o modo
+ * stripe_test usa o cartão de teste do Stripe escolhido. Os cartões da Carteira (wallet_payment_methods) são REAIS e
+ * nunca entram na fase 1 — por isso o cartão do pedido nunca pede "Cartão para a compra" nem abre a página de cartão do
+ * Stripe de produção (cs_live_…). Cobrança com o cartão salvo = fase 2.
+ */
+export const SIMULATED_TEST_CARD: Readonly<SavedPayCard> = Object.freeze({
+  id: "test", paymentMethodId: "pm_simulated_visa", brand: "visa", last4: "4242", expMonth: null, expYear: null, country: null,
+});
+
+export const STRIPE_TEST_CARDS: Record<string, { brand: string; last4: string }> = {
+  pm_card_visa: { brand: "visa", last4: "4242" },
+  pm_card_mastercard: { brand: "mastercard", last4: "4444" },
+  pm_card_chargeDeclinedIncorrectCvc: { brand: "visa", last4: "0127" },
+  pm_card_authenticationRequired: { brand: "visa", last4: "3184" },
+};
+
+export function phase1TestCard(gatewayKind: PayGateway["kind"], testPaymentMethod: string): SavedPayCard {
+  if (gatewayKind !== "stripe_test") return { ...SIMULATED_TEST_CARD };
+  const t = STRIPE_TEST_CARDS[testPaymentMethod] ?? { brand: "visa", last4: "····" };
+  return { id: "test", paymentMethodId: testPaymentMethod, brand: t.brand, last4: t.last4, expMonth: null, expYear: null, country: "US" };
+}
+
 export class SimulatedPayGateway implements PayGateway {
   readonly kind = "simulated" as const;
   async charge(input: ChargeInput): Promise<PayOutcome> {

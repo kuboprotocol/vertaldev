@@ -1,13 +1,13 @@
 // Vertal Agent Pay — o cartão do pedido no Vertal Chat e no Vibe Code (mesmo componente).
-// Fluxo: [formulário seguro do cartão, se não houver cartão salvo] → cartão do pedido (loja, itens, cada taxa, total na
+// Fluxo (fase 1, só teste: cartão de teste, nunca a Carteira nem o Stripe de produção) → cartão do pedido (loja, itens, cada taxa, total na
 // moeda do cliente, cartão com bandeira + final) → "Pagar" (o ÚNICO jeito de cobrar) → uma linha de confirmação.
 // CVC recusado: campo seguro só do CVC (iframe do Stripe) + novo toque. Resultado incerto: "verificando" consulta o
 // banco antes de qualquer nova tentativa. O número e o CVC nunca passam pelo chat, pelo modelo nem pelo nosso servidor.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, CreditCard, Loader2, Lock, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { walletApi } from '@/lib/wallet/api';
 import { loadStripe, type StripeJs } from '@/lib/wallet/stripe';
+import { testPublishableKey } from '@/lib/agentPay/visibility';
 import { callAgentPay, type AgentPayReply, type AgentPaySurface, type PayHistoryRow, type PayLang, type PayOrderCard, type PayRequestItem } from '@/lib/agentPay/client';
 import { brandName } from '../../../supabase/functions/_shared/vertalAgentPay/core';
 import { formatMoney } from '../../../supabase/functions/_shared/vertalDomainBuy/currency';
@@ -20,8 +20,7 @@ const L = {
     cancelled: 'Pedido cancelado. Nada foi cobrado.', retry: 'Tentar de novo', again: 'Preparar de novo', checkAgain: 'Conferir de novo',
     cvcTitle: 'Código de segurança', cvcNote: (c: string) => `Digite o CVC do ${c}. Ele vai direto para o processador de pagamento; a Vertal não vê nem guarda o código.`,
     attemptsLeft: (n: number) => (n === 1 ? 'Resta 1 tentativa.' : `Restam ${n} tentativas.`),
-    cardTitle: 'Cartão para a compra', cardNote: 'O número vai direto para o processador de pagamento. A Vertal guarda só a bandeira e o final, para a próxima vez.',
-    saveCard: 'Salvar cartão e continuar', hosted: 'Abrir a página segura do cartão', hostedDone: 'Já salvei o cartão',
+    noTestCard: 'Cartão de teste indisponível agora. Nada foi cobrado.', simCvc: 'Modo teste: não precisa digitar o código. Toque em Pagar de novo.',
     history: 'Ver pedidos', noHistory: 'Nenhum pedido ainda.', open: 'Abrir pedido',
     status: { paid: 'pago', failed: 'recusado', verifying: 'verificando', needs_cvc: 'aguardando CVC', needs_authentication: 'aguardando o banco', charging: 'em andamento' } as Record<string, string>,
   },
@@ -32,8 +31,7 @@ const L = {
     cancelled: 'Order cancelled. Nothing was charged.', retry: 'Try again', again: 'Prepare again', checkAgain: 'Check again',
     cvcTitle: 'Security code', cvcNote: (c: string) => `Enter the CVC of your ${c}. It goes straight to the payment processor; Vertal never sees or keeps it.`,
     attemptsLeft: (n: number) => (n === 1 ? '1 attempt left.' : `${n} attempts left.`),
-    cardTitle: 'Card for this purchase', cardNote: 'The number goes straight to the payment processor. Vertal keeps only the brand and last 4, for next time.',
-    saveCard: 'Save card and continue', hosted: 'Open the secure card page', hostedDone: "I've saved the card",
+    noTestCard: 'Test card unavailable right now. Nothing was charged.', simCvc: 'Test mode: no code needed. Tap Pay again.',
     history: 'See orders', noHistory: 'No orders yet.', open: 'Open order',
     status: { paid: 'paid', failed: 'declined', verifying: 'checking', needs_cvc: 'waiting for CVC', needs_authentication: 'waiting for the bank', charging: 'in progress' } as Record<string, string>,
   },
@@ -44,8 +42,7 @@ const L = {
     cancelled: 'Pedido cancelado. No se cobró nada.', retry: 'Intentar de nuevo', again: 'Preparar de nuevo', checkAgain: 'Verificar de nuevo',
     cvcTitle: 'Código de seguridad', cvcNote: (c: string) => `Escribe el CVC de tu ${c}. Va directo al procesador de pagos; Vertal no lo ve ni lo guarda.`,
     attemptsLeft: (n: number) => (n === 1 ? 'Queda 1 intento.' : `Quedan ${n} intentos.`),
-    cardTitle: 'Tarjeta para la compra', cardNote: 'El número va directo al procesador de pagos. Vertal guarda solo la marca y los últimos 4, para la próxima vez.',
-    saveCard: 'Guardar tarjeta y continuar', hosted: 'Abrir la página segura de la tarjeta', hostedDone: 'Ya guardé la tarjeta',
+    noTestCard: 'Tarjeta de prueba no disponible ahora. No se cobró nada.', simCvc: 'Modo de prueba: no hace falta el código. Toca Pagar de nuevo.',
     history: 'Ver pedidos', noHistory: 'Aún no hay pedidos.', open: 'Abrir pedido',
     status: { paid: 'pagado', failed: 'rechazado', verifying: 'verificando', needs_cvc: 'esperando CVC', needs_authentication: 'esperando al banco', charging: 'en curso' } as Record<string, string>,
   },
@@ -54,7 +51,6 @@ const L = {
 type Phase =
   | { k: 'idle' }
   | { k: 'busy'; label: string }
-  | { k: 'card' }
   | { k: 'order'; order: PayOrderCard; pending: string }
   | { k: 'cvc'; order: PayOrderCard | null; pending: string; attemptsLeft: number; publishableKey: string | null; simulated: boolean; message: string }
   | { k: 'verifying'; pending: string; message: string; polls: number }
@@ -91,14 +87,16 @@ export function AgentPayCard({ surface, merchant, items, lang, autoStart = true,
     setPhase({ k: 'busy', label: t.preparing });
     const r = await callAgentPay(surface, { op: 'propose', merchant, items, lang });
     if (r.ok === false) { setPhase({ k: 'error', message: String(r.message ?? '') }); return; }
-    if (r.status === 'needs_card') { setPhase({ k: 'card' }); return; }
+    // Fase 1 (só teste): o servidor sempre usa um cartão de teste. Sem ele, só uma mensagem — nunca o formulário de cartão,
+    // que criaria uma sessão no Stripe de PRODUÇÃO (cs_live_…).
+    if (r.status === 'needs_card') { setPhase({ k: 'error', message: String(r.message ?? '') || t.noTestCard }); return; }
     if (r.status === 'ready') {
       lastOrder.current = r.order as PayOrderCard;
       setPhase({ k: 'order', order: r.order as PayOrderCard, pending: String(r.pending) });
       return;
     }
     setPhase({ k: 'error', message: String(r.message ?? '') });
-  }, [surface, merchant, items, lang, t.preparing]);
+  }, [surface, merchant, items, lang, t.preparing, t.noTestCard]);
 
   const handle = useCallback(async (r: AgentPayReply, pending: string): Promise<void> => {
     if (r.ok === false) {
@@ -115,7 +113,8 @@ export function AgentPayCard({ surface, merchant, items, lang, autoStart = true,
       case 'verifying': setPhase((p) => ({ k: 'verifying', pending, message: String(r.message ?? ''), polls: p.k === 'verifying' ? p.polls : 0 })); return;
       case 'needs_authentication': {
         try {
-          const key = typeof r.publishableKey === 'string' && r.publishableKey ? r.publishableKey : (await walletApi.list()).publishableKey;
+          // Só a chave de TESTE que o servidor manda (stripe_test). Nunca a chave de produção da Carteira.
+          const key = testPublishableKey(r.publishableKey);
           if (!key || typeof r.clientSecret !== 'string') throw new Error('no_key');
           const stripe = await loadStripe(key);
           setPhase({ k: 'busy', label: t.auth });
@@ -167,9 +166,6 @@ export function AgentPayCard({ surface, merchant, items, lang, autoStart = true,
   }
   if (phase.k === 'busy') {
     return <div className={`${box} flex items-center gap-2 text-muted-foreground`}><Loader2 className="h-4 w-4 animate-spin" aria-hidden />{phase.label}</div>;
-  }
-  if (phase.k === 'card') {
-    return <SecureCardForm lang={lang} onSaved={() => void propose()} onCancel={() => setPhase({ k: 'cancelled' })} />;
   }
   if (phase.k === 'order') {
     const o = phase.order;
@@ -274,7 +270,7 @@ function CvcForm({ lang, cardLabel, message, attemptsLeft, publishableKey, simul
   const mountRef = useRef<HTMLDivElement>(null);
   const stripeRef = useRef<StripeJs>(null);
   const elementRef = useRef<StripeJs>(null);
-  const [complete, setComplete] = useState(false);
+  const [complete, setComplete] = useState(simulated); // simulado: nada para digitar
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -283,7 +279,8 @@ function CvcForm({ lang, cardLabel, message, attemptsLeft, publishableKey, simul
     let element: StripeJs = null;
     (async () => {
       try {
-        const key = publishableKey ?? (await walletApi.list()).publishableKey;
+        if (simulated) return; // modo simulado: campo comum, nada vai para o Stripe
+        const key = testPublishableKey(publishableKey);
         if (!key) throw new Error('no_key');
         const stripe = await loadStripe(key);
         if (cancelled || !mountRef.current) return;
@@ -301,7 +298,7 @@ function CvcForm({ lang, cardLabel, message, attemptsLeft, publishableKey, simul
       cancelled = true;
       try { element?.destroy(); } catch { /* já destruído */ }
     };
-  }, [publishableKey, lang]);
+  }, [publishableKey, lang, simulated]);
 
   const submit = async () => {
     setBusy(true);
@@ -323,97 +320,15 @@ function CvcForm({ lang, cardLabel, message, attemptsLeft, publishableKey, simul
       <div className="mb-1 flex items-center gap-2 font-medium"><Lock className="h-4 w-4 text-primary" aria-hidden />{t.cvcTitle}</div>
       <p className="mb-1 text-sm">{message}</p>
       <p className="mb-3 text-xs text-muted-foreground">{t.cvcNote(cardLabel)} {t.attemptsLeft(attemptsLeft)}</p>
-      <div ref={mountRef} className="max-w-[160px] rounded-lg border border-border/60 px-3 py-2" />
+      {simulated ? (
+        <p className="text-xs text-muted-foreground" data-testid="agent-pay-sim-cvc">{t.simCvc}</p>
+      ) : (
+        <div ref={mountRef} className="max-w-[160px] rounded-lg border border-border/60 px-3 py-2" />
+      )}
       <div className="mt-3 flex gap-2">
         <Button size="sm" disabled={!complete || busy} onClick={() => void submit()} data-testid="agent-pay-pay-again">{busy ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}{t.payAgain}</Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>{t.cancel}</Button>
       </div>
-      {error && <p className="mt-2 text-xs text-destructive" role="alert">{error}</p>}
-    </div>
-  );
-}
-
-/** Formulário seguro do cartão (Stripe Payment Element). Salva no cofre de cartões do Vertal Dev e devolve o controle. */
-function SecureCardForm({ lang, onSaved, onCancel }: { lang: PayLang; onSaved: () => void; onCancel: () => void }) {
-  const t = L[lang] ?? L.pt;
-  const mountRef = useRef<HTMLDivElement>(null);
-  const stripeRef = useRef<StripeJs>(null);
-  const elementsRef = useRef<StripeJs>(null);
-  const [ready, setReady] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [hostedUrl, setHostedUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    let element: StripeJs = null;
-    (async () => {
-      try {
-        const setup = await walletApi.cardSetup(window.location.pathname);
-        if (setup.checkoutUrl) { if (!cancelled) setHostedUrl(setup.checkoutUrl); return; }
-        const stripe = await loadStripe(setup.publishableKey as string);
-        if (cancelled) return;
-        const dark = document.documentElement.classList.contains('dark');
-        const elements = stripe.elements({ clientSecret: setup.clientSecret, locale: lang === 'pt' ? 'pt-BR' : lang, appearance: { theme: dark ? 'night' : 'stripe', variables: { borderRadius: '10px' } } });
-        element = elements.create('payment', { layout: 'tabs', wallets: { applePay: 'never', googlePay: 'never' } });
-        await new Promise((r) => requestAnimationFrame(r));
-        if (cancelled || !mountRef.current) return;
-        element.mount(mountRef.current);
-        element.on('ready', () => setReady(true));
-        stripeRef.current = stripe;
-        elementsRef.current = elements;
-      } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : '');
-      }
-    })();
-    return () => {
-      cancelled = true;
-      try { element?.destroy(); } catch { /* já destruído */ }
-    };
-  }, [lang]);
-
-  const submit = async () => {
-    if (!stripeRef.current || !elementsRef.current) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const { error: err, setupIntent } = await stripeRef.current.confirmSetup({
-        elements: elementsRef.current, redirect: 'if_required',
-        confirmParams: { return_url: `${window.location.origin}${window.location.pathname}` },
-      });
-      if (err) throw new Error(err.message);
-      try {
-        await walletApi.cardAttach(setupIntent.id, undefined, true);
-      } catch (e) {
-        if ((e as { code?: string }).code !== 'duplicate_card') throw e; // mesmo cartão já salvo: segue com ele
-      }
-      onSaved();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="rounded-xl border border-border/60 bg-background/80 p-4 text-sm shadow-sm" data-testid="agent-pay-card-form" data-sentry-mask>
-      <div className="mb-1 flex items-center gap-2 font-medium"><Lock className="h-4 w-4 text-primary" aria-hidden />{t.cardTitle}</div>
-      <p className="mb-3 text-xs text-muted-foreground">{t.cardNote}</p>
-      {hostedUrl ? (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" asChild><a href={hostedUrl} target="_blank" rel="noreferrer">{t.hosted}</a></Button>
-          <Button size="sm" variant="outline" onClick={onSaved}>{t.hostedDone}</Button>
-        </div>
-      ) : (
-        <>
-          <div ref={mountRef} className="min-h-[120px]" />
-          {!ready && !error && <div className="flex items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /></div>}
-          <div className="mt-3 flex gap-2">
-            <Button size="sm" disabled={!ready || saving} onClick={() => void submit()}>{saving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}{t.saveCard}</Button>
-            <Button size="sm" variant="ghost" onClick={onCancel}>{t.cancel}</Button>
-          </div>
-        </>
-      )}
       {error && <p className="mt-2 text-xs text-destructive" role="alert">{error}</p>}
     </div>
   );

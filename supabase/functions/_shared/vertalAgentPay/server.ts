@@ -119,7 +119,8 @@ export async function runAgentPayRequest(deps: AgentPayDeps, surface: AgentPaySu
     const card = await deps.getCard(userId).catch(() => null);
     if (!card || cardExpired(card, new Date(now()))) {
       log(card ? "card_expired" : "needs_card", merchant.id);
-      return ok({ status: "needs_card", ...(card ? { reason: "card_expired", message: payError(lang, "card_expired") } : {}) });
+      // Fase 1 (só teste): nunca manda o cliente salvar cartão (o formulário abriria o Stripe de produção). cardSetup=false.
+      return ok({ status: "needs_card", cardSetup: false, ...(card ? { reason: "card_expired" } : {}), message: payError(lang, card ? "card_expired" : "unavailable") });
     }
     if (!deps.sealSecret) return fail(503, lang, "unavailable");
     const pricing = ensureMinimum(await pricingOf(deps, userId, lang, card, body.locale, body.timeZone ?? body.timezone), usdCents);

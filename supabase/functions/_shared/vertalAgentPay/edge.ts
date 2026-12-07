@@ -18,7 +18,7 @@ import {
 } from "./core.ts";
 import { MemoryPayLedger, type PayLedger, type PayOrder, type PayOrderPatch, type PayOrderStatus } from "./ledger.ts";
 import { merchantFor } from "./merchants.ts";
-import { SimulatedPayGateway, StripeTestGateway, type SavedPayCard } from "./payments.ts";
+import { phase1TestCard, SimulatedPayGateway, STRIPE_TEST_CARDS, StripeTestGateway, type SavedPayCard } from "./payments.ts";
 import { runAgentPayRequest, type AgentPayDeps } from "./server.ts";
 
 type Env = Record<string, string | undefined>;
@@ -109,17 +109,7 @@ async function ledgerFor(admin: Admin): Promise<PayLedger> {
 // ---------------------------------------------------------------------------
 
 /** Cartões de teste do Stripe (modo stripe_test): bandeira + final para o cartão do pedido. */
-export const TEST_CARDS: Record<string, { brand: string; last4: string }> = {
-  pm_card_visa: { brand: "visa", last4: "4242" },
-  pm_card_mastercard: { brand: "mastercard", last4: "4444" },
-  pm_card_chargeDeclinedIncorrectCvc: { brand: "visa", last4: "0127" },
-  pm_card_authenticationRequired: { brand: "visa", last4: "3184" },
-};
-
-async function stripeGet(key: string, path: string): Promise<Row | null> {
-  const res = await fetch(`https://api.stripe.com/v1${path}`, { headers: { authorization: `Bearer ${key}`, "stripe-version": "2024-06-20" }, signal: AbortSignal.timeout(10_000) });
-  return res.ok ? await res.json() as Row : null;
-}
+export const TEST_CARDS = STRIPE_TEST_CARDS;
 
 /** Monta as dependências. `null` = flag desligada para a conta (nada é lido). */
 export async function agentPayDeps(env: Env, admin: Admin, userId: string, surface: AgentPaySurface, opts: { requestCountry?: string | null; clientTimeZone?: string | null } = {}): Promise<AgentPayDeps | null> {
@@ -127,16 +117,13 @@ export async function agentPayDeps(env: Env, admin: Admin, userId: string, surfa
   if (!agentPayAllowed(cfg, userId, surface)) return null;
   const ledger = await ledgerFor(admin).catch(() => memoryLedger);
   const stripeTest = cfg.mode === "stripe_test" && cfg.stripeTestKey ? new StripeTestGateway(cfg.stripeTestKey, (u, i) => fetch(u, i)) : null;
-  // A chave de produção só LÊ o país do cliente (moeda), como a compra de domínio. Nunca cobra: a fase 1 é simulada ou teste.
-  const readKey = String(env.STRIPE_SECRET_KEY ?? "").trim();
-  const customerId = async (): Promise<string | null> => {
-    const { data } = await admin.from("profiles").select("stripe_customer_id").eq("id", userId).maybeSingle();
-    return typeof data?.stripe_customer_id === "string" && data.stripe_customer_id ? data.stripe_customer_id : null;
-  };
+  // Fase 1: nada do Stripe de PRODUÇÃO é usado (nem leitura). Moeda pelo país do pedido/fuso; cartão = cartão de teste.
+  const customerId = async (): Promise<string | null> => null;
+  const gateway = stripeTest ?? new SimulatedPayGateway();
   const domainCfg = loadDomainBuyConfig(env); // só lê a lista de moedas aceitas e os câmbios de reserva
   return {
     cfg,
-    gateway: stripeTest ?? new SimulatedPayGateway(),
+    gateway,
     ledger,
     sealSecret: agentPaySealSecretFrom(env),
     currencies: domainCfg.currencies,
@@ -145,31 +132,10 @@ export async function agentPayDeps(env: Env, admin: Admin, userId: string, surfa
     clientTimeZone: opts.clientTimeZone ?? null,
     fxRate: async (c) => rateFor(c, await usdRates((u, i) => fetch(u, i), Date.now()).catch(() => null), domainCfg.fxOverrides),
     getCustomerId: customerId,
-    getCustomerCountry: async () => {
-      if (stripeTest || !readKey) return null;
-      const cus = await customerId().catch(() => null);
-      if (!cus) return null;
-      const c = await stripeGet(readKey, `/customers/${cus}`).catch(() => null);
-      return cleanCountry((c?.address as Row | undefined)?.country) ?? cleanCountry(((c?.shipping as Row | undefined)?.address as Row | undefined)?.country);
-    },
-    // Cofre de cartões do Vertal Dev (Carteira do perfil / Vertal Vibe Pay): o padrão primeiro, depois o mais novo.
-    // No modo stripe_test o cartão é o de teste do Stripe (os cartões do cofre são reais e nunca entram num teste).
-    getCard: async (): Promise<SavedPayCard | null> => {
-      if (stripeTest) {
-        const t = TEST_CARDS[cfg.testPaymentMethod] ?? { brand: "visa", last4: "····" };
-        return { id: "test", paymentMethodId: cfg.testPaymentMethod, brand: t.brand, last4: t.last4, expMonth: null, expYear: null, country: "US" };
-      }
-      const { data, error } = await admin.from("wallet_payment_methods")
-        .select("id, stripe_payment_method_id, card_brand, card_last4, card_exp_month, card_exp_year, card_country")
-        .eq("user_id", userId).eq("kind", "card")
-        .order("is_default", { ascending: false }).order("created_at", { ascending: false }).limit(1);
-      const r = !error ? data?.[0] : null;
-      if (!r?.stripe_payment_method_id) return null;
-      return {
-        id: String(r.id), paymentMethodId: String(r.stripe_payment_method_id), brand: String(r.card_brand ?? ""), last4: String(r.card_last4 ?? ""),
-        expMonth: r.card_exp_month ?? null, expYear: r.card_exp_year ?? null, country: cleanCountry(r.card_country),
-      };
-    },
+    getCustomerCountry: async () => null,
+    // Fase 1 = só teste: simulado → cartão de teste simulado; stripe_test → cartão de teste do Stripe. A Carteira (cartões
+    // reais) nunca é lida aqui, e o cliente nunca é mandado salvar cartão no Stripe de produção. Cartão salvo = fase 2.
+    getCard: async (): Promise<SavedPayCard | null> => phase1TestCard(gateway.kind, cfg.testPaymentMethod),
     log: (e) => {
       void admin.from("connector_activity_logs").insert({
         user_id: e.userId, connector_slug: "vertal_agent_pay", event_type: `agent_pay_${e.op || "op"}`,
