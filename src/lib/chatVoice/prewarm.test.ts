@@ -43,7 +43,7 @@ describe('pré-aquecimento da voz (navegador)', () => {
   });
   it('erro de rede não quebra nada', async () => {
     const send = vi.fn().mockRejectedValue(new Error('offline'));
-    expect(warmChatVoice('send', 5, send)).toBe(true);
+    expect(warmChatVoice('send', 10_000_000, send)).toBe(true);
     await new Promise((r) => setTimeout(r, 0));
   });
 });
