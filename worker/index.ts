@@ -28,6 +28,8 @@ import { KYC_API_PREFIX, KYC_PHONE_PATH, handleKyc } from './kycRoutes';
 import { GAMES_IMAGE_PREFIX, handleGamesImage } from './gamesImageRoutes';
 // Vertal Apps · "Instalar como app" (docs/VERTAL-APPS-INSTALAR.md): desligado sem VERTAL_APPS_INSTALL_ENABLED.
 import { handleVertalApps, isVertalAppPage, vertalAppsEnabled, vertalAppsPermissionsPolicy, type VertalAppsEnv } from './vertalAppsRoutes';
+// Vertal Apps · notificações com o app fechado (Web Push): desligado sem VERTAL_APPS_PUSH_ENABLED.
+import { handleVertalAppsPush, type VertalAppsPushEnv } from './vertalAppsPush';
 // Isolamento dos apps publicados /app/<id> (docs/VERTAL-APP-ISOLATION.md): CSP reforçada só com VERTAL_APP_ISOLATION_CSP.
 import { isPublicAppPath, PUBLIC_APP_CSP, vertalAppIsolationCspEnabled, type VertalAppIsolationEnv } from './vertalAppIsolation';
 
@@ -129,6 +131,9 @@ export default {
     }
 
     // Vertal Apps: manifesto, service worker, ícones e QR de cada app instalável (/apps/<id>/…). Desligado = null.
+    const vertalAppsPush = await handleVertalAppsPush(request, env as Env & VertalAppsPushEnv, url);
+    if (vertalAppsPush) return vertalAppsPush;
+
     const vertalApp = await handleVertalApps(request, env as Env & VertalAppsEnv, url);
     if (vertalApp) return vertalApp;
 

@@ -74,6 +74,7 @@ O **Vertal VibeDev** é uma plataforma SaaS com inteligência artificial que per
 - Mostra os apps publicados (`/app/<id>`) isolados do site, sem acesso à sessão de quem abre o link (correção de segurança atrás de flag; ver [docs/VERTAL-APP-ISOLATION.md](docs/VERTAL-APP-ISOLATION.md))
 - Escreve, agenda e publica posts nas redes sociais do próprio usuário pelo Vertal Chat, com aprovação antes do 1º post (acesso antecipado, flag desligada; ver [docs/POSTS-AUTOMATICOS-REDES.md](docs/POSTS-AUTOMATICOS-REDES.md))
 - Instala qualquer app feito no Vertal Chat ou no Vibe Code como app de verdade no celular, tablet e computador (Android, iPhone/iPad, Windows, Mac, Linux, ChromeOS), com ícone próprio, offline, permissões desligadas por padrão e QR code (acesso antecipado; ver [docs/VERTAL-APPS-INSTALAR.md](docs/VERTAL-APPS-INSTALAR.md))
+- Apps instalados recebem avisos com o app fechado (Web Push), guardam as bibliotecas de CDN para abrir sem internet e enviam o código para o GitLab da pessoa além do GitMoon (acesso antecipado; ver [docs/VERTAL-APPS-INSTALAR.md](docs/VERTAL-APPS-INSTALAR.md))
 
 **URL de Produção:** https://kubovibe.dev  
 **Preview:** https://id-preview--5ce8b966-167f-4e5a-be1c-165ac92bd64e.lovable.app

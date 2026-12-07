@@ -108,6 +108,7 @@ export async function deleteAppFromDevice(id: string): Promise<void> {
       const cache = await caches.open(SNAPSHOT_CACHE);
       await Promise.all([cache.delete(snapshotHtmlPath(id)), cache.delete(snapshotMetaPath(id))]);
       for (const key of await caches.keys()) if (key.startsWith(`vertal-app-${id}-`)) await caches.delete(key);
+      for (const key of await caches.keys()) if (key.startsWith(`vertal-apps-libs-${id}-`)) await caches.delete(key); // bibliotecas offline
     }
     if (typeof navigator !== "undefined" && navigator.serviceWorker?.getRegistrations) {
       for (const reg of await navigator.serviceWorker.getRegistrations()) {
