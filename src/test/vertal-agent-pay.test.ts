@@ -445,7 +445,7 @@ describe('fase 1: modo simulado usa cartão de teste simulado (sem Carteira, sem
     (chain as { then: unknown }).then = (ok: (v: unknown) => unknown) => Promise.resolve(res).then(ok);
     return { tables, from: (t: string) => { tables.push(t); return chain; } };
   }
-  const ENV = { ...ON, SUPABASE_SERVICE_ROLE_KEY: 's'.repeat(40), STRIPE_SECRET_KEY: 'sk_live_should_never_be_used' };
+  const ENV = { ...ON, VERTAL_AGENT_PAY_SEAL_SECRET: 's'.repeat(40), STRIPE_SECRET_KEY: 'sk_live_should_never_be_used' };
 
   it('cartão de teste da fase 1: simulado → visa 4242 simulado; stripe_test → cartão de teste do Stripe', () => {
     expect(phase1TestCard('simulated', 'pm_card_visa')).toEqual({ ...SIMULATED_TEST_CARD });
