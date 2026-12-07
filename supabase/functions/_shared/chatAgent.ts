@@ -54,6 +54,8 @@ import { CAMERAS_PRICE_LABEL, CAMERAS_RULES, CAMERAS_TOOL_PROMPT, parseCamerasAc
 import { SCHEDULER_RULES, SCHEDULER_TOOL_PROMPT, parseSchedulerAction, type SchedulerOp } from "./chatScheduler.ts";
 // Clonador de voz (flag VERTAL_OWN_VOICE_ENABLED, só contas liberadas): a ferramenta só entra no prompt com ctx.voiceClone.
 import { VOICE_CLONE_RULES, parseVoiceCloneAction, voiceCloneToolPrompt, type VoiceCloneAction } from "./voiceClone.ts";
+// Posts automáticos nas redes do próprio usuário (flag SOCIAL_POSTS_*, desligada por padrão): só entra no prompt com ctx.social.
+import { SOCIAL_PRICE_LABEL, SOCIAL_RULES, SOCIAL_TOOL_PROMPT, parseSocialAction, type SocialAction } from "./socialPosts/chatTool.ts";
 
 export type Msg = { role: "system" | "user" | "assistant"; content: string };
 
@@ -202,7 +204,9 @@ export type AgentAction =
   // Agendador do Vertal Chat (flag): cria/lista/pausa tarefas agendadas, lembretes, consultas e gatilhos de e-mail.
   | ({ tool: "agendador" } & SchedulerOp)
   // Clonador de voz (flag): configurar, listar, falar e cantar com a voz clonada do próprio usuário.
-  | VoiceCloneAction;
+  | VoiceCloneAction
+  // Posts automáticos (flag): rascunho, publicar, agendar e séries com rodízio nas redes conectadas pelo usuário.
+  | SocialAction;
 
 /** Conexão que o próprio cliente adicionou (API ou servidor MCP). Só nome, endereço e NOME do segredo. */
 export interface UserConnection {
@@ -298,6 +302,7 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   fluxos: "2 créditos por ação ou busca executada (devolvidos se falhar); listar ações e opções é grátis",
   agendador: "grátis (você confirma no cartão; o que a tarefa fizer tem o custo normal de cada ferramenta)",
   voice_clone: "salvar a voz é grátis; falar 1 crédito; cantar uma música 3 créditos (devolvidos se falhar)",
+  social: SOCIAL_PRICE_LABEL, // SOCIAL_POSTS
 };
 
 export interface AgentPromptContext {
@@ -350,6 +355,8 @@ export interface AgentPromptContext {
   email?: EmailRoute | null;
   /** Agendador (tarefas agendadas): só com a flag ligada para o usuário E a conversa pedindo (ver wantsScheduler). */
   scheduler?: boolean;
+  /** Posts automáticos (SOCIAL_POSTS): flag ligada para o usuário E a conversa falando de postar nas redes (ver wantsSocial). */
+  social?: boolean;
   /** Clonador de voz: só com a flag ligada para o usuário E a conversa pedindo (ver wantsVoiceClone); leva os custos configurados. */
   voiceClone?: { create: number; speak: number; sing: number };
   /** Atitude Vertal (flag VERTAL_PERSONA_ENABLED, ligada por padrão): soma a camada de personalidade após a PERSONA. */
@@ -598,6 +605,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.cameras ? CAMERAS_TOOL_PROMPT : "", // VERTAL_CAMERAS
     ctx.fluxosApps?.length ? fluxosTool(ctx.fluxosApps) : "",
     ctx.scheduler ? SCHEDULER_TOOL_PROMPT : "",
+    ctx.social ? SOCIAL_TOOL_PROMPT : "", // SOCIAL_POSTS
     ctx.voiceClone ? voiceCloneToolPrompt(ctx.voiceClone) : "",
     ctx.chatFiles ? CHAT_FILES_TOOL_PROMPT : "", // CHAT_FILES
     `- {"tool":"api_request","method":"GET|POST|PUT|PATCH|DELETE","url":"https://...","headers":{},"body":"texto ou JSON em string","reason":"por que esta chamada"} → chama uma API externa quando nenhuma ferramenta acima resolve. O usuário aprova cada chamada. Para autenticar, escreva {{NOME_DO_SEGREDO}} no valor do cabeçalho, na query ou no corpo; o servidor troca pelo valor do cofre. Nunca peça para o usuário colar chaves no chat. Segredos disponíveis: ${secrets}. Se faltar um segredo, explique qual nome criar e use {"tool":"open_panel","panel":"secrets"}.`,
@@ -655,6 +663,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.donaMariaPix ? `${ctx.donaMariaPix}\n` : "",
     ctx.sniperpay ? `${ctx.sniperpay}\n` : "", // SNIPERPAY
     ctx.scheduler ? `${SCHEDULER_RULES}\n` : "",
+    ctx.social ? `${SOCIAL_RULES}\n` : "", // SOCIAL_POSTS
     ctx.voiceClone ? `${VOICE_CLONE_RULES}\n` : "",
     ctx.chatFiles ? `${CHAT_FILES_RULES}\n` : "", // CHAT_FILES
     ctx.autoContinue ? `${AUTO_CONTINUE_RULES}\n` : "",
@@ -1090,6 +1099,7 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
     case "dns": return parseDnsAgentAction(a); // DNS_TOOLS: confirmationToken do modelo é descartado
     case "agendador":
       return parseSchedulerAction(a);
+    case "social": return parseSocialAction(a); // SOCIAL_POSTS
     case "world_time": {
       const list = Array.isArray(a.places) ? a.places : typeof a.places === "string" ? a.places.split(",") : typeof a.place === "string" ? [a.place] : [];
       const places = list.map((p) => str(p, 80)).filter(Boolean).slice(0, 8);

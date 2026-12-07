@@ -1,0 +1,238 @@
+// Posts automáticos · ligação no Supabase (Deno). Usa:
+//   - fluxos_connections + motor do Vertal Fluxos (handleFluxosApps, sem a cobrança dele) para publicar
+//     com a conta que o PRÓPRIO usuário conectou — nenhum OAuth novo;
+//   - runGateway (texto novo a cada post);
+//   - deductCredits/refundCharge (créditos, idempotente por chave);
+//   - creative_messages (aviso na conversa quando a série para).
+// Flag: SOCIAL_POSTS_ENABLED=true + SOCIAL_POSTS_USER_IDS. Fora dela: 404 e o tick não faz nada.
+import { runGateway } from "../aiGateway.ts";
+import { deductCredits, enforceRateLimit, refundCharge, sanitizeError, supaAdmin } from "../creative.ts";
+import { handleFluxosApps } from "../fluxosAppsHandler.ts";
+import { NETWORKS, socialPostsAllowed, type SocialNetwork } from "./core.ts";
+import { handleSocialOp, socialTick, type PublishResult, type SeriesRow, type SocialDeps, type SocialStore } from "./handler.ts";
+
+// deno-lint-ignore no-explicit-any
+type Admin = any;
+type User = { id: string; email?: string | null };
+
+const NOTIFY_TITLE = "Posts automáticos";
+
+export function supabaseSocialStore(admin: Admin): SocialStore {
+  return {
+    async connections(userId) {
+      const { data } = await admin.from("fluxos_connections").select("app_key, status, screen_name").eq("user_id", userId);
+      return data ?? [];
+    },
+    async insertSeries(row) {
+      const { data, error } = await admin.from("social_post_series").insert(row).select("*").single();
+      if (error) throw new Error(`insert series: ${error.message}`);
+      return data as SeriesRow;
+    },
+    async getSeries(userId, id) {
+      const { data } = await admin.from("social_post_series").select("*").eq("id", id).eq("user_id", userId).maybeSingle();
+      return (data ?? null) as SeriesRow | null;
+    },
+    async listSeries(userId) {
+      const { data } = await admin.from("social_post_series").select("*").eq("user_id", userId).order("created_at", { ascending: false }).limit(50);
+      return (data ?? []) as SeriesRow[];
+    },
+    async updateSeries(id, patch, expectNextRunAt) {
+      let q = admin.from("social_post_series").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", id);
+      if (expectNextRunAt !== undefined) q = expectNextRunAt === null ? q.is("next_run_at", null) : q.eq("next_run_at", expectNextRunAt);
+      const { data, error } = await q.select("id");
+      if (error) throw new Error(`update series: ${error.message}`);
+      return (data ?? []).length > 0;
+    },
+    async dueSeries(nowIso, limit) {
+      const { data } = await admin.from("social_post_series").select("*").eq("status", "active").lte("next_run_at", nowIso)
+        .order("next_run_at", { ascending: true }).limit(limit);
+      return (data ?? []) as SeriesRow[];
+    },
+    async insertPost(row) {
+      const { error } = await admin.from("social_posts").insert(row);
+      if (error) console.error("[social] registrar post falhou:", error.message);
+    },
+    async recentTexts(userId, network, limit) {
+      const { data } = await admin.from("social_posts").select("text").eq("user_id", userId).eq("network", network).eq("status", "posted")
+        .order("created_at", { ascending: false }).limit(limit);
+      return (data ?? []).map((r: { text: string }) => r.text);
+    },
+    async countPostedSince(userId, network, sinceIso) {
+      const { count } = await admin.from("social_posts").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("network", network)
+        .eq("status", "posted").gte("created_at", sinceIso);
+      return count ?? 0;
+    },
+  };
+}
+
+/** Ação do Vertal Fluxos para cada rede (apps do motor: twitter, facebook, instagram, linkedin, bluesky). */
+export function fluxosActionFor(network: SocialNetwork, p: { text: string; link: string | null; imageUrl: string | null; target: Record<string, string> }):
+  { app: string; key: string; parameters: Record<string, unknown> } | { error: string } {
+  const app = NETWORKS[network].fluxosApp;
+  if (!app) return { error: "network_not_supported" };
+  switch (network) {
+    case "x": return { app, key: "createTweet", parameters: { tweet: p.text } };
+    case "facebook":
+      if (!p.target.pageId) return { error: "target_required" };
+      return { app, key: "createPagePost", parameters: { pageId: p.target.pageId, message: p.text, ...(p.link ? { link: p.link } : {}) } };
+    case "instagram":
+      if (!p.target.igUserId) return { error: "target_required" };
+      if (!p.imageUrl) return { error: "needs_image" };
+      return { app, key: "publishImage", parameters: { igUserId: p.target.igUserId, imageUrl: p.imageUrl, caption: p.text } };
+    case "linkedin":
+      return p.link
+        ? { app, key: "createLinkPost", parameters: { text: p.text, url: p.link, visibility: "PUBLIC" } }
+        : { app, key: "createTextPost", parameters: { text: p.text, visibility: "PUBLIC" } };
+    case "bluesky": return { app, key: "createPost", parameters: { text: p.text } };
+    default: return { error: "network_not_available" };
+  }
+}
+
+/** Id do post na resposta do motor (texto compacto). */
+export function postIdFrom(result: unknown): string | null {
+  const s = typeof result === "string" ? result : JSON.stringify(result ?? "");
+  const m = s.match(/"(?:id|post_id|uri)"\s*:\s*"([^"]{1,200})"/);
+  return m ? m[1] : null;
+}
+
+function makeDeps(admin: Admin, userRef: (id: string) => Promise<User>, envOverride: Record<string, string> = {}): SocialDeps {
+  const env = (k: string) => envOverride[k] ?? Deno.env.get(k);
+  return {
+    store: supabaseSocialStore(admin),
+    env,
+    now: () => new Date(),
+    async generate(system, user) {
+      const gw = await runGateway({
+        messages: [{ role: "system", content: system }, { role: "user", content: user }],
+        kind: "chat", tier: "flash", temperature: 0.9, maxTokens: 400, noCache: true,
+      });
+      return gw.content;
+    },
+    async publish(userId, network, payload): Promise<PublishResult> {
+      const a = fluxosActionFor(network, payload);
+      if ("error" in a) return { ok: false, message: a.error, code: a.error };
+      // Sem chatCharge: a cobrança é a do post (deductCredits abaixo), não a da ação do Fluxos.
+      const res = await handleFluxosApps(await userRef(userId), { op: "run", app: a.app, kind: "action", key: a.key, parameters: a.parameters });
+      const body = await res.json().catch(() => ({})) as { ok?: boolean; result?: unknown; error?: string; message?: string };
+      if (res.ok && body.ok) return { ok: true, id: postIdFrom(body.result) };
+      return { ok: false, status: res.status === 502 ? undefined : res.status, code: body.error, message: `${body.error ?? "erro"}: ${body.message ?? ""}`.slice(0, 600) };
+    },
+    async charge(userId, amount, key, meta) {
+      const r = await deductCredits(userId, amount, `social_post_${String(meta.network ?? "rede")}`, meta, null, key, { rateLimit: false });
+      return r.ok ? { ok: true } : { ok: false, error: r.error };
+    },
+    async refund(userId, amount, key) {
+      await refundCharge(userId, amount, "social_post", key);
+    },
+    async notify(userId, conversationId, text) {
+      let convId: string | null = null;
+      if (conversationId) {
+        const { data } = await admin.from("creative_conversations").select("id").eq("id", conversationId).eq("user_id", userId).maybeSingle();
+        convId = data?.id ?? null;
+      }
+      if (!convId) {
+        const { data } = await admin.from("creative_conversations").select("id").eq("user_id", userId).eq("title", NOTIFY_TITLE).eq("archived", false)
+          .order("updated_at", { ascending: false }).limit(1);
+        convId = data?.[0]?.id ?? null;
+      }
+      if (!convId) {
+        const { data, error } = await admin.from("creative_conversations").insert({
+          user_id: userId, title: NOTIFY_TITLE, description: "Avisos dos seus posts automáticos", model_used: "vertal-agent",
+        }).select("id").single();
+        if (error) { console.error("[social] criar conversa falhou:", error.message); return; }
+        convId = data.id;
+      }
+      const { error } = await admin.from("creative_messages").insert({ conversation_id: convId, role: "assistant", content: text.slice(0, 4000), tokens_used: 0, is_free: true });
+      if (error) console.error("[social] aviso no chat falhou:", error.message);
+      await admin.from("creative_conversations").update({ updated_at: new Date().toISOString() }).eq("id", convId);
+    },
+  };
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" } });
+}
+
+/** creative-router, tool "social_posts" (sessão do usuário). */
+export async function socialPostsEdge(user: User, raw: unknown): Promise<Response> {
+  if (!socialPostsAllowed((k) => Deno.env.get(k), user)) return json(404, { error: "not_found" });
+  const limit = await enforceRateLimit(user.id, "social_posts", { max: 30, windowSeconds: 60, userEmail: user.email ?? null });
+  if (!limit.ok) return json(429, { error: limit.error });
+  const admin = supaAdmin();
+  const deps = makeDeps(admin, async () => user);
+  try {
+    const r = await handleSocialOp(deps, user, (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>);
+    return json(r.status, r.body);
+  } catch (e) {
+    console.error("[social] op falhou:", sanitizeError(e));
+    return json(500, { error: "social_failed" });
+  }
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+/** pg_cron → creative-router com o cabeçalho x-vertal-social-key (= SOCIAL_POSTS_CRON_KEY). */
+export async function socialPostsTickEdge(req: Request): Promise<Response> {
+  const key = req.headers.get("x-vertal-social-key") ?? "";
+  if (!timingSafeEqual(key, Deno.env.get("SOCIAL_POSTS_CRON_KEY") ?? "")) return json(401, { error: "unauthorized" });
+  if ((Deno.env.get("SOCIAL_POSTS_ENABLED") ?? "").toLowerCase() !== "true") return json(200, { ok: true, disabled: true });
+  const admin = supaAdmin();
+  const users = new Map<string, User>();
+  const deps = makeDeps(admin, async (id) => {
+    if (!users.has(id)) {
+      const { data } = await admin.auth.admin.getUserById(id);
+      users.set(id, { id, email: data?.user?.email ?? null });
+    }
+    return users.get(id)!;
+  });
+  const work = socialTick(deps).then((r) => console.log("[social] tick", JSON.stringify(r))).catch((e) => console.error("[social] tick falhou:", sanitizeError(e)));
+  const rt = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+  if (rt?.waitUntil) { rt.waitUntil(work); return json(202, { ok: true, queued: true }); }
+  await work;
+  return json(200, { ok: true });
+}
+
+/**
+ * Ponte de serviço (Dona Maria → Vertal Dev): publica com a conexão do Vertal Fluxos do MESMO usuário
+ * Vertal (users.vertal_user_id na Dona Maria = auth.users.id aqui). Nada de OAuth novo: a pessoa conecta
+ * em vertal.dev/connectors. Só "networks" e "publish"; o "sim" é o cartão da própria Dona Maria.
+ * Cabeçalho x-vertal-social-service = SOCIAL_POSTS_SERVICE_KEY; liga com SOCIAL_POSTS_SERVICE_ENABLED=true.
+ * Créditos do Vertal Dev: SOCIAL_POSTS_SERVICE_CREDITS (padrão 0 — a Dona Maria é grátis para o lojista).
+ */
+export async function socialPostsServiceEdge(req: Request): Promise<Response> {
+  const key = req.headers.get("x-vertal-social-service") ?? "";
+  if (!timingSafeEqual(key, Deno.env.get("SOCIAL_POSTS_SERVICE_KEY") ?? "")) return json(401, { error: "unauthorized" });
+  if ((Deno.env.get("SOCIAL_POSTS_SERVICE_ENABLED") ?? "").toLowerCase() !== "true") return json(404, { error: "not_found" });
+  const body = await req.json().catch(() => ({})) as Record<string, unknown>;
+  const userId = String(body.userId ?? "");
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) return json(400, { error: "bad_user" });
+  const op = String(body.op ?? "");
+  if (op !== "networks" && op !== "publish" && op !== "targets") return json(400, { error: "invalid_op" });
+  const admin = supaAdmin();
+  const { data } = await admin.auth.admin.getUserById(userId);
+  if (!data?.user) return json(404, { error: "user_not_found" });
+  const user = { id: userId, email: data.user.email ?? null };
+  const limit = await enforceRateLimit(userId, "social_posts_service", { max: 30, windowSeconds: 60, userEmail: user.email });
+  if (!limit.ok) return json(429, { error: limit.error });
+  if (op === "targets") {
+    // Página do Facebook / conta do Instagram da conexão do Vertal Fluxos (lista de opções do motor).
+    const n = NETWORKS[String(body.network) as SocialNetwork];
+    if (!n?.target || !n.fluxosApp) return json(400, { error: "no_target" });
+    const r = await handleFluxosApps(user, { op: "options", app: n.fluxosApp, key: n.target.optionsKey, parameters: {} });
+    return json(r.status, await r.json().catch(() => ({})));
+  }
+  const credits = Deno.env.get("SOCIAL_POSTS_SERVICE_CREDITS") ?? "0";
+  const deps = makeDeps(admin, async () => user, { SOCIAL_POSTS_CREDITS: credits, SOCIAL_POSTS_CREDITS_X_LINK: credits });
+  try {
+    const r = await handleSocialOp(deps, user, { ...body, op, conversationId: undefined, approved: op === "publish" ? body.approved === true : undefined });
+    return json(r.status, r.body);
+  } catch (e) {
+    console.error("[social] serviço falhou:", sanitizeError(e));
+    return json(500, { error: "social_failed" });
+  }
+}

@@ -122,6 +122,9 @@ import { camerasAllowedFor, camerasEdge } from "../_shared/vertalCameras/edge.ts
 import { wantsCameras } from "../_shared/vertalCameras/chatTool.ts"; // VERTAL_CAMERAS
 import { domainBuyChatTurn, domainBuyEdge, domainBuyRememberCountry } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: "compro o domínio pra você" (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
 import { domainBuyCountryFromHeaders } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: país do pedido pelos cabeçalhos (cf-ipcountry pode não chegar no Supabase → Accept-Language)
+import { socialPostsEdge, socialPostsServiceEdge, socialPostsTickEdge } from "../_shared/socialPosts/edge.ts"; // SOCIAL_POSTS: posts automáticos (flag SOCIAL_POSTS_*, desligada por padrão)
+import { wantsSocial } from "../_shared/socialPosts/chatTool.ts"; // SOCIAL_POSTS
+import { socialPostsAllowed } from "../_shared/socialPosts/core.ts"; // SOCIAL_POSTS
 import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
 
 const InputSchema = z.object({
@@ -183,6 +186,10 @@ Deno.serve(withRefundOnFailure(async (req) => {
   // Vertal Agentes → apps do Vertal Fluxos: o agente (PostAgent) se autentica com o
   // token vat1 do dono, não com a sessão. Só ops status/describe/run (ver agentesFluxos.ts).
   if (req.headers.get(AGENT_TOKEN_HEADER)) return await handleAgentBridge(req);
+  // Posts automáticos: o pg_cron chama com x-vertal-social-key (= SOCIAL_POSTS_CRON_KEY); flag desligada = não faz nada.
+  if (req.headers.get("x-vertal-social-key")) return await socialPostsTickEdge(req);
+  // Posts automáticos · ponte para a Dona Maria (mesmas conexões do Vertal Fluxos; chave de serviço; flag própria).
+  if (req.headers.get("x-vertal-social-service")) return await socialPostsServiceEdge(req);
 
   const user = await getUser(req.headers.get("Authorization"));
   if (!user) {
@@ -203,6 +210,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     if (body?.tool === "kyc_access") return jsonResponse(...kycAccessResponse(user?.id, Deno.env.toObject())); // KYC_HANDOFF: só lê a flag; fora da allowlist responde 404
     // Vertal Fluxos: conectar apps do catálogo por usuário e rodar ações/buscas (chat cobra por ação).
     if (body?.tool === "fluxos_apps") return await handleFluxosApps(user, body?.fluxos ?? {});
+    if (body?.tool === "social_posts") return await socialPostsEdge(user, body?.social ?? {}); // SOCIAL_POSTS: fora da flag/allowlist → 404
     if (body?.tool === "cameras") return await camerasEdge(user, body?.cameras ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // VERTAL_CAMERAS: fora da flag/allowlist → 404
     if (body?.tool === "dns") return await dnsToolsEdge(user, body?.dns ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // DNS_TOOLS: fora da flag/allowlist → 404
     if (body?.tool === "domain_buy") domainBuyRememberCountry(user.id, domainBuyCountryFromHeaders(req.headers)); // DOMAIN_BUY: moeda do cartão do pedido quando o cf-ipcountry não vem (só guarda o país; flag off → nada usa)
@@ -887,6 +895,7 @@ async function handleAgentChat(
       : {}),
     ...(voiceCloneOn ? { voiceClone: voiceCloneCosts(voiceEnv) } : {}),
     ...(chatFilesOn ? { chatFiles: true } : {}), // CHAT_FILES
+    ...(!delegated && socialPostsAllowed((k) => Deno.env.get(k), user) && wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content)) ? { social: true } : {}), // SOCIAL_POSTS: senão o prompt é o mesmo
   }) + (delegated ? DELEGATED_CHAT_PROMPT : "");
   const system = withPersonaV3(projectRecall?.block ? `${systemBase}\n\n${projectRecall.block}` : systemBase, personaV3On, [...all].reverse().find((m) => m.role === "user")?.content) + (kycChatOn ? `\n\n${KYC_CHAT_RULE}` : ""); // PROJECT_RECALL + PERSONA_V3 (bloco curto no fim + idioma; desligada = igual) // KYC_HANDOFF: regra no fim (flag desligada = igual)
   const final = agent.data.final === true || brain.planPhase === "final";

@@ -41,6 +41,7 @@ import { runDns } from '@/lib/vertalDns/runDns'; // DNS_TOOLS
 import { runCameras } from '@/lib/vertalCameras/runCameras'; // VERTAL_CAMERAS (flag do servidor; executa no navegador do dono)
 import { domainBuyActionLabel, runDomainBuyAction, type DomainBuyAction } from '@/lib/domainBuy/runDomainBuy'; // DOMAIN_BUY: cartão "compro o domínio pra você"
 import { callFluxosApps, type FluxosDescribe } from '@/lib/fluxos/apps';
+import { runSocial, socialActionLabel } from '@/lib/socialPosts/runSocial'; // SOCIAL_POSTS
 import {
   AUTOMATISCH_SECRETS, describeAutomatischOp, isAutomatischWrite, type AutomatischOp,
 } from '../../../supabase/functions/_shared/automatischCore';
@@ -1504,6 +1505,10 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
         return await runFluxos(action, ctx);
       case 'agendador':
         return await runScheduler(action, ctx);
+      case 'social': { // SOCIAL_POSTS: publicar/agendar só depois do cartão de aprovação
+        const r = await runSocial(action, { approveApi: ctx.approveApi, chatConversationId: ctx.chatConversationId });
+        return { ...followUp('social', r.ok, r.summary, r.error), ...(r.panel ? { panel: r.panel } : {}) };
+      }
       case 'voice_clone':
         return await runVoiceClone(action, ctx);
       case 'weather':
@@ -1701,6 +1706,7 @@ export function actionLabel(action: AgentAction): string {
     case 'huginn': return action.op === 'create_fluxos_agent' ? `Criando um agente que usa o ${action.app} pelo Vertal Fluxos (você aprova antes)` : action.op.startsWith('connect_') ? 'Ligando o Vertal Agentes ao Vertal Fluxos (você aprova antes)' : 'Falando com o seu Vertal Agentes (você aprova cada chamada)';
     case 'agendador':
       return action.op === 'create' ? 'Preparando a tarefa agendada (você confirma antes)' : action.op === 'delete' ? 'Apagando tarefa agendada (você confirma antes)' : 'Consultando as tarefas agendadas';
+    case 'social': return socialActionLabel(action); // SOCIAL_POSTS
     case 'open_panel': return 'Abrindo painel';
     case 'voice_clone':
       return action.op === 'sing' ? 'Cantando a música com a sua voz (1 a 4 min)' : action.op === 'speak' ? 'Gerando o áudio com a sua voz' : action.op === 'list' ? 'Consultando suas vozes' : 'Abrindo o Clonador de voz';
