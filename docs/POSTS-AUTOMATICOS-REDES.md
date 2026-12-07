@@ -148,7 +148,7 @@ O "sim" é o cartão da Dona Maria; a série e o agendador ficam no Railway da D
 Facebook e Instagram (sem X); postar agora é grátis; o automático (agendado/série) é um plano próprio da Dona Maria:
 Brasil R$ 50 (até 3 posts por dia em cada rede), fora do Brasil US$ 20 (até 6), período mensal (suposição). Cobrado
 pela Dona Maria (Pix Maria Pay / Stripe), não em créditos do Vertal Dev: por isso a ponte fica com
-`SOCIAL_POSTS_SERVICE_CREDITS=0`. Detalhes em kuboprotocol/dona-maria `docs/POSTS-AUTOMATICOS.md` (PR #16).
+`SOCIAL_POSTS_SERVICE_CREDITS=0`. Detalhes em kuboprotocol/dona-maria `docs/POSTS-AUTOMATICOS.md` (PR rascunho #18; a base #16 já está na main).
 O WhatsApp da Dona Maria não passa por esta ponte (usa a API oficial do WhatsApp da própria Dona Maria).
 
 ## OAuth de cada rede hoje (conferido em 06/12/2026)
