@@ -9,7 +9,7 @@
 //
 // Liga/desliga (DESLIGADO por padrão; sem as chaves nada muda para ninguém), no segredo JSON VERTAL_GPU_CONFIG:
 //   VERTAL_CHAT_VOICE_ENABLED=true             liga o recurso
-//   VERTAL_CHAT_VOICE_USER_IDS="uuid,uuid"     quem pode usar (vazio = só a conta do Laércio; "*" não é aceito)
+//   VERTAL_CHAT_VOICE_USER_IDS="uuid,uuid"     quem pode usar (vazio = só a conta do Laércio; "*" = todos os logados, decisão dele 2026-12-07)
 //   VERTAL_CHAT_VOICE_PRESET_BASE              endereço das referências (padrão https://vertal.dev/voices/presets)
 // O motor e o preço vêm do Clonador: VERTAL_OWN_VOICE_URL/_TOKEN e VERTAL_OWN_VOICE_TTS_CREDITS (padrão 1).
 //
@@ -70,14 +70,20 @@ export function defaultPresetFor(lang: string | null | undefined): ChatVoicePres
   return CHAT_VOICE_PRESETS.find((p) => p.lang === base && p.gender === "female") ?? CHAT_VOICE_PRESETS[2];
 }
 
+/** "*" na lista = todos os usuários logados (decisão do Laércio, 2026-12-07). */
+export function chatVoiceAllUsers(env: Env): boolean {
+  return (env.VERTAL_CHAT_VOICE_USER_IDS ?? "").split(/[\s,;]+/).some((s) => s.trim() === "*");
+}
+
 export function chatVoiceUserIds(env: Env): string[] {
   const ids = (env.VERTAL_CHAT_VOICE_USER_IDS ?? "").split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter((s) => UUID_RE.test(s));
   return ids.length ? ids : [...VOICE_CLONE_DEFAULT_USER_IDS];
 }
 
-/** Liberado para este usuário? Flag ligada E estar na lista (vazia = só o Laércio). */
+/** Liberado para este usuário? Flag ligada E (lista "*" OU estar na lista; vazia = só o Laércio). Sempre exige login. */
 export function chatVoiceAllowed(env: Env, userId: string | null | undefined): boolean {
   if (!userId || !truthy(env.VERTAL_CHAT_VOICE_ENABLED)) return false;
+  if (chatVoiceAllUsers(env)) return true;
   return chatVoiceUserIds(env).includes(userId.toLowerCase());
 }
 

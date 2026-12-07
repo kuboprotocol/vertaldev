@@ -28,10 +28,18 @@ describe('flag da voz no chat', () => {
     expect(chatVoiceAllowed(env, LAERCIO)).toBe(true);
     expect(chatVoiceAllowed(env, OTHER)).toBe(false);
   });
-  it('"*" não abre para todo mundo (vira só o Laércio)', () => {
+  it('"*" abre para todos os logados (decisão dele 2026-12-07), mas exige login e a flag', () => {
     const env = { VERTAL_CHAT_VOICE_ENABLED: 'true', VERTAL_CHAT_VOICE_USER_IDS: '*' };
+    expect(chatVoiceAllowed(env, OTHER)).toBe(true);
+    expect(chatVoiceAllowed(env, LAERCIO)).toBe(true);
+    expect(chatVoiceAllowed(env, null)).toBe(false);
+    expect(chatVoiceAllowed({ VERTAL_CHAT_VOICE_USER_IDS: '*' }, OTHER)).toBe(false);
+    // lista "*" não vira uuid: a lista de uuids continua caindo no padrão
     expect(chatVoiceUserIds(env)).toEqual([...VOICE_CLONE_DEFAULT_USER_IDS]);
-    expect(chatVoiceAllowed(env, OTHER)).toBe(false);
+  });
+  it('"*" pelo VERTAL_GPU_CONFIG também abre', () => {
+    const env = voiceEnvFrom({ VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_CHAT_VOICE_ENABLED: 'true', VERTAL_CHAT_VOICE_USER_IDS: '*' }) });
+    expect(chatVoiceAllowed(env, OTHER)).toBe(true);
   });
   it('lê as chaves VERTAL_CHAT_VOICE_* do VERTAL_GPU_CONFIG', () => {
     const env = voiceEnvFrom({ VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_CHAT_VOICE_ENABLED: true, VERTAL_CHAT_VOICE_USER_IDS: '' }) });

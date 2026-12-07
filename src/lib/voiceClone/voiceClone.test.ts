@@ -25,6 +25,13 @@ describe('flag do Clonador de voz', () => {
     expect(voiceCloneAllowed(env, OTHER)).toBe(true);
     expect(voiceCloneAllowed(env, LAERCIO)).toBe(false);
   });
+  it('"*" = todos os logados (exige flag e login)', () => {
+    const env = { VERTAL_OWN_VOICE_ENABLED: 'true', VERTAL_OWN_VOICE_USER_IDS: '*' };
+    expect(voiceCloneAllowed(env, OTHER)).toBe(true);
+    expect(voiceCloneAllowed(env, LAERCIO)).toBe(true);
+    expect(voiceCloneAllowed(env, null)).toBe(false);
+    expect(voiceCloneAllowed({ VERTAL_OWN_VOICE_USER_IDS: '*' }, OTHER)).toBe(false);
+  });
   it('lê as chaves do VERTAL_GPU_CONFIG (avulso vence)', () => {
     const env = voiceEnvFrom({ VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_OWN_VOICE_ENABLED: true, VERTAL_OWN_VOICE_URL: 'https://x', OUTRA: 'y' }), VERTAL_OWN_VOICE_URL: 'https://avulso' });
     expect(env.VERTAL_OWN_VOICE_ENABLED).toBe('true');
