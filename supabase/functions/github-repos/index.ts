@@ -3,6 +3,9 @@ import { decryptSecret } from '../_shared/connectorCrypto.ts'
 import { githubErrorCode, isGithubWrite, parseGithubOp, type GithubOp } from '../_shared/githubOps.ts'
 import { exportProjectToGithub, filesFromGeneratedCode, projectDisplayTitle, type ExportFile } from '../_shared/githubExportProject.ts' // export_project (Vertal Chat auto-continue)
 import { autoContinueAllowed, loadAutoContinueConfig } from '../_shared/vertalChatAutoContinue.ts'
+// Vertal Apps · "Enviar para o GitLab" (ops gitlab_*; docs/VERTAL-APPS-INSTALAR.md). Não precisa do GitHub conectado.
+import { encryptSecret } from '../_shared/connectorCrypto.ts'
+import { gitlabConfigFrom, gitlabPushAllowed, isGitlabOpName, parseGitlabOp, runGitlabOp } from '../_shared/vertalAppsGitlab.ts'
 
 // github-repos
 //   GET/POST sem corpo          → lista os repositórios do usuário (comportamento antigo, intacto)
@@ -154,6 +157,32 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: 'rate_limited', retry_after_seconds: 60 }), {
         status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Retry-After': '60' },
       })
+    }
+
+    // Vertal Apps · GitLab: tratado antes da conexão do GitHub (a pessoa pode não ter GitHub). Flag + allowlist.
+    const vappsGitlabBody = req.method === 'POST' ? await req.clone().json().catch(() => null) : null
+    if (vappsGitlabBody && typeof vappsGitlabBody === 'object' && isGitlabOpName((vappsGitlabBody as Record<string, unknown>).op)) {
+      const gitlabJson = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      if (!gitlabPushAllowed(gitlabConfigFrom(Deno.env.toObject()), user.id)) return gitlabJson(403, { ok: false, code: 'not_enabled' })
+      const gitlabOp = parseGitlabOp(vappsGitlabBody)
+      if (!gitlabOp) return gitlabJson(400, { ok: false, code: 'bad_request' })
+      const gitlabOut = await runGitlabOp(gitlabOp, {
+        fetch: (u, init) => fetch(u, { ...init, signal: AbortSignal.timeout(30_000) }),
+        load: async (slug) => {
+          const { data } = await serviceClient.from('api_credentials').select('ciphertext, iv, tag').eq('user_id', user.id).eq('connector_slug', slug).maybeSingle()
+          return data ? await decryptSecret(data as { ciphertext: string; iv: string; tag: string }) : null
+        },
+        save: async (slug, plain) => {
+          const enc = await encryptSecret(plain)
+          const { error } = await serviceClient.from('api_credentials').upsert({ user_id: user.id, connector_slug: slug, ...enc, masked_hint: 'GitLab · Vertal Apps', updated_at: new Date().toISOString() }, { onConflict: 'user_id,connector_slug' })
+          if (error) throw new Error('gitlab_store_failed')
+        },
+        remove: async (slug) => { await serviceClient.from('api_credentials').delete().eq('user_id', user.id).eq('connector_slug', slug) },
+        projectFiles: (projectId) => loadProjectFiles(serviceClient, user.id, projectId),
+        clientSecret: Deno.env.get('FLUXOS_OAUTH_GITLAB_SECRET'),
+      }).catch((e) => ({ status: 500, body: { ok: false, code: 'gitlab_error', detail: e instanceof Error ? e.message.slice(0, 120) : 'erro' } as Record<string, unknown> }))
+      if (gitlabOp.op === 'gitlab_push' || gitlabOp.op === 'gitlab_auth_complete') console.log('github-repos', gitlabOp.op, user.id, gitlabOut.body.ok ? 'ok' : gitlabOut.body.code)
+      return gitlabJson(gitlabOut.status, gitlabOut.body)
     }
 
     const { data: connection, error: connError } = await serviceClient
