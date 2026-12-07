@@ -799,9 +799,20 @@ jobs:
           # mesma run continuam subindo artefatos durante a paginação. Então
           # MERGED_COUNT pode ficar acima de TOTAL_COUNT sem que nada se perca.
           # Página perdida aparece como MERGED_COUNT menor que o total.
+          # Só existe "página perdida" quando andamos menos páginas do que
+          # total_count exige (100 por página). Com todas as páginas lidas e
+          # ainda faltando item, é a lista da API atrasada em relação ao
+          # total_count (consistência eventual; run 1840, PR #472 falhou assim
+          # com 10 de 11 numa página só) — vira aviso, e o match estrito abaixo
+          # (com a checagem direta do artefato) continua decidindo.
+          PAGES_WALKED=$((PAGE - 1))
           if [ -n "${TOTAL_COUNT}" ] && [ "${TOTAL_COUNT}" != "0" ] \
              && [ "${MERGED_COUNT}" -lt "${TOTAL_COUNT}" ]; then
-            fail "Pagination accounting mismatch: merged ${MERGED_COUNT} artifacts but API total_count=${TOTAL_COUNT} — at least one page was lost"
+            PAGES_NEEDED=$(( (TOTAL_COUNT + 99) / 100 ))
+            if [ "${PAGES_WALKED}" -lt "${PAGES_NEEDED}" ]; then
+              fail "Pagination accounting mismatch: merged ${MERGED_COUNT} artifacts but API total_count=${TOTAL_COUNT} — walked ${PAGES_WALKED} of ${PAGES_NEEDED} page(s), at least one page was lost"
+            fi
+            echo "::warning title=Artifact list lagging::merged ${MERGED_COUNT} of total_count=${TOTAL_COUNT} after reading all ${PAGES_WALKED} page(s); the run's artifact list is still catching up (eventual consistency)"
           fi
 
           # Extract the artifact id embedded in SUMMARY_URL (last path segment
