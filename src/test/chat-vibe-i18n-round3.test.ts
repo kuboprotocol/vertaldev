@@ -160,10 +160,12 @@ describe("4 · /builder: pergunta de conta vai ao Vertal Chat; idioma do usuári
     expect((src.match(/builderLangMessages\(/g) ?? []).length).toBe(2);
     expect(src).toMatch(/builderAskAllowed\(user\?\.id\)/);
   });
-  it(".env.production: ligado só para a conta dele (nunca '*')", () => {
+  it(".env.production: aberto para todos (aprovado 07/12 19:58)", () => {
     const env = readFileSync(path.join(ROOT, ".env.production"), "utf8");
     expect(env).toMatch(/^VITE_VERTAL_BUILDER_ASK=true$/m);
-    expect(env).toMatch(/^VITE_VERTAL_BUILDER_ASK_USER_IDS=$/m);
+    expect(env).toMatch(/^VITE_VERTAL_BUILDER_ASK_USER_IDS=\*$/m);
+    expect(env).toMatch(/^VITE_VERTAL_CHAT_UI_LANG=true$/m);
+    expect(env).toMatch(/^VITE_VERTAL_CHAT_UI_LANG_USER_IDS=\*$/m);
   });
 });
 
@@ -175,5 +177,45 @@ describe("5 · chatbot com IA no Vertal Chat ganha o cartão Ativar Vertal AI", 
     const src = readFileSync(path.join(ROOT, "supabase/functions/creative-router/index.ts"), "utf8");
     expect(src).toMatch(/\}\) && !wantsVertalAiApp\(\[\[\.\.\.all\]\.reverse\(\)\.find\(\(m\) => m\.role === "user"\)\?\.content \?\? ""\]\)\.on;/);
     expect(wantsVertalAiApp(["oi, tudo bem?"]).on).toBe(false);
+  });
+});
+
+describe("4b · pergunta de GitMoon/GitHub/domínio no Vertal Chat usa as ferramentas (não o prompt curto)", () => {
+  it("não é conversa trivial", () => {
+    for (const t of ["a importação do splittpecas no GitMoon terminou?", "did the GitMoon import finish?", "qual o status do meu domínio?", "meu repositório já foi espelhado?"]) {
+      expect(isTrivialChat({ lastUserText: t, firstRound: true }), t).toBe(false);
+    }
+    expect(isTrivialChat({ lastUserText: "qual a capital da Austrália?", firstRound: true })).toBe(true);
+  });
+});
+
+describe("abrir para todos ('*') — 07/12 19:58", () => {
+  it("idioma do chat: '*' = qualquer conta; vazio = só a dele; desligado = ninguém", async () => {
+    const { chatUiLangAllowed } = await import("@/lib/chatUiLangFlag");
+    expect(chatUiLangAllowed("00000000-0000-0000-0000-000000000009", { VITE_VERTAL_CHAT_UI_LANG: "true", VITE_VERTAL_CHAT_UI_LANG_USER_IDS: "*" })).toBe(true);
+    expect(chatUiLangAllowed("00000000-0000-0000-0000-000000000009", { VITE_VERTAL_CHAT_UI_LANG: "true", VITE_VERTAL_CHAT_UI_LANG_USER_IDS: "" })).toBe(false);
+    expect(chatUiLangAllowed(OWNER, { VITE_VERTAL_CHAT_UI_LANG: "true" })).toBe(true);
+    expect(chatUiLangAllowed(OWNER, { VITE_VERTAL_CHAT_UI_LANG: "false", VITE_VERTAL_CHAT_UI_LANG_USER_IDS: "*" })).toBe(false);
+  });
+  it("só o idioma liga: navUiLang segue a conversa, mas a flag do KYC continua desligada", async () => {
+    const nav = await import("@/lib/navigator/navLang");
+    nav.__resetNavigatorI18n();
+    expect(nav.navUiLang()).toBeNull();
+    nav.setChatUiLangEnabled(true);
+    expect(nav.navUiLang()).not.toBeNull();
+    expect(nav.navigatorKycFlagOn()).toBe(false);
+    nav.__resetNavigatorI18n();
+  });
+  it("VERTAL_VIBE_USER_LANG aceita '*' (todos)", async () => {
+    const { vibeUserLangAllowed } = await import("../../supabase/functions/_shared/vibeUserLang");
+    const other = "00000000-0000-0000-0000-000000000009";
+    expect(vibeUserLangAllowed({ VERTAL_VIBE_USER_LANG_ENABLED: "true", VERTAL_VIBE_USER_LANG_USER_IDS: "*" }, other)).toBe(true);
+    expect(vibeUserLangAllowed({ VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_VIBE_USER_LANG_ENABLED: "true", VERTAL_VIBE_USER_LANG_USER_IDS: "*" }) }, other)).toBe(true);
+    expect(vibeUserLangAllowed({}, other)).toBe(false);
+    expect(vibeUserLangAllowed({}, OWNER)).toBe(true);
+  });
+  it("espelho GitMoon no chat: o gate (vertal_config_allows) aceita '*' na lista 'gitmoon_connector'", () => {
+    const src = readFileSync(path.join(ROOT, "supabase/functions/github-repos/index.ts"), "utf8");
+    expect(src).toMatch(/vertal_config_allows', \{ p_key: 'gitmoon_connector'/);
   });
 });
