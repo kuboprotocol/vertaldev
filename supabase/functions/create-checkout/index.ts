@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@^2";
 import Stripe from "npm:stripe@^14";
 import { buildCheckoutPlan, buildTopup } from "../_shared/planCheckout.ts";
+import { siteUrlFromEnv } from "../_shared/siteUrl.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -32,7 +33,8 @@ Deno.serve(async (req: Request) => {
     const body = await req.json().catch(() => ({})) as { plan?: string; period?: string; currency?: string; method?: string };
     if (!body.plan || !body.period) return new Response(JSON.stringify({ error: "Missing plan or period" }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
-    const SITE_URL = Deno.env.get("SITE_URL") || "https://kubovibe.dev";
+    // Volta do Stripe sempre em vertal.dev (kubovibe.dev saiu do ar).
+    const SITE_URL = siteUrlFromEnv();
 
     // Recarga avulsa de créditos (botões da página de preços): pedido em
     // credit_orders + metadata.kind = "credit_topup"; o stripe-webhook credita

@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@^2";
 import Stripe from "npm:stripe@^14";
-import { passExpiry } from "../_shared/planCheckout.ts";
+import { failedTopupOrder, passExpiry } from "../_shared/planCheckout.ts";
 import { trackServer } from "../_shared/vertalPixel.ts";
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY")!, {
@@ -142,6 +142,15 @@ Deno.serve(async (req: Request) => {
       console.log(`✅ Plan activated: ${plan} (${period}) for user ${userId}`);
       await recordAffiliateCommission(supabase, userId, "subscription", session.id, session.amount_total, session.currency);
       if (event.livemode) await trackServer("Subscribe", { userId, eventId: `plan_${session.id}`, amountMinor: session.amount_total, currency: session.currency, contentType: "plan" });
+    }
+
+    // Pix de recarga não pago (expirou/falhou): fecha o pedido pendente.
+    if (event.type === "checkout.session.async_payment_failed") {
+      const failed = failedTopupOrder(event.data.object as Stripe.Checkout.Session);
+      if (failed) {
+        await supabase.from("credit_orders").update(failed.patch).eq("id", failed.orderId).eq("status", "pending");
+        console.log(`stripe-webhook: top-up ${failed.orderId} marked failed (async payment failed)`);
+      }
     }
 
     if (event.type === "customer.subscription.deleted") {

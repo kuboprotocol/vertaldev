@@ -3,12 +3,14 @@
 import Stripe from "npm:stripe@^14";
 import { corsHeaders } from "../_shared/cors.ts";
 import { getUser, supaAdmin, sanitizeError } from "../_shared/creative.ts";
+import { siteUrlFromEnv } from "../_shared/siteUrl.ts";
 
 const stripe = new Stripe(Deno.env.get("STRIPE_SECRET_KEY") ?? "", {
   // Versão de API usada em produção; os tipos do stripe@14 só listam 2023-10-16.
   apiVersion: "2024-06-20" as Stripe.LatestApiVersion,
 });
-const SITE_URL = Deno.env.get("SITE_URL") || "https://kubovibe.dev";
+// Volta do Stripe sempre em vertal.dev (kubovibe.dev saiu do ar).
+const SITE_URL = siteUrlFromEnv();
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -132,7 +134,7 @@ Deno.serve(async (req) => {
       let credits: number;
       let amountCents: number;
       let currency = "usd";
-      let label = "KUBO credits";
+      let label = "Vertal Dev credits";
 
       if (packageId) {
         const { data: pack } = await admin.from("credit_packages").select("*").eq("id", packageId).eq("active", true).maybeSingle();
@@ -140,7 +142,7 @@ Deno.serve(async (req) => {
         credits = pack.credits;
         amountCents = pack.price_cents;
         currency = pack.currency;
-        label = `KUBO — ${pack.name} (${pack.credits} credits)`;
+        label = `Vertal Dev — ${pack.name} (${pack.credits} credits)`;
       } else {
         const { data: settings } = await admin.from("billing_settings").select("*").eq("id", true).maybeSingle();
         if (!settings?.custom_amount_enabled) return json({ error: "custom_amount_disabled" }, 400);
@@ -151,7 +153,7 @@ Deno.serve(async (req) => {
         credits = qty;
         amountCents = qty * settings.price_per_credit_cents;
         currency = settings.currency;
-        label = `KUBO — ${qty} credits`;
+        label = `Vertal Dev — ${qty} credits`;
       }
 
       const { data: order, error: orderError } = await admin

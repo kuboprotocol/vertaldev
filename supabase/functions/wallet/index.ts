@@ -54,7 +54,7 @@ const PLATFORM_CNPJ = Deno.env.get("PLATFORM_CNPJ") ?? "65.822.139/0001-66";
 const ALLOWED_ORIGIN = /^(https:\/\/([a-z0-9-]+\.)*(kubovibe\.dev|vertal\.dev|lovable\.app|lovableproject\.com|workers\.dev)|http:\/\/localhost(:\d+)?)$/;
 function appOrigin(req: Request) {
   const o = req.headers.get("Origin") ?? "";
-  return ALLOWED_ORIGIN.test(o) ? o : "https://kubovibe.dev";
+  return ALLOWED_ORIGIN.test(o) ? o : "https://vertal.dev";
 }
 
 function json(body: unknown, status = 200) {
