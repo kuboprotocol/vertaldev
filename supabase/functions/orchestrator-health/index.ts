@@ -17,7 +17,7 @@ async function pingFunction(name: string): Promise<{ ok: boolean; status: number
       headers: {
         "Access-Control-Request-Method": "POST",
         "Access-Control-Request-Headers": "authorization, content-type",
-        Origin: "https://kubovibe.dev",
+        Origin: "https://vertal.dev",
       },
     });
     await r.text().catch(() => "");

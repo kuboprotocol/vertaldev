@@ -40,12 +40,13 @@ describe('welcome v2 · fluxo', () => {
     expect(sends[0]).toMatchObject({
       to: 'ana@example.test',
       fromName: 'Vertal',
-      replyTo: 'support@kubovibe.dev',
+      replyTo: 'contato@vertal.dev',
+      fromAddress: 'ola@vertalrun.com',
       idempotencyKey: 'vertal-welcome-11111111-2222-4333-8444-555555555555',
       label: 'vertal_welcome',
     });
     expect(sends[0].email.subject).toBe('Welcome to Vertal Dev, Ana');
-    expect(logs).toEqual([{ status: 'sent', recipient: 'ana@example.test' }]);
+    expect(logs).toEqual([{ status: 'sent', recipient: 'ana@example.test', template: 'vertal_welcome' }]);
   });
 
   it('dedupe: segunda chamada (cadastro + confirmação, duas abas…) não envia de novo', async () => {

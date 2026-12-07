@@ -12,7 +12,7 @@ export function VibeTopBar() {
       description: "Available for Mac (M1/M2/Intel), iOS (iPhone/iPad), Windows and Android.",
       action: {
         label: "Builds",
-        onClick: () => window.open('https://kubovibe.dev/downloads', '_blank'),
+        onClick: () => window.open('https://vertal.dev/download', '_blank'),
       },
     });
   };

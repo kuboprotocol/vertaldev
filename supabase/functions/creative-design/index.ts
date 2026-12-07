@@ -141,7 +141,7 @@ async function requestImage(apiKey: string, text: string, attempt: number): Prom
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
-        "HTTP-Referer": "https://kubovibe.dev",
+        "HTTP-Referer": "https://vertal.dev",
         "X-Title": "KUBO Vibe",
       },
       body: JSON.stringify({
