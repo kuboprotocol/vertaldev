@@ -177,3 +177,12 @@ describe("5 · chatbot com IA no Vertal Chat ganha o cartão Ativar Vertal AI", 
     expect(wantsVertalAiApp(["oi, tudo bem?"]).on).toBe(false);
   });
 });
+
+describe("4b · pergunta de GitMoon/GitHub/domínio no Vertal Chat usa as ferramentas (não o prompt curto)", () => {
+  it("não é conversa trivial", () => {
+    for (const t of ["a importação do splittpecas no GitMoon terminou?", "did the GitMoon import finish?", "qual o status do meu domínio?", "meu repositório já foi espelhado?"]) {
+      expect(isTrivialChat({ lastUserText: t, firstRound: true }), t).toBe(false);
+    }
+    expect(isTrivialChat({ lastUserText: "qual a capital da Austrália?", firstRound: true })).toBe(true);
+  });
+});
