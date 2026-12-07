@@ -121,6 +121,7 @@ import { vibeWebDocsForRequest } from "../_shared/vibeWebDocsStore.ts"; // VIBE_
 import { vibeWebDocsMessages } from "../_shared/vibeWebDocs.ts"; // VIBE_WEB_SEARCH: docs entram como DADOS, em mensagem separada
 import { VIBE_FINAL_NUDGE, autoContinueAllowed, loadAutoContinueConfig } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: 1 volta extra para entregar em vez de parar no limite de leituras (flag + allowlist)
 import { isFastBuildCandidate, loadVibeFastConfig, runVibeFastBuild, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep } from "../_shared/vibeFastBuild.ts"; // VIBE_FAST: app novo em paralelo, sem raciocínio no volume de código (flag desligada por padrão)
+import { preferChatOnFlash, vibeFastFlashChatOn } from "../_shared/vibeFastBuild.ts"; // SPEED_FIX: flash sem raciocínio (VERTAL_VIBE_FAST_FLASH_CHAT)
 import { vibeFreshProjectFor } from "../_shared/vibeFreshProjectStore.ts"; import { vibeFreshProjectEnabled } from "../_shared/vibeFreshProject.ts"; // VIBE_FRESH_PROJECT: app novo em conversa nova = projeto novo (kill switch ligado por padrão)
 import { vibeUserLangFor, vibeUserLangMessages, vibeUserLangReply, vibeUserLangScrubStep } from "../_shared/vibeUserLang.ts"; // VIBE_USER_LANG: respostas e rótulos no idioma do usuário (flag desligada por padrão)
 import { adoptConversationProject, shouldSeedFromProjectApp, vibeProjectBindFor } from "../_shared/vibeProjectBinding.ts"; // VIBE_PROJECT_BIND: projeto da conversa vence + app salvo como ponto de partida (flag desligada por padrão)
@@ -1011,6 +1012,7 @@ Deno.serve(async (req) => {
 
           // Roteador de modelos por tier, resolvido uma vez por pedido.
           const routes = new Map<ModelTier, ReturnType<typeof routeModels>>();
+          /* SPEED_FIX */ if (vibeFastFlashChatOn(vibeFastCfg, userId)) routes.set("flash", routeModels(admin, label, "flash").then(preferChatOnFlash)); // SPEED_FIX: flash sem raciocínio (VERTAL_VIBE_FAST_FLASH_CHAT, desligado por padrão)
           const routeFor = (tier: ModelTier) => {
             if (!routes.has(tier)) routes.set(tier, routeModels(admin, label, tier));
             return routes.get(tier)!;
@@ -1373,6 +1375,7 @@ Deno.serve(async (req) => {
         const tierRoutes = new Map<AgentTier, Promise<{ routedProviders?: Provider[] }>>([
           [tier as AgentTier, Promise.resolve({ routedProviders })],
         ]);
+        /* SPEED_FIX */ if (vibeFastFlashChatOn(vibeFastCfg, userId)) tierRoutes.set("flash", (tierRoutes.get("flash") ?? routeModels(admin, prompt, "flash")).then(preferChatOnFlash)); // SPEED_FIX: flash sem raciocínio (VERTAL_VIBE_FAST_FLASH_CHAT, desligado por padrão)
         const routeForTier = (t: AgentTier) => {
           if (!tierRoutes.has(t)) tierRoutes.set(t, routeModels(admin, prompt, t));
           return tierRoutes.get(t)!;

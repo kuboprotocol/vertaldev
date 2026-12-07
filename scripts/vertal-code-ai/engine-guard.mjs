@@ -150,6 +150,7 @@ export function checkEngine(base = 'origin/main') {
   domainBuyAllow(violations, mergeBase); // DOMAIN_BUY: "compro o domínio pra você", só as próprias linhas novas (ver abaixo)
   memoryImportAllow(violations); // MEMORY_IMPORT: Importar memória (Configurações → Memória), só as próprias linhas novas (ver abaixo)
   agentPayAllow(violations, mergeBase); // AGENT_PAY: Vertal Agent Pay (pedido + "Pagar"), só as próprias linhas novas (ver abaixo)
+  speedFixAllow(violations, mergeBase); // SPEED_FIX: velocidade (diagnóstico da saída vazia do chat, flash sem raciocínio no Vibe Code), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -505,6 +506,40 @@ export function agentPayAllow(violations, mergeBase) {
   return violations;
 }
 
+/**
+ * SPEED_FIX (07/12/2026, "Deixe o agente mais rápido"): diagnóstico opcional da saída vazia do Vertal Chat (onDiag no
+ * aiGateway + log no creative-router) e tier flash sem raciocínio no loop antigo do Vibe Code (VERTAL_VIBE_FAST_FLASH_CHAT,
+ * desligado por padrão). Mesma regra: só linhas NOVAS nestes arquivos, e toda linha nova tem o marcador SPEED_FIX.
+ * Lista fechada; coberta por src/test/speed-fix-engine-guard.test.ts ("engine guard").
+ */
+export const SPEED_FIX_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/aiGateway.ts',
+  'supabase/functions/vibe-code-agent/index.ts',
+];
+export const SPEED_FIX_LINE = /SPEED_FIX/;
+export function speedFixAllow(violations, mergeBase) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && SPEED_FIX_FLAGGED.includes(m[1]) && SPEED_FIX_LINE.test(m[2])) {
+      violations.splice(i, 1);
+      continue;
+    }
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && SPEED_FIX_FLAGGED.includes(whole[1]) && mergeBase) {
+      const f = whole[1];
+      const own = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) own.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !SPEED_FIX_LINE.test(l)) own.push(`${f}: linha nova fora do SPEED_FIX: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...own);
+    }
+  }
+  return violations;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const i = process.argv.indexOf('--base');
   const base = i > -1 ? process.argv[i + 1] : 'origin/main';
@@ -515,4 +550,3 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   console.log(`motor intacto: ${changed.length} arquivo(s) mudados desde ${mergeBase.slice(0, 8)}, nenhum do motor (exceto linhas do VERTAL Code AI atrás do interruptor)`);
 }
-

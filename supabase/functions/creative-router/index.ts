@@ -3,7 +3,7 @@ import { getUser, deductCredits, recordAsset, sanitizeError, withRefundOnFailure
 import { z } from "npm:zod@3";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { runGateway, GatewayError, emptyOutputFallbackProviders } from "../_shared/aiGateway.ts";
-import { agentEmptyDiag } from "../_shared/agentEmptyDiag.ts"; // EMPTY_DIAG
+import { agentEmptyDiag, type EmptyDiagInput } from "../_shared/agentEmptyDiag.ts"; // SPEED_FIX
 import { emptyOutputFallbackReply, loadProjectRecallConfig, projectRecallAllowed } from "../_shared/chatProjectRecall.ts"; // PROJECT_RECALL
 import { loadProjectRecall } from "../_shared/chatProjectRecallStore.ts"; // PROJECT_RECALL
 import {
@@ -961,9 +961,7 @@ async function handleAgentChat(
     maxTokens: trivialV21 ? Math.min(800, ORCHESTRATOR_LIMITS.maxTokens[tier]) : ORCHESTRATOR_LIMITS.maxTokens[tier], // PERSONA_V21
     contextChars: 78_000,
     noCache: true,
-  }).then((r) => { // EMPTY_DIAG (07/12/2026): por que o modelo volta "vazio" (sem texto do usuário/modelo nos logs)
-    if (parseAgentOutput(r.content).status === "empty") console.warn(`[creative-router] agent_chat vazio: ${agentEmptyDiag(r)}`);
-    return r;
+    /* SPEED_FIX */ onDiag: (d: EmptyDiagInput) => { if (parseAgentOutput(d.content).status === "empty") console.warn(`[creative-router] agent_chat vazio: ${agentEmptyDiag(d)}`); }, // SPEED_FIX: por que volta "vazio" (sem texto nos logs)
   });
 
   try {
