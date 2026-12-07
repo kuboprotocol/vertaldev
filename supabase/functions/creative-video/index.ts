@@ -6,6 +6,8 @@
 import { corsHeaders } from "../_shared/cors.ts";
 import { getUser, deductCredits, recordAsset, sanitizeError, supaAdmin, withRefundOnFailure } from "../_shared/creative.ts";
 import { isOwnStorageUrl } from "../_shared/publicAssets.ts";
+import { generateCreativeImage, hostCreativeImage } from "../_shared/creativeImageGen.ts";
+import { shortsOutcome } from "../_shared/shortsOutcome.ts";
 import {
   AVATAR_LIMITS,
   AVATAR_TTS_MODEL,
@@ -30,13 +32,20 @@ Deno.serve(withRefundOnFailure(async (req) => {
   const idempotencyKey = req.headers.get("X-Idempotency-Key") ?? undefined;
   try {
     const body = await req.json().catch(() => ({}));
+    // Recursos disponíveis neste servidor (sem custo): a tela mostra "Em breve" no Avatar e esconde as
+    // qualidades com IA do Video Studio quando falta a chave do fal.ai, em vez de deixar o usuário bater no erro.
+    if (body.action === "capabilities") {
+      const fal = !!Deno.env.get("FAL_KEY");
+      return j(200, { ok: true, avatar: fal, video_ai: fal });
+    }
     if (body.mode === "avatar") {
       if (body.action === "status") return await avatarStatus(user.id, body.asset_id);
       return await avatarSubmit(user, body, idempotencyKey);
     }
 
+    const startedAt = Date.now();
     const { mode = "shorts", prompt, duration = 30 } = body;
-    if (!prompt) return j(400, { error: "prompt required" });
+    if (typeof prompt !== "string" || !prompt.trim()) return j(400, { error: "prompt required" });
 
     const cost = 3;
     const tool = "shorts";
@@ -65,6 +74,9 @@ Deno.serve(withRefundOnFailure(async (req) => {
     let script = "";
     const aiTries: Array<{ url: string; key?: string; model: string }> = [];
     if (OR) aiTries.push({ url: "https://openrouter.ai/api/v1/chat/completions", key: OR, model: "moonshotai/kimi-k2.6" });
+    // kimi-k2.6 pensa antes de responder e pode gastar o max_tokens todo no raciocínio (content vazio):
+    // o kimi-k2 sem raciocínio entra como segunda tentativa.
+    if (OR) aiTries.push({ url: "https://openrouter.ai/api/v1/chat/completions", key: OR, model: "moonshotai/kimi-k2" });
     if (DS) aiTries.push({ url: "https://api.deepseek.com/chat/completions", key: DS, model: "deepseek-chat" });
     if (LK) aiTries.push({ url: "https://ai.gateway.lovable.dev/v1/chat/completions", key: LK, model: "google/gemini-2.0-flash-exp" });
 
@@ -74,12 +86,12 @@ Deno.serve(withRefundOnFailure(async (req) => {
         const r = await fetch(t.url, {
           method: "POST",
           headers: { Authorization: `Bearer ${t.key}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ model: t.model, messages, max_tokens: 800 }),
+          body: JSON.stringify({ model: t.model, messages, max_tokens: 1600 }),
         });
         if (r.ok) {
           const d = await r.json();
           script = d?.choices?.[0]?.message?.content ?? "";
-          if (script) break;
+          if (shortsOutcome(script).ok) break;
         } else {
           console.warn(`[creative-video] AI try failed (${t.model}): ${r.status}`);
         }
@@ -88,41 +100,56 @@ Deno.serve(withRefundOnFailure(async (req) => {
       }
     }
 
-    // 2) Generate cover/thumbnail via Lovable AI image
-    let cover: string | null = null;
-    if (LK) {
-      try {
-        const ir = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${LK}`, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: "google/gemini-2.0-flash-exp", // Updated to valid image model if available or fallback
-            messages: [{ role: "user", content: `Thumbnail vertical cinematográfica para vídeo: ${prompt}` }],
-          }),
-        });
-        const id = await ir.json();
-        cover = id?.choices?.[0]?.message?.content?.match(/https:\/\/[^\s]+/)?.[0] ?? null;
-      } catch (err) { 
-        console.error("[creative-video] thumbnail error:", err);
-      }
+    // 2) Roteiro vazio = nada entregue: registra como falha e responde 502 (withRefundOnFailure devolve os
+    //    3 créditos). Antes cobrava e deixava o asset em "processing" para sempre.
+    const outcome = shortsOutcome(script);
+    if (!outcome.ok) {
+      await recordAsset(user.id, {
+        tool,
+        status: "failed",
+        prompt,
+        credits_spent: 0,
+        metadata: { mode, duration, error: outcome.error, refunded: ded.charged === true },
+      });
+      return j(502, { error: outcome.error });
     }
 
+    // 3) Capa vertical: GPU própria (FLUX) → Nano Banana via OpenRouter (antes só Lovable, sem chave em produção).
+    //    A capa é um extra: se não sair, o roteiro é entregue mesmo assim.
+    let cover: string | null = null;
+    try {
+      const { image, fails } = await generateCreativeImage(
+        `Thumbnail vertical cinematográfica para vídeo curto (Reels/Shorts/TikTok), sem texto: ${prompt.slice(0, 600)}`,
+        Deno.env.toObject(),
+        { shape: "portrait", startedAt },
+      );
+      if (image) {
+        cover = await hostCreativeImage(supaAdmin().storage.from("public-assets"), image.url, { userId: user.id, folder: "shorts" });
+      } else {
+        console.warn("[creative-video] shorts cover failed:", fails.join(", "));
+      }
+    } catch (err) {
+      console.error("[creative-video] thumbnail error:", err);
+    }
+
+    // Não existe renderização de vídeo para os Shorts: o entregável é roteiro + capa, então o asset nasce
+    // "completed" (antes ficava "processing" para sempre prometendo um vídeo que nunca vinha).
     const assetId = await recordAsset(user.id, {
       tool,
-      status: "processing",
+      status: "completed",
       prompt,
       output_url: cover ?? undefined,
-      output_text: script,
-      credits_spent: cost,
-      metadata: { mode, duration, cover, script },
+      output_text: outcome.script,
+      credits_spent: ded.charged === true ? cost : 0,
+      metadata: { mode, duration, cover },
     });
 
     return j(200, {
       ok: true,
       asset_id: assetId,
-      script,
+      script: outcome.script,
       cover,
-      note: "Roteiro + thumbnail prontos. Renderização final de vídeo em fila (será disponibilizada em breve).",
+      note: cover ? "Roteiro e capa prontos." : "Roteiro pronto (a capa não pôde ser gerada agora).",
     });
   } catch (e) {
     console.error("[creative-video] critical error:", e);

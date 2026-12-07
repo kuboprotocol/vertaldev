@@ -1,5 +1,8 @@
-// Image Editor — geração de imagem via Lovable AI Gateway (gemini image preview).
-import { runAgent, getSecret } from "../_shared/agentRuntime.ts";
+// Image Editor (hub /agents) — gera a imagem com a GPU própria (FLUX) primeiro e Nano Banana via OpenRouter
+// como reserva (o mesmo caminho do Vertal Imagem). Antes usava só o gateway da Lovable, que não tem chave em
+// produção: todo pedido falhava. A imagem vai para o bucket público `public-assets` e o job guarda o link.
+import { runAgent } from "../_shared/agentRuntime.ts";
+import { generateCreativeImage, hostCreativeImage, shapeFromSize } from "../_shared/creativeImageGen.ts";
 import { z } from "npm:zod@3";
 
 const InputSchema = z.object({
@@ -9,43 +12,39 @@ const InputSchema = z.object({
 });
 
 Deno.serve((req) =>
-  runAgent("image-editor", req, async ({ input }) => {
+  runAgent("image-editor", req, async ({ input, userId, jobId, admin }) => {
+    const startedAt = Date.now();
     const parsed = InputSchema.safeParse(input);
     if (!parsed.success) {
       throw new Error(`invalid_input: ${JSON.stringify(parsed.error.flatten().fieldErrors)}`);
     }
     const { prompt, size, style } = parsed.data;
-    if (!prompt) throw new Error("invalid_prompt");
-
     const finalPrompt = style ? `${prompt}. Estilo: ${style}.` : prompt;
 
-    const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${getSecret("LOVABLE_API_KEY")}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-2.0-flash-exp",
-        messages: [{ role: "user", content: finalPrompt }],
-        modalities: ["image", "text"],
-      }),
+    const { image, fails } = await generateCreativeImage(finalPrompt, Deno.env.toObject(), {
+      shape: shapeFromSize(size),
+      startedAt,
     });
-    if (!resp.ok) {
-      const txt = await resp.text();
-      throw new Error(`ai_gateway_${resp.status}:${txt.slice(0, 200)}`);
+    if (!image) {
+      console.warn("[agent-image-editor] no image:", fails.join(", "));
+      throw new Error("image_generation_failed");
     }
-    const data = await resp.json();
-    const images = data?.choices?.[0]?.message?.images ?? [];
-    const imageUrl = images?.[0]?.image_url?.url ?? null;
-    if (!imageUrl) throw new Error("no_image_returned");
+
+    const hosted = await hostCreativeImage(admin.storage.from("public-assets"), image.url, {
+      userId,
+      folder: "agents",
+      id: jobId,
+    });
+    // Sem hospedar não devolve data URL de megabytes para o job: falha e o runtime reembolsa.
+    if (!hosted && image.url.startsWith("data:")) throw new Error("image_store_failed");
 
     return {
       output: {
         prompt: finalPrompt,
         size,
-        image_url: imageUrl,
-        usage: data?.usage ?? null,
+        image_url: hosted ?? image.url,
+        engine: image.provider === "own" ? "vertal" : image.provider,
+        ms: image.ms,
       },
     };
   })

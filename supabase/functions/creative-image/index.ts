@@ -1,7 +1,9 @@
-// Image generation: Lovable Gateway (Nano Banana / gemini-2.5-flash-image).
-// Bytez has been retired from the stack.
+// Imagem (reexecução do histórico "Nano Banana" no Painel Criativo).
+// 2026-12-07: antes só usava o gateway da Lovable (sem chave em produção → sempre 503). Agora: GPU própria
+// (FLUX) → Nano Banana via OpenRouter, imagem guardada em public-assets/<user>/chat/.
 import { corsHeaders } from "../_shared/cors.ts";
-import { getUser, deductCredits, recordAsset, sanitizeError, withRefundOnFailure } from "../_shared/creative.ts";
+import { getUser, deductCredits, recordAsset, sanitizeError, supaAdmin, withRefundOnFailure } from "../_shared/creative.ts";
+import { generateCreativeImage, hostCreativeImage, shapeFromSize } from "../_shared/creativeImageGen.ts";
 
 const COST = 1;
 
@@ -12,37 +14,29 @@ Deno.serve(withRefundOnFailure(async (req) => {
 
   const idempotencyKey = req.headers.get("X-Idempotency-Key") ?? undefined;
   try {
+    const startedAt = Date.now();
     const { prompt, size, style } = await req.json();
     if (!prompt || typeof prompt !== "string") return j(400, { error: "prompt required" });
-
-    const LK = Deno.env.get("LOVABLE_API_KEY");
-    if (!LK) return j(503, { error: "image_provider_unavailable" });
 
     const ded = await deductCredits(user.id, COST, "creative_image", { prompt }, user.email, idempotencyKey);
     if (!ded.ok) return j((ded as any).status ?? 402, { error: ded.error });
 
-    const r = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${LK}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "google/gemini-2.0-flash-exp",
-        messages: [{ role: "user", content: style ? `${prompt} | Style: ${style}` : prompt }],
-        modalities: ["image", "text"],
-      }),
-    });
-    const data = await r.json();
-    if (r.ok) {
-      const imageUrl: string | null = data?.choices?.[0]?.message?.images?.[0]?.image_url?.url ?? null;
-      if (imageUrl) {
-        const assetId = await recordAsset(user.id, {
-          tool: "nano_banana", prompt, output_url: imageUrl, credits_spent: COST,
-          metadata: { size: size ?? "1024x1024", provider: "lovable_gemini" },
-        });
-        return j(200, { ok: true, image_url: imageUrl, asset_id: assetId, provider: "lovable_gemini" });
-      }
+    const text = style ? `${prompt} | Style: ${style}` : prompt;
+    const { image, fails } = await generateCreativeImage(text, Deno.env.toObject(), { shape: shapeFromSize(size), startedAt });
+    if (!image) {
+      console.warn("[creative-image] no image:", fails.join(", "));
+      return j(502, { error: "image_generation_failed" });
     }
-    console.warn("[creative-image] lovable failed:", r.status, data?.error?.message);
-    return j(502, { error: "image_generation_failed", details: data?.error?.message ?? `HTTP ${r.status}` });
+    const hosted = await hostCreativeImage(supaAdmin().storage.from("public-assets"), image.url, { userId: user.id, folder: "chat" });
+    const imageUrl = hosted ?? image.url;
+    const engine = image.provider === "own" ? "vertal" : image.provider;
+    const assetId = await recordAsset(user.id, {
+      tool: "nano_banana", prompt,
+      output_url: imageUrl.startsWith("data:") ? undefined : imageUrl,
+      credits_spent: ded.charged === true ? COST : 0,
+      metadata: { size: size ?? "1024x1024", engine, model: image.model },
+    });
+    return j(200, { ok: true, image_url: imageUrl, asset_id: assetId, engine });
   } catch (e) {
     console.error("[creative-image] error:", e);
     return j(500, { error: sanitizeError(e) });

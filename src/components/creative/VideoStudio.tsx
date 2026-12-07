@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { useCreativeCapabilities, visibleVideoTiers } from "@/lib/creativeCapabilities";
 import { useAuth } from "@/hooks/useAuth";
 import { useSubscription } from "@/hooks/useSubscription";
 import { uploadFile } from "@/lib/fileUpload";
@@ -85,6 +86,8 @@ export function VideoStudio() {
   const [style, setStyle] = useState<VideoStyleKey>("music");
   const [aspect, setAspect] = useState<VideoAspectKey>("9:16");
   const [tier, setTier] = useState<VideoTierKey>("express");
+  // Realista/Ultra usam o fal.ai: só aparecem quando o servidor tem a chave.
+  const caps = useCreativeCapabilities();
   const [title, setTitle] = useState("");
   const [motionPrompt, setMotionPrompt] = useState("");
   const [secondsPerImage, setSecondsPerImage] = useState(3);
@@ -406,7 +409,7 @@ export function VideoStudio() {
 
           <Card className="p-5 bg-background/40 border-border/10 space-y-3">
             <Label className="text-xs font-bold uppercase tracking-wider opacity-70">5. Qualidade</Label>
-            {(Object.keys(VIDEO_TIERS) as VideoTierKey[]).map((k) => {
+            {visibleVideoTiers(VIDEO_TIERS, caps).map((k) => {
               const tt = VIDEO_TIERS[k];
               const q = quoteVideo(k, Math.max(1, images.length));
               return (
