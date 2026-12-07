@@ -153,10 +153,12 @@ describe('tocador', () => {
     expect(player.getState()).toMatchObject({ phase: 'preparing', cold: false });
     await vi.advanceTimersByTimeAsync(COLD_AFTER_MS);
     expect(player.getState().cold).toBe(true);
+    const seen: string[] = [];
+    player.subscribe((s) => seen.push(`${s.phase}:${s.note ?? ''}`));
     player.useBrowserNow();
     await vi.advanceTimersByTimeAsync(10);
-    expect(player.getState()).toMatchObject({ phase: 'fallback', note: 'fallbackWhy' });
     await p;
+    expect(seen).toContain('fallback:fallbackWhy'); // "Voz do navegador (reserva)" aparece
     expect(calls.cancel).toEqual([['rtestkey123', false]]);
     expect(calls.browser.length).toBe(1);
   });
