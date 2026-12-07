@@ -232,7 +232,7 @@ def pick_post_url(network: str, hrefs: list[str], base: str) -> str | None:
             continue
         if h.startswith("/"):
             h = base.rstrip("/") + h
-        if h.startswith("https://"):
+        if h.startswith(("https://", "http://")):
             return h.split("?")[0][:500]
     return None
 
