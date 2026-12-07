@@ -40,6 +40,16 @@ function avatarErrorMessage(code: string | null): string {
     avatar_ai_not_configured: "Vertal Avatar AI chega em breve.",
     voice_generation_failed: "Não foi possível gerar a voz. Tente de novo.",
     avatar_submit_failed: "Não foi possível enviar o vídeo para a geração.",
+    no_face: "Não encontramos um rosto na foto. Use uma foto de frente, com o rosto bem visível.",
+    portrait_failed: "Não foi possível criar o rosto agora. Envie uma foto ou tente de novo.",
+    invalid_audio_url: "O áudio não pôde ser usado. Envie o arquivo de novo.",
+    audio_seconds_required: "Não conseguimos medir o áudio. Envie um MP3, WAV ou M4A.",
+    voice_not_allowed: "A sua voz clonada não está liberada nesta conta.",
+    no_voice: "Você ainda não clonou sua voz. Escolha uma voz pronta.",
+    language_unsupported: "Esse idioma ainda não tem voz. Escreva em outro idioma ou envie um áudio.",
+    insufficient_credits: "Créditos insuficientes para este avatar.",
+    generation_failed: "A GPU não conseguiu gerar o vídeo. Os créditos foram devolvidos.",
+    timeout: "O vídeo demorou demais e foi cancelado. Os créditos foram devolvidos.",
     invalid_image_url: "A foto não pôde ser usada. Envie a imagem de novo.",
     unauthorized: "Sua sessão expirou. Entre novamente.",
   };
@@ -48,10 +58,13 @@ function avatarErrorMessage(code: string | null): string {
 import { EBOOK_DEFAULT_CHAPTERS, EBOOK_MAX_CHAPTERS, EBOOK_MIN_CHAPTERS, ebookCost } from "@/config/ebookPricing";
 
 import type { ToolKey } from "./toolRequests";
-import { useCreativeCapabilities } from "@/lib/creativeCapabilities";
+import { useCreativeCapabilities, type CreativeCapabilities } from "@/lib/creativeCapabilities";
+import { AVATAR_OWN_MAX_SECONDS, AVATAR_OWN_MAX_TEXT_CHARS, avatarOwnCharge } from "../../../supabase/functions/_shared/avatarOwn";
 import { PENDING_IMAGE_KEY, TOOL_REQUESTS, summarizeResult } from "./toolRequests";
 
 interface Props {
+  /** Só no Avatar: recursos do servidor (motor próprio, vozes). */
+  avatarCaps?: CreativeCapabilities | null;
   toolKey: ToolKey;
   onSuccess?: () => void;
 }
@@ -200,10 +213,10 @@ function AvatarToolGate({ onSuccess }: { onSuccess?: () => void }) {
       </Card>
     );
   }
-  return <StandardToolInterface toolKey="avatar" onSuccess={onSuccess} />;
+  return <StandardToolInterface toolKey="avatar" onSuccess={onSuccess} avatarCaps={caps} />;
 }
 
-function StandardToolInterface({ toolKey, onSuccess }: Props) {
+function StandardToolInterface({ toolKey, onSuccess, avatarCaps }: Props) {
   const config = TOOL_CONFIGS[toolKey];
   const { editsRemaining } = useSubscription();
   const [prompt, setPrompt] = useState("");
@@ -230,6 +243,15 @@ function StandardToolInterface({ toolKey, onSuccess }: Props) {
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarImageUrl, setAvatarImageUrl] = useState<string | null>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
+  // Avatar na GPU própria (contas liberadas): voz pronta/clonada/áudio enviado e rosto gerado sem foto.
+  const ownAvatar = toolKey === "avatar" && avatarCaps?.avatar_engine === "own";
+  const avatarVoices = avatarCaps?.avatar_voices ?? [];
+  const [avatarVoice, setAvatarVoice] = useState<string>("preset:pt-br-masculina");
+  const [avatarAppearance, setAvatarAppearance] = useState("");
+  const [avatarAudio, setAvatarAudio] = useState<{ url: string; seconds: number; name: string } | null>(null);
+  const [avatarAudioUploading, setAvatarAudioUploading] = useState(false);
+  const avatarUpload = ownAvatar && avatarVoice === "upload";
+  const avatarMaxChars = ownAvatar ? avatarCaps?.avatar_max_text_chars ?? AVATAR_OWN_MAX_TEXT_CHARS : AVATAR_LIMITS.maxTextChars;
 
   useEffect(() => {
     localStorage.setItem(`creative_history_${toolKey}`, JSON.stringify(sessionHistory));
@@ -330,6 +352,49 @@ function StandardToolInterface({ toolKey, onSuccess }: Props) {
     }
   };
 
+  const handleAvatarAudioPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("audio/") && !/\.(mp3|wav|m4a|ogg|webm|aac)$/i.test(file.name)) {
+      toast.error("Envie um áudio (MP3, WAV, M4A ou OGG)");
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      toast.error("Áudio muito grande (máx. 20 MB)");
+      return;
+    }
+    setAvatarAudioUploading(true);
+    const local = URL.createObjectURL(file);
+    try {
+      const seconds = await new Promise<number>((resolve, reject) => {
+        const a = new Audio();
+        a.preload = "metadata";
+        a.onloadedmetadata = () => resolve(a.duration);
+        a.onerror = () => reject(new Error("Não foi possível ler o áudio"));
+        a.src = local;
+      });
+      if (!Number.isFinite(seconds) || seconds <= 0.3) throw new Error("Áudio vazio");
+      if (seconds > AVATAR_OWN_MAX_SECONDS + 0.5) throw new Error(`O áudio passa de ${AVATAR_OWN_MAX_SECONDS} s`);
+      const { data: u } = await supabase.auth.getUser();
+      const uid = u.user?.id;
+      if (!uid) throw new Error("Faça login para enviar o áudio");
+      const ext = (file.name.split(".").pop() || "mp3").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "mp3";
+      const path = `${uid}/avatar/audio-${Date.now()}.${ext}`;
+      const { error } = await supabase.storage.from("uploads").upload(path, file, { upsert: false, contentType: file.type || "audio/mpeg" });
+      if (error) throw error;
+      const { data: signed, error: signErr } = await supabase.storage.from("uploads").createSignedUrl(path, 60 * 60 * 24);
+      if (signErr || !signed?.signedUrl) throw signErr ?? new Error("Falha ao gerar link do áudio");
+      setAvatarAudio({ url: signed.signedUrl, seconds, name: file.name });
+      toast.success("Áudio pronto!");
+    } catch (err) {
+      toast.error("Falha no áudio", { description: err instanceof Error ? err.message : undefined });
+    } finally {
+      URL.revokeObjectURL(local);
+      setAvatarAudioUploading(false);
+    }
+  };
+
   const removeAvatarPhoto = () => {
     if (avatarPreview) URL.revokeObjectURL(avatarPreview);
     setAvatarPreview(null);
@@ -348,13 +413,20 @@ function StandardToolInterface({ toolKey, onSuccess }: Props) {
         const { data, error } = await supabase.functions.invoke("creative-video", {
           body: { mode: "avatar", action: "status", asset_id: assetId },
         });
-        if (error || !data?.status || data.status === "processing") continue;
+        if (error || !data?.status) continue;
+        if (data.status === "processing") {
+          // Motor próprio: mostra o andamento (inclui o aviso de partida a frio da GPU).
+          if (typeof data.message === "string") {
+            setSessionHistory(prev => prev.map(item => item.id === historyId ? { ...item, stageMessage: data.message } : item));
+          }
+          continue;
+        }
         const ok = data.status === "completed";
         setSessionHistory(prev => prev.map(item => item.id === historyId
-          ? { ...item, status: ok ? "success" : "error", videoUrl: data.video_url ?? undefined, audioUrl: data.audio_url ?? item.audioUrl }
+          ? { ...item, status: ok ? "success" : "error", videoUrl: data.video_url ?? undefined, audioUrl: data.audio_url ?? item.audioUrl, stageMessage: undefined }
           : item));
         if (ok) toast.success("Seu avatar falante está pronto!");
-        else toast.error("Não foi possível gerar o vídeo", { description: data.refunded ? "Os créditos do vídeo foram devolvidos." : undefined });
+        else toast.error(data.error ? avatarErrorMessage(data.error) : "Não foi possível gerar o vídeo", { description: data.refunded ? "Os créditos foram devolvidos." : undefined });
         return;
       }
     } finally {
@@ -374,7 +446,14 @@ function StandardToolInterface({ toolKey, onSuccess }: Props) {
     return () => polling.clear();
   }, []);
 
-  const avatarQuote = toolKey === "avatar" ? quoteAvatar(prompt, !!avatarImageUrl) : null;
+  const avatarQuote = toolKey !== "avatar"
+    ? null
+    : ownAvatar
+      ? (() => {
+          const c = avatarOwnCharge({ chars: prompt.trim().length, uploadSeconds: avatarUpload ? avatarAudio?.seconds ?? 1 : null });
+          return { seconds: c.seconds, credits: c.voice + c.video };
+        })()
+      : quoteAvatar(prompt, !!avatarImageUrl);
 
   const handleExecute = async () => {
     if (loading) return;
@@ -395,7 +474,11 @@ function StandardToolInterface({ toolKey, onSuccess }: Props) {
       return;
     }
 
-    if (!prompt.trim()) {
+    if (avatarUpload && !avatarAudio) {
+      toast.error("Envie o áudio que o avatar vai falar");
+      return;
+    }
+    if (!prompt.trim() && !avatarUpload) {
       toast.error("O campo de prompt/URL é obrigatório");
       return;
     }
@@ -414,7 +497,14 @@ function StandardToolInterface({ toolKey, onSuccess }: Props) {
 
       if (toolKey === "avatar") {
         const { data, error } = await supabase.functions.invoke("creative-video", {
-          body: { mode: "avatar", prompt, voice: metadata.voice, image_url: avatarImageUrl ?? undefined },
+          body: ownAvatar
+            ? {
+                mode: "avatar", prompt, voice: avatarVoice, image_url: avatarImageUrl ?? undefined,
+                appearance: avatarImageUrl ? undefined : avatarAppearance.trim() || undefined,
+                audio_url: avatarUpload ? avatarAudio?.url : undefined,
+                audio_seconds: avatarUpload ? avatarAudio?.seconds : undefined,
+              }
+            : { mode: "avatar", prompt, voice: metadata.voice, image_url: avatarImageUrl ?? undefined },
         });
 
         if (error) throw new Error(avatarErrorMessage(await functionErrorCode(error)));
@@ -424,8 +514,9 @@ function StandardToolInterface({ toolKey, onSuccess }: Props) {
         setSessionHistory(prev => [{
           id: historyId,
           timestamp: new Date().toLocaleTimeString(),
-          prompt,
+          prompt: prompt || (avatarUpload ? `Áudio: ${avatarAudio?.name ?? ""}` : prompt),
           status: processing ? "processing" : "success",
+          stageMessage: typeof data?.message === "string" ? data.message : undefined,
           assetId: data?.asset_id,
           audioUrl: data?.audio_url ?? undefined,
           videoUrl: data?.video_url ?? undefined,
@@ -433,7 +524,11 @@ function StandardToolInterface({ toolKey, onSuccess }: Props) {
         }, ...prev].slice(0, 50));
         if (processing && data?.asset_id) pollAvatar(historyId, data.asset_id);
         setExecutionPhase("done");
-        toast.success(processing ? "Voz pronta! O vídeo do avatar está sendo gerado (1–5 min)." : "Narração pronta!");
+        toast.success(processing
+          ? ownAvatar
+            ? "Avatar na fila da GPU Vertal. A 1ª vez do dia pode levar 2–4 min."
+            : "Voz pronta! O vídeo do avatar está sendo gerado (1–5 min)."
+          : "Narração pronta!");
         setPrompt("");
         onSuccess?.();
         return;
@@ -526,12 +621,14 @@ function StandardToolInterface({ toolKey, onSuccess }: Props) {
                   placeholder={config.placeholder}
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
-                  maxLength={toolKey === "avatar" ? AVATAR_LIMITS.maxTextChars : undefined}
+                  maxLength={toolKey === "avatar" ? avatarMaxChars : undefined}
                   className="min-h-[120px] bg-background/50 border-border/10 focus:border-primary/30 transition-all resize-none text-sm"
                 />
                 {toolKey === "avatar" && (
                   <p className="text-[11px] text-muted-foreground text-right">
-                    {prompt.length}/{AVATAR_LIMITS.maxTextChars} · ~{avatarQuote?.seconds ?? 0}s de fala
+                    {avatarUpload
+                      ? `Texto opcional (só para o histórico) · áudio de ~${avatarQuote?.seconds ?? 0}s`
+                      : `${prompt.length}/${avatarMaxChars} · ~${avatarQuote?.seconds ?? 0}s de fala`}
                   </p>
                 )}
               </>
@@ -591,9 +688,24 @@ function StandardToolInterface({ toolKey, onSuccess }: Props) {
                       <span className="text-[11px] leading-tight">Google Fotos</span>
                     </Button>
                   </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Sem foto, o avatar é gerado apenas a partir do texto.
-                  </p>
+                  {ownAvatar ? (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] text-muted-foreground">
+                        Sem foto, criamos um rosto com a Vertal Imagem. Descreva a pessoa (opcional):
+                      </p>
+                      <Input
+                        value={avatarAppearance}
+                        onChange={(e) => setAvatarAppearance(e.target.value.slice(0, 300))}
+                        placeholder="Ex.: mulher de 30 anos, cabelo cacheado, blusa azul"
+                        className="bg-background/50 border-border/10 h-9 text-xs"
+                        data-testid="avatar-appearance"
+                      />
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-muted-foreground">
+                      Sem foto, o avatar é gerado apenas a partir do texto.
+                    </p>
+                  )}
                 </>
               )}
               <input id="avatar-gallery-input" type="file" accept="image/*,.heic,.heif" className="hidden" onChange={handleAvatarFilePick} />
@@ -602,7 +714,48 @@ function StandardToolInterface({ toolKey, onSuccess }: Props) {
             </div>
           )}
 
-          {config.options && (
+          {ownAvatar && (
+            <div className="space-y-2" data-testid="avatar-own-voice">
+              <Label className="text-xs font-bold uppercase tracking-wider opacity-60">Voz</Label>
+              <Select value={avatarVoice} onValueChange={setAvatarVoice}>
+                <SelectTrigger className="bg-background/50 border-border/10 h-10">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {avatarVoices.map((v) => (
+                    <SelectItem key={v.id} value={v.id}>{v.label}</SelectItem>
+                  ))}
+                  <SelectItem value="upload">Enviar um áudio (até {AVATAR_OWN_MAX_SECONDS} s)</SelectItem>
+                </SelectContent>
+              </Select>
+              {avatarUpload && (
+                avatarAudio ? (
+                  <div className="flex items-center gap-2 p-2 rounded-lg bg-background/50 border border-primary/20 text-xs">
+                    <Music className="h-4 w-4 text-primary" />
+                    <span className="flex-1 truncate">{avatarAudio.name} · {Math.round(avatarAudio.seconds)} s</span>
+                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setAvatarAudio(null)} aria-label="Remover áudio">
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full bg-background/50 border-border/10"
+                    onClick={() => document.getElementById("avatar-audio-input")?.click()}
+                    disabled={avatarAudioUploading}
+                  >
+                    {avatarAudioUploading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Upload className="h-4 w-4 mr-2" />}
+                    Escolher áudio
+                  </Button>
+                )
+              )}
+              <input id="avatar-audio-input" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg" className="hidden" onChange={handleAvatarAudioPick} />
+              <p className="text-[11px] text-muted-foreground">Vídeo gerado na GPU Vertal. Se falhar, os créditos voltam.</p>
+            </div>
+          )}
+
+          {config.options && !ownAvatar && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {config.options.map((opt) => (
                 <div key={opt.key} className="space-y-2">
@@ -732,7 +885,7 @@ function StandardToolInterface({ toolKey, onSuccess }: Props) {
                   <video src={item.videoUrl} controls playsInline className="w-full rounded-lg bg-black/40 border border-border/10 mb-3" />
                 ) : item.status === "processing" ? (
                   <div className="flex items-center gap-2 rounded-lg bg-black/40 border border-border/10 p-3 mb-3 text-xs text-muted-foreground">
-                    <Loader2 className="h-4 w-4 animate-spin text-primary" /> Animando o rosto com a sua voz…
+                    <Loader2 className="h-4 w-4 animate-spin text-primary" /> {item.stageMessage ?? "Animando o rosto com a sua voz…"}
                   </div>
                 ) : null}
 
