@@ -13,7 +13,7 @@ import {
 import { runAgentPayRequest, type AgentPayDeps } from '../../supabase/functions/_shared/vertalAgentPay/server';
 import { MemoryPayLedger } from '../../supabase/functions/_shared/vertalAgentPay/ledger';
 import { SimulatedPayGateway, StripeTestGateway, type ChargeInput, type IntentInfo, type PayGateway, type PayOutcome } from '../../supabase/functions/_shared/vertalAgentPay/payments';
-import { agentPayChatTurn, agentPayDeps, agentPayIntent, agentPayVibeTurn } from '../../supabase/functions/_shared/vertalAgentPay/edge';
+import { agentPayChatTurn, agentPayDeps, agentPayIntent, agentPayVibeTurn, probePayLedger } from '../../supabase/functions/_shared/vertalAgentPay/edge';
 import { phase1TestCard, SIMULATED_TEST_CARD } from '../../supabase/functions/_shared/vertalAgentPay/payments';
 import { agentPayChatVisible, testPublishableKey } from '../../src/lib/agentPay/visibility';
 import { AGENT_PAY_FLAGGED, AGENT_PAY_LINE, agentPayAllow } from '../../scripts/vertal-code-ai/engine-guard.mjs';
@@ -508,5 +508,32 @@ describe('fase 1: modo simulado usa cartão de teste simulado (sem Carteira, sem
     for (const text of ['faz um rascunho de post para o Instagram', 'escreve uma legenda para o Instagram sobre a Vertal', 'sim']) {
       expect(await agentPayChatTurn({ env: ENV, userId: OWNER, messages: [{ role: 'user', content: text }] })).toBeNull();
     }
+  });
+});
+
+// Regressão (07/12/2026, teste ao vivo depois do #483): "Pagar" na compra de teste respondia "Você chegou ao limite de
+// compras deste mês". O teste da tabela usava HEAD; o supabase-js devolve 404 de HEAD (corpo vazio) como 204 sem erro,
+// então o livro do Supabase era usado sem a tabela, a soma do mês falhava e a falha virava "limite".
+describe('livro de pedidos: tabela ausente → livro em memória; falha do livro ≠ limite do mês', () => {
+  const adminWith = (res: unknown) => ({ from: () => ({ select: (_c: string, opts?: { head?: boolean }) => ({ limit: async () => (opts?.head ? { data: null, error: null, status: 204 } : res) }) }) });
+  it('tabela inexistente (GET com erro PGRST205/404) → false; mesmo que um HEAD dissesse "204 sem erro"', async () => {
+    expect(await probePayLedger(adminWith({ data: null, error: { code: 'PGRST205', message: 'not found' }, status: 404 }))).toBe(false);
+    expect(await probePayLedger(adminWith({ data: null, error: null, status: 204 }))).toBe(false);
+    expect(await probePayLedger({ from: () => { throw new Error('down'); } })).toBe(false);
+  });
+  it('tabela existente → true', async () => {
+    expect(await probePayLedger(adminWith({ data: [], error: null, status: 200 }))).toBe(true);
+  });
+  it('soma do mês falha → ledger_unavailable (503), nunca "limite do mês"; nada cobrado', async () => {
+    const gw = spyGateway([]);
+    const ledger = new MemoryPayLedger();
+    ledger.spentUsdCents = async () => { throw new Error('relation does not exist'); };
+    const d = deps({ gateway: gw, ledger });
+    const r = await propose(d);
+    const out = await pay(d, r.body.pending);
+    expect(out.status).toBe(503);
+    expect(out.body.error).toBe('ledger_unavailable');
+    expect(String(out.body.message)).not.toMatch(/limite/);
+    expect(gw.charges).toHaveLength(0);
   });
 });

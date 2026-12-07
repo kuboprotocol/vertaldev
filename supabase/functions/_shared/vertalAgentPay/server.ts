@@ -219,7 +219,12 @@ class PayCtx {
     const { deps, p, lang, now } = this;
     if (!(p.exp > now())) return fail(400, lang, "confirmation_expired"); // pedido novo: só com o selo dentro dos 10 min
     if (!(await this.cardStillSame())) return fail(409, lang, "card_changed");
-    const spent = await deps.ledger.spentUsdCents(now() - MONTH_MS, p.userId, p.sandbox).catch(() => Infinity);
+    // Livro fora do ar não é "limite do mês": nada é cobrado e a mensagem diz a verdade.
+    const spent = await deps.ledger.spentUsdCents(now() - MONTH_MS, p.userId, p.sandbox).catch(() => null);
+    if (spent === null) {
+      this.log("ledger_unavailable", p.merchant);
+      return fail(503, lang, "ledger_unavailable");
+    }
     if (spent + p.usdCents > deps.cfg.userCapUsdCents) {
       this.log("user_cap", p.merchant);
       return fail(409, lang, "user_cap");

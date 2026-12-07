@@ -94,12 +94,26 @@ class SupabasePayLedger implements PayLedger {
   }
 }
 
+/**
+ * A tabela de pedidos existe? Consulta GET de verdade (não HEAD): no HEAD o supabase-js transforma o 404 de tabela
+ * inexistente (corpo vazio) em "204 sem erro", e o livro do Supabase era escolhido sem a tabela — toda compra de teste
+ * caía em "Você chegou ao limite de compras deste mês" (regressão de 07/12/2026).
+ */
+export async function probePayLedger(admin: Admin): Promise<boolean> {
+  try {
+    const res = await admin.from(TABLE).select("id").limit(1);
+    const status = typeof res?.status === "number" ? res.status : 200;
+    return !res?.error && status >= 200 && status < 300 && Array.isArray(res?.data);
+  } catch {
+    return false;
+  }
+}
+
 let ledgerProbe: { at: number; ok: boolean } | null = null;
 async function ledgerFor(admin: Admin): Promise<PayLedger> {
   const now = Date.now();
   if (!ledgerProbe || now - ledgerProbe.at > 60_000) {
-    const { error } = await admin.from(TABLE).select("id", { head: true, count: "exact" }).limit(1);
-    ledgerProbe = { at: now, ok: !error };
+    ledgerProbe = { at: now, ok: await probePayLedger(admin) };
   }
   return ledgerProbe.ok ? new SupabasePayLedger(admin) : memoryLedger;
 }
