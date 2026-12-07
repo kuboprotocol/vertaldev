@@ -58,14 +58,13 @@ function logEvent(event: string, data: Record<string, unknown> = {}) {
 }
 
 // Allowlist of safe app origins for post-OAuth redirects
-const ALLOWED_HOSTS = ['kubovibe.dev', 'vertal.dev', 'localhost', '127.0.0.1']
+// O domínio antigo (kubovibe) saiu do ar (dez/2026) e a Lovable foi abandonada: nenhum dos dois recebe o redirecionamento.
+const ALLOWED_HOSTS = ['vertal.dev', 'localhost', '127.0.0.1']
 function isAllowedOrigin(origin: string): boolean {
   try {
     const u = new URL(origin)
     if (ALLOWED_HOSTS.includes(u.hostname)) return true
-    if (u.hostname.endsWith('.kubovibe.dev')) return true
     if (u.hostname.endsWith('.vertal.dev')) return true
-    if (u.hostname.endsWith('.lovable.app')) return true
     return false
   } catch { return false }
 }

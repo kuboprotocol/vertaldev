@@ -315,7 +315,7 @@ async function handleChat(userId: string, messages: any[], requestedModel?: stri
     headers: {
       "Authorization": `Bearer ${OPENROUTER_KEY}`,
       "Content-Type": "application/json",
-      "HTTP-Referer": "https://kubovibe.dev",
+      "HTTP-Referer": "https://vertal.dev",
       "X-Title": "KUBO Vibe",
     },
     body: JSON.stringify({

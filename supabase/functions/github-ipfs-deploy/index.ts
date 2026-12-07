@@ -204,7 +204,7 @@ async function deployToIPFS(htmlContent: string, repoName: string) {
   if (pinataJwt) {
     const formData = new FormData()
     formData.append('file', new Blob([htmlContent], { type: 'text/html' }), 'index.html')
-    formData.append('pinataMetadata', JSON.stringify({ name: `kubovibe-${repoName.replace('/', '-')}` }))
+    formData.append('pinataMetadata', JSON.stringify({ name: `vertal-${repoName.replace('/', '-')}` }))
 
     const uploadRes = await fetch('https://api.pinata.cloud/pinning/pinFileToIPFS', {
       method: 'POST',

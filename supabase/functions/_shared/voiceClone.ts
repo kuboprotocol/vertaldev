@@ -10,7 +10,7 @@
 //
 // Liga/desliga (tudo DESLIGADO por padrão; sem as chaves abaixo nada muda para ninguém):
 //   VERTAL_OWN_VOICE_ENABLED=true          liga o recurso
-//   VERTAL_OWN_VOICE_USER_IDS="uuid,uuid"  quem pode usar (vazio = só a conta do Laércio)
+//   VERTAL_OWN_VOICE_USER_IDS="uuid,uuid"  quem pode usar (vazio = só a conta do Laércio; "*" = todos os logados)
 //   VERTAL_OWN_VOICE_URL / _TOKEN          endereço e token do app Modal vertal-voice
 //   VERTAL_OWN_VOICE_TTS_CREDITS (1), VERTAL_OWN_VOICE_SING_CREDITS (3), VERTAL_OWN_VOICE_CREATE_CREDITS (0)
 // Podem ir no segredo JSON VERTAL_GPU_CONFIG (lido por voiceEnvFrom) (o projeto está no limite de 100 segredos) ou no cofre da conta dona.
@@ -79,6 +79,11 @@ export function voiceEnvFrom(env: Env): Env {
   return out;
 }
 
+/** "*" na lista = todos os usuários logados (decisão do Laércio, 2026-12-07). Consentimento continua exigido. */
+export function voiceCloneAllUsers(env: Env): boolean {
+  return (env.VERTAL_OWN_VOICE_USER_IDS ?? "").split(/[\s,;]+/).some((s) => s.trim() === "*");
+}
+
 export function voiceCloneUserIds(env: Env): string[] {
   const ids = (env.VERTAL_OWN_VOICE_USER_IDS ?? "").split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter((s) => UUID_RE.test(s));
   return ids.length ? ids : [...VOICE_CLONE_DEFAULT_USER_IDS];
@@ -87,6 +92,7 @@ export function voiceCloneUserIds(env: Env): string[] {
 /** Liberado para este usuário? Precisa da flag ligada E estar na lista (padrão: só o Laércio). */
 export function voiceCloneAllowed(env: Env, userId: string | null | undefined): boolean {
   if (!userId || !truthy(env.VERTAL_OWN_VOICE_ENABLED)) return false;
+  if (voiceCloneAllUsers(env)) return true;
   return voiceCloneUserIds(env).includes(userId.toLowerCase());
 }
 
