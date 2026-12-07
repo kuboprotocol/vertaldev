@@ -53,6 +53,15 @@ Status (06/12/2026): **acesso antecipado, só a conta do Laércio** (`5441b397-7
 - **Dados do app** (o `localStorage` dele) ficam no aparelho, separados por app (`vertal:apps:data:<id>`, até 2 MB).
 - **Lista de apps instalados**: `localStorage` do vertal.dev (`vertal:apps:installed:v1`). **Nenhuma tabela nova, nenhuma migração.**
 
+## Onde o código fica (GitMoon por padrão; GitHub opcional)
+
+- **GitMoon é o padrão e é automático**, igual ao resto do Vertal Dev: o gatilho `projects_gitmoon_sync` chama a edge function `gitmoon-sync`, que guarda cada app num repositório privado do dono no GitMoon (um commit por versão salva; arquivos do Vibe Code + app salvo). **Nada foi duplicado.**
+- O que o Vertal Apps acrescenta: ao **preparar** um app e a cada **versão nova** encontrada pelo app instalado (no aparelho do dono), ele chama a MESMA função `gitmoon-sync` com `{ project_id }` (caminho do dono; código igual é pulado). Isso cobre também versões do Vibe Code que mudaram só arquivos (o gatilho do banco dispara só quando `generated_code` muda). Se a pessoa pausou a sincronização automática em Conectores › GitMoon, a pausa é respeitada.
+- **Selo no cartão de instalação** (e no menu do app instalado, no aparelho do dono): "Guardado no GitMoon · <commit>" com link, "Guardando no GitMoon…", "Sincronização pausada", "Não deu para guardar agora" ou "GitMoon indisponível nesta conta" (o conector GitMoon segue com a própria liberação, `vertal_ecosystem_config.gitmoon_connector`).
+- **GitHub (opcional, aditivo)**: quem conectou o GitHub por OAuth (`/connectors/github`, PRs #261/#262) vê **Enviar para o GitHub**: a edge function existente `github-repos` (op `export_project`) cria/atualiza um repositório **privado** `<nome-do-app>-<8 primeiros do id>` na conta da pessoa. Só roda depois do clique. Sem GitHub conectado, aparece **Conectar GitHub**.
+- **GitLab**: a conexão OAuth já existe em Conectores (`/connectors/gitlab`, PR #271, via Vertal Fluxos) e o cartão leva até ela. **O envio do código para o GitLab ainda não existe** no Vertal Dev (nenhuma função escreve num repositório GitLab hoje); fica como próxima etapa e o cartão diz isso.
+- Arquivos: `src/lib/vertalApps/codeStore.ts`, `src/vertal-apps/CodeStorage.tsx`, teste `src/test/vertal-apps-code-store.test.ts`. Mesma flag (`VITE_VERTAL_APPS_INSTALL*`), só a conta do Laércio.
+
 ## Flags
 
 | Onde | Chave | Valor hoje | Efeito |
@@ -84,8 +93,8 @@ Status (06/12/2026): **acesso antecipado, só a conta do Laércio** (`5441b397-7
 
 ## Arquivos
 
-- `src/lib/vertalApps/` — `core.ts`, `bridge.ts`, `flags.ts`, `i18n.ts`, `snapshot.ts`, `launcher.ts`, `head.ts`
-- `src/vertal-apps/` — `VertalAppsRoot.tsx`, `AppShell.tsx`, `MyApps.tsx`, `InstallLauncher.tsx`, `PermissionsList.tsx`, `installPrompt.ts`
+- `src/lib/vertalApps/` — `core.ts`, `bridge.ts`, `flags.ts`, `i18n.ts`, `snapshot.ts`, `launcher.ts`, `head.ts`, `codeStore.ts`
+- `src/vertal-apps/` — `VertalAppsRoot.tsx`, `AppShell.tsx`, `MyApps.tsx`, `InstallLauncher.tsx`, `PermissionsList.tsx`, `CodeStorage.tsx`, `installPrompt.ts`
 - `worker/vertalAppsRoutes.ts` (+ linhas novas em `worker/index.ts`)
 - `src/main.tsx`: linhas novas + a linha do `render` ganhou o ramo `IS_VERTAL_APP` (falso com a flag desligada, então o comportamento é o mesmo)
-- Testes: `src/test/vertal-apps-install.test.ts`, `worker/vertalAppsRoutes.test.ts`
+- Testes: `src/test/vertal-apps-install.test.ts`, `src/test/vertal-apps-code-store.test.ts`, `worker/vertalAppsRoutes.test.ts`

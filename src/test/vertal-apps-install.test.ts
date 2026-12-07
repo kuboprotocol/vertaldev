@@ -275,6 +275,8 @@ describe("Vertal Apps · engine guard (puramente aditivo)", () => {
       "src/lib/vertalApps/snapshot.ts",
       "src/lib/vertalApps/launcher.ts",
       "src/lib/vertalApps/head.ts",
+      "src/lib/vertalApps/codeStore.ts",
+      "src/vertal-apps/CodeStorage.tsx",
       "src/vertal-apps/AppShell.tsx",
       "src/vertal-apps/InstallLauncher.tsx",
       "src/vertal-apps/MyApps.tsx",

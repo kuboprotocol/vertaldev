@@ -30,6 +30,7 @@ import { deleteAppFromDevice, fetchLatest, readSnapshot, saveSnapshot, type AppS
 import { vertalAppsAllowed } from "@/lib/vertalApps/flags";
 import { appsT, deviceAppsLang } from "@/lib/vertalApps/i18n";
 import { PermissionsList } from "./PermissionsList";
+import { CodeStorage } from "./CodeStorage";
 import { applyAppHead } from "@/lib/vertalApps/head";
 import { getInstallPrompt, isStandaloneDisplay, onInstallPromptChange, runInstallPrompt, wasInstalledNow } from "./installPrompt";
 
@@ -179,6 +180,8 @@ export default function AppShell({ id }: { id: string }) {
       const next = upsertInstalled(localStorage, { ...entry, name: latest.name, version: latest.version, updatedAt: new Date().toISOString() })[0];
       setEntry(next);
       setSnap(latest);
+      // Versão nova no aparelho do dono: confere o GitMoon pela mesma função de sempre (código igual é pulado).
+      if (latest.source === "owner") void import("@/lib/vertalApps/codeStore").then((m) => m.ensureGitMoon(id)).catch(() => undefined);
       flash(t.updated);
     } else if (manual) {
       flash(t.upToDate);
@@ -379,6 +382,12 @@ export default function AppShell({ id }: { id: string }) {
           <p className="mt-4 text-[13px] font-medium uppercase tracking-wide text-neutral-500">{t.permissions}</p>
           <div className="mt-2"><PermissionsList perms={perms} onChange={(n) => void changePerms(n)} t={t} /></div>
           <p className="mt-3 text-[13px] leading-relaxed text-neutral-500">{t.isolated}</p>
+          {entry.source === "owner" && (
+            <>
+              <p className="mt-4 text-[13px] font-medium uppercase tracking-wide text-neutral-500">{t.codeWhere}</p>
+              <div className="mt-2"><CodeStorage projectId={id} appName={entry.name} t={t} refreshKey={snap?.version} /></div>
+            </>
+          )}
           <div className="mt-4 grid grid-cols-2 gap-2">
             <button type="button" className="h-10 rounded-lg border border-neutral-300 text-[14px] text-neutral-900" onClick={() => void checkUpdate(true)}>{t.updateNow}</button>
             <a href="/apps/" className="flex h-10 items-center justify-center rounded-lg border border-neutral-300 text-[14px] text-neutral-900">{t.myApps}</a>

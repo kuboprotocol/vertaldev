@@ -12,6 +12,7 @@ import { vertalAppsAllowed } from "@/lib/vertalApps/flags";
 import { appsT, deviceAppsLang } from "@/lib/vertalApps/i18n";
 import { fetchLatest, saveSnapshot } from "@/lib/vertalApps/snapshot";
 import { PermissionsList } from "./PermissionsList";
+import { CodeStorage } from "./CodeStorage";
 import { currentProjectId, launcherVisibleOn } from "@/lib/vertalApps/launcher";
 
 interface ProjectRow {
@@ -64,6 +65,7 @@ export function InstallSheet({ userId, onClose }: { userId: string; onClose: () 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
+  const [storeKey, setStoreKey] = useState(0);
 
   useEffect(() => {
     supabase
@@ -99,6 +101,7 @@ export function InstallSheet({ userId, onClose }: { userId: string; onClose: () 
         updatedAt: now,
         source: snap.source,
       });
+      setStoreKey((k) => k + 1);
       const target = `${appBase(projectId)}?instalar=1`;
       if (win) {
         win.location.href = target;
@@ -191,6 +194,9 @@ export function InstallSheet({ userId, onClose }: { userId: string; onClose: () 
             <button type="button" disabled={busy} onClick={() => void prepare()} className="mt-2 h-12 w-full rounded-xl bg-neutral-900 text-[15px] font-medium text-white disabled:opacity-60">
               {busy ? t.preparing : t.prepare}
             </button>
+
+            <p className="mt-6 text-[13px] font-medium uppercase tracking-wide text-neutral-500">{t.codeWhere}</p>
+            <div className="mt-2"><CodeStorage projectId={projectId} appName={current?.title || "App"} t={t} refreshKey={storeKey} /></div>
 
             {!isMobilePlatform(platform) && (
               <>
