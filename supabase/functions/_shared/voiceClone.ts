@@ -72,7 +72,8 @@ export function voiceEnvFrom(env: Env): Env {
   }
   if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return out;
   for (const [k, v] of Object.entries(cfg as Record<string, unknown>)) {
-    if (!/^VERTAL_OWN_VOICE_[A-Z_]+$/.test(k) || (out[k] ?? "").trim()) continue;
+    // VERTAL_CHAT_VOICE_* (voz no Vertal Chat, _shared/chatVoice.ts) vem do mesmo segredo.
+    if (!/^VERTAL_(OWN|CHAT)_VOICE_[A-Z_]+$/.test(k) || (out[k] ?? "").trim()) continue;
     if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") out[k] = String(v);
   }
   return out;
