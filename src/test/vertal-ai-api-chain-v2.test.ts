@@ -10,6 +10,8 @@ import {
   createLeadingCleaner,
   orderApiChain,
   PAID_RESERVE_MS,
+  providerMaxTokens,
+  REASONING_FLOOR_TOKENS,
   runApiChain,
 } from "../../supabase/functions/_shared/vertalCodeAi/apiStream";
 import { sseDelta, sseEnd, sseRole } from "../../supabase/functions/_shared/vertalCodeAi/openaiCompat";
@@ -145,4 +147,35 @@ describe("Vertal AI API · cadeia v2", () => {
     expect(end.usage.total_tokens).toBe(4);
     expect(JSON.parse(lines[1].slice(6)).choices[0].delta.content).toBe("a");
   });
+
+  it("max_tokens pequeno não deixa modelo que pensa voltar vazio: piso ao provedor e corte visível no max_tokens", async () => {
+    const cer = model({ id: "c", provider: "cerebras", maxOutputTokens: 8_000 });
+    expect(providerMaxTokens(cer, 30)).toBe(REASONING_FLOOR_TOKENS);
+    expect(providerMaxTokens(model({ provider: "deepseek", cost: "paid" }), 30)).toBe(30);
+    let sent = 0;
+    const fake = (async (_url: string, init: RequestInit) => {
+      sent = JSON.parse(String(init.body)).max_tokens;
+      return sse([delta("a".repeat(30)), delta("b".repeat(30)), delta("c".repeat(30))]);
+    }) as unknown as typeof fetch;
+    const got: string[] = [];
+    const r = await runApiChain({ chain: [cer], messages: [{ role: "user", content: "oi" }], effort: "auto", maxTokens: 10, onDelta: (t) => got.push(t) }, { env: {}, fetch: fake, log: () => {} });
+    expect(sent).toBe(REASONING_FLOOR_TOKENS);
+    expect(r.raw.length).toBe(40);
+    expect(got.join("")).toBe(r.raw);
+    expect(r.finishReason).toBe("length");
+  });
+
+  it("GPU própria fria (sem 1º token) não entra em castigo; a VM CPU entra", async () => {
+    const budget = { firstTokenMs: 1, totalMs: 60_000, maxInputTokens: 9000, maxOutputTokens: 2048 };
+    const gpu = model({ id: "vca-self-hosted-2", provider: "ollama", cost: "self_hosted", budget });
+    const ok = model({ id: "ok", url: "https://ok.test", provider: "gemini" });
+    const fake = ((url: string, init: RequestInit) =>
+      url.includes("ok.test")
+        ? Promise.resolve(sse([delta("oi")]))
+        : new Promise((_, rej) => init.signal?.addEventListener("abort", () => rej(new DOMException("t", "TimeoutError"))))) as unknown as typeof fetch;
+    const cooldown = new Map<string, number>();
+    const r = await runApiChain({ chain: [gpu, ok], messages: [{ role: "user", content: "oi" }], effort: "auto", maxTokens: 50, budgetMs: 60_000 }, { env: {}, fetch: fake, cooldown, log: () => {} });
+    expect(r.model.id).toBe("ok");
+    expect(cooldown.has("vca-self-hosted-2")).toBe(false);
+  }, 20_000);
 });
