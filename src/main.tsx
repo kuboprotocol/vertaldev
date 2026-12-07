@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
+import { lazyWithRetry } from "./lib/lazyWithRetry";
 import App from "./App.tsx";
 import "./index.css";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -21,8 +22,8 @@ import { EMBED_HANDOFF_KEY, isEmbedPath } from "./lib/embedAuth";
 // Vertal Apps · "Instalar como app" (docs/VERTAL-APPS-INSTALAR.md). Desligado = nada disto roda.
 import { vertalAppsBuildEnabled } from "./lib/vertalApps/flags";
 import { captureInstallPrompt } from "./vertal-apps/installPrompt";
-const VertalAppsRoot = lazy(() => import("./vertal-apps/VertalAppsRoot"));
-const VertalAppsLauncher = lazy(() => import("./vertal-apps/InstallLauncher"));
+const VertalAppsRoot = lazyWithRetry(() => import("./vertal-apps/VertalAppsRoot"));
+const VertalAppsLauncher = lazyWithRetry(() => import("./vertal-apps/InstallLauncher"));
 
 const IS_EMBED = isEmbedPath(window.location.pathname);
 // Vertal Apps: /apps/* vira a moldura do app instalado. Desligado (VITE_VERTAL_APPS_INSTALL vazio) = false: o site

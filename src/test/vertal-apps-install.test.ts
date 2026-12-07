@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Vertal Apps · "Instalar como app" (docs/VERTAL-APPS-INSTALAR.md): núcleo, ponte, flags, textos e engine guard.
 import { describe, expect, it } from "vitest";
 import {

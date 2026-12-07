@@ -67,7 +67,7 @@ export function appInitials(name: string): string {
   const words = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean);
   if (!words.length) return 'V';
   if (words.length === 1) return words[0].slice(0, 2);
-  return (words[0][0] + words[1][0]).slice(0, 2);
+  return (words[0][0] + words[words.length - 1][0]).slice(0, 2); // primeira e última palavra: "Controle de Gastos" → CG
 }
 
 export function cleanVersion(v: string | null): string {
