@@ -299,7 +299,7 @@ export async function runVibeCode(action: Extract<AgentAction, { tool: 'vibe_cod
     };
   }
 
-  const body = vibeCodeRequestBody(action, ctx.chatConversationId);
+  const body = vibeCodeRequestBody(action, ctx.chatConversationId, navUiLang()); // VIBE_USER_LANG: idioma da conversa (null = nada muda)
   if (!body) return fail(tool, 'Pedido ao Vibe Code inválido.');
   const { data: auth } = await supabase.auth.getSession();
   const token = auth?.session?.access_token;
@@ -1730,10 +1730,11 @@ export function actionLabel(action: AgentAction): string {
     case 'figcraft': return 'Trabalhando no figCraft';
     case 'cad': return action.op === 'open' ? 'Abrindo o Auto Cadê' : 'Desenhando a planta no Auto Cadê (IA)';
     case 'web_read': {
+      const rl = navUiLang(); // CHAT_LANG: no idioma da conversa (null = de sempre)
       try {
-        return `Lendo ${new URL(action.url).host}`;
+        return `${rl === 'en' ? 'Reading' : rl === 'es' ? 'Leyendo' : 'Lendo'} ${new URL(action.url).host}`;
       } catch {
-        return 'Lendo a página';
+        return rl === 'en' ? 'Reading the page' : rl === 'es' ? 'Leyendo la página' : 'Lendo a página';
       }
     }
     case 'memory': return action.op === 'forget' ? 'Esquecendo da memória' : 'Consultando a memória';
@@ -1742,7 +1743,11 @@ export function actionLabel(action: AgentAction): string {
     case 'world_time': return 'Consultando o horário no mundo';
     case 'alarm': return 'Ajustando alarmes';
     case 'timer': return 'Ajustando timer';
-    case 'vibe_code':
+    case 'vibe_code': {
+      const vl = navUiLang(); // CHAT_LANG: no idioma da conversa (null = de sempre)
+      if (vl === 'en') return action.op === 'status' ? 'Checking Vibe Code' : action.op === 'ask' ? 'Asking Vibe Code' : 'Working in Vibe Code (may take a few minutes)';
+      if (vl === 'es') return action.op === 'status' ? 'Consultando Vibe Code' : action.op === 'ask' ? 'Preguntando a Vibe Code' : 'Trabajando en Vibe Code (puede tardar unos minutos)';
       return action.op === 'status' ? 'Consultando o Vibe Code' : action.op === 'ask' ? 'Perguntando ao Vibe Code' : 'Trabalhando no Vibe Code (pode levar alguns minutos)';
+    }
   }
 }

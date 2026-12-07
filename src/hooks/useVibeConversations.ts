@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { vibeConversationScope } from "@/lib/vibeConversationScope";
 import { personaV3ClientAllowed } from "@/lib/chatAgent/personaV3Client"; // PERSONA_V3
+import { vibeFreshProjectClientOn, withOpenConversation } from "@/lib/vibeFreshProjectClient"; // VIBE_FRESH_PROJECT
 import type { VibeChatMessage, VibeConversation, VibeStep } from "@/lib/vibeCodeAgentTypes";
 
 const CONVERSATIONS = "vibe_conversations" as never;
@@ -39,9 +40,14 @@ export function useVibeConversations(projectId?: string) {
     } catch {
       /* sem sessão: filtro de antes */
     }
+    // VIBE_FRESH_PROJECT (07/12): app novo vindo do Vertal Chat ganha projeto próprio; a conversa aparece em qualquer
+    // projeto aberto, e a conversa aberta continua na lista mesmo se for de outro projeto.
+    const fresh = vibeFreshProjectClientOn();
+    if (fresh) includeChatHandoffs = true;
     const scope = vibeConversationScope(projectId, { includeChatHandoffs });
-    if (scope) query = query.or(scope);
-    else if (projectId) query = query.eq("project_id", projectId);
+    const openId = fresh ? activeIdRef.current : null;
+    if (scope) query = query.or(withOpenConversation(scope, openId));
+    else if (projectId) query = openId ? query.or(withOpenConversation(`project_id.eq.${projectId}`, openId)) : query.eq("project_id", projectId);
     const { data, error } = await query;
     if (!error) setConversations((data ?? []) as unknown as VibeConversation[]);
     setLoading(false);
@@ -127,7 +133,7 @@ export function useVibeConversations(projectId?: string) {
     [refresh],
   );
 
-  return { conversations, activeId, activeProjectId, setActiveId, messages, setMessages, loading, refresh, loadMessages, open, startNew, rename, remove };
+  return { conversations, activeId, activeProjectId, setActiveId, setActiveProjectId, messages, setMessages, loading, refresh, loadMessages, open, startNew, rename, remove };
 }
 
 export type VibeConversationsApi = ReturnType<typeof useVibeConversations>;

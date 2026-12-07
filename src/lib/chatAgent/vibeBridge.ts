@@ -31,7 +31,7 @@ export function vibeConversationFromSearch(search: string): string | null {
  * projeto) e com origin 'vertal_chat', que o servidor usa para barrar nova delegação.
  * "status" não chama a função (lê a conversa direto do banco).
  */
-export function vibeCodeRequestBody(action: VibeCodeAction, chatConversationId?: string | null): Record<string, unknown> | null {
+export function vibeCodeRequestBody(action: VibeCodeAction, chatConversationId?: string | null, lang?: 'pt' | 'en' | 'es' | null): Record<string, unknown> | null {
   const base = {
     origin: VIBE_CODE_CHAT_ORIGIN,
     delegationDepth: 1,
@@ -39,6 +39,8 @@ export function vibeCodeRequestBody(action: VibeCodeAction, chatConversationId?:
     ...(chatConversationId ? { chatConversationId } : {}),
     // Projeto do app criado no chat: o Vibe Code abre esse projeto (não um vazio).
     ...('projectId' in action && action.projectId ? { projectId: action.projectId } : {}),
+    // VIBE_USER_LANG: idioma da conversa do chat (só com a flag de idioma ligada; null = nada muda). O servidor confere a flag.
+    ...(lang ? { lang } : {}),
   };
   switch (action.op) {
     case 'start':

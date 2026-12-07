@@ -28,6 +28,7 @@ import { previewHtml } from '@/lib/chatAgent/previewHtml';
 import { DomainBuyChatSlot } from '@/components/domain-buy/DomainBuySlots'; // DOMAIN_BUY: cartão "compro o domínio pra você"
 import { AgentPayChatSlot } from '@/components/agent-pay/AgentPaySlots'; // AGENT_PAY: cartão do pedido do Vertal Agent Pay
 import { VertalAiOfferCard } from '@/components/vertal-ai/VertalAiOfferCard'; // Vertal AI: cartão de um clique no chat
+import { ThinkingLabel } from './ThinkingLabel'; // CHAT_LANG: "Pensando…" no idioma da conversa
 import { toast } from 'sonner';
 import { DICTATION_ERROR_TEXT, useDictation } from '@/lib/voice/useDictation';
 import { VertalCodeAiEntryButton } from '@/components/vertal-code-ai/VertalCodeAiEntryButton';
@@ -813,7 +814,7 @@ function MessageRow({
     <div className="space-y-3">
       {thinking && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Pensando…
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> <ThinkingLabel />
         </p>
       )}
       {message.text && <ChatMarkdown text={message.text} />}
