@@ -189,3 +189,14 @@ describe('creative_assets_tool_check', () => {
     for (const t of used) expect(allowed, `tool "${t}" fora do CHECK`).toContain(t);
   });
 });
+
+describe('trigger de status de creative_assets', () => {
+  it('nunca bloqueia o update (a tabela settings não existe em produção)', () => {
+    const sql = read('supabase/migrations/20261207200600_creative_status_trigger_never_blocks.sql');
+    expect(sql).toMatch(/CREATE OR REPLACE FUNCTION public\.notify_creative_status_change\(\)/);
+    expect(sql).toMatch(/to_regclass\('public\.settings'\) IS NULL/);
+    expect(sql).toMatch(/EXCEPTION WHEN OTHERS/);
+    expect(sql).toMatch(/SET search_path/);
+    expect(sql).not.toMatch(/\bdrop\b|\bdelete\b|\bupdate\s+public\./i);
+  });
+});
