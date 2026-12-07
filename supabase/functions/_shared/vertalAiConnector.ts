@@ -750,3 +750,11 @@ export function withVertalAiHint(prompt: string, cfg: ConnectorConfig, userId: s
   if (!connectorAllowed(cfg, userId) || !detectAiNeeds(prompt).any || explicitlyAsksOtherProvider(prompt)) return prompt;
   return `${prompt}\n\n[Vertal AI] ${VERTAL_AI_PREFERENCE_RULES} No código de servidor (edge function), leia ${VERTAL_AI_SECRET_API_KEY} e ${VERTAL_AI_SECRET_BASE_URL} do ambiente e chame ${"`${VERTAL_AI_BASE_URL}/v1/chat/completions`"} (modelo "vertal-code-ai") ou /v1/videos/generations; o navegador chama só essa função, nunca a API com a chave.`;
 }
+
+// CONNECTOR_PROJECT_TITLE (07/12/2026): public.projects tem "title", não "name". Usado pelo /connector do vertal-ai-api.
+/** Colunas de public.projects lidas pelo /connector (RLS do próprio Dev). */
+export const PROJECT_COLUMNS = "id, title";
+/** Nome do projeto para o rótulo da chave (title; vazio se não houver). */
+export function projectLabelOf(proj: { title?: unknown } | null | undefined): string {
+  return typeof proj?.title === "string" ? proj.title.trim().slice(0, 80) : "";
+}

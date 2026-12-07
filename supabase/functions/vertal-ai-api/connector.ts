@@ -15,6 +15,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { corsHeaders } from "../_shared/cors.ts";
 import {
+  PROJECT_COLUMNS,
+  projectLabelOf,
   connectorAllowed,
   connectorScope,
   deactivateProjectConnector,
@@ -67,10 +69,12 @@ async function manage(req: Request, admin: any, cfg: ReturnType<typeof loadConne
   let projectLabel = typeof body.projectLabel === "string" ? body.projectLabel : "";
   if (body.projectId !== undefined && body.projectId !== null && body.projectId !== "") {
     if (typeof body.projectId !== "string" || !UUID_RE.test(body.projectId)) return err(400, "invalid_project", "Projeto inválido.");
-    const { data: proj } = await userClient.from("projects").select("id, name").eq("id", body.projectId).maybeSingle();
+    // CONNECTOR_PROJECT_TITLE (07/12): a tabela projects não tem "name" (é "title"); o select com "name" dava erro, proj vinha
+    // null e status/activate com projeto respondiam 404 → a linha Vertal AI sumia do painel CONNECTORS e o cartão não ativava.
+    const { data: proj } = await userClient.from("projects").select(PROJECT_COLUMNS).eq("id", body.projectId).maybeSingle();
     if (!proj?.id) return err(404, "project_not_found", "Projeto não encontrado.");
     projectId = proj.id;
-    if (!projectLabel && typeof proj.name === "string") projectLabel = proj.name;
+    if (!projectLabel) projectLabel = projectLabelOf(proj);
   }
 
   const allowed = connectorAllowed(cfg, userId);
