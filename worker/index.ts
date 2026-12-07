@@ -26,6 +26,8 @@ import { handleVertalPixelConfig, vertalGatewayOrigin, VERTAL_PIXEL_CONFIG_PATH,
 import { isVertalProxyPath, proxyVertal } from './vertalProxy';
 import { KYC_API_PREFIX, KYC_PHONE_PATH, handleKyc } from './kycRoutes';
 import { GAMES_IMAGE_PREFIX, handleGamesImage } from './gamesImageRoutes';
+// Vertal Apps · "Instalar como app" (docs/VERTAL-APPS-INSTALAR.md): desligado sem VERTAL_APPS_INSTALL_ENABLED.
+import { handleVertalApps, isVertalAppPage, vertalAppsEnabled, vertalAppsPermissionsPolicy, type VertalAppsEnv } from './vertalAppsRoutes';
 
 export interface Env extends SpotifyRoutesEnv, BrowserFormEnv, NavigatorEnv, MediaEnv, GmailOAuthEnv, EmbedSessionEnv, VertalPixelEnv, MailboxInboundEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -124,6 +126,10 @@ export default {
       return handleGamesImage(request, env, url);
     }
 
+    // Vertal Apps: manifesto, service worker, ícones e QR de cada app instalável (/apps/<id>/…). Desligado = null.
+    const vertalApp = await handleVertalApps(request, env as Env & VertalAppsEnv, url);
+    if (vertalApp) return vertalApp;
+
     const paid = isPaidPath(url.pathname, parsePaidPrefixes(env.MONETIZATION_GATEWAY_PATHS));
     if (paid) {
       const check = await verifyPaymentContext(request);
@@ -149,6 +155,11 @@ export default {
       response.headers.set('Permissions-Policy', kycPermissionsPolicy());
       response.headers.set('Referrer-Policy', 'no-referrer');
       response.headers.set('Cache-Control', 'no-store');
+      response.headers.set('X-Robots-Tag', 'noindex');
+    }
+    if (vertalAppsEnabled(env as Env & VertalAppsEnv) && isVertalAppPage(url.pathname)) {
+      // Vertal Apps: o app roda num iframe isolado; câmera/microfone/local só chegam a ele se o dono liberar (allow do iframe).
+      response.headers.set('Permissions-Policy', vertalAppsPermissionsPolicy());
       response.headers.set('X-Robots-Tag', 'noindex');
     }
 
