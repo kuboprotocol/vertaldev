@@ -23,6 +23,15 @@ export const DONA_MARIA_ROUTE = '/creative/dona-maria-pix'
 /** Demo pública do projeto do Hack Brasil (só link; o código daquele repositório não entra aqui). */
 export const DONA_MARIA_DEMO_URL = 'https://dona-maria-pix.up.railway.app'
 export const ABACATEPAY_SLUG = 'abacatepay'
+/** O app de verdade da Dona Maria Pix (repo kuboprotocol/dona-maria, Railway dona-maria/web), mostrado num iframe. */
+export const DONA_MARIA_APP_URL = 'https://donamariapix.app/'
+export const DONA_MARIA_APP_ORIGIN = 'https://donamariapix.app'
+/** Mensagens da ponte de login com o app (ver docs/EMBED-VERTAL-DEV.md no repo dona-maria). */
+export const DM_MSG = {
+  ready: 'dona-maria:ready',
+  session: 'vertal:session',
+  blocked: 'dona-maria:cookies-blocked',
+} as const
 
 export function isDonaMariaPixEnabled(env: Record<string, unknown> = import.meta.env as Record<string, unknown>): boolean {
   const v = String(env?.VITE_DONA_MARIA_PIX ?? '').trim().toLowerCase()

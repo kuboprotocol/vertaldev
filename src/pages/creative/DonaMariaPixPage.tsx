@@ -1,18 +1,18 @@
-// Dona Maria Pix: subpágina do Painel Criativo (/creative/dona-maria-pix), flag VITE_DONA_MARIA_PIX.
-// É o MESMO Vertal Chat (componentes, ferramentas, painéis, comandos e o Vertal Code AI do topo),
-// com a marca Dona Maria Pix, textos simples e um contexto extra para o agente
-// (persona + conector de pagamento escolhido + loja). Nada de código duplicado.
-import { useMemo, useRef } from 'react'
+// Dona Maria Pix: subpágina do Painel Criativo (/creative/dona-maria-pix), flag VITE_DONA_MARIA_PIX
+// + servidor (DONA_MARIA_PIX_ENABLED/_USER_IDS). Mostra o app de verdade (https://donamariapix.app) num iframe,
+// em tela cheia, com "Abrir em nova aba" e o aviso de que, por enquanto, é só para quem mora no Brasil.
+// Login: o app pede a sessão por postMessage e a conta Vertal já logada aqui vai só para donamariapix.app.
+import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-import { Check, CreditCard, ExternalLink, Globe, QrCode, Rocket } from 'lucide-react'
-import { VertalChat } from '@/components/vertal-chat/VertalChat'
-import type { VertalChatPreset } from '@/components/vertal-chat/chatPreset'
+import { ArrowLeft, Check, CreditCard, ExternalLink, Globe, QrCode, Rocket } from 'lucide-react'
+import { supabase } from '@/integrations/supabase/client'
 import { cn } from '@/lib/utils'
-import { useDonaMariaPix, isTestHint, type DmConnectorState } from '@/hooks/useDonaMariaPix'
+import { isTestHint, type DmConnectorState } from '@/hooks/useDonaMariaPix'
 import {
+  DM_MSG,
+  DONA_MARIA_APP_ORIGIN,
+  DONA_MARIA_APP_URL,
   DONA_MARIA_DEMO_URL,
-  DONA_MARIA_PERSONA,
-  extractCatalogFromAppPrompt,
   isDonaMariaPixEnabled,
   type DonaMariaPaymentProvider,
 } from '@/lib/donaMariaPix/config'
@@ -37,41 +37,83 @@ export function DonaMariaPixGate({ accessOverride }: { accessOverride?: boolean 
   const access = useDonaMariaPixAccess(accessOverride)
   if (access === 'checking') return <div data-testid="dona-maria-pix-checking" className="flex h-full min-h-[40vh] items-center justify-center text-sm text-muted-foreground">…</div>
   if (access !== 'allowed') return <Navigate to="/creative" replace />
-  return <DonaMariaPixChat />
+  return <DonaMariaPixFrame />
 }
 
-function DonaMariaPixChat() {
+/** Manda a sessão Vertal para o iframe SÓ quando o pedido vem do próprio iframe e da origem do app. */
+export async function answerDonaMariaMessage(
+  e: Pick<MessageEvent, 'origin' | 'data' | 'source'>,
+  frame: Window | null | undefined,
+  getToken: () => Promise<string | null | undefined>,
+): Promise<'sent' | 'blocked' | null> {
+  if (!frame || e.source !== frame || e.origin !== DONA_MARIA_APP_ORIGIN) return null
+  const data = e.data as { type?: string; needsSession?: boolean } | null
+  if (data?.type === DM_MSG.blocked) return 'blocked'
+  if (data?.type !== DM_MSG.ready || !data.needsSession) return null
+  const token = await getToken()
+  if (!token) return null
+  frame.postMessage({ type: DM_MSG.session, access_token: token }, DONA_MARIA_APP_ORIGIN)
+  return 'sent'
+}
+
+export function DonaMariaPixFrame() {
   const [params] = useSearchParams()
+  const navigate = useNavigate()
   const t = DM_UI[dmLang(params.get('lang') ?? (typeof navigator !== 'undefined' ? navigator.language : 'pt'))]
-  const dm = useDonaMariaPix()
-  const dmRef = useRef(dm)
-  dmRef.current = dm
+  const frameRef = useRef<HTMLIFrameElement>(null)
+  const [blocked, setBlocked] = useState(false)
 
-  const strip = <PaymentStrip t={t} connectors={dm.connectors} provider={dm.provider} onChoose={(p) => void dm.choose(p)} sniperpay={dm.sniperpayOn} />
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      void answerDonaMariaMessage(e, frameRef.current?.contentWindow, async () => (await supabase.auth.getSession()).data.session?.access_token)
+        .then((r) => { if (r === 'blocked') setBlocked(true) })
+        .catch(() => {})
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [])
 
-  const preset = useMemo<VertalChatPreset>(() => ({
-    name: 'Dona Maria Pix',
-    greeting: (name) => t.greeting(name),
-    placeholder: t.placeholder,
-    disclaimer: t.disclaimer,
-    starters: t.starters,
-    suggestions: t.suggestions.map((s) => ({ title: s.title, text: s.text })),
-    topSlot: strip,
-    // Só nomes e ids: nunca chave.
-    agentContext: () => ({
-      persona: DONA_MARIA_PERSONA,
-      ...(dmRef.current.provider ? { payment_provider: dmRef.current.provider } : {}),
-      ...(dmRef.current.storeId ? { store_id: dmRef.current.storeId } : {}),
-    }),
-    // Ao criar a loja, salva o catálogo que o agente pôs no prompt (o preço cobrado vem daqui).
-    beforeAction: async (action) => {
-      if (action.tool !== 'app') return
-      const catalog = extractCatalogFromAppPrompt((action as { prompt?: string }).prompt)
-      if (catalog) await dmRef.current.saveCatalog(catalog)
-    },
-  }), [t, strip])
+  const newTab = (
+    <a
+      href={DONA_MARIA_APP_URL}
+      target="_blank"
+      rel="noopener noreferrer"
+      data-testid="dona-maria-pix-new-tab"
+      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/60 px-3 py-1 text-xs font-medium hover:border-primary/50"
+    >
+      {t.openNewTab} <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+    </a>
+  )
 
-  return <VertalChat preset={preset} />
+  return (
+    <div data-testid="dona-maria-pix-frame-page" className="flex h-[100dvh] flex-col overflow-hidden bg-background text-foreground">
+      <header className="flex shrink-0 items-center gap-2 border-b border-border/40 px-2 py-2 sm:px-4" style={{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }}>
+        <button type="button" onClick={() => navigate('/creative')} aria-label={t.back} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground">
+          <ArrowLeft className="h-5 w-5" aria-hidden />
+        </button>
+        <QrCode className="h-5 w-5 shrink-0 text-primary" aria-hidden />
+        <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold" translate="no">{t.frameTitle}</h1>
+        {newTab}
+      </header>
+      {blocked && (
+        <p role="status" data-testid="dona-maria-pix-blocked" className="shrink-0 bg-primary/10 px-4 py-2 text-xs">
+          {t.cookiesBlocked}
+        </p>
+      )}
+      <iframe
+        ref={frameRef}
+        src={DONA_MARIA_APP_URL}
+        title={t.frameTitle}
+        data-testid="dona-maria-pix-iframe"
+        allow="microphone; clipboard-write"
+        className="min-h-0 w-full flex-1 border-0 bg-white"
+      />
+      <footer className="flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-border/40 px-3 py-2 text-center text-xs text-muted-foreground" style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}>
+        <span data-testid="dona-maria-pix-brazil-only">{t.brazilOnly}</span>
+        <a href={DONA_MARIA_APP_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-foreground">{t.openNewTab}</a>
+      </footer>
+    </div>
+  )
 }
 
 export function PaymentStrip({

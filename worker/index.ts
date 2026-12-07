@@ -52,7 +52,8 @@ const SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'Content-Security-Policy': FRAME_ANCESTORS,
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Permissions-Policy': 'camera=(), microphone=(self), geolocation=(self), payment=()',
+  // Microfone: o site e o app da Dona Maria Pix (iframe em /creative/dona-maria-pix, allow="microphone").
+  'Permissions-Policy': 'camera=(), microphone=(self "https://donamariapix.app"), geolocation=(self), payment=()',
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
 };
 
