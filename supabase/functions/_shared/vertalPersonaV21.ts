@@ -25,9 +25,9 @@ export type V21Lang = "pt" | "en" | "es";
 
 /** Idioma provável da última mensagem do usuário (heurística simples; na dúvida, português). */
 export function detectLang(text: string): V21Lang {
-  const t = ` ${String(text ?? "").toLowerCase()} `;
+  const t = ` ${String(text ?? "").toLowerCase().replace(/https?:\/\/\S+|www\.\S+/g, " ")} `; // CHAT_LANG 07/12: o ".com" do link contava como "com" (pt)
   if (/[¿¡ñ]|\b(qué|cuál|cuáles|dónde|cómo|por favor|envía|correo|quiero|necesito|hola|gracias|cuánto|puedes|mándale)\b/.test(t)) return "es";
-  const en = (t.match(/\b(the|what|which|is|are|please|send|buy|can|could|you|my|for|how|why|when|where|hello|hi|thanks|write|me|a|an|of|to)\b/g) ?? []).length;
+  const en = (t.match(/\b(the|what|which|is|are|please|send|buy|can|could|you|my|for|how|why|when|where|hello|hi|thanks|write|me|a|an|of|to|read|open|check|summarize|summarise|show|tell|make|build|create|with|and|this|it|i)\b/g) ?? []).length; // CHAT_LANG 07/12: "Read https://…"/"Make a todo app" eram pt
   const pt = (t.match(/\b(o|a|os|as|um|uma|pra|para|de|do|da|que|qual|quais|é|meu|minha|você|voce|manda|compra|oi|olá|ola|obrigado|me|por|com|não|nao)\b/g) ?? []).length;
   return en > pt ? "en" : "pt";
 }

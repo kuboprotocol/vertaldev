@@ -17,7 +17,7 @@ import { filesLang, filesText, formatBytes } from '@/lib/chatFiles/i18n';
 import { tokenize, type TokenKind } from '@/lib/chatFiles/highlight';
 import { cn } from '@/lib/utils';
 import { ChatFileIcon } from './ChatFileIcon';
-import { openChatFile } from './events';
+import { openChatFile, chatFileDeleted } from './events';
 
 const TEXT_PREVIEW_MAX = 2 * 1024 * 1024;
 const TOKEN_CLASS: Record<TokenKind, string> = {
@@ -362,6 +362,7 @@ export function ChatFileViewer({ fileId, onClose }: { fileId: string; onClose: (
                 if (!window.confirm(t.deleteConfirm)) return;
                 try {
                   await deleteChatFile(file.id);
+                  chatFileDeleted(file.id); // CHAT_FILES_REFRESH: "Meus arquivos" aberto tira o item na hora
                   onClose();
                 } catch { /* fica aberto */ }
               }}

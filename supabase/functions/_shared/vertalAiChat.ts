@@ -16,6 +16,7 @@ import {
   VERTAL_AI_SECRET_API_KEY,
   VERTAL_AI_SECRET_BASE_URL,
 } from "./vertalAiConnector.ts";
+import { shouldAttachChatProject } from "./vibeFreshProject.ts"; // VIBE_FRESH_PROJECT
 
 // ---------------------------------------------------------------------------
 // Detecção (pt, en, es)
@@ -23,7 +24,7 @@ import {
 
 /** O pedido é de app/site/sistema (inclui "web app", "website", "platform", "tool"). */
 const APP_RE =
-  /\b(apps?|aplicativos?|aplicaci[óo]n|web ?apps?|webapp|sites?|websites?|sistemas?|plataformas?|platforms?|saas|ferramentas?|tools?|herramientas?|gerador(?:es)?|generators?|dashboards?|mvp|landing(?: page)?|studio|est[úu]dio)\b/i;
+  /\b(apps?|aplicativos?|aplicaci[óo]n|web ?apps?|webapp|sites?|websites?|sistemas?|plataformas?|platforms?|saas|ferramentas?|tools?|herramientas?|gerador(?:es)?|generators?|dashboards?|mvp|landing(?: page)?|studio|est[úu]dio|chat ?bots?|bots?|assistentes? virtua(?:l|is)|virtual assistants?|asistentes? virtual(?:es)?)\b/i; // chatbot/bot/assistente: VERTAL_AI_CHATBOT (07/12, "chatbot com IA para pizzaria" não ganhava o cartão)
 
 /** O Dev pediu, com todas as letras, a Vertal AI / a LLM da Vertal. */
 const VERTAL_AI_NAMED =
@@ -56,21 +57,35 @@ const APP_PROJECT_RE = /\[artefato [a-z0-9_-]{1,40}: aplicativo "[^"\n]*", proje
 
 /** Último app (projeto do Dev Code) criado nesta conversa do chat, pela nota do histórico. */
 export function lastChatAppProjectId(texts: string[]): string | null {
-  let last: string | null = null;
-  for (const t of texts) for (const m of (t ?? "").matchAll(APP_PROJECT_RE)) last = m[1].toLowerCase();
+  return lastChatApp(texts)?.projectId ?? null;
+}
+
+const APP_PROJECT_TITLE_RE = /\[artefato [a-z0-9_-]{1,40}: aplicativo "([^"\n]*)", projectId ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\]/gi;
+
+/** VIBE_FRESH_PROJECT: último app do chat com o título (para saber se um "start" continua esse app). */
+export function lastChatApp(texts: string[]): { projectId: string; title: string } | null {
+  let last: { projectId: string; title: string } | null = null;
+  for (const t of texts) for (const m of (t ?? "").matchAll(APP_PROJECT_TITLE_RE)) last = { projectId: m[2].toLowerCase(), title: m[1] };
   return last;
 }
 
 /**
  * Projeto atual da conversa: vibe_code sem projectId leva o do último app do chat, para o
  * Vibe Code abrir o projeto certo (antes abria um "projeto vazio" e perguntava nome/ID).
+ * VIBE_FRESH_PROJECT (kill switch ligado por padrão): um "start" de OUTRO app novo (não cita o app do chat)
+ * não leva o projeto do app anterior — antes o Vibe Code abria o app velho (bug de 07/12).
  */
-export function attachChatProject<T extends AnyAction>(actions: T[], projectId: string | null): { actions: T[]; attached: number } {
+export function attachChatProject<T extends AnyAction>(
+  actions: T[],
+  projectId: string | null,
+  opts: { chatAppTitle?: string | null; freshProject?: boolean } = {},
+): { actions: T[]; attached: number } {
   if (!projectId) return { actions, attached: 0 };
   let attached = 0;
   const out = actions.map((raw) => {
     const a = raw as unknown as Loose;
     if (a.tool !== "vibe_code" || a.op === "status" || typeof a.projectId === "string") return raw;
+    if (!shouldAttachChatProject({ enabled: opts.freshProject !== false, op: typeof a.op === "string" ? a.op : undefined, prompt: typeof a.prompt === "string" ? a.prompt : "", chatAppTitle: opts.chatAppTitle })) return raw;
     attached++;
     return { ...a, projectId } as unknown as T;
   });

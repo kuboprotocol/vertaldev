@@ -500,6 +500,7 @@ export function VibeCodeAgentChat({
               streamOpenedRef.current = evt.conversationId;
               setActiveId(evt.conversationId);
             }
+            if (evt.freshProject === true && typeof evt.projectId === "string") conversations.setActiveProjectId?.(evt.projectId); // VIBE_FRESH_PROJECT: app novo abriu projeto novo → preview e próximos pedidos usam ele
             if (evt.kind === "error") failed = true;
             if (evt.kind === "review_findings" && evt.review && typeof evt.review === "object") {
               reviewEventRef.current(evt.review as ReviewPayload);

@@ -190,7 +190,8 @@ function detectLanguage(text: string): string {
   const lower = text.toLowerCase()
   // Japanese/Chinese characters
   if (/[\u3040-\u30ff\u4e00-\u9fff]/.test(lower)) return 'ja'
-  // Portuguese indicators
+  // Portuguese indicators (CHAT_LANG 07/12: "chatbot com IA para pizzaria" caía no inglês)
+  if (/[ãõç]/.test(lower) || /\b(crie|cria|faça|faz|monte|gere|uma|um|com|para|pra|meu|minha|de|da|dos|das|que|loja|lista|tarefas|site)\b/.test(lower) && !/\b(the|with|and|for|my|of)\b/.test(lower)) return 'pt'
   if (/\b(criar|fazer|adicionar|quero|preciso|pode|como|obrigado|olá|projeto|página|botão|não|sim|está|são|você|também|aplicativo)\b/.test(lower)) return 'pt'
   // Spanish indicators
   if (/\b(crear|hacer|añadir|quiero|necesito|puede|cómo|gracias|hola|proyecto|página|botón|también|aplicación)\b/.test(lower)) return 'es'
@@ -201,6 +202,19 @@ function detectLanguage(text: string): string {
   // Default to English
   return 'en'
 }
+
+// CHAT_LANG (07/12/2026): sem idioma do chat, o overlay seguia em inglês dentro da tela em português.
+// Agora: idioma do chat → idioma da página/navegador → pt (o produto é brasileiro).
+export function loadingLang(chatLanguage?: string, doc: { lang?: string } | null = typeof document !== 'undefined' ? document.documentElement : null, nav: { language?: string } | null = typeof navigator !== 'undefined' ? navigator : null): string {
+  const pick = (v?: string | null) => {
+    const base = String(v ?? '').trim().toLowerCase().split(/[-_]/)[0]
+    return base && MESSAGES_BY_LANG[base] ? base : ''
+  }
+  return pick(chatLanguage) || pick(doc?.lang) || pick(nav?.language) || 'pt'
+}
+
+const ELAPSED_LABEL: Record<string, string> = { pt: 'decorrido', en: 'elapsed', es: 'transcurrido', fr: 'écoulé', de: 'vergangen' }
+const ROBOT_ALT: Record<string, string> = { pt: 'IA trabalhando', en: 'AI working', es: 'IA trabajando', fr: "L'IA travaille", de: 'KI arbeitet' }
 
 interface AILoadingAnimationProps {
   isVisible: boolean
@@ -218,9 +232,10 @@ export default function AILoadingAnimation({ isVisible, chatLanguage, isReady, o
 
   // Get messages for the detected language, fallback to 'en'
   const messages = useMemo(() => {
-    const lang = chatLanguage || 'en'
+    const lang = loadingLang(chatLanguage)
     return MESSAGES_BY_LANG[lang] || MESSAGES_BY_LANG['en']
   }, [chatLanguage])
+  const uiLang = loadingLang(chatLanguage)
 
   useEffect(() => {
     if (!isVisible) {
@@ -290,7 +305,7 @@ export default function AILoadingAnimation({ isVisible, chatLanguage, isReady, o
               />
               <img
                 src={robotImg}
-                alt="AI Working"
+                alt={ROBOT_ALT[uiLang] ?? ROBOT_ALT.en}
                 data-testid="ai-loading-robot"
                 // 1,5x maior que antes (w-64 h-48 → w-96 h-72), sem estourar no celular.
                 className="relative h-auto w-[min(24rem,82vw)] aspect-[4/3] max-h-[42vh] object-contain rounded-2xl"
@@ -323,7 +338,7 @@ export default function AILoadingAnimation({ isVisible, chatLanguage, isReady, o
               >
                 <span>⏱</span>
                 <span>{formatTime(elapsed)}</span>
-                <span className="text-muted-foreground/40">elapsed</span>
+                <span className="text-muted-foreground/40">{ELAPSED_LABEL[uiLang] ?? ELAPSED_LABEL.en}</span>
               </motion.div>
 
               {/* Rotating subtitle */}

@@ -121,6 +121,8 @@ import { vibeWebDocsForRequest } from "../_shared/vibeWebDocsStore.ts"; // VIBE_
 import { vibeWebDocsMessages } from "../_shared/vibeWebDocs.ts"; // VIBE_WEB_SEARCH: docs entram como DADOS, em mensagem separada
 import { VIBE_FINAL_NUDGE, autoContinueAllowed, loadAutoContinueConfig } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: 1 volta extra para entregar em vez de parar no limite de leituras (flag + allowlist)
 import { isFastBuildCandidate, loadVibeFastConfig, runVibeFastBuild, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep } from "../_shared/vibeFastBuild.ts"; // VIBE_FAST: app novo em paralelo, sem raciocínio no volume de código (flag desligada por padrão)
+import { vibeFreshProjectFor } from "../_shared/vibeFreshProjectStore.ts"; import { vibeFreshProjectEnabled } from "../_shared/vibeFreshProject.ts"; // VIBE_FRESH_PROJECT: app novo em conversa nova = projeto novo (kill switch ligado por padrão)
+import { vibeUserLangFor, vibeUserLangMessages, vibeUserLangReply, vibeUserLangScrubStep } from "../_shared/vibeUserLang.ts"; // VIBE_USER_LANG: respostas e rótulos no idioma do usuário (flag desligada por padrão)
 import { adoptConversationProject, shouldSeedFromProjectApp, vibeProjectBindFor } from "../_shared/vibeProjectBinding.ts"; // VIBE_PROJECT_BIND: projeto da conversa vence + app salvo como ponto de partida (flag desligada por padrão)
 import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibePatchEditMessages, vibePatchEditObservations, vibePatchEditRepairHint, vibePatchEditSeed } from "../_shared/vibePatchEdit.ts"; // VIBE_PATCH_EDIT: edição por trechos de arquivo grande (flag desligada por padrão)
 import { VIBE_FILES_OFF, vibeFilesDropVirtual, vibeFilesForRequest, vibeFilesMessages, vibeFilesPatchStore, vibeFilesSeedImport } from "../_shared/vibeFiles/server.ts"; // VIBE_FILES: "+" do Vibe Code (anexos do pedido; só a allowlist)
@@ -581,6 +583,7 @@ Deno.serve(async (req) => {
     authKit?: unknown;
     /** Conector Vertal AI: {enabled:true} = o Dev aceitou (ativa de forma idempotente). Só vale com a flag ligada. */
     vertalAi?: unknown;
+    /** VIBE_USER_LANG: idioma da conversa (pt|en|es) mandado pelo Vertal Chat/Vibe Code. */ lang?: string;
     /** VIBE_FILES: anexos do "+" {ids, archives:[{id, files:[{path, content}]}]}. Só vale com a flag ligada para a conta. */ vibeFiles?: unknown;
   };
   try {
@@ -591,6 +594,7 @@ Deno.serve(async (req) => {
   const originCheck = checkVibeOrigin(body as Record<string, unknown>);
   if (!originCheck.ok) return json(400, { error: originCheck.error });
   const origin = originCheck.origin;
+  const vibeUserLang = vibeUserLangFor(Deno.env.toObject(), userId, { lang: body.lang, prompt: typeof body.prompt === "string" ? body.prompt : "" }); // VIBE_USER_LANG: flag off → { enabled: false } e nada muda
 
   // Limite por usuário: o loop faz várias chamadas ao modelo por pedido.
   try {
@@ -638,6 +642,7 @@ Deno.serve(async (req) => {
         const full: Record<string, unknown> = { id: `s${++seq}`, ...event };
         if (vibeFastUser) vibeFastScrubStep(full); // VIBE_FAST: marca branca (sem nome de motor/fornecedor nos passos)
         if (personaV3User) personaV3ScrubVibeStep(full); // PERSONA_V3: marca branca nos passos em qualquer modo
+        vibeUserLangScrubStep(full, vibeUserLang); // VIBE_USER_LANG: rótulos no idioma do usuário (off/pt → nada muda)
         try {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(full)}\n\n`));
         } catch {
@@ -1192,10 +1197,11 @@ Deno.serve(async (req) => {
         userPrompt = prompt;
         const mode = body.mode === "apply" ? "apply" : "preview";
 
+        projectId = (await vibeFreshProjectFor({ enabled: vibeFreshProjectEnabled(Deno.env.toObject()), admin, userClient, userId, prompt, projectId, conversationId: body.conversationId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send })) ?? projectId; // VIBE_FRESH_PROJECT: app novo numa conversa nova → projeto novo, sem semente do app velho (VIBE_USER_LANG: idioma do passo)
         const conv = await resolveConversation(true, prompt);
         conversationId = conv?.id ?? null;
         // PERSONA_V21: o pedido já fica na conversa (listada e com o que foi pedido) mesmo se o build demorar.
-        if (robustChat && conversationId) {
+        if ((robustChat || (origin === "vertal_chat" && vibeFreshProjectEnabled(Deno.env.toObject()))) && conversationId) { // VIBE_FRESH_PROJECT: pedido do Vertal Chat já fica na conversa (CONVERSAS e painel não ficam vazios até o fim)
           const { error: earlyErr } = await admin.from("vibe_messages").insert({
             conversation_id: conversationId, user_id: userId, role: "user", content: prompt, steps: [], created_at: new Date().toISOString(),
           });
@@ -1340,6 +1346,7 @@ Deno.serve(async (req) => {
           ...vibeFilesMessages(vibeFiles), // VIBE_FILES: anexos como DADOS em mensagem separada (sem anexos → nada)
           ...memoryImportMsgs, // MEMORY_IMPORT: quem é o usuário, trabalho e habilidades como DADOS (mensagem separada; flag off → nada)
           ...dnsVibe.messages, // DNS_TOOLS: regras da ação dns + resultado da confirmação pendente (vazio com a flag off)
+          ...vibeUserLangMessages(vibeUserLang), // VIBE_USER_LANG: idioma do usuário como mensagem separada (off/pt → nada)
           { role: "user", content: prompt + treeBlock },
         ];
 
@@ -1855,6 +1862,7 @@ Deno.serve(async (req) => {
           if (claims.unwritten.length) console.warn(`[vibe-code-agent] persona_v3: resumo citava arquivo(s) não gravado(s): ${claims.unwritten.join(", ")}`);
           replyText = claims.reply;
         }
+        replyText = vibeUserLangReply(replyText, vibeUserLang); // VIBE_USER_LANG: frases fixas no idioma do usuário (off/pt → igual)
         send({ kind: "reply", status: "success", title: "Resposta do agente", detail: replyText });
 
         if (origin === "vertal_chat") {

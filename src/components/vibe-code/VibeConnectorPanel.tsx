@@ -9,6 +9,7 @@ import type { VibeConnectorState } from "@/lib/vibeCodeAgentTypes";
 import { fetchPlanForKeys } from "@/hooks/useKuboSecrets";
 import { newSecretPath, SECRETS_PATH } from "@/lib/secretsVaultLinks";
 import { surfaceCard, surfaceCardConnected } from "@/components/vibe-code/surface";
+import { VertalAiConnectorRow } from "@/components/vibe-code/VertalAiConnectorRow"; // VERTAL_AI_PANEL: Vertal AI no painel (só com a flag + conta liberada)
 
 const ICONS = {
   github: Github,
@@ -186,6 +187,7 @@ export function VibeConnectorPanel({ projectId }: { projectId?: string }) {
       </div>
 
       <div className="space-y-2">
+        <VertalAiConnectorRow projectId={projectId} />
         {connectors.map((c) => {
           const Icon = ICONS[c.slug];
           return (
