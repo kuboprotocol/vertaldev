@@ -73,8 +73,9 @@ export function attemptTimeouts(m: VcaModel, leftMs: number, rest: VcaModel[], e
   let first: number;
   let cap: number;
   if (isOwn(m)) {
-    // VM CPU: 1º token em até 15 s; GPU serverless (a frio pode demorar): 25 s. Total = orçamento dela (≤ 60 s).
-    first = m.id === "vca-self-hosted-2" ? 25_000 : 15_000;
+    // VM CPU: 1º token em até 15 s. GPU serverless: 10 s — a frio ela leva mais; o pedido segue para o próximo e a
+    // GPU termina de subir sozinha (sem castigo de espera), então os pedidos seguintes já a encontram quente.
+    first = m.id === "vca-self-hosted-2" ? 10_000 : 15_000;
     cap = Math.min(m.budget?.totalMs ?? 60_000, 60_000);
   } else if (m.provider === "cerebras") {
     first = 10_000;
@@ -96,6 +97,25 @@ export function attemptTimeouts(m: VcaModel, leftMs: number, rest: VcaModel[], e
   // Raciocínio longo é permitido DEPOIS do 1º sinal (o relógio do 1º sinal só cobre o silêncio).
   const totalMs = Math.min(cap, room);
   return { firstMs: Math.min(first, totalMs), totalMs };
+}
+
+/**
+ * Piso de max_tokens enviado ao provedor (07/12/2026): modelos que pensam antes de responder (Cerebras, Ollama
+ * Cloud, OpenRouter com raciocínio) gastavam um max_tokens pequeno (ex.: 30) só pensando e voltavam vazios
+ * ("vazio(length)"). Pedimos pelo menos REASONING_FLOOR_TOKENS ao provedor e cortamos o texto VISÍVEL no
+ * max_tokens do cliente (finish_reason "length"). A LLM própria e a paga direta ficam como antes.
+ */
+export const REASONING_FLOOR_TOKENS = 1_024;
+export function providerMaxTokens(m: VcaModel, requested: number): number {
+  const thinks = m.provider === "cerebras" || m.provider === "ollama_cloud" || m.provider === "gemini" || (m.provider === "openrouter" && m.reasoning);
+  if (!thinks || m.budget) return requested;
+  const want = Math.max(requested, REASONING_FLOOR_TOKENS);
+  return m.maxOutputTokens ? Math.min(want, Math.max(m.maxOutputTokens, requested)) : want;
+}
+
+/** Corta o texto visível em ~maxTokens (≈4 caracteres por token, a mesma conta do gateway). */
+export function visibleCharBudget(maxTokens: number): number {
+  return Math.max(1, maxTokens) * 4;
 }
 
 /**
@@ -283,7 +303,7 @@ export async function runApiChain(o: ApiChainOptions, deps: ApiChainDeps): Promi
     let text = "";
     const clean = createLeadingCleaner();
     try {
-      const base = requestBody(m, o.messages, { effort: o.effort, json: false, maxTokens, temperature: o.temperature });
+      const base = requestBody(m, o.messages, { effort: o.effort, json: false, maxTokens: providerMaxTokens(m, maxTokens), temperature: o.temperature });
       const body: Record<string, unknown> = { ...base, stream: true };
       if (m.provider === "openrouter") body.usage = { include: true };
       if (m.provider === "openrouter" || m.provider === "deepseek") body.stream_options = { include_usage: true };
@@ -309,6 +329,8 @@ export async function runApiChain(o: ApiChainOptions, deps: ApiChainDeps): Promi
       }
       let usage: StreamSignal["usage"] | undefined;
       let finish = "stop";
+      let cut = false;
+      const charCap = visibleCharBudget(maxTokens);
       let firstAt = 0;
       const ct = r.headers.get("content-type") ?? "";
       if (!/event-stream/i.test(ct) && r.body) {
@@ -319,6 +341,10 @@ export async function runApiChain(o: ApiChainOptions, deps: ApiChainDeps): Promi
         text = cleanLeading(typeof c === "string" ? c : "");
         usage = d?.usage;
         finish = String(d?.choices?.[0]?.finish_reason ?? "stop");
+        if (text.length > charCap) {
+          text = text.slice(0, charCap);
+          finish = "length";
+        }
         if (text) {
           firstAt = now();
           committed = true;
@@ -331,11 +357,21 @@ export async function runApiChain(o: ApiChainOptions, deps: ApiChainDeps): Promi
             clearFirst();
           } else if (s.kind === "content") {
             clearFirst();
-            const piece = clean(s.text ?? "");
+            let piece = clean(s.text ?? "");
             if (!piece) continue;
             if (!committed) {
               committed = true;
               firstAt = now();
+            }
+            const room = charCap - text.length;
+            if (piece.length >= room) {
+              // Chegou ao max_tokens do cliente: entrega até aqui e encerra o provedor (não gasta mais).
+              piece = piece.slice(0, Math.max(0, room));
+              text += piece;
+              if (piece) o.onDelta?.(piece);
+              finish = "length";
+              cut = true;
+              break;
             }
             text += piece;
             o.onDelta?.(piece);
@@ -344,6 +380,7 @@ export async function runApiChain(o: ApiChainOptions, deps: ApiChainDeps): Promi
         }
       }
       clearFirst();
+      if (cut) abort.abort(new DOMException("max_tokens", "AbortError"));
       if (!text.trim()) {
         trail.push(`${m.id}:vazio(${finish})`);
         deps.quota?.record(m, { status: 200, headers: r.headers, inputTokens, outputTokens: 0 });
@@ -368,7 +405,9 @@ export async function runApiChain(o: ApiChainOptions, deps: ApiChainDeps): Promi
     } catch (e) {
       const name = e instanceof Error ? (e.name === "Error" ? e.message.slice(0, 40) : e.name) : "erro";
       trail.push(`${m.id}:${name}${committed ? "(meio)" : ""}`);
-      if (m.budget) deps.cooldown?.set(m.id, now() + SELF_COOLDOWN_MS);
+      // GPU serverless sem 1º token = subindo a frio: sem castigo (o próximo pedido já a pega quente).
+      const warming = m.id === "vca-self-hosted-2" && !committed && name === "TimeoutError";
+      if (m.budget && !warming) deps.cooldown?.set(m.id, now() + SELF_COOLDOWN_MS);
       if (committed && o.onDelta && text.trim()) {
         // Já mandamos texto para o cliente: não dá para trocar de modelo no meio. Entrega o que veio.
         log(`[vertal-ai-api] parcial ${m.id} trail=${trail.join(",")}`);
