@@ -735,6 +735,12 @@ export interface OptionChainOptions extends ChainOptions {
   option: VcaOption;
   /** Fixa um modelo (id Vertal) da opção — útil para testar uma família. Ignorado se não estiver na opção. */
   modelId?: string | null;
+  /**
+   * Pedido do USUÁRIO no Vertal Livre (não a coordenação/Decide): se todos os grátis do OpenRouter derem 429,
+   * ainda tenta os grátis com monitor de cota (Cerebras → Gemini, custo zero) no fim. Desligar sem deploy:
+   * VERTAL_CODE_AI_LIVRE_RESERVE="false". Nunca adiciona nada pago.
+   */
+  userRun?: boolean;
 }
 
 /**
@@ -783,6 +789,11 @@ export function buildOptionChain(env: VcaEnv, opts: OptionChainOptions): VcaMode
   const ordered = selfFirst
     ? [...selfList, ...cloud, ...freeTier, ...free, ...extra.filter((m) => m.cost !== "paid"), ...paid, ...extra.filter((m) => m.cost === "paid"), ...reserve]
     : [...freeTier, ...free, ...extra.filter((m) => m.cost !== "paid"), ...selfList, ...cloud, ...paid, ...extra.filter((m) => m.cost === "paid"), ...reserve];
+  // LIVRE_RESERVE: Vertal Livre do usuário caía em "todos os modelos grátis ocupados" quando o OpenRouter dava 429
+  // (07/12/2026). Os grátis com monitor de cota (custo "free") entram só no FIM, só no pedido do usuário.
+  if (option === "livre" && opts.userRun && !/^(0|false|no|off|nao|não)$/i.test((env.VERTAL_CODE_AI_LIVRE_RESERVE ?? "").trim())) {
+    ordered.push(...freeTierModels(env).filter((m) => fits(m) && m.cost === "free"));
+  }
   const seen = new Set<string>();
   const chain = ordered.filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)));
   return pinModel(chain, opts.modelId);

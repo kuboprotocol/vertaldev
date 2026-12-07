@@ -863,7 +863,7 @@ Deno.serve(async (req) => {
     const deadline = Date.now() + deadlineMs;
     const chainOpts = { effort, needsVision: images.length > 0, promptTokens: Math.ceil(prompt.length / 3.5), liveFreeIds: await liveFreeIds() };
     // Engenheiros: a cadeia de sempre da opção escolhida (própria primeiro, grátis, pago só com ALLOW_PAID).
-    const engineerChain = option === "auto" && !modelId ? buildChain(env(), chainOpts) : buildOptionChain(env(), { ...chainOpts, option, modelId });
+    const engineerChain = option === "auto" && !modelId ? buildChain(env(), chainOpts) : buildOptionChain(env(), { ...chainOpts, option, modelId, userRun: true });
     if (!engineerChain.length) return json(503, { error: "no_model_configured" });
     const coordChain = await coordinatorChain(chainOpts.promptTokens);
     const coord = coordChain.length ? coordChain : engineerChain;
@@ -1269,7 +1269,7 @@ Deno.serve(async (req) => {
     liveFreeIds: await liveFreeIds(),
   };
   // Sem opção/modelo fixo: exatamente a cadeia de antes.
-  let chain = option === "auto" && !modelId ? buildChain(env(), chainOpts) : buildOptionChain(env(), { ...chainOpts, option, modelId });
+  let chain = option === "auto" && !modelId ? buildChain(env(), chainOpts) : buildOptionChain(env(), { ...chainOpts, option, modelId, userRun: true });
   // Teste (só admin): skipModels pula ids, provedores ("ollama", "ollama_cloud"…) ou custos ("self_hosted")
   // para provar que a cadeia cai para o próximo. Ignorado para quem não é admin.
   if (Array.isArray(body.skipModels) && body.skipModels.length) {
