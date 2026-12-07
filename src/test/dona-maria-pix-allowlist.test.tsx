@@ -67,7 +67,7 @@ describe('front: nada aparece sem o servidor liberar', () => {
     expect(await fetchDonaMariaPixAccess(f as unknown as typeof fetch)).toBe(false)
     expect(f).not.toHaveBeenCalled()
   })
-  it('subpágina: negado volta para /creative; liberado abre o chat', () => {
+  it('subpágina: negado volta para /creative; liberado abre o app real (iframe)', () => {
     const tree = (allowed: boolean) => (
       <MemoryRouter initialEntries={['/creative/dona-maria-pix']}>
         <Routes>
@@ -80,7 +80,8 @@ describe('front: nada aparece sem o servidor liberar', () => {
     expect(screen.getByTestId('creative-home')).toBeInTheDocument()
     a.unmount()
     render(tree(true))
-    expect(screen.getByTestId('vertal-chat')).toBeInTheDocument()
+    expect(screen.getByTestId('dona-maria-pix-iframe')).toHaveAttribute('src', 'https://donamariapix.app/')
+    expect(screen.queryByTestId('vertal-chat')).not.toBeInTheDocument()
   })
   it('cartão do Painel Criativo: build ligado mas conta negada = nada', () => {
     const { container } = render(<MemoryRouter><DonaMariaPixPromo env={{ VITE_DONA_MARIA_PIX: 'true' }} accessOverride={false} /></MemoryRouter>)

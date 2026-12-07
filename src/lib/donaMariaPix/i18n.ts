@@ -28,6 +28,12 @@ export interface DmTexts {
   optional: string
   promoTitle: string
   promoText: string
+  /** Subpágina com o app real (iframe). */
+  frameTitle: string
+  back: string
+  openNewTab: string
+  brazilOnly: string
+  cookiesBlocked: string
   starters: Array<{ label: string; text: string }>
   suggestions: Array<{ title: string; text: string }>
 }
@@ -50,7 +56,12 @@ const pt: DmTexts = {
   main: 'principal',
   optional: 'opcional',
   promoTitle: 'Dona Maria Pix',
-  promoText: 'Monte sua loja com Pix conversando. Sem saber programar.',
+  promoText: 'O app da Dona Maria aqui dentro: loja, Pix e boleto conversando. Por enquanto, só para quem mora no Brasil.',
+  frameTitle: 'Dona Maria Pix',
+  back: 'Voltar',
+  openNewTab: 'Abrir em nova aba',
+  brazilOnly: 'Por enquanto, disponível apenas para quem mora no Brasil.',
+  cookiesBlocked: 'Seu navegador não deixou o app guardar o login aqui dentro. Abra em nova aba para usar.',
   starters: [
     { label: 'Loja de comida', text: 'Eu vendo comida caseira: ' },
     { label: 'Loja de roupas', text: 'Eu vendo roupas: ' },
@@ -83,7 +94,12 @@ const en: DmTexts = {
   main: 'main',
   optional: 'optional',
   promoTitle: 'Dona Maria Pix',
-  promoText: 'Build your store with Pix just by chatting. No coding needed.',
+  promoText: 'The Dona Maria app right here: store, Pix and boleto by chatting. For now, only for people living in Brazil.',
+  frameTitle: 'Dona Maria Pix',
+  back: 'Back',
+  openNewTab: 'Open in a new tab',
+  brazilOnly: 'For now, available only to people living in Brazil.',
+  cookiesBlocked: 'Your browser did not let the app keep you signed in here. Open it in a new tab to use it.',
   starters: [
     { label: 'Food store', text: 'I sell homemade food: ' },
     { label: 'Clothing store', text: 'I sell clothes: ' },
@@ -116,7 +132,12 @@ const es: DmTexts = {
   main: 'principal',
   optional: 'opcional',
   promoTitle: 'Dona Maria Pix',
-  promoText: 'Arma tu tienda con Pix conversando. Sin saber programar.',
+  promoText: 'La app de Dona Maria aquí dentro: tienda, Pix y boleto conversando. Por ahora, solo para quien vive en Brasil.',
+  frameTitle: 'Dona Maria Pix',
+  back: 'Volver',
+  openNewTab: 'Abrir en una pestaña nueva',
+  brazilOnly: 'Por ahora, disponible solo para quien vive en Brasil.',
+  cookiesBlocked: 'Tu navegador no dejó que la app guarde el inicio de sesión aquí. Ábrela en una pestaña nueva.',
   starters: [
     { label: 'Tienda de comida', text: 'Vendo comida casera: ' },
     { label: 'Tienda de ropa', text: 'Vendo ropa: ' },
