@@ -122,8 +122,9 @@ $('[data-testid=tweetButton]').addEventListener('click',()=>{window.__posted='BA
  $('#f').addEventListener('change',()=>{ const d=$('[role=dialog]'); d.innerHTML='<div role=button id=n1 style="width:60px;height:20px">Avançar</div>';
   $('#n1').addEventListener('click',()=>{ d.innerHTML='<div role=button id=n2 style="width:60px;height:20px">Avançar</div>';
    $('#n2').addEventListener('click',()=>{ d.innerHTML='<div contenteditable=true role=textbox aria-label="Escreva uma legenda..." style="width:300px;height:60px"></div><div role=button id=sh style="width:60px;height:20px">Compartilhar</div>';
-    $('#sh').addEventListener('click',()=>{ window.__posted=$('[role=textbox]').innerText; d.innerHTML='<span>Seu post foi compartilhado.</span>'; }); }); }); }); });</script>
+    $('#sh').addEventListener('click',()=>{ window.__posted=$('[role=textbox]').innerText; sessionStorage.setItem('posted', window.__posted); d.innerHTML='<span>Seu post foi compartilhado.</span>'; }); }); }); }); });</script>
 </body></html>""",
+    "/ig/vertal": """<html><body><main><a href="/ig/p/C0de1/">post</a></main></body></html>""",
     "/fb/vertal": """<html><body>""" + COMMON_JS + """
 <div role=feed></div>
 <div role=button id=c style="width:300px;height:30px">No que você está pensando, Vertal?</div>
@@ -162,7 +163,8 @@ def chrome_path():
     p = os.environ.get("VTL_CHROME")
     if p and os.path.exists(p):
         return p
-    for pat in ("~/.cache/ms-playwright/chromium_headless_shell-*/chrome-*/headless_shell", "~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome"):
+    for pat in ("~/.cache/ms-playwright/chromium_headless_shell-*/chrome-*/headless_shell", "~/.cache/ms-playwright/chromium_headless_shell-*/chrome-*/chrome-headless-shell",
+                "~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome"):
         hits = sorted(glob.glob(os.path.expanduser(pat)))
         if hits:
             return hits[-1]
@@ -189,15 +191,17 @@ class Simulated(unittest.TestCase):
         cls.base = f"http://127.0.0.1:{cls.http.server_address[1]}"
         cls.port = free_port()
         cls.tmp = tempfile.mkdtemp()
-        cls.proc = subprocess.Popen([CHROME, "--headless=new", f"--remote-debugging-port={cls.port}", f"--user-data-dir={cls.tmp}", "--no-sandbox",
+        cls.proc = subprocess.Popen([CHROME, "--headless", f"--remote-debugging-port={cls.port}", f"--user-data-dir={cls.tmp}", "--no-sandbox",
                                      "--disable-gpu", "--window-size=1280,800", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         cls.img = os.path.join(cls.tmp, "p.jpg")
-        open(cls.img, "wb").write(JPEG)
+        with open(cls.img, "wb") as fh:
+            fh.write(JPEG)
         time.sleep(2.5)
 
     @classmethod
     def tearDownClass(cls):
         cls.proc.kill()
+        cls.proc.wait()
         cls.http.shutdown()
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
@@ -243,7 +247,7 @@ class Simulated(unittest.TestCase):
                                 return d.get("result", {})
                     page = SOC.Page(call, lambda u: True)
                     out = await fn(page)
-                    posted = await page.ev("window.__posted || null")
+                    posted = await page.ev("window.__posted || sessionStorage.getItem('posted') || null")
                     return out, posted
         return asyncio.run(go())
 
@@ -291,6 +295,7 @@ class Simulated(unittest.TestCase):
         out, posted = self.run_flow(lambda p: SOC.post(p, {"network": "instagram", "text": "Bolo de cenoura hoje #doces"}, self.img))
         self.assertTrue(out["ok"], out)
         self.assertEqual(posted.strip(), "Bolo de cenoura hoje #doces")
+        self.assertTrue(out["url"].endswith("/ig/p/C0de1/"), out)
 
     def test_facebook_page(self):
         out, posted = self.run_flow(lambda p: SOC.post(p, {"network": "facebook", "text": "Abrimos às 9h", "pageUrl": f"{self.base}/fb/vertal"}, None))
