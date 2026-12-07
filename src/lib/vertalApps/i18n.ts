@@ -78,6 +78,9 @@ const pt = {
   connectGitlab: "Conectar GitLab",
   sentGithub: "Enviado para um repositório privado no seu GitHub.",
   gitlabSoon: "GitLab: a conexão já existe em Conectores; o envio do código para o GitLab chega numa próxima versão.",
+  sendGitlab: "Enviar para o GitLab",
+  sentGitlab: "Enviado para um projeto privado no seu GitLab.",
+  gitlabConnecting: "Abrindo o GitLab…",
   safety: "O Vertal não revisa o código de cada app. Instale e libere permissões só para apps que você confia.",
 };
 
@@ -150,6 +153,9 @@ const en: Dict = {
   connectGitlab: "Connect GitLab",
   sentGithub: "Sent to a private repository on your GitHub.",
   gitlabSoon: "GitLab: you can connect it in Connectors today; sending the code to GitLab comes in a later version.",
+  sendGitlab: "Send to GitLab",
+  sentGitlab: "Sent to a private project on your GitLab.",
+  gitlabConnecting: "Opening GitLab…",
   safety: "Vertal doesn't review each app's code. Install and grant permissions only to apps you trust.",
 };
 
@@ -220,6 +226,9 @@ const es: Dict = {
   connectGitlab: "Conectar GitLab",
   sentGithub: "Enviado a un repositorio privado en tu GitHub.",
   gitlabSoon: "GitLab: ya puedes conectarlo en Conectores; el envío del código a GitLab llega en una próxima versión.",
+  sendGitlab: "Enviar a GitLab",
+  sentGitlab: "Enviado a un proyecto privado en tu GitLab.",
+  gitlabConnecting: "Abriendo GitLab…",
   safety: "Vertal no revisa el código de cada app. Instala y da permisos solo a apps en las que confías.",
 };
 

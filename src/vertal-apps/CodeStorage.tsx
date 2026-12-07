@@ -6,6 +6,9 @@ import { useEffect, useState } from "react";
 import { useGitHubConnection } from "@/hooks/useGitHubConnection";
 import { ensureGitMoon, pushToGithub, type GitMoonBadge } from "@/lib/vertalApps/codeStore";
 import type { appsT } from "@/lib/vertalApps/i18n";
+// Envio ao GitLab (opcional, depois do clique): flag VITE_VERTAL_APPS_GITLAB_PUSH. Desligada = cartão como antes.
+import { deviceAppsLang } from "@/lib/vertalApps/i18n";
+import { gitlabErrorText, gitlabStatus, pushToGitlab, startGitlabConnect, vertalAppsGitlabEnabled, type GitlabResult } from "@/lib/vertalApps/gitlab";
 
 type T = ReturnType<typeof appsT>;
 
@@ -14,6 +17,18 @@ export function CodeStorage({ projectId, appName, t, refreshKey }: { projectId: 
   const gh = useGitHubConnection();
   const [pushing, setPushing] = useState(false);
   const [pushed, setPushed] = useState<{ ok: boolean; url?: string; message: string } | null>(null);
+  const gitlabOn = vertalAppsGitlabEnabled();
+  const [gl, setGl] = useState<GitlabResult | null>(null);
+  const [glBusy, setGlBusy] = useState(false);
+  const [glDone, setGlDone] = useState<{ ok: boolean; url?: string; message: string } | null>(null);
+  useEffect(() => {
+    if (!gitlabOn) return;
+    let alive = true;
+    gitlabStatus().then((r) => alive && setGl(r));
+    return () => {
+      alive = false;
+    };
+  }, [gitlabOn]);
 
   useEffect(() => {
     let alive = true;
@@ -72,7 +87,42 @@ export function CodeStorage({ projectId, appName, t, refreshKey }: { projectId: 
           ) : (
             <a href="/connectors/github" className="rounded-lg border border-neutral-300 px-3 py-1.5 text-[13px] text-neutral-900">{t.connectGithub}</a>
           )}
+          {gitlabOn && gl?.ok && gl.connected ? (
+            <button
+              type="button"
+              disabled={glBusy}
+              data-testid="vertal-apps-send-gitlab"
+              onClick={async () => {
+                setGlBusy(true);
+                const r = await pushToGitlab(projectId, appName);
+                setGlDone(r.ok ? { ok: true, url: r.url, message: t.sentGitlab } : { ok: false, message: gitlabErrorText(deviceAppsLang(), r.code) });
+                if (!r.ok && (r.code === "reconsent_required" || r.code === "gitlab_not_connected" || r.code === "gitlab_auth")) setGl({ ok: true, connected: false });
+                setGlBusy(false);
+              }}
+              className="rounded-lg border border-neutral-300 px-3 py-1.5 text-[13px] text-neutral-900 disabled:opacity-60"
+            >
+              {glBusy ? t.sending : t.sendGitlab}
+            </button>
+          ) : gitlabOn && gl?.ok ? (
+            <button
+              type="button"
+              disabled={glBusy}
+              data-testid="vertal-apps-connect-gitlab"
+              onClick={async () => {
+                setGlBusy(true);
+                const r = await startGitlabConnect(window.location.pathname + window.location.search);
+                if (!r.ok) {
+                  setGlDone({ ok: false, message: gitlabErrorText(deviceAppsLang(), r.code) });
+                  setGlBusy(false);
+                }
+              }}
+              className="rounded-lg border border-neutral-300 px-3 py-1.5 text-[13px] text-neutral-900 disabled:opacity-60"
+            >
+              {glBusy ? t.gitlabConnecting : t.connectGitlab}
+            </button>
+          ) : (
           <a href="/connectors/gitlab" className="rounded-lg border border-neutral-300 px-3 py-1.5 text-[13px] text-neutral-900">{t.connectGitlab}</a>
+          )}
         </div>
         {pushed && (
           <p role="status" className={`mt-2 text-[12px] ${pushed.ok ? "text-neutral-600" : "text-red-700"}`}>
@@ -85,7 +135,20 @@ export function CodeStorage({ projectId, appName, t, refreshKey }: { projectId: 
             )}
           </p>
         )}
+        {glDone && (
+          <p role="status" data-testid="vertal-apps-gitlab-result" className={`mt-2 text-[12px] ${glDone.ok ? "text-neutral-600" : "text-red-700"}`}>
+            {glDone.message}
+            {glDone.url && (
+              <>
+                {" "}
+                <a href={glDone.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">{t.view}</a>
+              </>
+            )}
+          </p>
+        )}
+        {!gitlabOn && (
         <p className="mt-2 text-[12px] leading-snug text-neutral-500">{t.gitlabSoon}</p>
+        )}
       </div>
     </div>
   );
