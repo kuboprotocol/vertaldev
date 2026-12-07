@@ -95,7 +95,7 @@ import {
 import { validatePublicUrl } from "../_shared/security.ts";
 import { wantsAuthKit } from "../_shared/vertalAuthKit.ts";
 import { connectorAllowed, detectAiNeeds, loadConnectorConfig } from "../_shared/vertalAiConnector.ts"; // Vertal AI
-import { applyVertalAiChat, attachChatProject, lastChatAppProjectId } from "../_shared/vertalAiChat.ts"; // Vertal AI no chat: app com IA → Vibe Code com o conector
+import { applyVertalAiChat, attachChatProject, lastChatApp } from "../_shared/vertalAiChat.ts"; import { vibeFreshProjectEnabled } from "../_shared/vibeFreshProject.ts"; // Vertal AI no chat: app com IA → Vibe Code com o conector
 import { loadVertalAiChat } from "../_shared/vertalAiChatStore.ts"; // Vertal AI: conectores do Dev (só nomes/status)
 import { decodeImageDataUrl, generateChatImage } from "../_shared/chatImage.ts";
 import { generateCreativeImage } from "../_shared/creativeImageGen.ts";
@@ -1115,7 +1115,8 @@ async function handleAgentChat(
     if (autoContinueKeep?.length && vertalAiChat) actions = applyVertalAiChat({ actions: autoContinueKeep, reply: "", ctx: vertalAiChat.ctx }).actions as typeof actions; // AUTO_CONTINUE
     // Projeto atual da conversa: vibe_code sem projectId leva o do último app criado aqui (caso SunkAI).
     if (actions.length) {
-      const chatProject = attachChatProject(actions, lastChatAppProjectId(all.filter((m) => m.role === "assistant").map((m) => m.content)));
+      const chatApp = lastChatApp(all.filter((m) => m.role === "assistant").map((m) => m.content)); // VIBE_FRESH_PROJECT: app novo não herda o projeto do app anterior
+      const chatProject = attachChatProject(actions, chatApp?.projectId ?? null, { chatAppTitle: chatApp?.title, freshProject: vibeFreshProjectEnabled(Deno.env.toObject()) });
       if (chatProject.attached) { actions = chatProject.actions as typeof actions; console.warn(`[creative-router] agent_chat projeto do app anexado a ${chatProject.attached} ação(ões) vibe_code`); }
     }
     if (brain.planPhase) actions = actions.filter((a) => a.tool !== "plan");
