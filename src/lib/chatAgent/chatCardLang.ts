@@ -16,6 +16,9 @@ const T = {
   appSaved: { pt: 'Este app está salvo no Dev Code. Abra por lá para ver a prévia.', en: 'This app is saved in Dev Code. Open it there to see the preview.', es: 'Esta app está guardada en Dev Code. Ábrela allí para ver la vista previa.' },
   appKind: { pt: 'Aplicativo', en: 'App', es: 'Aplicación' },
   buildingApp: { pt: 'Construindo aplicativo no Dev Code', en: 'Building the app in Dev Code', es: 'Construyendo la app en Dev Code' },
+  previewTab: { pt: 'Prévia', en: 'Preview', es: 'Vista previa' },
+  codeTab: { pt: 'Código', en: 'Code', es: 'Código' },
+  appPreviewTitle: { pt: 'Prévia do aplicativo', en: 'App preview', es: 'Vista previa de la app' },
 } as const;
 
 export type CardKey = keyof typeof T;
