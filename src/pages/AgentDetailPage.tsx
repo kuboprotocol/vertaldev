@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/use-toast";
 import { SITE_FONT, siteRoot } from "@/components/site/siteUi";
 import { Loader2, Zap, ArrowLeft, Clock, CheckCircle2, XCircle } from "lucide-react";
+import { agentOutputView } from "@/lib/agents/agentOutput";
 
 interface Agent {
   slug: string; name: string; description: string; category: string;
@@ -161,7 +162,13 @@ export default function AgentDetailPage() {
                 {running ? "Running…" : `Run (${agent.credit_cost} credits)`}
               </Button>
               {result != null && (
-                <pre className="text-xs bg-muted/40 rounded p-3 overflow-auto max-h-96">{JSON.stringify(result, null, 2)}</pre>
+                <div className="space-y-2" data-testid="agent-result">
+                  <AgentOutput data={result} />
+                  <details className="text-xs">
+                    <summary className="cursor-pointer text-muted-foreground">Raw response</summary>
+                    <pre className="mt-2 bg-muted/40 rounded p-3 overflow-auto max-h-96">{JSON.stringify(result, null, 2)}</pre>
+                  </details>
+                </div>
               )}
             </CardContent>
           </Card>
@@ -184,12 +191,43 @@ export default function AgentDetailPage() {
                   </div>
                   <div className="text-muted-foreground opacity-70">{new Date(j.created_at).toLocaleString()}</div>
                   {j.error_message && <p className="text-destructive">{j.error_message}</p>}
+                  {j.status === "succeeded" && j.output && <AgentOutput data={j.output} compact />}
                 </div>
               ))}
             </CardContent>
           </Card>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Texto legível (output.text / output.reply…) e prévia das imagens (output.image_url…) de um job do agente. */
+function AgentOutput({ data, compact = false }: { data: unknown; compact?: boolean }) {
+  const { text, images } = agentOutputView(data);
+  if (!text && !images.length) return null;
+  return (
+    <div className="space-y-2" data-testid="agent-output">
+      {images.length > 0 && (
+        <div className={compact ? "flex flex-wrap gap-2" : "grid grid-cols-1 gap-2"}>
+          {images.map((src) => (
+            <a key={src} href={src} target="_blank" rel="noreferrer" className="block">
+              <img
+                src={src}
+                alt="Agent output"
+                loading="lazy"
+                data-testid="agent-output-image"
+                className={compact ? "h-20 w-20 rounded object-cover border" : "w-full rounded-lg border object-contain max-h-[480px] bg-muted/30"}
+              />
+            </a>
+          ))}
+        </div>
+      )}
+      {text && (
+        <p data-testid="agent-output-text" className={`whitespace-pre-wrap break-words ${compact ? "text-xs line-clamp-4" : "text-sm rounded-lg bg-muted/40 p-3 max-h-96 overflow-auto"}`}>
+          {text}
+        </p>
+      )}
     </div>
   );
 }

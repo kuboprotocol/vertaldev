@@ -13,7 +13,9 @@ import {
 import { runAgentPayRequest, type AgentPayDeps } from '../../supabase/functions/_shared/vertalAgentPay/server';
 import { MemoryPayLedger } from '../../supabase/functions/_shared/vertalAgentPay/ledger';
 import { SimulatedPayGateway, StripeTestGateway, type ChargeInput, type IntentInfo, type PayGateway, type PayOutcome } from '../../supabase/functions/_shared/vertalAgentPay/payments';
-import { agentPayChatTurn, agentPayIntent, agentPayVibeTurn } from '../../supabase/functions/_shared/vertalAgentPay/edge';
+import { agentPayChatTurn, agentPayDeps, agentPayIntent, agentPayVibeTurn } from '../../supabase/functions/_shared/vertalAgentPay/edge';
+import { phase1TestCard, SIMULATED_TEST_CARD } from '../../supabase/functions/_shared/vertalAgentPay/payments';
+import { agentPayChatVisible, testPublishableKey } from '../../src/lib/agentPay/visibility';
 import { AGENT_PAY_FLAGGED, AGENT_PAY_LINE, agentPayAllow } from '../../scripts/vertal-code-ai/engine-guard.mjs';
 import { payItemsOf, payLangOf } from '../../src/lib/agentPay/items';
 
@@ -122,8 +124,11 @@ describe('cartão do pedido (propose)', () => {
     expect(gw.charges).toHaveLength(0);
     expect(JSON.stringify(r.body)).not.toMatch(/pm_1|cus_1/); // referência do cartão não vai para o navegador
   });
-  it('sem cartão salvo → needs_card (abre o formulário seguro); cartão vencido também', async () => {
-    expect((await propose(deps({ getCard: async () => null }))).body.status).toBe('needs_card');
+  it('sem cartão → needs_card SEM formulário de cartão (fase 1: cardSetup=false, nunca abre o Stripe de produção); cartão vencido também', async () => {
+    const none = await propose(deps({ getCard: async () => null }));
+    expect(none.body.status).toBe('needs_card');
+    expect(none.body.cardSetup).toBe(false);
+    expect(String(none.body.message)).toMatch(/Nada foi cobrado/);
     expect((await propose(deps({ getCard: async () => ({ ...CARD, expYear: 2001 }) }))).body.status).toBe('needs_card');
   });
   it('moeda pelo país (cartão → cliente → geolocalização → fuso → US$), nunca pelo idioma', async () => {
@@ -423,5 +428,84 @@ describe('navegador e guarda do motor', () => {
   it('itens e idioma vindos do servidor são validados no navegador', () => {
     expect(payItemsOf([{ sku: 'teste', qty: 1 }, { sku: 'BAD SKU', qty: 1 }, { sku: 'x', qty: 99 }])).toEqual([{ sku: 'teste', qty: 1 }]);
     expect(payLangOf('xx')).toBe('pt');
+  });
+});
+
+// Regressão (07/12/2026): "faz uma compra de teste" no Vertal Chat mostrava só "Cartão para a compra" com um link de
+// Checkout do Stripe de PRODUÇÃO (cs_live_… em modo setup) em vez do cartão do pedido com "Pagar", porque o propose exigia
+// um cartão salvo na Carteira mesmo no modo simulado; e o cartão ficava pendurado depois de respostas sem relação.
+describe('fase 1: modo simulado usa cartão de teste simulado (sem Carteira, sem Stripe de produção)', () => {
+  /** admin falso: registra cada tabela lida; a tabela de pedidos "não existe" (livro em memória). */
+  function fakeAdmin() {
+    const tables: string[] = [];
+    const chain: Record<string, unknown> = {};
+    const res = { data: null, error: { message: 'relation does not exist' } };
+    for (const m of ['select', 'eq', 'in', 'gte', 'order', 'limit', 'maybeSingle', 'single', 'insert', 'update']) chain[m] = () => chain;
+    (chain as { then: unknown }).then = (ok: (v: unknown) => unknown) => Promise.resolve(res).then(ok);
+    return { tables, from: (t: string) => { tables.push(t); return chain; } };
+  }
+  const ENV = { ...ON, SUPABASE_SERVICE_ROLE_KEY: 's'.repeat(40), STRIPE_SECRET_KEY: 'sk_live_should_never_be_used' };
+
+  it('cartão de teste da fase 1: simulado → visa 4242 simulado; stripe_test → cartão de teste do Stripe', () => {
+    expect(phase1TestCard('simulated', 'pm_card_visa')).toEqual({ ...SIMULATED_TEST_CARD });
+    expect(SIMULATED_TEST_CARD.paymentMethodId).toBe('pm_simulated_visa');
+    expect(phase1TestCard('stripe_test', 'pm_card_mastercard')).toMatchObject({ paymentMethodId: 'pm_card_mastercard', brand: 'mastercard', last4: '4444' });
+  });
+
+  it('"faz uma compra de teste" → cartão do pedido com Pagar → pago (simulado) → histórico; nada chama Stripe nem lê a Carteira', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => { throw new Error('rede proibida neste teste'); });
+    try {
+      const admin = fakeAdmin();
+      const turn = await agentPayChatTurn({ env: ENV, userId: OWNER, messages: [{ role: 'user', content: 'faz uma compra de teste' }] });
+      expect(turn?.actions[0]).toMatchObject({ tool: 'agent_pay', op: 'propose', merchant: 'vertal_test' });
+      const d = await agentPayDeps(ENV, admin, OWNER, 'chat', { requestCountry: 'BR' });
+      expect(d).not.toBeNull();
+      expect(d!.gateway.kind).toBe('simulated');
+      expect(await d!.getCustomerCountry?.(OWNER)).toBeNull();
+      expect(await d!.getCustomerId(OWNER)).toBeNull();
+      const r = await runAgentPayRequest(d!, 'chat', OWNER, { op: 'propose', merchant: 'vertal_test', items: [{ sku: 'teste', qty: 1 }], lang: 'pt' });
+      expect(r.body.status).toBe('ready');
+      const order = r.body.order as { card: unknown; sandbox: boolean };
+      expect(order.card).toEqual({ brand: 'visa', last4: '4242' });
+      expect(order.sandbox).toBe(true);
+      const paid = await runAgentPayRequest(d!, 'chat', OWNER, { op: 'pay', pending: r.body.pending, approved: true, lang: 'pt' });
+      expect(paid.body.status).toBe('paid');
+      const hist = await runAgentPayRequest(d!, 'chat', OWNER, { op: 'history', lang: 'pt' });
+      expect((hist.body.orders as unknown[]).length).toBeGreaterThan(0);
+      expect(admin.tables).not.toContain('wallet_payment_methods');
+      expect(admin.tables).not.toContain('profiles');
+      const stripeCalls = fetchSpy.mock.calls.filter(([u]) => String(u).includes('stripe.com'));
+      expect(stripeCalls).toHaveLength(0);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('código: o cartão do pedido nunca cria sessão de cartão (walletApi.cardSetup / Checkout setup) nem usa a chave de produção', () => {
+    const card = read('src/components/agent-pay/AgentPayCard.tsx');
+    expect(card).not.toMatch(/walletApi|cardSetup|confirmSetup|checkoutUrl/);
+    const edge = read('supabase/functions/_shared/vertalAgentPay/edge.ts');
+    expect(edge).not.toMatch(/wallet_payment_methods|STRIPE_SECRET_KEY/);
+    expect(testPublishableKey('pk_live_abc')).toBeNull();
+    expect(testPublishableKey('pk_test_abc')).toBe('pk_test_abc');
+    expect(testPublishableKey(undefined)).toBeNull();
+  });
+
+  it('Vertal Chat: o cartão some quando o cliente manda outra mensagem (ex.: rascunho do Instagram)', () => {
+    const anchors = new Map<string, number>();
+    const open = { key: 'ap1' };
+    expect(agentPayChatVisible(null, 3, anchors)).toBe(false);
+    expect(agentPayChatVisible(open, 3, anchors)).toBe(true); // turno do pedido
+    expect(agentPayChatVisible(open, 3, anchors)).toBe(true); // re-render no mesmo turno
+    expect(agentPayChatVisible(open, 4, anchors)).toBe(false); // "faz um post para o Instagram…"
+    expect(agentPayChatVisible({ key: 'ap2' }, 5, anchors)).toBe(true); // novo pedido no turno novo
+    const chat = read('src/components/vertal-chat/VertalChat.tsx');
+    expect(chat).toMatch(/<AgentPayChatSlot userTurns=\{/);
+  });
+
+  it('pedidos sem relação com compra não abrem o cartão', async () => {
+    for (const text of ['faz um rascunho de post para o Instagram', 'escreve uma legenda para o Instagram sobre a Vertal', 'sim']) {
+      expect(await agentPayChatTurn({ env: ENV, userId: OWNER, messages: [{ role: 'user', content: text }] })).toBeNull();
+    }
   });
 });

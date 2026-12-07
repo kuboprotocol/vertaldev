@@ -487,7 +487,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
                 ))}
                 {chat.vertalAiOffer && <VertalAiOfferCard projectId={null} needsVideo={chat.vertalAiOffer.video} disabled={chat.busy} onActivated={(vertalAiPrompt) => void chat.send(vertalAiPrompt)} />}
                 <DomainBuyChatSlot onFollowUp={(domainBuyText) => void chat.send(domainBuyText)} /> {/* DOMAIN_BUY: só aparece com a ação domain_buy (flag no servidor) ou ?buy_domain= */}
-                <AgentPayChatSlot /> {/* AGENT_PAY: só aparece com a ação agent_pay (flag no servidor) */}
+                <AgentPayChatSlot userTurns={chat.messages.filter((m) => m.role === 'user').length} /> {/* AGENT_PAY: só com a ação agent_pay (flag no servidor), só no turno do pedido */}
                 <div ref={endRef} />
               </div>
             </div>

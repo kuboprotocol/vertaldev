@@ -1,15 +1,21 @@
 // Onde o cartão do pedido do Vertal Agent Pay aparece (uma linha de montagem em cada tela, marcada AGENT_PAY):
 //  - Vertal Chat: AgentPayChatSlot (ação "agent_pay" do chat).
 //  - Vibe Code: AgentPayStepCard (passo kind "agent_pay" gravado na mensagem do agente).
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AgentPayCard } from './AgentPayCard';
 import { closeAgentPay, useAgentPay } from '@/lib/agentPay/store';
+import { agentPayChatVisible } from '@/lib/agentPay/visibility';
 import { payItemsOf, payLangOf } from '@/lib/agentPay/items';
 
-/** Vertal Chat. Só aparece depois da ação agent_pay do servidor (flag). */
-export function AgentPayChatSlot() {
+/** Vertal Chat. Só aparece depois da ação agent_pay do servidor (flag), e só no turno do pedido. */
+export function AgentPayChatSlot({ userTurns }: { userTurns?: number } = {}) {
   const open = useAgentPay();
-  if (!open) return null;
+  const anchors = useRef(new Map<string, number>()).current;
+  const visible = agentPayChatVisible(open, userTurns, anchors);
+  useEffect(() => {
+    if (open && !visible) closeAgentPay();
+  }, [open, visible]);
+  if (!open || !visible) return null;
   return (
     <div className="mx-auto w-full max-w-3xl py-2" data-testid="agent-pay-chat-slot">
       <AgentPayCard key={open.key} surface="chat" merchant={open.merchant} items={open.items} lang={open.lang} onDismiss={closeAgentPay} />
