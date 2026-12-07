@@ -1,7 +1,8 @@
 // Estúdio de Design (Painel Criativo). Níveis e custos espelham src/config/designPricing.ts;
 // src/config/__tests__/designPricing.test.ts falha se as duas tabelas divergirem.
 import { corsHeaders } from "../_shared/cors.ts";
-import { getUser, deductCredits, recordAsset, sanitizeError, withRefundOnFailure } from "../_shared/creative.ts";
+import { getUser, deductCredits, recordAsset, sanitizeError, supaAdmin, withRefundOnFailure } from "../_shared/creative.ts";
+import { hostCreativeImage } from "../_shared/creativeImageGen.ts";
 import { z } from "npm:zod@3";
 
 const TIERS = {
@@ -61,7 +62,14 @@ Deno.serve(withRefundOnFailure(async (req) => {
     const outputs = await Promise.all(
       angles.map((angle, i) => generateVariant(OR, buildPrompt(prompt, format, tier, angle, i, variants))),
     );
-    const urls = outputs.filter((url): url is string => url !== null);
+    const generated = outputs.filter((url): url is string => url !== null);
+    // Guarda cada variação em public-assets/<user>/design/ (link curto e durável). Antes a resposta e o
+    // histórico levavam um data URL de megabytes, e o insert em creative_assets era recusado pelo CHECK
+    // (tool "design" fora da lista) — o design nunca aparecia em "Meus arquivos".
+    const bucket = supaAdmin().storage.from("public-assets");
+    const urls = await Promise.all(
+      generated.map(async (url) => (await hostCreativeImage(bucket, url, { userId: user.id, folder: "design" })) ?? url),
+    );
     if (urls.length === 0) {
       console.warn("[creative-design] every variant failed", { tier, format, variants });
       return j(502, { error: "design_generation_failed" });
@@ -72,7 +80,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
       const assetId = await recordAsset(user.id, {
         tool: "design",
         prompt,
-        output_url: url,
+        output_url: url.startsWith("data:") ? undefined : url,
         // O lote inteiro é cobrado uma vez: o custo fica no primeiro asset.
         credits_spent: i === 0 ? credits : 0,
         metadata: { tier, format, variant: i + 1, variants, provider: "openrouter_gemini" },
