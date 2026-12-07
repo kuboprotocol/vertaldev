@@ -335,6 +335,8 @@ export interface AgentPromptContext {
   navigator?: boolean;
   /** A conversa fala de GitHub/repositório/issue/PR: inclui a ferramenta github (ver wantsGithub). */
   github?: boolean;
+  /** Vertal Chat → GitMoon (gate 'gitmoon_connector'): ops mirror_to_gitmoon / gitmoon_import_status no prompt. Ausente = prompt igual. */
+  gitmoonMirror?: boolean;
   /** A conversa fala de vídeo/música/tocar: inclui a ferramenta youtube (ver wantsMedia). */
   media?: boolean;
   /** A conversa fala de Automatisch/automação/fluxos: inclui a ferramenta automatisch (ver wantsAutomatisch). */
@@ -419,6 +421,13 @@ const NAVIGATOR_TOOL =
 
 const NAVIGATOR_RULES =
   "Navegador: cartão ao vivo na conversa; login, senha, 2FA, telefone e pagamento o usuário preenche/aprova num cartão seguro ali (nunca peça no chat, nunca aprove por ele). Publicar app em hospedagem (Hostinger etc.: logar, contratar VPS): navigator run; a contratação passa pela aprovação.";
+
+/**
+ * Vertal Chat → GitMoon (fix 2026-12-07): espelhar/copiar/importar/levar um repositório do GitHub para o GitMoon.
+ * Antes não existia ação e o chat dizia "Sincronização concluída!" sem copiar nada.
+ */
+export const GITMOON_MIRROR_TOOL =
+  `- {"tool":"github","op":"mirror_to_gitmoon","repo":"dono/repo","mirror":true} → copia um repositório do GitHub conectado para o GitMoon da pessoa (privado, todas as branches e tags) e, com mirror, o GitMoon segue o GitHub a cada hora; o GitHub não muda. É ESTA a ação para "espelhar/levar/copiar/sincronizar repositório do GitHub no GitMoon". Nome incompleto ou com erro de digitação: primeiro {"tool":"github","op":"list_repos"} e escolha o repo certo. O usuário confirma no cartão. {"tool":"github","op":"gitmoon_import_status","importId":"uuid"} → andamento de uma cópia. O link certo do GitMoon vem no resultado (domínio gitmoon.dev); nunca invente URL nem workflow com gitmoon.com. Só diga "pronto/concluído" depois do resultado da ferramenta.`;
 
 /** Vibe Code + GitHub (fase 3): só entra no prompt quando a conversa fala de GitHub (wantsGithub). */
 const GITHUB_TOOL =
@@ -597,6 +606,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     formOn ? BROWSER_FORM_TOOL : "",
     ctx.navigator ? NAVIGATOR_TOOL : "",
     ctx.github ? GITHUB_TOOL : "",
+    ctx.github && ctx.gitmoonMirror ? GITMOON_MIRROR_TOOL : "",
     ctx.github && ctx.autoContinue ? AUTO_CONTINUE_GITHUB_EXPORT_TOOL : "",
     ctx.media ? YOUTUBE_TOOL : "",
     ctx.automatisch ? AUTOMATISCH_TOOL : "",

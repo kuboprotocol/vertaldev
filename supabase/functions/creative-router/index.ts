@@ -782,6 +782,7 @@ async function handleAgentChat(
     firstRound: results.length === 0,
     hasPlan: !!agent.data.plan,
     delegated,
+    previous: all.slice(0, -1).slice(-4), // "sim"/"ok"/"splittpecas" no meio de um pedido não é trivial (fix 2026-12-07)
   });
 
   // Só os NOMES dos segredos vão para o modelo; os valores ficam no cofre.
@@ -814,6 +815,8 @@ async function handleAgentChat(
   const navigatorOn = !delegated && mailRoute !== "gmail" && (wantsNavigator([...all.slice(-8), ...results.slice(-6)]) || kycChatOn);
   // Fase 3: GitHub (Vibe Code) e YouTube só entram no prompt quando a conversa pede.
   const githubOn = !delegated && wantsGithub([...all.slice(-8), ...results.slice(-6)]);
+  // Vertal Chat → GitMoon (fix 2026-12-07): ação de espelhar repo do GitHub no GitMoon só para a lista 'gitmoon_connector'.
+  const gitmoonMirrorOn = githubOn && user.email ? await supaAdmin().rpc("vertal_config_allows", { p_key: "gitmoon_connector", p_email: user.email }).then((r: { data: unknown }) => r.data === true, () => false) : false;
   const mediaOn = wantsMedia([...all.slice(-6), ...results.slice(-4)]);
   const automatischOn = !delegated && wantsAutomatisch([...all.slice(-8), ...results.slice(-6)]);
   const huginnOn = !delegated && wantsHuginn([...all.slice(-8), ...results.slice(-6)]);
@@ -880,6 +883,7 @@ async function handleAgentChat(
     navigator: navigatorOn,
     email: mailRoute,
     github: githubOn,
+    ...(gitmoonMirrorOn ? { gitmoonMirror: true } : {}), // Vertal Chat → GitMoon (gate gitmoon_connector)
     media: mediaOn,
     automatisch: automatischOn,
     huginn: huginnOn,
