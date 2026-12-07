@@ -1,3 +1,4 @@
+// @vitest-environment node
 // SPEED_FIX (07/12/2026, "Deixe o agente mais rápido"): regressões + engine guard.
 // 1) Vibe Code: no loop antigo o tier "flash" caía em deepseek-reasoner (18 000 tokens pensando, 60–70 s por volta,
 //    cortado e repetido no "pro") → build direto ~5 min. Com VERTAL_VIBE_FAST_FLASH_CHAT (desligado por padrão) o flash
