@@ -37,9 +37,12 @@ export const PLAN_PRICES: Record<string, { name: string; usd: Record<PlanPeriod,
 /** Dias de plano que um Pix compra (null = permanente). */
 export const PIX_PASS_DAYS: Record<PlanPeriod, number | null> = { monthly: 30, annual: 365, lifetime: null };
 
-/** Aviso mostrado onde o checkout continua em dólar. Texto do Laércio (28/11/2026). */
+/**
+ * Aviso mostrado onde o checkout continua em dólar (texto do Laércio, 28/11/2026,
+ * traduzido para o inglês em 07/12/2026: /pricing é página só em inglês).
+ */
 export const USD_CARD_NOTICE =
-  "Pagamento em dólar: aceita apenas cartão internacional. Cartão brasileiro? Pague em reais ou com Pix.";
+  "Paying in US dollars accepts international cards only. Brazilian card? Pay in reais (BRL) or with Pix.";
 
 export function isPeriod(v: unknown): v is PlanPeriod {
   return v === "monthly" || v === "annual" || v === "lifetime";
@@ -63,6 +66,18 @@ export function formatPlanPrice(cents: number, currency: PayCurrency): string {
     });
   }
   return `$${(cents / 100).toFixed(2)}`;
+}
+
+/**
+ * Linha "Price per month" da tabela de comparação do /pricing, na mesma moeda
+ * dos cartões (antes ficava fixa em dólar mesmo com os cartões em reais).
+ * Ordem: Free, Starter, Pro, Premium 1.
+ */
+export function comparisonMonthlyPrices(currency: PayCurrency): string[] {
+  return [
+    currency === "brl" ? "R$ 0" : "$0",
+    ...(["starter", "pro", "premium_1"] as const).map((p) => formatPlanPrice(PLAN_PRICES[p][currency].monthly, currency)),
+  ];
 }
 
 export type CheckoutPlanError = "unknown_plan" | "bad_period" | "pix_requires_brl";
@@ -196,25 +211,25 @@ export function buildTopup(input: { plan: unknown; currency?: unknown; method?: 
 }
 
 /**
- * Textos em português da página de preços para quem paga em reais. Ficam aqui
- * (e não no PricingPage.tsx, que é guardado em inglês por site-copy.test.ts).
+ * Textos da página de preços para quem paga em reais. Em inglês desde 07/12/2026
+ * (/pricing é só em inglês, como guarda site-copy.test.ts); só a moeda muda.
  */
 export const BRL_COPY = {
-  perMonth: "por mês",
-  perYear: "por ano",
-  oneTime: "pagamento único",
-  forever: "para sempre",
-  subscribeCard: "Assinar com cartão",
-  payCard: "Pagar com cartão",
-  buyCard: "Comprar com cartão",
-  payPix: "Pagar com Pix",
-  buyPix: "Comprar com Pix",
-  pixDays: (days: number) => `Pagar com Pix · ${days} dias`,
-  generatingPix: "Gerando Pix…",
-  brlHeadline: "Preços em reais: cartão brasileiro ou Pix.",
-  switchToUsd: "Cartão internacional? Pagar em dólar",
-  switchToBrl: "Pagar em reais ou com Pix",
-  checkoutError: "Não conseguimos abrir o pagamento. Tente de novo.",
+  perMonth: "per month",
+  perYear: "per year",
+  oneTime: "one-time payment",
+  forever: "forever",
+  subscribeCard: "Subscribe with card",
+  payCard: "Pay with card",
+  buyCard: "Buy with card",
+  payPix: "Pay with Pix",
+  buyPix: "Buy with Pix",
+  pixDays: (days: number) => `Pay with Pix · ${days} days`,
+  generatingPix: "Creating Pix…",
+  brlHeadline: "Prices in Brazilian reais (BRL): Brazilian card or Pix.",
+  switchToUsd: "International card? Pay in US dollars",
+  switchToBrl: "Pay in reais (BRL) or with Pix",
+  checkoutError: "We could not open checkout. Please try again.",
 } as const;
 
 /**
