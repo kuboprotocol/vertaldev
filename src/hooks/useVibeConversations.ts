@@ -97,11 +97,12 @@ export function useVibeConversations(projectId?: string) {
         : Promise.resolve(supabase.from(CONVERSATIONS).select("project_id").eq("id", id).maybeSingle())
           .then(({ data }) => ((data as { project_id?: string | null } | null)?.project_id ?? null))
           .catch(() => null);
+      if (!known && vibeFreshProjectClientOn()) { activeIdRef.current = id; void refresh(); } // VIBE_FRESH_PROJECT: conversa aberta por link (ex.: vinda do Vertal Chat) entra na lista
       const [msgs, pid] = await Promise.all([loadMessages(id), projectLookup]);
       if (activeIdRef.current === id) setActiveProjectId(pid);
       setMessages(msgs);
     },
-    [loadMessages],
+    [loadMessages, refresh],
   );
 
   /** Volta para a tela inicial; o agente cria a conversa no primeiro pedido. */

@@ -1201,7 +1201,7 @@ Deno.serve(async (req) => {
         const conv = await resolveConversation(true, prompt);
         conversationId = conv?.id ?? null;
         // PERSONA_V21: o pedido já fica na conversa (listada e com o que foi pedido) mesmo se o build demorar.
-        if (robustChat && conversationId) {
+        if ((robustChat || (origin === "vertal_chat" && vibeFreshProjectEnabled(Deno.env.toObject()))) && conversationId) { // VIBE_FRESH_PROJECT: pedido do Vertal Chat já fica na conversa (CONVERSAS e painel não ficam vazios até o fim)
           const { error: earlyErr } = await admin.from("vibe_messages").insert({
             conversation_id: conversationId, user_id: userId, role: "user", content: prompt, steps: [], created_at: new Date().toISOString(),
           });
