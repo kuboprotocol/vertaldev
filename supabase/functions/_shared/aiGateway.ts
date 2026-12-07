@@ -322,6 +322,10 @@ export interface GatewayResult {
   durationMs: number;
   attempts: string[];
   droppedMessages: number;
+  /** finish_reason do provedor (diagnóstico de saída vazia; 07/12/2026). */
+  finishReason?: string;
+  /** Tamanho do raciocínio devolvido à parte (reasoning_content), se houver. */
+  reasoningChars?: number;
 }
 
 export class GatewayError extends Error {
@@ -436,10 +440,14 @@ export async function runGateway(req: GatewayRequest, deps: GatewayDeps = {}): P
         if (key && deps.cache && content) {
           await deps.cache.set(key, content, { kind, model: p.model }).catch(() => {});
         }
+        const choice0 = data?.choices?.[0];
+        const reasoningChars = String(choice0?.message?.reasoning_content ?? choice0?.message?.reasoning ?? "").length;
         return {
           content, kind, tier, provider: p.name, model: p.model, cached: false, usage,
           costUsd: estimateCostUsd(p.model, usage), durationMs: Date.now() - started,
           attempts, droppedMessages: dropped,
+          ...(typeof choice0?.finish_reason === "string" ? { finishReason: choice0.finish_reason } : {}),
+          ...(reasoningChars ? { reasoningChars } : {}),
         };
       }
       attempts.push(`${p.name}:${r.status}`);
