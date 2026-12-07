@@ -103,6 +103,8 @@ export type EbookImageOptions = {
   now?: () => number;
   /** Tamanho pedido à GPU própria (outros painéis criativos, ex. quadrado 1024). Padrão: o do ebook por `kind`. */
   ownSize?: { width: number; height: number };
+  /** Teto extra da GPU própria (ms), para painéis que não podem esperar a partida a frio inteira. */
+  maxOwnMs?: number;
 };
 
 function timeoutSignal(ms: number): AbortSignal | undefined {
@@ -130,7 +132,8 @@ export async function generateEbookImage(
   const now = opts.now ?? Date.now;
   const hasDeadline = typeof opts.startedAt === "number";
   const elapsed = () => (hasDeadline ? now() - (opts.startedAt as number) : 0);
-  const ownTimeout = hasDeadline ? ebookOwnBudgetMs(elapsed()) : ebookOwnTimeoutMs(env);
+  const baseOwnTimeout = hasDeadline ? ebookOwnBudgetMs(elapsed()) : ebookOwnTimeoutMs(env);
+  const ownTimeout = opts.maxOwnMs && opts.maxOwnMs > 0 ? Math.min(baseOwnTimeout, opts.maxOwnMs) : baseOwnTimeout;
 
   // 1) GPU própria (Vertal Imagem · Própria), se configurada.
   const own = imageModels(env).find((m) => m.provider === "own");

@@ -12,6 +12,9 @@ import { decodeImageDataUrl } from "./chatImage.ts";
 import { generateEbookImage, type EbookImageResult } from "./ebookImageGen.ts";
 import type { VcaEnv } from "./vertalCodeAi/router.ts";
 
+/** Teto da GPU própria nos painéis criativos: o mesmo do Vertal Imagem (VERTAL_OWN_IMAGE_TIMEOUT_MS padrão). */
+export const CREATIVE_OWN_MAX_MS = 70_000;
+
 export type CreativeImageShape = "square" | "portrait" | "landscape";
 
 /** Tamanho pedido à GPU própria (múltiplos de 16, máx. 1024). */
@@ -38,11 +41,14 @@ export type CreativeImageOutcome = { image: EbookImageResult | null; fails: stri
 export function generateCreativeImage(
   prompt: string,
   rawEnv: VcaEnv,
-  opts: { shape?: CreativeImageShape; fetchImpl?: typeof fetch; startedAt?: number } = {},
+  opts: { shape?: CreativeImageShape; fetchImpl?: typeof fetch; startedAt?: number; maxOwnMs?: number } = {},
 ): Promise<CreativeImageOutcome> {
   return generateEbookImage(prompt, "illustration", rawEnv, opts.fetchImpl ?? fetch, {
     ownSize: creativeOwnSize(opts.shape ?? "square"),
-    ...(typeof opts.startedAt === "number" ? { startedAt: opts.startedAt } : {}),
+    // Sempre com prazo (limite de 150 s da edge function): o fallback faz 1 tentativa quando não cabem 2.
+    startedAt: typeof opts.startedAt === "number" ? opts.startedAt : Date.now(),
+    // Mesmo teto de partida a frio do Vertal Imagem (70 s) por padrão.
+    maxOwnMs: opts.maxOwnMs ?? CREATIVE_OWN_MAX_MS,
   });
 }
 

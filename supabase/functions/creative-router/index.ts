@@ -98,6 +98,7 @@ import { connectorAllowed, detectAiNeeds, loadConnectorConfig } from "../_shared
 import { applyVertalAiChat, attachChatProject, lastChatAppProjectId } from "../_shared/vertalAiChat.ts"; // Vertal AI no chat: app com IA → Vibe Code com o conector
 import { loadVertalAiChat } from "../_shared/vertalAiChatStore.ts"; // Vertal AI: conectores do Dev (só nomes/status)
 import { decodeImageDataUrl, generateChatImage } from "../_shared/chatImage.ts";
+import { generateCreativeImage } from "../_shared/creativeImageGen.ts";
 import { GMAIL_SECRETARY_COST } from "../_shared/gmailBilling.ts";
 // Agendador do Vertal Chat: desligado por padrão (VERTAL_CHAT_SCHEDULER_ENABLED + VERTAL_CHAT_SCHEDULER_USER_IDS).
 import { schedulerAllowed, wantsScheduler } from "../_shared/chatScheduler.ts";
@@ -370,6 +371,9 @@ async function handleChat(userId: string, messages: any[], requestedModel?: stri
  * cobrado mesmo assim. Falha → 502/503 e o withRefundOnFailure devolve o crédito.
  */
 async function handleImage(userId: string, prompt: string, metadata?: any, cost?: number, whiteLabel = false) {
+  // Painel Criativo · Imagem: GPU própria (FLUX) primeiro, Nano Banana via OpenRouter de reserva (como o
+  // Vertal Imagem). O Vertal Chat continua no caminho de antes.
+  if (metadata?.source === "creative_panel") return await handlePanelImage(userId, prompt, cost, whiteLabel);
   const gen = await generateChatImage({ prompt, apiKey: Deno.env.get("OPENROUTER_API_KEY") });
   if (!gen.ok) {
     console.warn("[creative-router] image failed:", { error: gen.error, detail: gen.detail, attempts: gen.attempts });
@@ -391,6 +395,25 @@ async function handleImage(userId: string, prompt: string, metadata?: any, cost?
   }).catch(console.error);
 
   return jsonResponse(200, stripEngineMeta({ ok: true, image_url: imageUrl, engine: "openrouter", model: gen.model }, whiteLabel)); // PERSONA_V21
+}
+
+/** Imagem do Painel Criativo: FLUX próprio → Nano Banana (OpenRouter), hospedada em public-assets/<user>/chat/. */
+async function handlePanelImage(userId: string, prompt: string, cost?: number, whiteLabel = false) {
+  const { image, fails } = await generateCreativeImage(prompt, Deno.env.toObject(), { shape: "square" });
+  if (!image) {
+    console.warn("[creative-router] panel image failed:", fails.join(", "));
+    return jsonResponse(fails.every((f) => /not_configured|no_key/.test(f)) ? 503 : 502, { error: "image_generation_failed" });
+  }
+  const imageUrl = (await rehostChatImage(image.url, userId)) ?? image.url;
+  const engine = image.provider === "own" ? "vertal" : image.provider;
+  await recordAsset(userId, {
+    tool: "nano_banana",
+    prompt: prompt.slice(0, 1000),
+    output_url: imageUrl.startsWith("data:") ? undefined : imageUrl,
+    credits_spent: cost ?? 1,
+    metadata: { engine, model: image.model, ms: image.ms, source: "creative_panel" },
+  }).catch(console.error);
+  return jsonResponse(200, stripEngineMeta({ ok: true, image_url: imageUrl, engine, model: image.model }, whiteLabel));
 }
 
 /** Sobe a imagem gerada para `uploads/<user>/chat/`. Devolve a URL pública ou null. */
