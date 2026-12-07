@@ -18,6 +18,8 @@ const BASE = {
   VERTAL_OLLAMA_MAX_INPUT_TOKENS: '3000',
   VERTAL_CEREBRAS_KEY: 'cb',
   VERTAL_GEMINI_KEY: 'gm',
+  // Prazos antigos (75 s VM / 60 s GPU) testados aqui; a cadeia rápida (padrão) tem testes próprios.
+  VERTAL_CODE_AI_FAST_CHAIN: 'false',
 };
 const CFG = {
   VERTAL_OLLAMA_URL_2: 'https://gpu.modal.run',

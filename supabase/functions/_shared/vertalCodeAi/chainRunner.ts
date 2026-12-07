@@ -27,6 +27,50 @@ import {
   withinSelfHostedBudget,
 } from "./router.ts";
 
+// Cadeia rápida (07/12/2026, mesma ideia da cadeia v2 da Vertal AI API, PRs #478/#481): as opções Auto/Code/Livre/
+// Turbo/Pro levavam 64–98 s porque a VM própria em CPU podia segurar o pedido até 75 s (e ficava 60 s de castigo), a GPU
+// Modal era pulada pela regra de tempo (precisava de 65 s livres) e só então o Ollama Cloud respondia. Agora, com o
+// interruptor ligado (padrão), cada LLM própria tem prazo curto do 1º token contado desde o ENVIO — VM CPU 8 s (total
+// ≤ 30 s), GPU 10 s (total ≤ 60 s) — e a GPU fria não fica de castigo de 60 s, só 25 s (ela termina de subir sozinha e os
+// pedidos seguintes já a encontram quente). Ordem, provedores, classes de custo e cobrança não mudam.
+// Desligar sem deploy: VERTAL_CODE_AI_FAST_CHAIN="false" (segredo ou chave no VERTAL_GPU_CONFIG).
+export const FAST_VM_FIRST_MS = 8_000;
+export const FAST_VM_TOTAL_MS = 30_000;
+export const FAST_GPU_FIRST_MS = 10_000;
+export const FAST_GPU_TOTAL_MS = 60_000;
+export const FAST_GPU_WARMING_MS = 25_000;
+
+const OFF = /^(0|false|no|off|nao|não)$/i;
+export function fastChainOn(env: VcaEnv): boolean {
+  let v = (env.VERTAL_CODE_AI_FAST_CHAIN ?? "").trim();
+  if (!v) {
+    try {
+      const c = JSON.parse((env.VERTAL_GPU_CONFIG ?? "").trim() || "{}")?.VERTAL_CODE_AI_FAST_CHAIN;
+      if (typeof c === "string" || typeof c === "boolean") v = String(c);
+    } catch {
+      /* config inválida = padrão */
+    }
+  }
+  return !OFF.test(v);
+}
+
+/** Orçamento efetivo de uma LLM própria na cadeia rápida (sem orçamento = modelo de fora, inalterado). */
+export function fastOwnModel(m: VcaModel): VcaModel {
+  if (!m.budget) return m;
+  const gpu = m.id === "vca-self-hosted-2";
+  const first = gpu ? FAST_GPU_FIRST_MS : FAST_VM_FIRST_MS;
+  const total = gpu ? FAST_GPU_TOTAL_MS : FAST_VM_TOTAL_MS;
+  return {
+    ...m,
+    budget: {
+      ...m.budget,
+      firstTokenMs: Math.min(m.budget.firstTokenMs, first),
+      totalMs: Math.min(m.budget.totalMs, total),
+      firstTokenFromStart: true,
+    },
+  };
+}
+
 /** LLM própria que falhou por erro/tempo fica de fora por este tempo (por isolate). */
 export const SELF_HOSTED_COOLDOWN_MS = 60_000;
 /** Tempo que sempre sobra para a reserva (grátis/paga) depois de tentar a LLM própria. */
@@ -104,8 +148,10 @@ export async function runChain(
   const e = deps.env;
   const failures: string[] = [];
   const inputTokens = estimateTokens(messages);
+  const fast = fastChainOn(e);
   for (let i = 0; i < chain.length; i++) {
-    const m = chain[i];
+    const m = fast ? fastOwnModel(chain[i]) : chain[i];
+    let gotFirstToken = false;
     const left = opts.deadline - Date.now();
     if (left < 8_000) break;
     const budget = m.budget;
@@ -178,7 +224,10 @@ export async function runChain(
         // Sem "desde o envio": o relógio do 1º token começa agora, na chegada dos cabeçalhos (como antes).
         if (budget && !budget.firstTokenFromStart) armFirst(budget.firstTokenMs);
         else if (!budget) armFirst(timeout);
-        content = await readStream(r, clearFirst);
+        content = await readStream(r, () => {
+          gotFirstToken = true;
+          clearFirst();
+        });
       } else {
         const d = await r.json();
         content = d?.choices?.[0]?.message?.content;
@@ -221,7 +270,9 @@ export async function runChain(
       };
     } catch (err) {
       failures.push(`${m.id}:${err instanceof Error ? err.name : "err"}`);
-      if (budget) deps.cooldown.set(m.id, Date.now() + SELF_HOSTED_COOLDOWN_MS);
+      // Cadeia rápida: GPU serverless sem 1º token = subindo a frio; espera curta em vez do castigo de 60 s.
+      const warming = fast && m.id === "vca-self-hosted-2" && !gotFirstToken;
+      if (budget) deps.cooldown.set(m.id, Date.now() + (warming ? FAST_GPU_WARMING_MS : SELF_HOSTED_COOLDOWN_MS));
     } finally {
       clearFirst();
       clearTimeout(totalTimer);
