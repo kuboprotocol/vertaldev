@@ -23,7 +23,7 @@ import {
   safeReturnPath,
   sanitizeFiles,
   type GitlabDeps,
-} from "../../supabase/functions/_shared/vertalAppsGitlab.ts";
+} from "../../supabase/functions/_shared/vertalAppsGitlab";
 import { GITLAB_CLIENT_ID as FLUXOS_GITLAB_ID } from "./_gitlabClientIdFromFluxos";
 import { GITLAB_ERRORS, gitlabErrorText, vertalAppsGitlabEnabled, vertalAppsGitlabReturn } from "@/lib/vertalApps/gitlab";
 import { APPS_TEXTS } from "@/lib/vertalApps/i18n";
