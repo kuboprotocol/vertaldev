@@ -22,7 +22,10 @@
 // docs/vertal-code-ai/proposed-migration.sql (não aplicada).
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { corsHeaders } from "../_shared/cors.ts";
-import { buildChain, estimateCostUsd, type VcaChatMessage as ChatMessage } from "../_shared/vertalCodeAi/router.ts";
+import { buildChain, estimateCostUsd, expandVcaEnv, type VcaChatMessage as ChatMessage, type VcaModel } from "../_shared/vertalCodeAi/router.ts";
+import { apiChainV2On, attemptTimeouts, cleanLeading, orderApiChain, runApiChain } from "../_shared/vertalCodeAi/apiStream.ts";
+import { FreeQuotaMonitor } from "../_shared/vertalCodeAi/freeQuota.ts";
+import { resolveEnvForRun } from "../_shared/kuboSecrets.ts";
 import { callMetered, GatewayError, estimateTokens, type GatewayResult } from "../_shared/vertalCodeAi/gateway.ts";
 import { callMeteredTools, toolCapableChain, type ToolCall } from "../_shared/vertalCodeAi/tools.ts";
 import { apiCostMicro, apiMaxCostMicro, checkSpend, loadPricing, MICRO, worstClass } from "../_shared/vertalCodeAi/pricing.ts";
@@ -34,7 +37,7 @@ import { type BillingRuntime, notifyIfLow, usageStatement } from "../_shared/ver
 import { makeEngine as makeFluxosEngine } from "../_shared/fluxosApps.ts";
 import { handleVoiceApi } from "./voice.ts";
 import { handleVideoApi } from "./video.ts";
-import { CompatError, completionResponse, completionSse, errorBody, modelsList, parseChatRequest, requestIdFrom } from "../_shared/vertalCodeAi/openaiCompat.ts";
+import { CompatError, completionResponse, completionSse, errorBody, modelsList, parseChatRequest, requestIdFrom, sseDelta, sseEnd, sseError, sseRole } from "../_shared/vertalCodeAi/openaiCompat.ts";
 // Anti-clone canary (VERTAL_CANARY_ENABLED, off by default): see docs/VERTAL-ANTICLONE.md.
 import { anticloneTrap } from "../_shared/anticlone/edge.ts";
 
@@ -71,6 +74,36 @@ const BRAND_SYSTEM = "Você é o VERTAL Code AI. Se perguntarem qual modelo ou e
 function json(status: number, body: unknown, extra: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json", ...extra } });
 }
+
+// ── Cadeia v2 (07/12/2026): mesmo ambiente do vertal-code-ai. Antes a API lia o ambiente CRU (sem o
+// VERTAL_GPU_CONFIG e sem as chaves grátis do cofre) e só tinha OpenRouter grátis → 503 em série.
+// Chaves grátis que não couberam como segredo (VERTAL_GEMINI_KEY / VERTAL_CEREBRAS_KEY) vêm do cofre da conta
+// dona (VERTAL_FREE_KEYS_OWNER no VERTAL_GPU_CONFIG), igual ao vertal-code-ai. Segredo avulso sempre vence.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const FREE_KEY_NAMES = ["VERTAL_GEMINI_KEY", "VERTAL_CEREBRAS_KEY"];
+let freeKeys: { at: number; env: Record<string, string> } | null = null;
+async function loadFreeKeys(admin: any): Promise<void> {
+  if (freeKeys && Date.now() - freeKeys.at < 600_000) return;
+  const base = expandVcaEnv(envObj());
+  const owner = (base.VERTAL_FREE_KEYS_OWNER ?? "").trim();
+  const missing = FREE_KEY_NAMES.filter((k) => !(base[k] ?? "").trim());
+  if (!UUID_RE.test(owner) || !missing.length) {
+    freeKeys = { at: Date.now(), env: {} };
+    return;
+  }
+  try {
+    const r = await resolveEnvForRun(admin, owner, missing, { target: "vertal_ai_api_free_tier" });
+    freeKeys = { at: Date.now(), env: r.env };
+  } catch (e) {
+    console.warn(`[vertal-ai-api] free keys: ${e instanceof Error ? e.message : "err"}`);
+    freeKeys = { at: Date.now() - 540_000, env: freeKeys?.env ?? {} };
+  }
+}
+/** Ambiente da cadeia: v2 = expandido (GPU própria, Ollama Cloud, grátis do cofre); desligado = cru, como antes. */
+const chainEnv = () => (apiChainV2On(envObj()) ? expandVcaEnv({ ...(freeKeys?.env ?? {}), ...envObj() }) : envObj());
+// Cota grátis (só em memória, por isolate): depois de um 429 o provedor fica de fora até o reset.
+const quota = new FreeQuotaMonitor({ env: () => chainEnv(), store: null, log: (m) => console.warn(m) });
+const selfCooldown = new Map<string, number>();
 
 let liveFree: { at: number; ids: string[] } | null = null;
 /** Catálogo grátis ao vivo (mesma regra do vertal-code-ai): some da lista ─► sai da cadeia. */
@@ -161,19 +194,35 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
 
   // Repetição do mesmo Idempotency-Key: devolve a resposta guardada, sem cobrar de novo.
   const { data: prior } = await admin.from("vertal_ai_usage").select("response").eq("key_id", row.id).eq("request_id", requestId).maybeSingle();
-  if (prior?.response) return json(200, prior.response, { "Idempotent-Replayed": "true" });
+  if (prior?.response) {
+    if (parsed.stream && prior.response?.choices?.[0]?.message) {
+      const p = prior.response;
+      const msg = p.choices[0].message;
+      const sse = completionSse({
+        id: p.id, model: p.model, created: p.created, content: msg.content ?? "", finishReason: p.choices[0].finish_reason ?? "stop",
+        promptTokens: p.usage?.prompt_tokens ?? 0, completionTokens: p.usage?.completion_tokens ?? 0, costCredits: p.vertal?.cost_credits ?? 0,
+        ...(msg.tool_calls?.length ? { toolCalls: msg.tool_calls } : {}),
+      });
+      return new Response(sse, { headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "Idempotent-Replayed": "true" } });
+    }
+    return json(200, prior.response, { "Idempotent-Replayed": "true" });
+  }
 
   // Tool calling (só com `tools` no pedido): cadeia só com alvos de function calling (tools.ts).
   const toolReq = parsed.tools;
   const promptEstimate =
     estimateTokens(parsed.messages.map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n")) +
     (toolReq ? estimateTokens(JSON.stringify(toolReq.tools)) : 0);
-  const baseChain = buildChain(envObj(), {
+  const v2 = apiChainV2On(envObj());
+  if (v2) await Promise.race([loadFreeKeys(admin), new Promise((r) => setTimeout(r, 2_000))]);
+  const cenv = chainEnv();
+  const builtChain = buildChain(cenv, {
     effort: parsed.effort,
     needsVision: parsed.hasImages || !!parsed.model.vision,
     promptTokens: promptEstimate,
     liveFreeIds: await liveFreeIds(),
   });
+  const baseChain = v2 ? orderApiChain(builtChain, parsed.effort, { stream: parsed.stream && !toolReq, maxTokens: parsed.maxTokens }) : builtChain;
   const chain = toolReq ? toolCapableChain(baseChain) : baseChain;
   if (!chain.length) return json(503, errorBody("Nenhum modelo disponível agora.", "model_unavailable", "api_error"));
 
@@ -205,17 +254,114 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
 
   // 5) Modelo (grátis primeiro). O backend real nunca aparece na resposta.
   const messages: ChatMessage[] = [{ role: "system", content: BRAND_SYSTEM }, ...parsed.messages];
-  let res: GatewayResult<string> & { toolCalls?: ToolCall[] };
-  try {
-    res = toolReq
-      ? await callMeteredTools({ chain, env: envObj(), messages, tools: toolReq, effort: parsed.effort, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 120_000 })
-      : await callMetered({ chain, env: envObj(), messages, effort: parsed.effort, parse: (raw) => raw, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 120_000 });
-  } catch (e) {
-    if (e instanceof GatewayError) return json(503, errorBody("Os modelos estão ocupados. Tente de novo em instantes.", "model_unavailable", "api_error"), { "Retry-After": "20" });
-    throw e;
+  const ctx: SettleCtx = { admin, row, rt, parsed, taskKind, requestId };
+  const meta = { id: `chatcmpl-vtl-${requestId.replace(/[^A-Za-z0-9]/g, "").slice(0, 24)}`, model: parsed.model.id, created: Math.floor(Date.now() / 1000) };
+  const busy = () => json(503, errorBody("Os modelos estão ocupados. Tente de novo em instantes.", "model_unavailable", "api_error"), { "Retry-After": "20" });
+
+  // Sem tools e com a cadeia v2: streaming real de ponta a ponta (provedor → cliente).
+  if (v2 && !toolReq) {
+    const deps = { env: cenv, cooldown: selfCooldown, quota, log: (m: string) => console.log(m) };
+    if (!parsed.stream) {
+      let res: GatewayResult<string>;
+      try {
+        res = await runApiChain({ chain, messages, effort: parsed.effort, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 125_000 }, deps);
+      } catch (e) {
+        if (e instanceof GatewayError) return busy();
+        throw e;
+      }
+      const st = await settle(ctx, meta, res);
+      return st.error ?? json(200, st.body);
+    }
+    // stream=true: espera o 1º pedaço (ou o fim/erro) antes de escolher a resposta; sem nenhum pedaço → 503 JSON.
+    const queue: string[] = [];
+    let push: ((t: string) => void) | null = null;
+    let firstSeen!: () => void;
+    const first = new Promise<void>((r) => (firstSeen = r));
+    const run = runApiChain(
+      {
+        chain, messages, effort: parsed.effort, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 125_000,
+        onDelta: (t) => {
+          if (push) push(t);
+          else queue.push(t);
+          firstSeen();
+        },
+      },
+      deps,
+    );
+    const outcome = await Promise.race([first.then(() => "first" as const), run.then(() => "done" as const, () => "fail" as const)]);
+    if (outcome === "fail") {
+      const e = await run.catch((x) => x);
+      if (e instanceof GatewayError) return busy();
+      throw e;
+    }
+    const enc = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const send = (s: string) => {
+          try {
+            controller.enqueue(enc.encode(s));
+          } catch {
+            /* cliente fechou */
+          }
+        };
+        send(sseRole(meta));
+        for (const t of queue.splice(0)) send(sseDelta(meta, t));
+        push = (t) => send(sseDelta(meta, t));
+        try {
+          const res = await run;
+          push = null;
+          const st = await settle(ctx, meta, res);
+          if (st.error) send(sseError("Não consegui registrar o uso; nada foi cobrado.", "metering_unavailable"));
+          else send(sseEnd(meta, res.finishReason, st.out.promptTokens, st.out.completionTokens, st.out.costCredits));
+        } catch (e) {
+          console.error("[vertal-ai-api] stream:", e instanceof Error ? e.message : e);
+          send(sseError("Os modelos estão ocupados. Tente de novo em instantes.", "model_unavailable"));
+        }
+        try {
+          controller.close();
+        } catch {
+          /* já fechado */
+        }
+      },
+    });
+    return new Response(stream, { headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "X-Accel-Buffering": "no" } });
   }
 
-  // 6) Medição e cobrança idempotentes
+  let res: GatewayResult<string> & { toolCalls?: ToolCall[] };
+  try {
+    const attemptTimeoutMs = v2 ? (m: VcaModel, left: number, rest: VcaModel[]) => attemptTimeouts(m, left, rest, parsed.effort).totalMs : undefined;
+    res = toolReq
+      ? await callMeteredTools({ chain, env: cenv, messages, tools: toolReq, effort: parsed.effort, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 120_000, attemptTimeoutMs, quota: v2 ? quota : null })
+      : await callMetered({ chain, env: cenv, messages, effort: parsed.effort, parse: (raw) => raw, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 120_000 });
+  } catch (e) {
+    if (e instanceof GatewayError) return busy();
+    throw e;
+  }
+  if (v2) res = { ...res, raw: cleanLeading(res.raw), value: cleanLeading(res.value) };
+  const st = await settle(ctx, meta, res);
+  if (st.error) return st.error;
+  if (parsed.stream) {
+    return new Response(completionSse(st.out), { headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
+  }
+  return json(200, st.body);
+}
+
+interface SettleCtx {
+  admin: any;
+  row: any;
+  rt: BillingRuntime | null;
+  parsed: ReturnType<typeof parseChatRequest>;
+  taskKind: string;
+  requestId: string;
+}
+
+/** 6) Medição e cobrança idempotentes (igual a antes; agora também chamada no fim do stream). */
+async function settle(
+  c: SettleCtx,
+  meta: { id: string; model: string; created: number },
+  res: GatewayResult<string> & { toolCalls?: ToolCall[] },
+): Promise<{ error?: Response; body?: any; out: any }> {
+  const { admin, row, rt, taskKind, requestId } = c;
   // v2: preço = max(nosso custo real, piso) × 1,20; sem v2, a tabela por token de antes.
   const v2Kind = taskKind === "chat" ? "chat" : "code";
   const v2Price = rt
@@ -223,9 +369,7 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
     : null;
   const costMicro = v2Price && v2Price.ok ? v2Price.micro : apiCostMicro(PRICING, res.model.cost, res.usage.promptTokens, res.usage.completionTokens);
   const out = {
-    id: `chatcmpl-vtl-${requestId.replace(/[^A-Za-z0-9]/g, "").slice(0, 24)}`,
-    model: parsed.model.id,
-    created: Math.floor(Date.now() / 1000),
+    ...meta,
     content: res.raw,
     finishReason: res.finishReason,
     promptTokens: res.usage.promptTokens,
@@ -238,7 +382,7 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
     _key_id: row.id,
     _owner_id: row.owner_id,
     _request_id: requestId,
-    _model: parsed.model.id,
+    _model: meta.model,
     _cost_class: res.model.cost,
     _prompt_tokens: out.promptTokens,
     _completion_tokens: out.completionTokens,
@@ -247,7 +391,7 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
   });
   if (recErr) {
     console.error("[vertal-ai-api] falha ao registrar uso:", recErr.message);
-    return json(503, errorBody("Não consegui registrar o uso; nada foi cobrado. Tente de novo.", "metering_unavailable", "api_error"));
+    return { out, error: json(503, errorBody("Não consegui registrar o uso; nada foi cobrado. Tente de novo.", "metering_unavailable", "api_error")) };
   }
   if (rec?.debit_credits > 0) {
     const { error: chErr } = await admin.rpc("execute_atomic_credit_deduction", {
@@ -255,7 +399,7 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
       _amount: rec.debit_credits,
       _reason: "vertal_ai_api:usage",
       _category: "vertal_ai_api",
-      _metadata: { key_id: row.id, usage_id: rec.usage_id, model: parsed.model.id },
+      _metadata: { key_id: row.id, usage_id: rec.usage_id, model: meta.model },
       _idempotency_key: `vai-${rec.usage_id}`,
     });
     // Sem saldo na hora do débito: a resposta já foi gerada; o valor fica "owed" e bloqueia novos pedidos até ser pago.
@@ -269,11 +413,7 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
     // Extrato: tipo e markup aplicados (colunas propostas; sem elas, ignora).
     await admin.from("vertal_ai_usage").update({ kind: v2Kind, markup: v2Price.markup, cost_usd: v2Price.billedCostUsd }).eq("id", rec.usage_id).then(() => {}, () => {});
   }
-
-  if (parsed.stream) {
-    return new Response(completionSse(out), { headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
-  }
-  return json(200, body);
+  return { body, out };
 }
 
 /** Gestão das chaves pelo próprio desenvolvedor (JWT). Só enxerga e mexe nas suas. */
