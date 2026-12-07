@@ -26,6 +26,7 @@ import { NavigatorApprovalDialog } from './NavigatorApprovalDialog';
 import { VertalNavigatorInline } from './VertalNavigatorCard';
 import { previewHtml } from '@/lib/chatAgent/previewHtml';
 import { DomainBuyChatSlot } from '@/components/domain-buy/DomainBuySlots'; // DOMAIN_BUY: cartão "compro o domínio pra você"
+import { AgentPayChatSlot } from '@/components/agent-pay/AgentPaySlots'; // AGENT_PAY: cartão do pedido do Vertal Agent Pay
 import { VertalAiOfferCard } from '@/components/vertal-ai/VertalAiOfferCard'; // Vertal AI: cartão de um clique no chat
 import { toast } from 'sonner';
 import { DICTATION_ERROR_TEXT, useDictation } from '@/lib/voice/useDictation';
@@ -480,6 +481,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
                 ))}
                 {chat.vertalAiOffer && <VertalAiOfferCard projectId={null} needsVideo={chat.vertalAiOffer.video} disabled={chat.busy} onActivated={(vertalAiPrompt) => void chat.send(vertalAiPrompt)} />}
                 <DomainBuyChatSlot onFollowUp={(domainBuyText) => void chat.send(domainBuyText)} /> {/* DOMAIN_BUY: só aparece com a ação domain_buy (flag no servidor) ou ?buy_domain= */}
+                <AgentPayChatSlot /> {/* AGENT_PAY: só aparece com a ação agent_pay (flag no servidor) */}
                 <div ref={endRef} />
               </div>
             </div>

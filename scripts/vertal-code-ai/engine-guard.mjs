@@ -149,6 +149,7 @@ export function checkEngine(base = 'origin/main') {
   dnsToolsAllow(violations, mergeBase); // DNS_TOOLS: DNS do cliente no Vertal Chat/Vertal Code, só as próprias linhas novas (ver abaixo)
   domainBuyAllow(violations, mergeBase); // DOMAIN_BUY: "compro o domínio pra você", só as próprias linhas novas (ver abaixo)
   memoryImportAllow(violations); // MEMORY_IMPORT: Importar memória (Configurações → Memória), só as próprias linhas novas (ver abaixo)
+  agentPayAllow(violations, mergeBase); // AGENT_PAY: Vertal Agent Pay (pedido + "Pagar"), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -463,6 +464,43 @@ export function memoryImportAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
     if (m && MEMORY_IMPORT_FLAGGED.includes(m[1]) && MEMORY_IMPORT_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Vertal Agent Pay (VERTAL_AGENT_PAY_*, desligado por padrão; ver docs/VERTAL-AGENT-PAY.md): o agente do Vertal Chat e do
+ * Vibe Code propõe um pedido e o cliente paga com um toque. Mesma regra: só linhas NOVAS no motor, e toda linha nova
+ * nestes arquivos tem que ser do Agent Pay (AGENT_PAY_LINE). A lógica fica em supabase/functions/_shared/vertalAgentPay,
+ * src/lib/agentPay e src/components/agent-pay; no motor entra uma linha por ponto de ligação.
+ * Lista fechada; coberta por src/test/vertal-agent-pay.test.ts ("engine guard").
+ */
+export const AGENT_PAY_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/vibe-code-agent/index.ts',
+  'src/lib/chatAgent/runAction.ts',
+  'src/components/vertal-chat/VertalChat.tsx',
+  'src/components/vibe-code/VibeCodeAgentChat.tsx',
+];
+export const AGENT_PAY_LINE = /AGENT_PAY|agentPay|AgentPay|vertalAgentPay/;
+export function agentPayAllow(violations, mergeBase) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && AGENT_PAY_FLAGGED.includes(m[1]) && AGENT_PAY_LINE.test(m[2])) {
+      violations.splice(i, 1);
+      continue;
+    }
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && AGENT_PAY_FLAGGED.includes(whole[1]) && mergeBase) {
+      const f = whole[1];
+      const own = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) own.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !AGENT_PAY_LINE.test(l)) own.push(`${f}: linha nova fora do Agent Pay: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...own);
+    }
   }
   return violations;
 }
