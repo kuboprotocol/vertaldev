@@ -33,6 +33,9 @@ import { PermissionsList } from "./PermissionsList";
 import { CodeStorage } from "./CodeStorage";
 import { applyAppHead } from "@/lib/vertalApps/head";
 import { getInstallPrompt, isStandaloneDisplay, onInstallPromptChange, runInstallPrompt, wasInstalledNow } from "./installPrompt";
+// Bibliotecas offline e notificações com o app fechado (flags VITE_VERTAL_APPS_OFFLINE_LIBS / VITE_VERTAL_APPS_PUSH; desligadas = como antes).
+import { inlineDeps, offlineLibsEnabled, openLibsCache, precacheDeps, type CachesLike } from "@/lib/vertalApps/offlineDeps";
+import { ensurePushSubscription, removePushSubscription, sendPushToInstalls, vertalAppsPushEnabled } from "@/lib/vertalApps/push";
 
 type Phase = "loading" | "confirm" | "ready" | "notReady" | "unavailable" | "error";
 
@@ -65,6 +68,10 @@ export default function AppShell({ id }: { id: string }) {
   const lastCheck = useRef(0);
   const limiter = useRef(makeNotifyLimiter());
   const writeTimer = useRef<number | null>(null);
+  const [frameHtml, setFrameHtml] = useState<string | null>(null); // offline libs: HTML com as bibliotecas guardadas
+  const [pushTitle, setPushTitle] = useState("");
+  const [pushBody, setPushBody] = useState("");
+  const [pushBusy, setPushBusy] = useState(false);
 
   const flash = useCallback((msg: string) => {
     setNote(msg);
@@ -264,13 +271,51 @@ export default function AppShell({ id }: { id: string }) {
     };
   }, [phase, perms, entry, snap, id, flash, t, checkUpdate]);
 
+  // ---- bibliotecas externas offline: usa as guardadas (cache-first) e guarda as que faltam ----------------------
+  useEffect(() => {
+    if (!snap || !offlineLibsEnabled()) return;
+    let alive = true;
+    setFrameHtml(null);
+    (async () => {
+      const cache = await openLibsCache(id, snap.version);
+      const wait = new Promise<null>((r) => window.setTimeout(() => r(null), 2000));
+      const r = await Promise.race([inlineDeps(snap.html, cache).catch(() => null), wait]);
+      if (alive) setFrameHtml(r ? r.html : snap.html);
+      if (navigator.onLine && typeof caches !== "undefined") void precacheDeps(id, snap.version, snap.html, { fetch: window.fetch.bind(window), caches: caches as unknown as CachesLike });
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [snap, id]);
+
+  // ---- notificações com o app fechado: assina com a permissão ligada, desassina quando desligada -------------
+  useEffect(() => {
+    if (phase !== "ready" || !vertalAppsPushEnabled()) return;
+    if (perms.notifications) void ensurePushSubscription(id);
+    else void removePushSubscription(id);
+  }, [phase, perms.notifications, id]);
+
+  const sendPush = useCallback(async () => {
+    if (!pushTitle.trim() || pushBusy) return;
+    setPushBusy(true);
+    const r = await sendPushToInstalls(id, pushTitle.trim(), pushBody.trim());
+    setPushBusy(false);
+    if (r.ok) {
+      setPushTitle("");
+      setPushBody("");
+      flash(t.pushSent.replace("{n}", String(r.devices ?? 0)));
+    } else flash(r.error === "too_fast" ? t.pushTooFast : t.pushFailed);
+  }, [id, pushTitle, pushBody, pushBusy, flash, t]);
+
   const srcDoc = useMemo(() => {
     if (!snap) return "";
+    const baseHtml = offlineLibsEnabled() ? frameHtml : snap.html; // offline libs: espera o HTML com as bibliotecas guardadas
+    if (baseHtml === null) return "";
     const notificationPermission = "Notification" in window ? (Notification.permission as "granted" | "denied" | "default") : "denied";
-    return injectBridge(snap.html, { appId: id, storage: dataRef.current, permissions: perms, notificationPermission, lang });
+    return injectBridge(baseHtml, { appId: id, storage: dataRef.current, permissions: perms, notificationPermission, lang });
     // nonce: recarregar de propósito (permissão mudou)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snap, perms, id, lang, nonce]);
+  }, [snap, perms, id, lang, nonce, frameHtml]);
 
   const onFrameLoad = useCallback(() => {
     const title = params.get("share_title");
@@ -387,6 +432,15 @@ export default function AppShell({ id }: { id: string }) {
               <p className="mt-4 text-[13px] font-medium uppercase tracking-wide text-neutral-500">{t.codeWhere}</p>
               <div className="mt-2"><CodeStorage projectId={id} appName={entry.name} t={t} refreshKey={snap?.version} /></div>
             </>
+          )}
+          {entry.source === "owner" && vertalAppsPushEnabled() && (
+            <div className="mt-4" data-testid="vertal-apps-push-owner">
+              <p className="text-[13px] font-medium uppercase tracking-wide text-neutral-500">{t.pushOwnerTitle}</p>
+              <input value={pushTitle} maxLength={120} onChange={(e) => setPushTitle(e.target.value)} placeholder={t.pushFieldTitle} className="mt-2 h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 text-[14px] text-neutral-900" />
+              <input value={pushBody} maxLength={400} onChange={(e) => setPushBody(e.target.value)} placeholder={t.pushFieldBody} className="mt-2 h-10 w-full rounded-lg border border-neutral-300 bg-white px-3 text-[14px] text-neutral-900" />
+              <button type="button" disabled={pushBusy || !pushTitle.trim()} onClick={() => void sendPush()} className="mt-2 h-10 w-full rounded-lg bg-neutral-900 text-[14px] font-medium text-white disabled:opacity-50">{pushBusy ? t.sending : t.pushSend}</button>
+              <p className="mt-2 text-[12px] leading-snug text-neutral-400">{t.pushIosHint}</p>
+            </div>
           )}
           <div className="mt-4 grid grid-cols-2 gap-2">
             <button type="button" className="h-10 rounded-lg border border-neutral-300 text-[14px] text-neutral-900" onClick={() => void checkUpdate(true)}>{t.updateNow}</button>
