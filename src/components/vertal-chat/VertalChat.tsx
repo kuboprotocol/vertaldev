@@ -3,6 +3,7 @@
 // criou ou o painel aberto (Office, Design Premium, Canvas, Notebook…).
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { takeBuilderAsk } from '@/lib/builderAsk'; // BUILDER_ASK
 import {
   AlertCircle, ArrowLeft, ArrowUp, Check, ChevronDown, Coins, Columns2, ExternalLink, LayoutGrid, Loader2,
   Maximize2, MessageSquare, MessageSquarePlus, Cable, MoreHorizontal, PanelLeft, Pencil, Pin, PinOff, Plus, ShieldCheck, Square, Trash2, X, Mic, Brain,
@@ -209,6 +210,28 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
     if (tool === 'figcraft') openPanel('figcraft', { figcraft: { designId: isDesignId(design) ? design : undefined } });
     else openPanel(tool as PanelKey);
   }, [openPanel, searchParams, setSearchParams]);
+
+  // BUILDER_ASK (07/12): pergunta de conta/ferramenta feita no /builder chega aqui pela aba (sessionStorage, nunca pelo
+  // endereço) e vai sozinha numa conversa nova, depois que a conversa anterior terminou de abrir.
+  const [builderAsk, setBuilderAsk] = useState<{ text: string; phase: 'new' | 'send' } | null>(null);
+  useEffect(() => {
+    if (searchParams.get('from') !== 'builder') return;
+    const text = takeBuilderAsk();
+    setSearchParams({}, { replace: true });
+    if (text) setBuilderAsk({ text, phase: 'new' });
+  }, [searchParams, setSearchParams]);
+  useEffect(() => {
+    if (!builderAsk || !user?.id || chat.loadingConversation || chat.busy) return;
+    if (builderAsk.phase === 'new') {
+      chat.newConversation();
+      setBuilderAsk({ ...builderAsk, phase: 'send' });
+      return;
+    }
+    if (chat.conversationId === null && chat.messages.length === 0) {
+      setBuilderAsk(null);
+      void chat.send(builderAsk.text);
+    }
+  }, [builderAsk, chat, user?.id]);
 
   useEffect(() => {
     try {
