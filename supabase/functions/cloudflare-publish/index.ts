@@ -17,6 +17,27 @@ const defaultDeps = {
   fetch: (input: string, init?: RequestInit) => fetch(input, init),
   env: (k: string): string | undefined => Deno.env.get(k),
 };
+
+/**
+ * Cloudflare credentials: edge-function env first; when unset (the project is at its secret
+ * limit), Supabase Vault via public.get_cloudflare_publish_config() (service role only),
+ * which reads Vault secrets 'cloudflare_api_token' and 'cloudflare_account_id'.
+ */
+async function cloudflareConfig(admin: any): Promise<{ token?: string; accountId?: string }> {
+  let token = deps.env("CLOUDFLARE_API_TOKEN") || deps.env("CF_API_TOKEN");
+  let accountId = deps.env("CLOUDFLARE_ACCOUNT_ID") || deps.env("CF_ACCOUNT_ID");
+  if (token && accountId) return { token, accountId };
+  try {
+    const { data, error } = await admin.rpc("get_cloudflare_publish_config");
+    if (error) console.error("[cloudflare-publish] vault read failed", error.code ?? "unknown");
+    const row = Array.isArray(data) ? data[0] : data;
+    token = token || row?.api_token || undefined;
+    accountId = accountId || row?.account_id || undefined;
+  } catch (e) {
+    console.error("[cloudflare-publish] vault read error", creative.sanitizeError(e));
+  }
+  return { token, accountId };
+}
 let deps = defaultDeps;
 /** Test seam: swap external dependencies (database, Cloudflare). */
 export function __setDeps(d: Partial<typeof defaultDeps>) {
@@ -37,11 +58,10 @@ export async function handleRequest(req: Request): Promise<Response> {
       return j(400, { error: "project_id_required" });
     }
 
-    const token = deps.env("CLOUDFLARE_API_TOKEN");
-    const accountId = deps.env("CLOUDFLARE_ACCOUNT_ID");
+    const admin = deps.admin();
+    const { token, accountId } = await cloudflareConfig(admin);
     if (!token || !accountId) return j(503, { error: "cloudflare_not_configured" });
 
-    const admin = deps.admin();
     const { data: project } = await admin
       .from("projects")
       .select("id, user_id, title, generated_code")
