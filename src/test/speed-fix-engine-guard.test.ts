@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadVibeFastConfig, preferChatOnFlash, vibeFastFlashChatOn, VIBE_FAST_OWNER_IDS } from '../../supabase/functions/_shared/vibeFastBuild';
-// @ts-expect-error módulo .mjs sem tipos
 import { SPEED_FIX_FLAGGED, SPEED_FIX_LINE, speedFixAllow } from '../../scripts/vertal-code-ai/engine-guard.mjs';
 
 const ROOT = resolve(__dirname, '../..');
