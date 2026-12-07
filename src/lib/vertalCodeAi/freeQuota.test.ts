@@ -65,6 +65,19 @@ describe('grátis extras · ordem da cadeia', () => {
     expect(l.some((i) => i.startsWith('vca-veloz') || i.startsWith('vca-leve-free'))).toBe(false);
   });
 
+  it('Livre do USUÁRIO: grátis com cota entram só no fim (reserva para 429 do OpenRouter), nunca pago', () => {
+    const l = buildOptionChain(env(), { option: 'livre', effort: 'low', userRun: true });
+    const li = ids(l);
+    const firstReserve = li.findIndex((i) => i.startsWith('vca-veloz') || i.startsWith('vca-leve-free'));
+    expect(firstReserve).toBeGreaterThan(0);
+    // a cadeia de antes vem inteira antes da reserva, na mesma ordem
+    expect(li.slice(0, firstReserve)).toEqual(ids(buildOptionChain(env(), { option: 'livre', effort: 'low' })));
+    expect(l.every((m) => m.cost !== 'paid')).toBe(true);
+    // kill switch
+    const off = ids(buildOptionChain(env({ VERTAL_CODE_AI_LIVRE_RESERVE: 'false' }), { option: 'livre', effort: 'low', userRun: true }));
+    expect(off.some((i) => i.startsWith('vca-veloz') || i.startsWith('vca-leve-free'))).toBe(false);
+  });
+
   it('sem chave, ou VERTAL_FREE_TIER_ENABLED=false: nada muda', () => {
     const none = expandVcaEnv({ ...BASE, VERTAL_CEREBRAS_KEY: '', VERTAL_GEMINI_KEY: '' });
     expect(freeTierModels(none)).toEqual([]);
