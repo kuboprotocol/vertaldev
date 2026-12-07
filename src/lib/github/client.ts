@@ -5,6 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 import {
   GITHUB_ERROR_MESSAGES, describeGithubOp, isGithubWrite, type GithubOp,
 } from '../../../supabase/functions/_shared/githubOps';
+import { summarizeGitmoonMirror } from '../../../supabase/functions/_shared/gitmoonMirror';
 
 export interface GithubOpResult {
   ok: boolean;
@@ -38,6 +39,8 @@ export function summarizeGithubResult(op: GithubOp, data: Record<string, unknown
     case 'create_branch': return `Branch ${op.branch} criada em ${op.repo} a partir de ${String(data.from ?? op.from ?? '?')}: ${String(data.html_url ?? '')}`;
     case 'create_pr': return `PR #${String(data.number ?? '?')}${data.draft ? ' (rascunho)' : ''} aberto em ${op.repo} (${op.head} → ${String(data.base ?? op.base ?? '?')}): ${String(data.html_url ?? '')}`;
     case 'export_project': return `${String(data.files ?? '?')} arquivo(s) do app enviados para ${String(data.full_name ?? op.repo ?? op.name)}${data.created ? ` (repositório novo, ${data.private ? 'privado' : 'público'})` : ''}, branch ${String(data.branch ?? '?')}: ${String(data.html_url ?? '')}`;
+    case 'mirror_to_gitmoon':
+    case 'gitmoon_import_status': return summarizeGitmoonMirror(data);
   }
 }
 
@@ -59,9 +62,11 @@ export async function callGithubOp(op: GithubOp, opts: { confirmed?: boolean } =
   const d = (data ?? {}) as Record<string, unknown>;
   if (d.ok !== true) {
     const code = githubCodeFromBody(d);
-    return { ok: false, code, message: GITHUB_ERROR_MESSAGES[code] ?? 'Falha no GitHub.', data: d };
+    const extra = typeof d.import_error === 'string' && d.import_error ? ` (${d.import_error})` : '';
+    return { ok: false, code, message: `${GITHUB_ERROR_MESSAGES[code] ?? 'Falha no GitHub.'}${extra}`, data: d };
   }
-  return { ok: true, message: summarizeGithubResult(op, d), url: typeof d.html_url === 'string' ? d.html_url : undefined, data: d };
+  const url = typeof d.html_url === 'string' ? d.html_url : typeof d.gitmoon_url === 'string' ? d.gitmoon_url : undefined;
+  return { ok: true, message: summarizeGithubResult(op, d), url, data: d };
 }
 
 export { describeGithubOp, isGithubWrite };

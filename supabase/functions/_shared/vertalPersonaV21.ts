@@ -391,13 +391,38 @@ export function finishPersonaV21Turn(input: V21FinishInput): V21FinishOutput {
 const NEEDS_TOOLS_RE = /(https?:\/\/|www\.|@|\b(cri[ae]r?|crie|fa[çcz]a?|fazer|ger[ae]r?|gere|mont[ae]r?|desenh\w*|imag\w*|foto\w*|v[ií]deo\w*|m[úu]sic\w*|can[çc][ãa]o|app|aplicativo|site|c[óo]digo|code|program\w*|planilha|documento|slides?|apresenta\w*|pdf|arquivo\w*|manda\w*|envi\w*|e-?mail\w*|mensage\w*|whats\w*|compr\w*|pag[aeu]\w*|pre[çc]o\w*|custa\w*|quanto|cota[çc][ãa]o|d[óo]lar|bitcoin|a[çc][ãa]o|bolsa|busc\w*|pesquis\w*|procur\w*|not[ií]cia\w*|hoje|agora|amanh[ãa]|ontem|semana|clima|tempo|chuv\w*|temperatura|previs[ãa]o|agend\w*|lembr\w*|alarme|despert\w*|reuni[ãa]o|calend[áa]rio|marc[ae]r?|reserv\w*|restaurante\w*|recomend\w*|indic\w*|sugest\w*|sugir\w*|perto|endere[çc]o|mapa|rota|lig[ae]r?|liga\w*|telefone|traduz\w*|tradu[çc][ãa]o|resum\w*|mem[óo]ria|esque[çc]\w*|spotify|youtube|github|vibe|deploy|publica\w*|dom[ií]nio\w*|login|senha|cart[ãa]o|pix|boleto|nota fiscal|calcul\w*|conta|soma|multiplic\w*|divid\w*|create|make|build|generate|draw|image|picture|video|song|music|website|send|email|message|buy|order|pay|price|cost|search|find|look up|news|today|tomorrow|weather|schedule|remind|book|translate|summari[sz]e|remember|forget|call|crear|haz|genera|env[ií]a|correo|compra|precio|busca|noticias|hoy|mañana|recuerda|traduce|llama)\b|\d+\s*[x×*+\-/]\s*\d+)/i;
 
 /** Mensagem curta de conversa/fato simples, sem pedido de ferramenta: vai com o prompt curto e rápido. */
-export function isTrivialChat(input: { lastUserText: string; firstRound: boolean; hasPlan?: boolean; delegated?: boolean }): boolean {
+/**
+ * Resposta curta que continua um pedido ("sim", "ok", "pode", "continue", "tudo no automático"…).
+ * Regressão 2026-12-07 (espelhar splittpecas no GitMoon): essas respostas iam pelo prompt curto, SEM
+ * ferramentas, e o modelo dizia "Sincronização concluída!" sem ter feito nada.
+ */
+const CONTINUATION_RE = /^(sim|s|ss|yes|yep|ok|okay|okk?|blz|beleza|positivo|pode|pode sim|pode ir|pode seguir|pode fazer|pode criar|continu[ae]r?|segue|seguir|siga|vai|vamos|bora|manda|confirm[ao]|confirmado|isso|isso mesmo|exato|quero|sim,? quero|claro|com certeza|faz|fa[çc]a|feito|autom[áa]tico|tudo no autom[áa]tico|go|go ahead|do it|sure|continue|proceed|s[íi]|dale|vale|adelante)\b/i;
+
+export function isTrivialChat(input: {
+  lastUserText: string;
+  firstRound: boolean;
+  hasPlan?: boolean;
+  delegated?: boolean;
+  /** Mensagens anteriores da conversa (as últimas, mais antigas primeiro). Opcional: sem elas, igual a antes. */
+  previous?: Array<{ role: string; content: string }>;
+}): boolean {
   if (!input.firstRound || input.hasPlan || input.delegated) return false;
   const t = String(input.lastUserText ?? "").trim();
   if (!t || t.length > 90 || /\n/.test(t)) return false;
   // Mais de uma pergunta/pedido na mesma mensagem = multiparte: caminho completo.
   if ((t.match(/\?/g) ?? []).length > 1 || /;|\be também\b|\band also\b|\by también\b/i.test(t)) return false;
-  return !NEEDS_TOOLS_RE.test(t);
+  if (NEEDS_TOOLS_RE.test(t)) return false;
+  const prev = (input.previous ?? []).slice(-4);
+  if (prev.length) {
+    // Continuação/confirmação no meio de uma conversa: o pedido está antes, precisa das ferramentas.
+    if (CONTINUATION_RE.test(t)) return false;
+    // A conversa recente pediu ferramenta (ex.: "leve o repo do GitHub para o GitMoon" → "splittpecas").
+    if (prev.some((m) => m.role === "user" && NEEDS_TOOLS_RE.test(String(m.content ?? "").slice(0, 2000)))) return false;
+    // O assistente acabou de perguntar algo / propor uma ação: a resposta curta é parte do pedido.
+    const lastAssistant = [...prev].reverse().find((m) => m.role === "assistant");
+    if (lastAssistant && /\?\s*$|\b(confirma|posso|quer que|vou |preparei|começando|iniciad[ao])/i.test(String(lastAssistant.content ?? "").slice(-600))) return false;
+  }
+  return true;
 }
 
 /** Bloco de saída do prompt curto (o mesmo contrato JSON do prompt completo, sem ferramentas). */
