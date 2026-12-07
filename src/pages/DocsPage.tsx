@@ -517,6 +517,46 @@ testimonials and a waitlist form.`}</Pre>
             ask to resume and approve it.
           </li>
         </UL>
+        <H3>Post through your browser (no API)</H3>
+        <P>
+          Instead of a connection, Vertal can post from your own browser session in{' '}
+          <strong>Vertal Navigator</strong>, the cloud browser inside the chat. Say{' '}
+          <Code>post it through the browser</Code> (or <Code>posta pelo navegador</Code>), or accept when the
+          chat offers it because the network&apos;s API is not available (for example X without API credit, a
+          Meta review still pending, LinkedIn or Threads).
+        </P>
+        <UL>
+          <li>
+            <strong>First time:</strong> the chat opens the Navigator on the network&apos;s login page and you
+            sign in yourself. Your password and 2FA code go only into the secure card; Vertal never sees or
+            stores them. Your login stays saved in your own Navigator browser for the next posts.
+          </li>
+          <li>
+            <strong>Every post:</strong> you approve the exact text first. Vertal types that exact text, checks
+            it in the editor, publishes, and saves the link to the post.
+          </li>
+          <li>
+            <strong>Series:</strong> each scheduled post opens your browser on the server. If the network logs
+            you out or asks for a captcha or a code, the series <strong>pauses</strong> and the chat asks you to
+            sign in again; it never types a password or code for you. If Vertal clicked publish but the network
+            did not confirm, it does not try again (the post may be up) and tells you to check.
+          </li>
+          <li>
+            Same limits as above (12 posts per network per day, 1 hour minimum, 3 @mentions, 280 characters on
+            X), and a spam or restriction warning stops the series.
+          </li>
+          <li>
+            Works on X, Instagram (with a photo), your Facebook Page (give its address, like
+            facebook.com/yourpage), LinkedIn (personal profile) and Threads. In Vibe Code, type{' '}
+            <Code>/postar</Code> to post about the app you are building.
+          </li>
+        </UL>
+        <Callout type="warn">
+          Social networks limit automated activity in their terms (X, Meta, LinkedIn and Threads all have rules
+          about automation and bots). Browser posting uses your own account, at a human pace and only with your
+          approval, but a network can still limit or suspend an account it considers automated. Use it for your
+          own posts, keep the volume low, and stop if the network warns you.
+        </Callout>
         <H3>Networks</H3>
         <UL>
           <li><strong>X</strong>: available in early access.</li>
@@ -524,8 +564,8 @@ testimonials and a waitlist form.`}</Pre>
             <strong>Facebook Page</strong> and <strong>Instagram</strong>: requires review. Until Meta
             approves the Vertal app, only test accounts can post. Instagram posts need a photo.
           </li>
-          <li><strong>LinkedIn</strong>: coming soon (requires a Vertal LinkedIn app).</li>
-          <li><strong>Threads</strong>: coming soon.</li>
+          <li><strong>LinkedIn</strong>: through the browser; by connection coming soon (requires a Vertal LinkedIn app).</li>
+          <li><strong>Threads</strong>: through the browser only.</li>
           <li>
             <strong>TikTok</strong>: not supported for text posts. TikTok only accepts videos and photos, and
             posts stay private until TikTok audits the app.
@@ -538,7 +578,9 @@ testimonials and a waitlist form.`}</Pre>
         <H3>Credits</H3>
         <P>
           Writing drafts, listing, pausing and cancelling are free. Publishing a post will use credits; the
-          price is not final yet and will be shown before launch. If a post fails, its credits are refunded.
+          price is not final yet and will be shown before launch (posting through the browser is planned to cost a
+          little more than through a connection, because it runs a cloud browser). If a post fails, its credits
+          are refunded.
           For Dona Maria Pix merchants, posting is planned to be free.
         </P>
         <Callout type="info">
