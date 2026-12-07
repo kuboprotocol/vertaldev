@@ -31,7 +31,7 @@ em `src/pages/DocsPage.tsx`, resumo para buscadores em `DOCS_OVERVIEW` de `src/c
    de empresa); Threads **em breve**; TikTok só vídeo/foto e privado até a auditoria; YouTube sem API de post da
    Comunidade (Shorts só por upload de vídeo).
 6. **Créditos:** rascunho, listar, pausar e cancelar são grátis. Publicar vai custar créditos (valor **ainda não definido**);
-   se o post falhar, os créditos voltam. Para lojistas da Dona Maria Pix a proposta é ser grátis.
+   se o post falhar, os créditos voltam. **A Dona Maria Pix tem preço próprio, separado** (ver abaixo).
 
 ## Variáveis e flags (resumo para operação)
 
@@ -143,6 +143,13 @@ A Dona Maria entra com a conta Vertal (`users.vertal_user_id` = `auth.users.id` 
 O lojista conecta X/Facebook/Instagram/LinkedIn uma vez em vertal.dev/connectors e as duas apps usam a mesma conexão.
 Liga com `SOCIAL_POSTS_SERVICE_ENABLED=true`; créditos do Vertal Dev nessa ponte: `SOCIAL_POSTS_SERVICE_CREDITS` (padrão 0).
 O "sim" é o cartão da Dona Maria; a série e o agendador ficam no Railway da Dona Maria.
+
+**Preço da Dona Maria é separado do Vertal Dev** (decisão do Laércio, 06/12/2026): na Dona Maria só existem WhatsApp,
+Facebook e Instagram (sem X); postar agora é grátis; o automático (agendado/série) é um plano próprio da Dona Maria:
+Brasil R$ 50 (até 3 posts por dia em cada rede), fora do Brasil US$ 20 (até 6), período mensal (suposição). Cobrado
+pela Dona Maria (Pix Maria Pay / Stripe), não em créditos do Vertal Dev: por isso a ponte fica com
+`SOCIAL_POSTS_SERVICE_CREDITS=0`. Detalhes em kuboprotocol/dona-maria `docs/POSTS-AUTOMATICOS.md` (PR #16).
+O WhatsApp da Dona Maria não passa por esta ponte (usa a API oficial do WhatsApp da própria Dona Maria).
 
 ## OAuth de cada rede hoje (conferido em 06/12/2026)
 
