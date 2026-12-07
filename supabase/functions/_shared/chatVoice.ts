@@ -30,8 +30,8 @@ export const CHAT_VOICE_CHARS_PER_CHARGE = VOICE_LIMITS.maxTextChars;
 export const CHAT_VOICE_MAX_REPLY_CHARS = 9_000;
 /** Maior trecho enviado ao motor de uma vez. */
 export const CHAT_VOICE_MAX_CHUNK_CHARS = 1_200;
-/** Primeiro trecho curto: começa a tocar mais cedo. */
-export const CHAT_VOICE_FIRST_CHUNK_CHARS = 260;
+/** Primeiro trecho curto: começa a tocar mais cedo (07/12/2026: 260 → 160; com o motor quente, 1º áudio em poucos segundos). */
+export const CHAT_VOICE_FIRST_CHUNK_CHARS = 160;
 /** Trechos seguintes ao primeiro só valem por este tempo. */
 export const CHAT_VOICE_REPLY_TTL_MS = 30 * 60_000;
 
@@ -132,4 +132,24 @@ export function chatChunkError(i: { replyKey: unknown; chunkIndex: unknown; tota
 /** Um trecho seguinte cabe no que foi pago no primeiro? (soma dos trechos ≤ total + folga de espaços). */
 export function chunkFitsPaid(alreadyChars: number, chunkChars: number, paidTotal: number): boolean {
   return alreadyChars + chunkChars <= paidTotal + 40;
+}
+
+// ─── Pré-aquecimento do motor (07/12/2026) ──────────────────────────────
+// O motor (GPU Modal, scale-to-zero) levava ~75–81 s para a 1ª voz a frio. O chat agora pede "voice_chat_warm" ao abrir
+// o seletor de voz, ao ligar a leitura automática e ao enviar com ela ligada: a GPU sobe enquanto o usuário lê/digita e
+// fica quente só pela janela curta do app (scaledown 180 s). Nunca fica ligada sem uso.
+// Desligar sem deploy: VERTAL_CHAT_VOICE_PREWARM="false" (segredo ou no VERTAL_GPU_CONFIG). Padrão: ligado.
+export const CHAT_VOICE_WARM_MIN_INTERVAL_MS = 60_000;
+
+export function chatVoicePrewarmOn(env: Env): boolean {
+  return !/^(0|false|no|off|nao|não)$/i.test((env.VERTAL_CHAT_VOICE_PREWARM ?? "").trim());
+}
+
+/** Limita pedidos de aquecimento por usuário (por isolate): no máximo um a cada CHAT_VOICE_WARM_MIN_INTERVAL_MS. */
+export function shouldSendWarm(last: Map<string, number>, userId: string, now: number, minMs = CHAT_VOICE_WARM_MIN_INTERVAL_MS): boolean {
+  const prev = last.get(userId) ?? 0;
+  if (now - prev < minMs) return false;
+  last.set(userId, now);
+  if (last.size > 2_000) for (const [k, t] of last) if (now - t > minMs) last.delete(k);
+  return true;
 }

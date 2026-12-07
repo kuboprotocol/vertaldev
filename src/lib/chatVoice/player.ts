@@ -36,7 +36,7 @@ export function voiceButtonActive(mine: boolean, phase: PlayerPhase): boolean {
 export const FIRST_CHUNK_DEADLINE_MS = 120_000;
 export const NEXT_CHUNK_DEADLINE_MS = 90_000;
 export const COLD_AFTER_MS = 12_000;
-const POLL_MS = 2_500;
+const POLL_MS = 1_500; // 07/12/2026: 2,5 → 1,5 s (1º áudio mais cedo; a consulta é barata)
 const LOOKAHEAD = 2;
 
 class Aborted extends Error {}

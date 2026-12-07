@@ -144,3 +144,37 @@ export const chunkStatus = (jobId: string) => callVoice<ChatVoiceJob>({ action: 
 
 export const cancelReply = (replyKey: string, heard: boolean) =>
   callVoice<{ refunded: boolean }>({ action: 'voice_chat_cancel', reply_key: replyKey, heard }, { timeoutMs: 20_000 }).catch(() => ({ refunded: false }));
+
+// ─── Pré-aquecimento do motor (07/12/2026) ──────────────────────────────
+// A GPU do motor dorme sem uso (scale-to-zero) e levava ~75–81 s para a 1ª voz. Pedimos para ela subir quando o
+// usuário mostra que vai ouvir: abriu o seletor de voz, ligou "Falar automaticamente" ou enviou com ela ligada.
+// No máximo um pedido por minuto; nunca para "Voz do navegador". Desligar: VITE_VERTAL_CHAT_VOICE_PREWARM=false
+// (no build) ou VERTAL_CHAT_VOICE_PREWARM=false (no servidor, sem deploy).
+export const CHAT_VOICE_WARM_EVERY_MS = 60_000;
+let lastWarm = 0;
+
+export function chatVoicePrewarmBuildOn(): boolean {
+  return import.meta.env.VITE_VERTAL_CHAT_VOICE_PREWARM !== 'false';
+}
+
+/** true = pedido enviado agora. Erro de rede: falha calada (a voz ainda funciona, só a frio). */
+export function warmChatVoice(
+  reason: 'picker' | 'auto' | 'send',
+  now = Date.now(),
+  send: (b: Record<string, unknown>) => Promise<unknown> = (b) => callVoice(b, { timeoutMs: 10_000 }),
+): boolean {
+  if (!chatVoiceBuildEnabled() || !chatVoicePrewarmBuildOn()) return false;
+  const cfg = cache?.cfg;
+  if (!cfg?.enabled || cfg.engine === false) return false;
+  if (getChatVoicePrefs().voice === 'browser') return false;
+  if (now - lastWarm < CHAT_VOICE_WARM_EVERY_MS) return false;
+  lastWarm = now;
+  void Promise.resolve().then(() => send({ action: 'voice_chat_warm', reason })).catch(() => {});
+  return true;
+}
+
+/** Só para testes. */
+export function __resetChatVoiceWarm(cfg?: ChatVoiceConfig): void {
+  lastWarm = 0;
+  cache = cfg ? { at: Date.now(), cfg } : null;
+}

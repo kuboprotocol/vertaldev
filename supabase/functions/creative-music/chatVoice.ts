@@ -7,13 +7,14 @@
 //                                              → trecho 0 cobra a resposta inteira; os seguintes não cobram
 //   voice_chat_status {job_id}                 → mesmo acompanhamento do Clonador (falhou → devolve)
 //   voice_chat_cancel {reply_key, heard?}      → para os trechos; nada ouvido → devolve o crédito
+//   voice_chat_warm                            → liga o motor antes (não cobra, não espera a GPU; 1×/min por usuário)
 //
 // Tudo exige VERTAL_CHAT_VOICE_ENABLED + estar em VERTAL_CHAT_VOICE_USER_IDS (vazio = só o Laércio).
 // "Minha voz" exige também o Clonador liberado (VERTAL_OWN_VOICE_*), onde o consentimento foi dado.
 import { deductCredits, keepCharges, refundCharge, supaAdmin } from "../_shared/creative.ts";
 import {
   CHAT_VOICE_MAX_CHUNK_CHARS, CHAT_VOICE_MAX_REPLY_CHARS, CHAT_VOICE_PRESETS, CHAT_VOICE_REPLY_TTL_MS, chatChunkError,
-  chatReplyCost, chatVoiceAllowed, chunkFitsPaid, parseChatVoiceChoice, presetReferenceUrl, REPLY_KEY_RE,
+  chatReplyCost, chatVoiceAllowed, chatVoicePrewarmOn, chunkFitsPaid, shouldSendWarm, parseChatVoiceChoice, presetReferenceUrl, REPLY_KEY_RE,
 } from "../_shared/chatVoice.ts";
 import {
   TTS_LANGUAGES, VOICE_LIMITS, isUnsupportedSpeech, resolveSpeechLanguage, voiceCloneAllowed, voiceCloneCosts, voiceMessage,
@@ -61,6 +62,11 @@ export async function handleChatVoice(
   }
   if (!allowed) return err(403, "disabled", lang);
 
+  // Pré-aquecimento: sem banco, sem cobrança.
+  if (action === "voice_chat_warm") {
+    if (!engine) return j(200, { ok: true, warming: false, reason: "no_engine" });
+    try { return await warmEngine(user, env); } catch { return j(200, { ok: true, warming: false }); }
+  }
   const admin = supaAdmin();
   try {
     switch (action) {
@@ -77,6 +83,26 @@ export async function handleChatVoice(
   } catch (e) {
     console.error("[creative-music/chatVoice] error:", e instanceof Error ? e.message : e);
     return err(500, "unavailable", lang);
+  }
+}
+
+const warmSent = new Map<string, number>();
+
+/** Pré-aquecimento: pede ao app Modal para subir o motor (POST /warm). Nunca cobra; falha calada. */
+async function warmEngine(user: Loose, env: Env) {
+  if (!chatVoicePrewarmOn(env)) return j(200, { ok: true, warming: false, reason: "off" });
+  if (!shouldSendWarm(warmSent, user.id, Date.now())) return j(200, { ok: true, warming: true, throttled: true });
+  const base = String(env.VERTAL_OWN_VOICE_URL).replace(/\/+$/, "");
+  try {
+    const r = await fetch(`${base}/warm`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.VERTAL_OWN_VOICE_TOKEN}` },
+      signal: AbortSignal.timeout(8_000),
+    });
+    await r.body?.cancel().catch(() => {});
+    return j(200, { ok: true, warming: r.ok });
+  } catch {
+    return j(200, { ok: true, warming: false });
   }
 }
 
