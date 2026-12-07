@@ -16,6 +16,7 @@
 // Desligar sem deploy: VERTAL_AI_API_CHAIN_V2="false" (segredo ou chave no VERTAL_GPU_CONFIG) volta ao caminho antigo.
 import { publicModelInfo, requestBody, shouldFallback, type VcaChatMessage, type VcaEffort, type VcaEnv, type VcaModel, selfHostedOutputTokens } from "./router.ts";
 import { GatewayError, estimateTokens, messagesText, type GatewayResult } from "./gateway.ts";
+import type { QuotaEvent } from "./freeQuota.ts";
 
 const OFF = /^(0|false|no|off|nao|não)$/i;
 
@@ -143,7 +144,7 @@ export interface ApiChainDeps {
   env: VcaEnv;
   /** LLM própria que falhou fica de fora por um minuto (por isolate). */
   cooldown?: Map<string, number>;
-  quota?: { skipReason(m: VcaModel, inputTokens: number): string | null; record(m: VcaModel, ev: Record<string, unknown>): void } | null;
+  quota?: { skipReason(m: VcaModel, inputTokens: number): string | null; record(m: VcaModel, ev: QuotaEvent): void } | null;
   log?: (m: string) => void;
   now?: () => number;
 }

@@ -11,6 +11,7 @@
 //   - tool_choice "required" ou uma função específica: resposta sem chamada → próximo da cadeia.
 import { shouldFallback, type VcaChatMessage, type VcaEffort, type VcaModel } from "./router.ts";
 import { GatewayError, estimateTokens, type GatewayResult, type Usage } from "./gateway.ts";
+import type { QuotaEvent } from "./freeQuota.ts";
 
 export interface ToolFunctionDef {
   name: string;
@@ -200,7 +201,7 @@ export interface ToolGatewayOptions {
   /** Prazo de cada tentativa (ms). Ausente = como antes (até 90 s). A API usa apiStream.attemptTimeouts. */
   attemptTimeoutMs?: (m: VcaModel, leftMs: number, rest: VcaModel[]) => number;
   /** Cota grátis: motivo para pular (perto do limite / em espera depois de 429) e registro do resultado. */
-  quota?: { skipReason(m: VcaModel, inputTokens: number): string | null; record(m: VcaModel, ev: Record<string, unknown>): void } | null;
+  quota?: { skipReason(m: VcaModel, inputTokens: number): string | null; record(m: VcaModel, ev: QuotaEvent): void } | null;
 }
 
 export interface ToolGatewayResult extends GatewayResult<string> {
