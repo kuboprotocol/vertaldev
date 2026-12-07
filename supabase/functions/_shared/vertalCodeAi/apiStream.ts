@@ -403,7 +403,9 @@ export async function runApiChain(o: ApiChainOptions, deps: ApiChainDeps): Promi
         partial: false,
       };
     } catch (e) {
-      const name = e instanceof Error ? (e.name === "Error" ? e.message.slice(0, 40) : e.name) : "erro";
+      // DOMException nem sempre é instanceof Error (Node): lê o nome direto.
+      const en = e && typeof e === "object" && "name" in e ? String((e as { name: unknown }).name) : "erro";
+      const name = en === "Error" && e instanceof Error ? e.message.slice(0, 40) : en;
       trail.push(`${m.id}:${name}${committed ? "(meio)" : ""}`);
       // GPU serverless sem 1º token = subindo a frio: sem castigo (o próximo pedido já a pega quente).
       const warming = m.id === "vca-self-hosted-2" && !committed && name === "TimeoutError";
