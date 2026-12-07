@@ -8,12 +8,14 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  AVATAR_OWN_DEFAULT_URL,
   AVATAR_OWN_DEFAULT_USER_IDS,
   AVATAR_OWN_MAX_SECONDS,
   avatarEnvFrom,
   avatarOwnAdjustRefund,
   avatarOwnAllowed,
   avatarOwnCharge,
+  avatarOwnEngine,
   avatarOwnErrorCode,
   avatarPortraitPrompt,
   avatarPresetOptions,
@@ -61,9 +63,13 @@ describe('flag VERTAL_OWN_AVATAR_* (desligada por padrão, só a conta dele)', (
     expect(avatarOwnAllowed({ ...star, VERTAL_OWN_AVATAR_USER_IDS: OTHER }, OTHER)).toBe(true);
   });
 
-  it('URL precisa ser https e ter token', () => {
+  it('URL precisa ser https e ter token; sem URL/token usa o padrão e o token do Clonador', () => {
     expect(avatarOwnAllowed({ VERTAL_OWN_AVATAR_ENABLED: 'true', VERTAL_OWN_AVATAR_URL: 'http://x', VERTAL_OWN_AVATAR_TOKEN: 't' }, LAERCIO)).toBe(false);
     expect(avatarOwnAllowed({ VERTAL_OWN_AVATAR_ENABLED: 'true', VERTAL_OWN_AVATAR_URL: ENGINE.VERTAL_OWN_AVATAR_URL }, LAERCIO)).toBe(false);
+    const env = avatarEnvFrom({ VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_OWN_AVATAR_ENABLED: 'true', VERTAL_OWN_VOICE_TOKEN: 'voz' }) });
+    expect(avatarOwnEngine(env)).toEqual({ url: AVATAR_OWN_DEFAULT_URL, token: 'voz' });
+    expect(avatarOwnAllowed(env, LAERCIO)).toBe(true);
+    expect(avatarOwnAllowed(env, OTHER)).toBe(false);
   });
 
   it('JSON inválido não quebra', () => {

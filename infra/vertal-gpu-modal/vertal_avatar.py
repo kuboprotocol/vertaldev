@@ -9,7 +9,8 @@ Foto (ou imagem gerada) + fala → vídeo MP4 com o rosto falando (lip-sync).
   Voz: quando não vem áudio pronto, o texto é falado pelo app "vertal-voice" (Chatterbox Multilingual, MIT) com a
        referência escolhida (voz pronta ou voz clonada do usuário) — chamada direta entre apps Modal (sem token).
 
-API assíncrona (Bearer = VERTAL_AVATAR_TOKEN, segredo Modal `vertal-avatar-auth`):
+API assíncrona (Bearer = VERTAL_AVATAR_TOKEN do segredo Modal `vertal-avatar-auth` OU o token do Clonador,
+VERTAL_VOICE_TOKEN de `vertal-voice-auth` — a edge function usa o do Clonador quando VERTAL_OWN_AVATAR_TOKEN não existe):
   POST /submit {image_url, text?, language?, reference_url?, audio_url?, max_seconds?, motion?} → {id, status}
   GET  /status?id=...  → {status: pending|completed|failed|expired, stage?, seconds?, gpu_s?, voice_gpu_s?, error?}
   GET  /result?id=...&part=video|audio → bytes video/mp4 | audio/mpeg
@@ -309,7 +310,8 @@ def make_avatar(spec: dict) -> dict:
     return out
 
 
-@app.function(image=web_image, secrets=[modal.Secret.from_name("vertal-avatar-auth")], scaledown_window=60, max_containers=1)
+@app.function(image=web_image, secrets=[modal.Secret.from_name("vertal-avatar-auth"), modal.Secret.from_name("vertal-voice-auth")],
+              scaledown_window=60, max_containers=1)
 @modal.concurrent(max_inputs=20)
 @modal.asgi_app()
 def web():
@@ -318,10 +320,11 @@ def web():
     from fastapi import FastAPI, HTTPException, Request, Response
 
     api = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
-    token = os.environ["VERTAL_AVATAR_TOKEN"]
+    tokens = [t for t in (os.environ.get("VERTAL_AVATAR_TOKEN"), os.environ.get("VERTAL_VOICE_TOKEN")) if t]
 
     def auth(req: Request):
-        if not _s.compare_digest(req.headers.get("authorization", ""), f"Bearer {token}"):
+        got = req.headers.get("authorization", "")
+        if not any(_s.compare_digest(got, f"Bearer {t}") for t in tokens):
             raise HTTPException(status_code=401, detail="unauthorized")
 
     def lookup(cid: str):

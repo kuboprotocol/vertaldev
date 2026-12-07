@@ -7,7 +7,9 @@
 // Liga/desliga (DESLIGADO por padrão), no segredo JSON VERTAL_GPU_CONFIG (o avulso com o mesmo nome vence):
 //   VERTAL_OWN_AVATAR_ENABLED=true           liga o caminho próprio
 //   VERTAL_OWN_AVATAR_USER_IDS="uuid,uuid"   quem usa (vazio = só a conta do Laércio; "*" NÃO é aceito aqui)
-//   VERTAL_OWN_AVATAR_URL / _TOKEN           endpoint do app Modal vertal-avatar (Bearer)
+//   VERTAL_OWN_AVATAR_URL / _TOKEN           endpoint do app Modal vertal-avatar (Bearer). Opcionais: sem eles vale o
+//                                            endereço padrão abaixo e o token do Clonador (VERTAL_OWN_VOICE_TOKEN), que
+//                                            o app também aceita — assim ligar só exige VERTAL_OWN_AVATAR_ENABLED.
 // Quem não está liberado continua no caminho antigo (fal.ai, só se FAL_KEY existir; sem ela, "Em breve").
 //
 // Preço = o mesmo do Avatar de antes (src/config/avatarPricing.ts): voz por caracteres + 4 créditos por segundo
@@ -57,10 +59,13 @@ export function avatarOwnUserIds(env: Env): string[] {
   return ids.length ? ids : [...AVATAR_OWN_DEFAULT_USER_IDS];
 }
 
-/** Motor configurado (URL https + token)? */
+/** Endereço do app Modal "vertal-avatar" no workspace kuboprotocol (não é segredo). */
+export const AVATAR_OWN_DEFAULT_URL = "https://kuboprotocol--vertal-avatar-web.us-east.modal.run";
+
+/** Motor configurado (URL https + token)? URL vazia = padrão; token vazio = token do Clonador de voz. */
 export function avatarOwnEngine(env: Env): { url: string; token: string } | null {
-  const url = (env.VERTAL_OWN_AVATAR_URL ?? "").trim().replace(/\/+$/, "");
-  const token = (env.VERTAL_OWN_AVATAR_TOKEN ?? "").trim();
+  const url = ((env.VERTAL_OWN_AVATAR_URL ?? "").trim() || AVATAR_OWN_DEFAULT_URL).replace(/\/+$/, "");
+  const token = (env.VERTAL_OWN_AVATAR_TOKEN ?? "").trim() || (env.VERTAL_OWN_VOICE_TOKEN ?? "").trim();
   return /^https:\/\/\S+$/i.test(url) && token ? { url, token } : null;
 }
 
