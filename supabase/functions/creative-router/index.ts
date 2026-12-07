@@ -126,6 +126,7 @@ import { socialPostsEdge, socialPostsServiceEdge, socialPostsTickEdge } from "..
 import { wantsSocial } from "../_shared/socialPosts/chatTool.ts"; // SOCIAL_POSTS
 import { socialPostsAllowed } from "../_shared/socialPosts/core.ts"; // SOCIAL_POSTS
 import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
+import { agentPayChatTurn, agentPayEdge } from "../_shared/vertalAgentPay/edge.ts"; // AGENT_PAY: Vertal Agent Pay — pedido com cartão e "Pagar" (flag VERTAL_AGENT_PAY_*, desligada por padrão)
 
 const InputSchema = z.object({
   messages: z.array(z.object({
@@ -216,6 +217,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     if (body?.tool === "domain_buy") domainBuyRememberCountry(user.id, domainBuyCountryFromHeaders(req.headers)); // DOMAIN_BUY: moeda do cartão do pedido quando o cf-ipcountry não vem (só guarda o país; flag off → nada usa)
     if (body?.tool === "domain_buy") domainBuyRememberTimeZone(user.id, body?.domain_buy?.timeZone); // DOMAIN_BUY: fuso do navegador mandado pelo cartão (o corpo também leva; só guarda)
     if (body?.tool === "domain_buy") return await domainBuyEdge(user, body?.domain_buy ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, requestCountry: req.headers.get("cf-ipcountry") }); // DOMAIN_BUY: cartão do pedido; fora da flag/allowlist → 404 (grátis, cobra só o domínio depois do "Aprovar")
+    if (body?.tool === "agent_pay") return await agentPayEdge(user, body?.agent_pay ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, requestCountry: req.headers.get("cf-ipcountry") }); // AGENT_PAY: cartão do pedido; fora da flag/allowlist → 404 (cobra só no toque em "Pagar")
     const parsed = InputSchema.safeParse(body);
     if (!parsed.success) {
       return new Response(JSON.stringify({ error: "invalid_input", details: parsed.error.flatten() }), {
@@ -753,6 +755,8 @@ async function handleAgentChat(
   }
   const domainBuyChat = !delegated && results.length === 0 && agent.data.context?.persona !== DONA_MARIA_PERSONA ? await domainBuyChatTurn({ env: Deno.env.toObject(), admin: supaAdmin(), userId: user.id, messages: all, strictRouting }).catch(() => null) : null; // DOMAIN_BUY: pedido de compra de domínio responde sem modelo (flag off → null, nada muda)
   if (domainBuyChat) return jsonResponse(200, { reply: domainBuyChat.reply, actions: domainBuyChat.actions, creditsCharged: cost }); // DOMAIN_BUY: oferta + cartão "compro pra você" (só cobra no "Aprovar")
+  const agentPayChat = !delegated && results.length === 0 && agent.data.context?.persona !== DONA_MARIA_PERSONA ? await agentPayChatTurn({ env: Deno.env.toObject(), userId: user.id, messages: all }).catch(() => null) : null; // AGENT_PAY: pedido de compra numa loja ligada responde sem modelo (flag off → null, nada muda)
+  if (agentPayChat) return jsonResponse(200, { reply: agentPayChat.reply, actions: agentPayChat.actions, creditsCharged: cost }); // AGENT_PAY: abre o cartão do pedido (só cobra no toque em "Pagar")
   // PROJECT_RECALL: projetos do usuário (nome aproximado, código salvo, GitMoon, histórico) entre conversas.
   // Só para a allowlist (VERTAL_CHAT_PROJECT_RECALL_*); fora dela nada muda.
   const recallOn = !delegated && agent.data.context?.persona !== DONA_MARIA_PERSONA &&

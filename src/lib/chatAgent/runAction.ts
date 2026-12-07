@@ -40,6 +40,7 @@ import { callAutomatischOp } from '@/lib/automatisch/client';
 import { runDns } from '@/lib/vertalDns/runDns'; // DNS_TOOLS
 import { runCameras } from '@/lib/vertalCameras/runCameras'; // VERTAL_CAMERAS (flag do servidor; executa no navegador do dono)
 import { domainBuyActionLabel, runDomainBuyAction, type DomainBuyAction } from '@/lib/domainBuy/runDomainBuy'; // DOMAIN_BUY: cartão "compro o domínio pra você"
+import { agentPayActionLabel, runAgentPayAction, type AgentPayAction } from '@/lib/agentPay/runAgentPay'; // AGENT_PAY: cartão do pedido do Vertal Agent Pay
 import { callFluxosApps, type FluxosDescribe } from '@/lib/fluxos/apps';
 import { runSocial, socialActionLabel } from '@/lib/socialPosts/runSocial'; // SOCIAL_POSTS
 import {
@@ -1327,6 +1328,7 @@ async function runMcp(action: Extract<AgentAction, { tool: 'mcp_call' }>, ctx: A
 export async function runAction(action: AgentAction, ctx: ActionContext): Promise<ActionOutcome> {
   try {
     if ((action as { tool: string }).tool === 'domain_buy') return await runDomainBuyAction(action as unknown as DomainBuyAction); // DOMAIN_BUY: só abre o cartão (cobra só no "Aprovar" do cliente)
+    if ((action as { tool: string }).tool === 'agent_pay') return await runAgentPayAction(action as unknown as AgentPayAction); // AGENT_PAY: só abre o cartão (cobra só no toque em "Pagar")
     switch (action.tool) {
       case 'image': {
         const { data, error } = await supabase.functions.invoke('creative-router', {
@@ -1668,6 +1670,7 @@ async function runFigcraft(action: Extract<AgentAction, { tool: 'figcraft' }>, c
 /** Texto curto do que o agente está fazendo (cartão de progresso). */
 export function actionLabel(action: AgentAction): string {
   if ((action as { tool: string }).tool === 'domain_buy') return domainBuyActionLabel(action as unknown as DomainBuyAction, navUiLang()); // DOMAIN_BUY (flag: idioma da conversa)
+  if ((action as { tool: string }).tool === 'agent_pay') return agentPayActionLabel(action as unknown as AgentPayAction); // AGENT_PAY (idioma do pedido)
   switch (action.tool) {
     case 'image': return 'Criando imagem';
     case 'design': return 'Criando design no Design Premium';
