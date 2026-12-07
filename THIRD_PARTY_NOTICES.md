@@ -187,3 +187,45 @@ SOFTWARE.
   - Koniwa (`tnc`) — https://github.com/koniwa/koniwa — CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
   - SIWIS French Speech Synthesis Database — https://datashare.ed.ac.uk/handle/10283/2353 — CC BY 4.0
     (https://creativecommons.org/licenses/by/4.0/)
+
+## MuseTalk 1.5 (Vertal Avatar AI na GPU própria)
+
+- Projeto: MuseTalk — https://github.com/TMElyralab/MuseTalk (Lyra Lab, Tencent Music Entertainment), commit
+  `c7513c27150a86d8c11222a5058940269fd06196`; pesos `TMElyralab/MuseTalk` (`musetalkV15/unet.pth`) no Hugging Face.
+- Licença do código: MIT ("Copyright (c) 2024 Tencent Music Entertainment Group"). Pesos: segundo o README oficial,
+  "available for any purpose, even commercially" (o modelo foi treinado também no HDTF; o README pede para falar com
+  os donos do HDTF sobre comercialização — ponto registrado para decisão do Laércio).
+- Uso: roda só no servidor, no app Modal `vertal-avatar` (`infra/vertal-gpu-modal/vertal_avatar.py`), clonado no
+  build da imagem; nenhum arquivo do MuseTalk é copiado para este repositório. A caixa do rosto foi reescrita a partir
+  de `musetalk/utils/preprocessing.py` usando os 68 pontos do face-alignment (sem DWPose/mmpose).
+- Componentes usados no app (todos permitem uso comercial):
+  - `stabilityai/sd-vae-ft-mse` — MIT.
+  - `openai/whisper-tiny` — MIT (só o encoder, para os recursos de áudio).
+  - Face parsing BiSeNet `79999_iter.pth` (zllrunning/face-parsing.PyTorch, MIT; baixado do espelho
+    `ManyOtherFunctions/face-parse-bisent`) + `resnet18-5c106cde.pth` (torchvision, BSD-3-Clause).
+  - face-alignment 1.4.1 (Adrian Bulat, BSD-3-Clause), detector S3FD e 2D-FAN.
+- Não usado (licenças não comerciais): InsightFace, Wav2Lip, Basel Face Model.
+
+```
+MIT License
+
+Copyright (c) 2024 Tencent Music Entertainment Group
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
