@@ -72,6 +72,7 @@ O **Vertal VibeDev** é uma plataforma SaaS com inteligência artificial que per
 - Cria jogos 2D/3D, metaversos e MMOs via **Quantum Game Engine**
 - Produz vídeos motion graphics, mockups de produto e assets de IA
 - Escreve, agenda e publica posts nas redes sociais do próprio usuário pelo Vertal Chat, com aprovação antes do 1º post (acesso antecipado, flag desligada; ver [docs/POSTS-AUTOMATICOS-REDES.md](docs/POSTS-AUTOMATICOS-REDES.md))
+- Instala qualquer app feito no Vertal Chat ou no Vibe Code como app de verdade no celular, tablet e computador (Android, iPhone/iPad, Windows, Mac, Linux, ChromeOS), com ícone próprio, offline, permissões desligadas por padrão e QR code (acesso antecipado; ver [docs/VERTAL-APPS-INSTALAR.md](docs/VERTAL-APPS-INSTALAR.md))
 
 **URL de Produção:** https://kubovibe.dev  
 **Preview:** https://id-preview--5ce8b966-167f-4e5a-be1c-165ac92bd64e.lovable.app

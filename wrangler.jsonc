@@ -66,6 +66,10 @@
     "MAILBOX_INBOUND_ENABLED": "",
     // Opcional: destino (verificado no Email Routing) para tudo que não for caixa do Vertal Mail.
     "MAILBOX_FALLBACK_FORWARD": "",
+    // Vertal Apps · "Instalar como app" (worker/vertalAppsRoutes.ts, docs/VERTAL-APPS-INSTALAR.md): manifesto, service
+    // worker, ícones e QR de cada app em /apps/<id>/. "" = desligado. USER_IDS vazio = só o Laércio gera QR; "*" = todos (decisão dele).
+    "VERTAL_APPS_INSTALL_ENABLED": "true",
+    "VERTAL_APPS_INSTALL_USER_IDS": "",
     // vertal.js (pixel do Vertal DePIN, worker/vertalPixel.ts): só carrega depois do "Aceitar" no banner de cookies.
     "VERTAL_PIXEL_ENABLED": "true",
     "VERTAL_JS_SRC": "https://vertal-depin-gateway-production.up.railway.app/sdk/v1/vertal.js",
