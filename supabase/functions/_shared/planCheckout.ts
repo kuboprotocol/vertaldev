@@ -18,17 +18,17 @@ export type PayMethod = "card" | "pix";
 /** Valores em centavos. USD = preços de sempre; BRL ≈ R$ 5 por US$ 1, arredondados. */
 export const PLAN_PRICES: Record<string, { name: string; usd: Record<PlanPeriod, number>; brl: Record<PlanPeriod, number> }> = {
   starter: {
-    name: "KUBO Vibe — Starter",
+    name: "Vertal Dev — Starter",
     usd: { monthly: 499, annual: 4790, lifetime: 2994 },
     brl: { monthly: 2490, annual: 23900, lifetime: 14900 },
   },
   pro: {
-    name: "KUBO Vibe — Pro",
+    name: "Vertal Dev — Pro",
     usd: { monthly: 1999, annual: 19190, lifetime: 11994 },
     brl: { monthly: 9900, annual: 94900, lifetime: 59900 },
   },
   premium_1: {
-    name: "KUBO Vibe — Premium 1",
+    name: "Vertal Dev — Premium 1",
     usd: { monthly: 4999, annual: 47990, lifetime: 29994 },
     brl: { monthly: 24900, annual: 239000, lifetime: 149900 },
   },
@@ -190,7 +190,7 @@ export function buildTopup(input: { plan: unknown; currency?: unknown; method?: 
     currency,
     method,
     amount: t[currency],
-    label: `KUBO — ${t.credits} credits`,
+    label: `Vertal Dev — ${t.credits} credits`,
     paymentMethodTypes: method === "pix" ? ["pix"] : ["card"],
   };
 }
@@ -216,3 +216,19 @@ export const BRL_COPY = {
   switchToBrl: "Pagar em reais ou com Pix",
   checkoutError: "Não conseguimos abrir o pagamento. Tente de novo.",
 } as const;
+
+/**
+ * Pix de recarga que não foi pago (checkout.session.async_payment_failed):
+ * o pedido em credit_orders não pode ficar "pending" para sempre. Devolve o
+ * pedido a marcar como "failed" ou null quando o evento não é de recarga.
+ */
+export function failedTopupOrder(
+  session: { id?: string | null; metadata?: Record<string, string> | null } | null | undefined,
+): { orderId: string; patch: { status: "failed"; metadata: Record<string, string> } } | null {
+  const m = session?.metadata ?? null;
+  if (!m || m.kind !== "credit_topup" || !m.order_id) return null;
+  return {
+    orderId: String(m.order_id),
+    patch: { status: "failed", metadata: { reason: "async_payment_failed", stripe_session_id: String(session?.id ?? "") } },
+  };
+}

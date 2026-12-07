@@ -113,9 +113,9 @@ Deno.serve(async (req: Request) => {
       mode: "payment",
       success_url:
         success_url ||
-        "https://kubovibe.dev/connect?checkout=success&session_id={CHECKOUT_SESSION_ID}",
+        "https://vertal.dev/connect?checkout=success&session_id={CHECKOUT_SESSION_ID}",
       cancel_url:
-        cancel_url || "https://kubovibe.dev/connect?checkout=cancelled",
+        cancel_url || "https://vertal.dev/connect?checkout=cancelled",
     });
 
     return new Response(JSON.stringify({ checkout_url: session.url }), {
