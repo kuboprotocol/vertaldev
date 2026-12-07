@@ -6,7 +6,8 @@
 //
 // Liga/desliga (DESLIGADO por padrão), no segredo JSON VERTAL_GPU_CONFIG (o avulso com o mesmo nome vence):
 //   VERTAL_OWN_AVATAR_ENABLED=true           liga o caminho próprio
-//   VERTAL_OWN_AVATAR_USER_IDS="uuid,uuid"   quem usa (vazio = só a conta do Laércio; "*" NÃO é aceito aqui)
+//   VERTAL_OWN_AVATAR_USER_IDS="uuid,uuid"   quem usa (vazio = só a conta do Laércio; "*" = todos — aprovado por ele
+//                                            em 2026-12-07 ~19:58 BRT, mesmo padrão do vibeFastBuild.ts)
 //   VERTAL_OWN_AVATAR_URL / _TOKEN           endpoint do app Modal vertal-avatar (Bearer). Opcionais: sem eles vale o
 //                                            endereço padrão abaixo e o token do Clonador (VERTAL_OWN_VOICE_TOKEN), que
 //                                            o app também aceita — assim ligar só exige VERTAL_OWN_AVATAR_ENABLED.
@@ -72,6 +73,7 @@ export function avatarOwnEngine(env: Env): { url: string; token: string } | null
 /** Caminho próprio liberado para este usuário: flag ligada, motor configurado e conta na lista. */
 export function avatarOwnAllowed(env: Env, userId: string | null | undefined): boolean {
   if (!userId || !truthy(env.VERTAL_OWN_AVATAR_ENABLED) || !avatarOwnEngine(env)) return false;
+  if ((env.VERTAL_OWN_AVATAR_USER_IDS ?? "").trim() === "*") return true;
   return avatarOwnUserIds(env).includes(userId.toLowerCase());
 }
 

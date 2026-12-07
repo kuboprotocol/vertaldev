@@ -49,15 +49,17 @@ describe('flag VERTAL_OWN_AVATAR_* (desligada por padrão, só a conta dele)', (
     expect(avatarOwnAllowed(env, null)).toBe(false);
   });
 
-  it('segredo avulso vence o JSON; "*" não abre para todos', () => {
+  it('segredo avulso vence o JSON; "*" abre para todos (decisão do Laércio 2026-12-07)', () => {
     const env = avatarEnvFrom({
       VERTAL_OWN_AVATAR_ENABLED: 'false',
       VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_OWN_AVATAR_ENABLED: 'true', ...ENGINE }),
     });
     expect(avatarOwnAllowed(env, LAERCIO)).toBe(false);
     const star = { VERTAL_OWN_AVATAR_ENABLED: 'true', VERTAL_OWN_AVATAR_USER_IDS: '*', ...ENGINE };
-    expect(avatarOwnAllowed(star, OTHER)).toBe(false);
+    expect(avatarOwnAllowed(star, OTHER)).toBe(true);
     expect(avatarOwnAllowed(star, LAERCIO)).toBe(true);
+    expect(avatarOwnAllowed({ ...star, VERTAL_OWN_AVATAR_ENABLED: 'false' }, OTHER)).toBe(false);
+    expect(avatarOwnAllowed({ ...star, VERTAL_OWN_AVATAR_USER_IDS: '' }, OTHER)).toBe(false);
     expect(avatarOwnAllowed({ ...star, VERTAL_OWN_AVATAR_USER_IDS: OTHER }, OTHER)).toBe(true);
   });
 

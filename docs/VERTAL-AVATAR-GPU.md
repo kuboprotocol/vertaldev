@@ -24,7 +24,7 @@ Pedido do Laércio (2026-12-07): "Arrume totalmente o Avatar" — sem a chave do
 ## Liga/desliga
 
 `VERTAL_GPU_CONFIG.VERTAL_OWN_AVATAR_ENABLED="true"` liga; sem `VERTAL_OWN_AVATAR_USER_IDS` vale só a conta do
-Laércio (`"*"` não é aceito). URL/token são opcionais (padrão: `https://kuboprotocol--vertal-avatar-web.us-east.modal.run`
+Laércio; `"*"` = todos os usuários (aberto para todos com o OK dele em 2026-12-07 ~19:58 BRT). URL/token são opcionais (padrão: `https://kuboprotocol--vertal-avatar-web.us-east.modal.run`
 e o `VERTAL_OWN_VOICE_TOKEN` do Clonador). Quem não está liberado continua no caminho antigo (fal.ai só se `FAL_KEY`
 existir; sem ela, "Em breve"). Desligar: `VERTAL_OWN_AVATAR_ENABLED="false"` (sem deploy).
 
