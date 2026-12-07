@@ -308,12 +308,15 @@ export function useVertalChat(options: {
   }, [activeKey, openConversation]);
 
   const removeConversation = useCallback(async (id: string) => {
+    // CHAT_LIST_REFRESH (07/12): a linha some na hora (antes ficava ~3 s até a lista recarregar); erro → recarrega.
+    setConversations((prev) => prev.filter((c) => c.id !== id));
     try {
       await conversationService.deleteConversation(id);
       if (conversationRef.current === id) newConversation();
       await refreshConversations();
     } catch {
       setError('Não foi possível excluir a conversa.');
+      void refreshConversations();
     }
   }, [newConversation, refreshConversations]);
 

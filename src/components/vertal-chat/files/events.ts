@@ -47,3 +47,22 @@ export function setChatFilesConversation(id: string | null): void {
 export function chatFilesConversation(): string | null {
   return conversationId;
 }
+
+// CHAT_FILES_REFRESH (07/12/2026): "Meus arquivos" ficava com o arquivo apagado até reabrir. O visualizador avisa aqui
+// e a biblioteca aberta tira o item na hora.
+const deletedListeners = new Set<(id: string) => void>();
+export function onChatFileDeleted(fn: (id: string) => void): () => void {
+  deletedListeners.add(fn);
+  return () => {
+    deletedListeners.delete(fn);
+  };
+}
+export function chatFileDeleted(id: string): void {
+  deletedListeners.forEach((fn) => {
+    try {
+      fn(id);
+    } catch {
+      /* ouvinte com erro não impede os outros */
+    }
+  });
+}

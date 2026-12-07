@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { listChatFiles, type ChatFileRecord } from '@/lib/chatFiles/client';
 import { filesText, formatBytes } from '@/lib/chatFiles/i18n';
 import { ChatFileIcon } from './ChatFileIcon';
-import { openChatFile } from './events';
+import { onChatFileDeleted, openChatFile } from './events';
 
 const PAGE = 30;
 
@@ -32,6 +32,9 @@ export function ChatFilesLibrary({ onClose, onPick, picked }: { onClose: () => v
       setLoading(false);
     }
   }, []);
+
+  // CHAT_FILES_REFRESH: arquivo apagado no visualizador sai da lista na hora.
+  useEffect(() => onChatFileDeleted((id) => setItems((prev) => prev.filter((f) => f.id !== id))), []);
 
   useEffect(() => {
     const h = setTimeout(() => void load(0, query), 250);

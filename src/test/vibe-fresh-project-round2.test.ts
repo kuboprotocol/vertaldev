@@ -268,3 +268,50 @@ describe("lista de conversas mantém a conversa aberta", () => {
     expect(withOpenConversation("project_id.eq.x", null)).toBe("project_id.eq.x");
   });
 });
+
+describe("CHAT_READ_URL: 'Read <url>' sempre lê a página", () => {
+  it("detecta pedido de leitura de UM link público", async () => {
+    const { readUrlRequest, ensureReadUrlAction, readUrlLang, chatReadUrlFixEnabled } = await import("../../supabase/functions/_shared/chatReadUrl");
+    expect(readUrlRequest("Read https://example.com")).toBe("https://example.com/");
+    expect(readUrlRequest("leia https://vertal.dev/docs.")).toBe("https://vertal.dev/docs");
+    expect(readUrlRequest("Read http://localhost:3000")).toBeNull();
+    expect(readUrlRequest("compare https://a.com e https://b.com")).toBeNull();
+    expect(readUrlRequest("crie um app como https://a.com")).toBeNull();
+    const refusal = "Não consigo abrir esse link: example.com é só uma página de exemplo";
+    const out = ensureReadUrlAction({ enabled: true, firstRound: true, final: false, lastUserText: "Read https://example.com", actions: [] as Array<{ tool: string }>, reply: refusal, lang: readUrlLang("Read https://example.com", "pt") });
+    expect(out.forced).toBe(true);
+    expect(out.actions).toEqual([{ tool: "web_read", url: "https://example.com/" }]);
+    expect(out.reply).toBe("Reading example.com…");
+    // Já tem leitura, 2ª rodada, final ou desligado → igual.
+    expect(ensureReadUrlAction({ enabled: true, firstRound: true, final: false, lastUserText: "Read https://example.com", actions: [{ tool: "navigator" }], reply: "x", lang: "en" }).forced).toBe(false);
+    expect(ensureReadUrlAction({ enabled: true, firstRound: false, final: false, lastUserText: "Read https://example.com", actions: [], reply: "x", lang: "en" }).forced).toBe(false);
+    expect(ensureReadUrlAction({ enabled: false, firstRound: true, final: false, lastUserText: "Read https://example.com", actions: [], reply: "x", lang: "en" }).forced).toBe(false);
+    expect(chatReadUrlFixEnabled({})).toBe(true);
+    expect(chatReadUrlFixEnabled({ VERTAL_CHAT_READ_URL_FIX: "false" })).toBe(false);
+    const src = readFileSync(path.join(ROOT, "supabase/functions/creative-router/index.ts"), "utf8");
+    expect(src).toContain("ensureReadUrlAction({ enabled: !delegated && chatReadUrlFixEnabled(");
+  });
+  it("detectLang: pedidos curtos em inglês não caem mais em pt", async () => {
+    const { detectLang } = await import("../../supabase/functions/_shared/vertalPersonaV21");
+    expect(detectLang("Read https://example.com")).toBe("en");
+    expect(detectLang("Make a todo app with dark mode")).toBe("en");
+    expect(detectLang("crie um app de tarefas")).toBe("pt");
+    expect(detectLang("qual a capital da Austrália?")).toBe("pt");
+  });
+});
+
+describe("Meus arquivos / RECENTES atualizam na hora", () => {
+  it("arquivo apagado avisa a biblioteca", async () => {
+    const { chatFileDeleted, onChatFileDeleted } = await import("@/components/vertal-chat/files/events");
+    const seen: string[] = [];
+    const off = onChatFileDeleted((id) => seen.push(id));
+    chatFileDeleted("f1");
+    off();
+    chatFileDeleted("f2");
+    expect(seen).toEqual(["f1"]);
+  });
+  it("removeConversation tira a linha antes de esperar o banco", () => {
+    const src = readFileSync(path.join(ROOT, "src/hooks/useVertalChat.ts"), "utf8");
+    expect(src).toContain("setConversations((prev) => prev.filter((c) => c.id !== id));");
+  });
+});
