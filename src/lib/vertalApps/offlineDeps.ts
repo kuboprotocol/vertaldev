@@ -8,7 +8,8 @@
  * Como fica: ao PREPARAR o app (e a cada versão nova), a moldura baixa os <script src> clássicos e os
  * <link rel="stylesheet"> https do app e guarda no Cache Storage do aparelho, num cache por app e por versão
  * (`vertal-apps-libs-<id>-<versão>`; versão nova = cache novo, o antigo é apagado). Ao abrir, a moldura coloca o
- * conteúdo guardado DENTRO do documento do app (cache-first): funciona offline e abre mais rápido.
+ * conteúdo guardado DENTRO do documento do app como data: URL na própria tag (cache-first; defer/async/media continuam
+ * valendo): funciona offline e abre mais rápido.
  *
  * Limites: até 30 arquivos, 3 MB por arquivo, 12 MB por app; só https; respeita `integrity` (SRI) — se não bater, não
  * guarda. Não cobre `<script type="module">`/`import` de esm.sh (os imports internos do módulo continuam indo à rede),
@@ -162,7 +163,24 @@ export function absolutizeCssUrls(css: string, base: string): string {
   });
 }
 
-/** Troca as tags externas pelo conteúdo guardado (cache-first). O que não está no cache fica como está (vai à rede). */
+function toBase64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/** Troca só o endereço da tag (src/href) por um data: URL com o conteúdo guardado e tira o integrity (já conferido ao guardar). */
+export function withDataUrl(tag: string, d: Pick<Dep, "kind">, dataUrl: string): string {
+  const name = d.kind === "script" ? "src" : "href";
+  return tag
+    .replace(new RegExp(`(\\s${name}\\s*=\\s*)("[^"]*"|'[^']*'|[^\\s>]+)`, "i"), (_all, pre: string) => `${pre}"${dataUrl}"`)
+    .replace(/\sintegrity\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/i, "");
+}
+
+/**
+ * Troca as tags externas pelo conteúdo guardado (cache-first), mantendo a própria tag (defer, async, media, ordem):
+ * só o endereço vira data: URL. O que não está no cache fica como está (vai à rede).
+ */
 export async function inlineDeps(html: string, cache: CacheLike | null): Promise<{ html: string; inlined: number }> {
   if (!cache) return { html, inlined: 0 };
   let out = html;
@@ -170,15 +188,12 @@ export async function inlineDeps(html: string, cache: CacheLike | null): Promise
   for (const d of extractDeps(html)) {
     const hit = await cache.match(d.url).catch(() => undefined);
     if (!hit) continue;
-    const text = await hit.text();
-    const safeUrl = d.url.replace(/"/g, "%22");
-    const tag =
-      d.kind === "script"
-        ? `<script data-vertal-offline-src="${safeUrl}">${text.replace(/<\/script/gi, "<\\/script")}\n</script>`
-        : `<style data-vertal-offline-href="${safeUrl}">${absolutizeCssUrls(text, d.url).replace(/<\/style/gi, "<\\/style")}</style>`;
+    let bytes = new Uint8Array(await hit.arrayBuffer());
+    if (d.kind === "style") bytes = new TextEncoder().encode(absolutizeCssUrls(new TextDecoder().decode(bytes), d.url));
+    const dataUrl = `data:${d.kind === "script" ? "text/javascript" : "text/css"};base64,${toBase64(bytes)}`;
     const at = out.indexOf(d.tag);
     if (at < 0) continue;
-    out = out.slice(0, at) + tag + out.slice(at + d.tag.length);
+    out = out.slice(0, at) + withDataUrl(d.tag, d, dataUrl) + out.slice(at + d.tag.length);
     inlined++;
   }
   return { html: out, inlined };
