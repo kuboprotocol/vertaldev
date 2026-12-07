@@ -37,7 +37,7 @@ import { functionErrorCode } from "@/lib/functionError";
 function avatarErrorMessage(code: string | null): string {
   if (code?.startsWith("text_max_")) return `O texto passou de ${AVATAR_LIMITS.maxTextChars} caracteres.`;
   const messages: Record<string, string> = {
-    avatar_ai_not_configured: "O serviço de avatar ainda não está configurado no servidor.",
+    avatar_ai_not_configured: "Vertal Avatar AI chega em breve.",
     voice_generation_failed: "Não foi possível gerar a voz. Tente de novo.",
     avatar_submit_failed: "Não foi possível enviar o vídeo para a geração.",
     invalid_image_url: "A foto não pôde ser usada. Envie a imagem de novo.",
@@ -48,6 +48,7 @@ function avatarErrorMessage(code: string | null): string {
 import { EBOOK_DEFAULT_CHAPTERS, EBOOK_MAX_CHAPTERS, EBOOK_MIN_CHAPTERS, ebookCost } from "@/config/ebookPricing";
 
 import type { ToolKey } from "./toolRequests";
+import { useCreativeCapabilities } from "@/lib/creativeCapabilities";
 import { PENDING_IMAGE_KEY, TOOL_REQUESTS, summarizeResult } from "./toolRequests";
 
 interface Props {
@@ -178,7 +179,28 @@ export function CreativeToolInterface({ toolKey, onSuccess }: Props) {
   if (toolKey === "ebook") return <EbookStudio />;
   if (toolKey === "clips") return <ClipStudio />;
   if (toolKey === "music") return <VertalMusicStudio />;
+  if (toolKey === "avatar") return <AvatarToolGate onSuccess={onSuccess} />;
   return <StandardToolInterface toolKey={toolKey} onSuccess={onSuccess} />;
+}
+
+/**
+ * Avatar AI depende do fal.ai no servidor. Sem a chave, mostra "Em breve" (sem formulário e sem cobrança)
+ * em vez de deixar o usuário tentar e receber erro 503.
+ */
+function AvatarToolGate({ onSuccess }: { onSuccess?: () => void }) {
+  const caps = useCreativeCapabilities();
+  if (caps && !caps.avatar) {
+    return (
+      <Card className="p-8 text-center space-y-3 bg-background/40 border-border/10" data-testid="avatar-coming-soon">
+        <Badge variant="secondary">Em breve</Badge>
+        <h3 className="text-lg font-semibold">Vertal Avatar AI</h3>
+        <p className="text-sm text-muted-foreground max-w-md mx-auto">
+          Avatares falantes com narração por IA chegam em breve. Nenhum crédito é cobrado enquanto isso.
+        </p>
+      </Card>
+    );
+  }
+  return <StandardToolInterface toolKey="avatar" onSuccess={onSuccess} />;
 }
 
 function StandardToolInterface({ toolKey, onSuccess }: Props) {

@@ -40,7 +40,7 @@ const FINAL_AVATAR = ['completed', 'failed'];
 
 const ERROR_LABEL: Record<string, string> = {
   Unauthorized: 'Entre na sua conta para usar o Vertal Studio.',
-  avatar_ai_not_configured: 'Geração de avatar indisponível no momento.',
+  avatar_ai_not_configured: 'Vertal Avatar AI chega em breve.',
   voice_generation_failed: 'Não foi possível gerar a voz. Tente novamente.',
   avatar_submit_failed: 'Não foi possível enfileirar o vídeo. Tente novamente.',
   voice_clone_provider_not_configured: 'A clonagem de voz ainda não está ativa neste ambiente.',

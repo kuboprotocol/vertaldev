@@ -32,6 +32,12 @@ Deno.serve(withRefundOnFailure(async (req) => {
   const idempotencyKey = req.headers.get("X-Idempotency-Key") ?? undefined;
   try {
     const body = await req.json().catch(() => ({}));
+    // Recursos disponíveis neste servidor (sem custo): a tela mostra "Em breve" no Avatar e esconde as
+    // qualidades com IA do Video Studio quando falta a chave do fal.ai, em vez de deixar o usuário bater no erro.
+    if (body.action === "capabilities") {
+      const fal = !!Deno.env.get("FAL_KEY");
+      return j(200, { ok: true, avatar: fal, video_ai: fal });
+    }
     if (body.mode === "avatar") {
       if (body.action === "status") return await avatarStatus(user.id, body.asset_id);
       return await avatarSubmit(user, body, idempotencyKey);
