@@ -252,7 +252,7 @@ Deno.serve(async (req) => {
           return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> }
         }
         const out = op.op === 'gitmoon_import_status'
-          ? await gitmoonImportStatus({ gm }, { userId: user.id, importId: op.importId, gitmoonStartUrl: startUrl })
+          ? await gitmoonImportStatus({ gm }, { userId: user.id, importId: op.importId, repo: op.repo, gitmoonStartUrl: startUrl })
           : await mirrorGithubToGitmoon({
             gm,
             gh: async (path) => {
