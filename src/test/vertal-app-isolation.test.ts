@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Regression test: app publicado em /app/<id> rodava com a origem do vertal.dev (iframe srcdoc COM allow-same-origin),
 // então o código do app conseguia ler a sessão de quem estava logado. docs/VERTAL-APP-ISOLATION.md
 import { readFileSync } from "node:fs";
