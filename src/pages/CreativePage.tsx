@@ -170,7 +170,7 @@ function CSVExportModalWrapper() {
 export default function CreativePage() {
   const { tool } = useParams<{ tool?: ToolKey }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { subscription, editsRemaining, refetch } = useSubscription();
   const [active, setActiveRaw] = useState<ToolKey>(() => (tool && MOVED_TO_DESIGN[tool] ? "design" : (tool as ToolKey) || "dashboard"));
   const [designOpen, setDesignOpen] = useState<DesignOpen | undefined>(() => (tool ? MOVED_TO_DESIGN[tool] : undefined));
@@ -276,7 +276,7 @@ export default function CreativePage() {
 
   async function loadHistory(before: string | null = null) {
     if (!user) return;
-    if (simulationMode === "selection") {
+    if (isAdmin && simulationMode === "selection") {
       setIsLoadingHistory(true);
       setTimeout(() => {
         setIsLoadingHistory(false);
@@ -446,7 +446,7 @@ export default function CreativePage() {
     const idemKey = `rerun:${asset.id}:${attempt}`;
     if (!isBatch) setRerunningId(asset.id);
     try {
-      if (simulationMode === "execution") {
+      if (isAdmin && simulationMode === "execution") {
         const cId = crypto.randomUUID().slice(0, 8);
         await logAuditAction("Execution", "rerun_failed_simulated", { assetId: asset.id }, cId);
         throw new Error("Simulated execution failure");
@@ -951,6 +951,7 @@ export default function CreativePage() {
           <Button variant="ghost" size="sm" className="rounded-full" onClick={() => navigate("/creative/presets")}>Presets</Button>
           <Button variant="ghost" size="sm" className="rounded-full" onClick={() => navigate("/creative/notifications")}>Notifications</Button>
           <span className="ml-2 font-mono text-[13px] text-muted-foreground sm:hidden">{editsRemaining} credits</span>
+          {isAdmin && (
           <div className="ml-auto flex items-center gap-1 border-l border-white/[0.06] pl-4">
             <label htmlFor="creative-simulate" className="mr-1 text-[11px] font-medium text-muted-foreground">Simulate failure</label>
             <select
@@ -965,6 +966,7 @@ export default function CreativePage() {
               <option value="execution">Execution</option>
             </select>
           </div>
+          )}
         </div>
       </div>
       <main id="main" className="mx-auto max-w-7xl px-4 py-6 sm:px-6">

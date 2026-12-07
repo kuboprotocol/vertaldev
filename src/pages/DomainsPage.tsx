@@ -15,7 +15,8 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { toast } from "sonner";
 import AppShell, { AppTopBar, PanelHeader } from "@/components/site/AppShell";
 import { Brand } from "@/components/site/siteUi";
-import { domainsTabSearch, entriLocale, initialDomainsTab, isEntriSuccessReturn, normalizeDomainQuery, openEntriSell, purchasedDomainsFromParams, syncEntriPurchases } from "@/lib/entri";
+import { useAuth } from "@/hooks/useAuth";
+import { domainsTabSearch, entriLocale, initialDomainsTab, isEntriSuccessReturn, visibleDomainsTab, normalizeDomainQuery, openEntriSell, purchasedDomainsFromParams, syncEntriPurchases } from "@/lib/entri";
 
 type Domain = {
   id: string; domain_name: string; tld: string; source: string;
@@ -40,6 +41,8 @@ type DebugLog = {
 const RECORD_TYPES = ["A", "AAAA", "CNAME", "TXT", "MX", "SRV", "NS"] as const;
 
 export default function DomainsPage() {
+  // Aba Debug (logs internos do IONOS) só para admin; ?tab=debug para os outros abre o padrão.
+  const { isAdmin } = useAuth();
   const [domains, setDomains] = useState<Domain[]>([]);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -103,14 +106,14 @@ export default function DomainsPage() {
       <div className="space-y-6">
         {showOnboarding && !returned && <OnboardingBanner />}
 
-        <Tabs value={tab ?? (showOnboarding ? "buy" : "mine")} onValueChange={changeTab} className="space-y-6">
+        <Tabs value={visibleDomainsTab(tab, isAdmin) ?? (showOnboarding ? "buy" : "mine")} onValueChange={changeTab} className="space-y-6">
           <TabsList className="flex h-auto w-full max-w-4xl flex-wrap justify-start gap-1 rounded-xl border border-white/[0.06] bg-card/50 p-1">
             <TabsTrigger value="mine"><Globe className="w-4 h-4 mr-2" />Mine</TabsTrigger>
             <TabsTrigger value="buy"><Search className="w-4 h-4 mr-2" />Buy</TabsTrigger>
             <TabsTrigger value="transfer"><ArrowLeftRight className="w-4 h-4 mr-2" />Transfer</TabsTrigger>
             <TabsTrigger value="connect"><Link2 className="w-4 h-4 mr-2" />Connect</TabsTrigger>
             <TabsTrigger value="dns"><ServerCog className="w-4 h-4 mr-2" />DNS</TabsTrigger>
-            <TabsTrigger value="debug"><Terminal className="w-4 h-4 mr-2" />Debug</TabsTrigger>
+            {isAdmin && <TabsTrigger value="debug"><Terminal className="w-4 h-4 mr-2" />Debug</TabsTrigger>}
           </TabsList>
 
           <TabsContent value="mine"><MineTab domains={domains} loading={loading} onChange={load} /></TabsContent>
@@ -125,7 +128,7 @@ export default function DomainsPage() {
           <TabsContent value="transfer"><TransferTab transfers={transfers} onTransferred={load} /></TabsContent>
           <TabsContent value="connect"><ConnectTab onConnected={load} /></TabsContent>
           <TabsContent value="dns"><DnsTab domains={domains} /></TabsContent>
-          <TabsContent value="debug"><DebugTab /></TabsContent>
+          {isAdmin && <TabsContent value="debug"><DebugTab /></TabsContent>}
         </Tabs>
       </div>
     </AppShell>

@@ -555,7 +555,7 @@ export function applyVertalAiToRequirements<T extends RequirementLike>(reqs: T[]
       secrets: [],
       builtin: true,
       status: "connected",
-      connectPath: "/keys",
+      connectPath: "/vertal-code-ai",
     } as T);
   }
   return out;
@@ -654,7 +654,7 @@ export async function ensureProjectConnector(
     created = await deps.createKey(ownerId, { name: `${VERTAL_AI_LABEL} · ${label}`.slice(0, 60), monthlyCapCredits: cfg.monthlyCapCredits, rpm: cfg.rpm }, features);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
-    if (/limite de 10 chaves/i.test(msg)) return { ok: false, status: 409, code: "key_limit", message: "Você já tem 10 chaves ativas. Revogue uma em /keys para ativar a Vertal AI neste projeto." };
+    if (/limite de 10 chaves/i.test(msg)) return { ok: false, status: 409, code: "key_limit", message: "Você já tem 10 chaves ativas. Revogue uma em /vertal-code-ai para ativar a Vertal AI neste projeto." };
     return { ok: false, status: 503, code: "key_create_failed", message: "Não consegui criar a chave da Vertal AI agora. Nada foi cobrado." };
   }
 
@@ -668,7 +668,7 @@ export async function ensureProjectConnector(
   }
 
   try {
-    await deps.putSecret(ownerId, { envKey: names.apiKey, name: `${VERTAL_AI_LABEL} · ${label}`.slice(0, 80), boundTo: names.boundTo, description: "Chave da Vertal AI deste projeto (criada pelo conector). Revogue em /keys.", value: created.key });
+    await deps.putSecret(ownerId, { envKey: names.apiKey, name: `${VERTAL_AI_LABEL} · ${label}`.slice(0, 80), boundTo: names.boundTo, description: "Chave da Vertal AI deste projeto (criada pelo conector). Revogue em /vertal-code-ai.", value: created.key });
     await deps.putSecret(ownerId, { envKey: names.baseUrl, name: `${VERTAL_AI_LABEL} · URL`, boundTo: names.boundTo, description: "Base URL da Vertal AI para este projeto.", value: cfg.baseUrl });
   } catch {
     await deps.revokeKey(ownerId, created.id).catch(() => {});
@@ -728,7 +728,7 @@ export function vertalAiSteps(state: VertalAiState, info: { state?: unknown; cre
   if (state.mode === "active") {
     const out: VertalAiStep[] = [];
     if (info.created) {
-      out.push({ kind: "vertal_ai", status: "success", title: "Vertal AI ativada neste projeto", detail: "Chave do projeto criada e guardada no Cofre. Revogue quando quiser em /keys.", vertalAi: { active: true, created: true, video: state.connector.video } });
+      out.push({ kind: "vertal_ai", status: "success", title: "Vertal AI ativada neste projeto", detail: "Chave do projeto criada e guardada no Cofre. Revogue quando quiser em /vertal-code-ai.", vertalAi: { active: true, created: true, video: state.connector.video } });
     }
     out.push({
       kind: "vertal_ai",
