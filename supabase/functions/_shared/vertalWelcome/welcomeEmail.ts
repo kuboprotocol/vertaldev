@@ -19,7 +19,7 @@ export const WELCOME_DEFAULTS = {
   docsUrl: "https://vertal.dev/docs",
   /** PNG público do logo Vertal (ícone do PWA, 512×512, fundo escuro), já servido pelo site. */
   logoUrl: "https://vertal.dev/pwa-512x512.png",
-  /** Responder vai para a caixa do vertal.dev (kubovibe.dev saiu do ar). Mesmo reply-to do aviso do 1º app. */
+  /** Responder vai para a caixa do vertal.dev (o domínio antigo saiu do ar). Mesmo reply-to do aviso do 1º app. */
   replyTo: "contato@vertal.dev",
   fromName: "Vertal",
   /** Remetente no domínio verificado do Resend (vertalrun.com). Outro domínio é ignorado (ver vertalEmail/resend.ts). */

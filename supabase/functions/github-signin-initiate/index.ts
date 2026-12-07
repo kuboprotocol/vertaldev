@@ -30,7 +30,7 @@ function allowedOrigin(raw: string | null): string | null {
   try {
     const u = new URL(raw)
     const h = u.hostname
-    // kubovibe.dev saiu do ar e a Lovable foi abandonada: só vertal.dev (+ subdomínios) e localhost.
+    // O domínio antigo (kubovibe) saiu do ar e a Lovable foi abandonada: só vertal.dev (+ subdomínios) e localhost.
     const ok = ['vertal.dev', 'localhost', '127.0.0.1'].includes(h) || h.endsWith('.vertal.dev')
     return ok ? u.origin : null
   } catch { return null }

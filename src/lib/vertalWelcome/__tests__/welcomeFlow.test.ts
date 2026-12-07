@@ -83,12 +83,12 @@ describe('welcome v2 · fluxo', () => {
     const s = fakeDeps();
     s.deps.send = vi.fn(async () => ({ sent: false, reason: 'recipient_suppressed' }));
     expect(await runWelcomeV2(cfg, user(), s.deps)).toEqual({ status: 'skipped', reason: 'suppressed' });
-    expect(s.logs).toEqual([{ status: 'suppressed', recipient: 'ana@example.test' }]);
+    expect(s.logs).toEqual([{ status: 'suppressed', recipient: 'ana@example.test', template: 'vertal_welcome' }]);
     const f = fakeDeps();
     f.deps.send = vi.fn(async () => {
       throw new Error('boom');
     });
     expect(await runWelcomeV2(cfg, user(), f.deps)).toEqual({ status: 'failed', error: 'boom' });
-    expect(f.logs).toEqual([{ status: 'failed', recipient: 'ana@example.test', error: 'boom' }]);
+    expect(f.logs).toEqual([{ status: 'failed', recipient: 'ana@example.test', error: 'boom', template: 'vertal_welcome' }]);
   });
 });

@@ -20,11 +20,11 @@ import { safeFrom, sendViaResend } from '../_shared/vertalEmail/resend.ts'
 // Envia o e-mail de boas-vindas de uma conta nova.
 // O destinatário NUNCA vem do corpo da requisição — sai do registro do auth.users.
 //
-// Provedor: Resend (saímos da Lovable — não há LOVABLE_API_KEY). Chave: segredo RESEND_API_KEY se existir,
+// Provedor: Resend (saímos da Lovable — não há chave dela no projeto). Chave: segredo RESEND_API_KEY se existir,
 // senão a do Vault "resend_api_key_vertalrun" (lida pela RPC get_first_app_notice_config, só service_role).
 // Remetente: Vertal <ola@vertalrun.com> (único domínio verificado no Resend).
 //
-// Só o v2 (VERTAL_GPU_CONFIG.VERTAL_WELCOME_EMAIL) envia. O "welcome" antigo (KUBO VIBE, kubovibe.dev)
+// Só o v2 (VERTAL_GPU_CONFIG.VERTAL_WELCOME_EMAIL) envia. O "welcome" antigo (marca KUBO VIBE, domínio antigo)
 // foi desligado: sem v2 para a conta → 200 { reason: "disabled" } (antes dava 500 para todo cadastro).
 // Modos "dry_run" e "test" (service role): ver _shared/vertalWelcome/welcomeRequest.ts.
 
@@ -106,7 +106,7 @@ Deno.serve(async (req) => {
   if (mode === 'test') {
     if (!welcomeV2 || !testAllowed(welcomeV2.userIds, userId)) return json({ error: 'test_not_allowed' }, 403)
   } else if (!useV2) {
-    // Fluxo antigo desligado de propósito (era Lovable + marca KUBO VIBE + kubovibe.dev, fora do ar).
+    // Fluxo antigo desligado de propósito (era Lovable + marca KUBO VIBE + domínio antigo, fora do ar).
     return json({ success: false, reason: 'disabled' })
   }
 
