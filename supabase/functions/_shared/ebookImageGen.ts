@@ -101,6 +101,8 @@ export type EbookImageOptions = {
    */
   startedAt?: number;
   now?: () => number;
+  /** Tamanho pedido à GPU própria (outros painéis criativos, ex. quadrado 1024). Padrão: o do ebook por `kind`. */
+  ownSize?: { width: number; height: number };
 };
 
 function timeoutSignal(ms: number): AbortSignal | undefined {
@@ -139,7 +141,7 @@ export async function generateEbookImage(
         method: "POST",
         headers: { Authorization: `Bearer ${(env[own.keyEnv ?? ""] ?? "").trim()}`, "Content-Type": "application/json" },
         signal: timeoutSignal(ownTimeout),
-        body: JSON.stringify({ ...ownImageRequestBody(prompt), ...ebookOwnSize(kind) }),
+        body: JSON.stringify({ ...ownImageRequestBody(prompt), ...(opts.ownSize ?? ebookOwnSize(kind)) }),
       });
       if (!r.ok) {
         fails.push(`own:${r.status}`);

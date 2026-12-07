@@ -2,6 +2,7 @@
 // Responsabilidades: CORS, validação JWT, débito atômico de créditos, registro de job,
 // trilha de auditoria e padronização de respostas.
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { buildAgentJobInsert, chargedFromDebit, refundAgentJob } from "./agentJobRow.ts";
 
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -95,18 +96,11 @@ export async function runAgent(
     return jsonResponse({ error: "invalid_json_body" }, 400);
   }
 
-  // 4) Cria job em status queued
+  // 4) Cria job em status queued (só colunas que existem em agent_jobs; o correlation id vai na auditoria)
   const correlationId = req.headers.get("x-correlation-id") ?? requestId;
   const { data: job, error: jobErr } = await admin
     .from("agent_jobs")
-    .insert({
-      user_id: userId,
-      agent_slug: agentSlug,
-      status: "queued",
-      input,
-      request_id: requestId,
-      correlation_id: correlationId,
-    })
+    .insert(buildAgentJobInsert({ userId, agentSlug, input, requestId }))
     .select("id")
     .single();
   if (jobErr || !job) {
@@ -117,18 +111,22 @@ export async function runAgent(
   const jobId = job.id as string;
   const startedAt = Date.now();
 
-  // 5) Débito atômico de créditos (RPC já existente)
-  const { data: debit, error: debitErr } = await admin.rpc(
-    "execute_atomic_credit_deduction",
-    {
-      _user_id: userId,
-      _amount: agent.credit_cost,
-      _reason: `agent:${agentSlug}`,
-      _category: "agent_execution",
-      _metadata: { agent_slug: agentSlug, job_id: jobId, request_id: requestId },
-      _idempotency_key: `agent-${jobId}`,
-    },
-  );
+  // 5) Débito atômico de créditos (RPC já existente). Admins não pagam (mesma regra do deductCredits).
+  const { data: isAdmin } = await admin.rpc("is_admin", { p_user_id: userId });
+  const { data: debit, error: debitErr } = isAdmin || agent.credit_cost <= 0
+    ? { data: { success: true, charged: false }, error: null }
+    : await admin.rpc(
+      "execute_atomic_credit_deduction",
+      {
+        _user_id: userId,
+        _amount: agent.credit_cost,
+        _reason: `agent:${agentSlug}`,
+        _category: "agent_execution",
+        _metadata: { agent_slug: agentSlug, job_id: jobId, request_id: requestId, correlation_id: correlationId },
+        _idempotency_key: `agent-${jobId}`,
+      },
+    );
+  const debited = debitErr ? 0 : chargedFromDebit(debit, agent.credit_cost);
 
   if (debitErr) {
     const reason = debitErr.message ?? "credit_deduction_failed";
@@ -168,7 +166,7 @@ export async function runAgent(
     });
 
     const duration = Date.now() - startedAt;
-    const charged = result.creditsCharged ?? agent.credit_cost;
+    const charged = debited === 0 ? 0 : (result.creditsCharged ?? agent.credit_cost);
 
     await admin.from("agent_jobs").update({
       status: "succeeded",
@@ -217,32 +215,12 @@ export async function runAgent(
       ? "internal_server_error" 
       : message;
 
-    // reembolso simétrico (insere crédito positivo no ledger)
-    try {
-      await admin.from("credit_transactions").insert({
-        user_id: userId,
-        delta: agent.credit_cost,
-        balance_after: null,
-        reason: `refund:${agentSlug}`,
-        category: "agent_refund",
-        metadata: { job_id: jobId, agent_slug: agentSlug, error: message },
-      });
-      await admin
-        .from("subscriptions")
-        .update({ edits_used: (await admin
-          .from("subscriptions")
-          .select("edits_used")
-          .eq("user_id", userId)
-          .eq("is_active", true)
-          .maybeSingle()).data?.edits_used ?? 0 })
-        .eq("user_id", userId)
-        .eq("is_active", true);
-    } catch {
-      // best-effort refund — não falha o response final
-    }
+    // Reembolso pelo RPC atômico (devolve o saldo + linha no ledger, idempotente por job).
+    const refund = await refundAgentJob(admin, { userId, agentSlug, jobId, charged: debited, error: message });
+    if (!refund.refunded) console.error("[runAgent] refund failed:", refund.error);
 
     await admin.from("agent_jobs").update({
-      status: "refunded",
+      status: refund.refunded && refund.amount > 0 ? "refunded" : "failed",
       error_message: message,
       duration_ms: Date.now() - startedAt,
       completed_at: new Date().toISOString(),
@@ -268,11 +246,11 @@ export async function runAgent(
       _request_id: requestId,
       _success: false,
       _error_message: message,
-      _metadata: { refunded: true },
+      _metadata: { refunded: refund.refunded, refund_amount: refund.amount, correlation_id: correlationId },
       _actor_user_id: userId,
     });
 
-    return jsonResponse({ error: safeMessage, job_id: jobId, refunded: true }, 500);
+    return jsonResponse({ error: safeMessage, job_id: jobId, refunded: refund.refunded, credits_refunded: refund.amount }, 500);
   }
 }
 
