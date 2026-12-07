@@ -140,23 +140,46 @@ export async function mirrorGithubToGitmoon(deps: MirrorDeps, a: MirrorArgs): Pr
 /** Estado de um import (para o chat responder "terminou?" depois). */
 export async function gitmoonImportStatus(
   deps: Pick<MirrorDeps, "gm">,
-  a: { userId: string; importId: string; gitmoonStartUrl?: string | null },
+  a: { userId: string; importId?: string; repo?: string; gitmoonStartUrl?: string | null },
 ): Promise<MirrorResult> {
   const externalId = `vd_${a.userId}`;
-  const s = await deps.gm(`/tenants/${encodeURIComponent(externalId)}/imports/${encodeURIComponent(a.importId)}`);
-  if (s.status !== 200 || !s.body.import) {
-    return { status: s.status === 404 ? 404 : 400, body: { ok: false, code: gitmoonErrorCode(s.status, s.body?.error?.code) } };
+  let imp: Json | null = null;
+  let status = 404;
+  let code: unknown;
+  if (a.importId) {
+    const s = await deps.gm(`/tenants/${encodeURIComponent(externalId)}/imports/${encodeURIComponent(a.importId)}`);
+    status = s.status;
+    code = s.body?.error?.code;
+    if (s.status === 200 && s.body.import) imp = s.body.import as Json;
   }
-  const imp = s.body.import as Json;
+  // Sem id (ou id errado): o import mais recente desse repositório do GitHub.
+  if (!imp && a.repo) {
+    const src = encodeURIComponent(`https://github.com/${a.repo}`);
+    const l = await deps.gm(`/tenants/${encodeURIComponent(externalId)}/imports?source=${src}`);
+    status = l.status;
+    code = l.body?.error?.code;
+    const list = Array.isArray(l.body?.imports) ? (l.body.imports as Json[]) : [];
+    if (l.status === 200) status = list.length ? 200 : 404;
+    imp = list[0] ?? null;
+  }
+  if (!imp) {
+    return { status: status === 404 ? 404 : 400, body: { ok: false, code: gitmoonErrorCode(status === 200 ? 404 : status, code) } };
+  }
   const failed = imp.status === "failed";
-  return { status: 200, body: { ok: !failed, ...(failed ? { code: "gitmoon_import_failed" } : {}), ...importBody(imp, a.gitmoonStartUrl) } };
+  const pullMirror = imp.mirror === true;
+  return {
+    status: 200,
+    body: { ok: !failed, ...(failed ? { code: "gitmoon_import_failed" } : {}), ...(a.repo ? { repo: a.repo } : {}), pull_mirror: pullMirror, ...importBody(imp, a.gitmoonStartUrl) },
+  };
 }
 
 /** Resumo para o agente/usuário (sem token, sem id interno de tenant). */
 export function summarizeGitmoonMirror(d: Record<string, unknown>): string {
   const url = d.gitmoon_url ? String(d.gitmoon_url) : "";
   const st = String(d.import_status ?? "");
-  const mirror = d.pull_mirror ? " Espelho ligado: o GitMoon puxa as mudanças do GitHub a cada hora." : "";
+  const done = String(d.import_status ?? "") === "done" || d.existing === true;
+  // O espelho só existe depois que a cópia termina (o GitMoon cria o pull mirror no fim do import).
+  const mirror = d.pull_mirror ? (done ? " Espelho ligado: o GitMoon puxa as mudanças do GitHub a cada hora." : " O espelho (atualização a cada hora) é ligado quando a cópia terminar.") : "";
   const name = String(d.gitmoon_name ?? d.repo ?? "");
   if (d.existing) return `O repositório ${name} já está no seu GitMoon (nada foi duplicado): ${url}.${mirror}`;
   if (st === "done") {
@@ -166,5 +189,6 @@ export function summarizeGitmoonMirror(d: Record<string, unknown>): string {
   }
   if (st === "failed") return `O GitMoon não conseguiu importar ${String(d.repo ?? name)}: ${String(d.import_error ?? "erro desconhecido")}. Nada foi alterado no GitHub.`;
   const imp = d.import_id ? `, import ${String(d.import_id)}` : "";
-  return `Importação de ${String(d.repo ?? name)} para o GitMoon em andamento (estado: ${st || "na fila"}${imp}). O repositório já aparece aqui: ${url}.${mirror} Para conferir depois use gitmoon_import_status.`;
+  const how = d.repo ? `{"op":"gitmoon_import_status","repo":"${String(d.repo)}"}` : "gitmoon_import_status";
+  return `Importação de ${String(d.repo ?? name)} para o GitMoon em andamento (estado: ${st || "na fila"}${imp}); repositórios grandes levam alguns minutos. Ainda NÃO terminou: não diga que está pronto. O repositório já aparece aqui (vazio até terminar): ${url}.${mirror} Para conferir depois: ${how}.`;
 }

@@ -24,7 +24,7 @@ export type GithubOp =
   // Vertal Chat → GitMoon (fix 2026-12-07; gate vertal_ecosystem_config 'gitmoon_connector'): importa um repositório
   // do GitHub na conta GitMoon da pessoa (privado) e, com mirror, o GitMoon segue o GitHub. O GitHub não muda.
   | { op: "mirror_to_gitmoon"; repo: string; mirror: boolean }
-  | { op: "gitmoon_import_status"; importId: string };
+  | { op: "gitmoon_import_status"; importId?: string; repo?: string };
 
 export const GITHUB_LIMITS = { maxTitle: 256, maxBody: 20_000, maxDescription: 350, maxList: 50 } as const;
 
@@ -120,9 +120,12 @@ export function parseGithubOp(raw: unknown): GithubOp | null {
       return { op: "mirror_to_gitmoon", repo, mirror: a.mirror === false ? false : true };
     }
     case "gitmoon_import_status": {
+      // Pelo id do import OU pelo repositório do GitHub (o modelo às vezes erra o id: live 2026-12-07).
       const id = String(a.importId ?? a.import_id ?? "").trim().toLowerCase();
-      if (!PROJECT_ID_RE.test(id)) return null;
-      return { op: "gitmoon_import_status", importId: id };
+      const repo = a.repo ? normalizeRepo(a.repo) : null;
+      const okId = PROJECT_ID_RE.test(id);
+      if (!okId && !repo) return null;
+      return { op: "gitmoon_import_status", ...(okId ? { importId: id } : {}), ...(repo ? { repo } : {}) };
     }
     default:
       return null;

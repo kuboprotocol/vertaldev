@@ -36,6 +36,10 @@ function fakeDeps(opts: { gh?: number; importStatus?: number; existing?: boolean
         if (opts.existing) return { status: 200, body: { created: false, existing: true, repository: { id: REPO_ID, name: 'splittpecas' }, import: null, pullMirror: true } };
         return { status: 202, body: { created: true, repository: { id: REPO_ID, name: 'splittpecas' }, import: { id: IMPORT_ID, repositoryId: REPO_ID, status: 'queued', progress: {} }, pullMirror: true } };
       }
+      if (path.includes('/imports?source=')) {
+        return { status: 200, body: { imports: [{ id: IMPORT_ID, repositoryId: REPO_ID, status: 'running', progress: { refs: 34, step: 'git' }, mirror: true }] } };
+      }
+      if (path.includes('/imports/') && path.endsWith('/00000000-0000-0000-0000-000000000000')) return { status: 404, body: { error: { code: 'import_not_found' } } };
       if (path.includes('/imports/')) {
         polls++;
         const done = polls >= (opts.doneAfter ?? 2);
@@ -117,6 +121,27 @@ describe('Vertal Chat → GitMoon: import', () => {
     const st = await gitmoonImportStatus(fakeDeps({ doneAfter: 1 }).deps, { userId: USER, importId: IMPORT_ID, gitmoonStartUrl: START });
     expect(st.body).toMatchObject({ ok: true, import_status: 'done' });
     expect(summarizeGithubResult({ op: 'gitmoon_import_status', importId: IMPORT_ID }, st.body)).toContain('Pronto');
+  });
+});
+
+describe('Vertal Chat → GitMoon: status (live 2026-12-07: id errado → "Não encontrei essa importação")', () => {
+  it('aceita o repo no lugar do id', () => {
+    expect(parseGithubOp({ op: 'gitmoon_import_status', repo: 'kuboprotocol/splittpecas' })).toEqual({ op: 'gitmoon_import_status', repo: 'kuboprotocol/splittpecas' });
+    expect(parseGithubOp({ op: 'gitmoon_import_status' })).toBeNull();
+  });
+  it('id errado + repo → acha o import mais recente do repositório', async () => {
+    const { deps, calls } = fakeDeps();
+    const st = await gitmoonImportStatus(deps, { userId: USER, importId: '00000000-0000-0000-0000-000000000000', repo: 'kuboprotocol/splittpecas', gitmoonStartUrl: START });
+    expect(st.body).toMatchObject({ ok: true, import_status: 'running', import_id: IMPORT_ID, repo: 'kuboprotocol/splittpecas', pull_mirror: true });
+    expect(calls.some((c) => c.path === `/tenants/vd_${USER}/imports?source=${encodeURIComponent('https://github.com/kuboprotocol/splittpecas')}`)).toBe(true);
+  });
+  it('em andamento não diz que o espelho já está ligado nem que terminou', async () => {
+    const st = await gitmoonImportStatus(fakeDeps().deps, { userId: USER, repo: 'kuboprotocol/splittpecas', gitmoonStartUrl: START });
+    const msg = summarizeGitmoonMirror(st.body);
+    expect(msg).toContain('em andamento');
+    expect(msg).toContain('NÃO terminou');
+    expect(msg).not.toContain('Espelho ligado');
+    expect(msg).toContain('quando a cópia terminar');
   });
 });
 

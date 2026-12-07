@@ -204,7 +204,7 @@ describe('servidor: cartão salvo, titular, pedido e Aprovar', () => {
     const pending = await ready(d);
     expect((await runDomainBuyRequest(d, 'chat', OTHER, { op: 'confirm', pending, approved: true })).body.error).toBe('confirmation_expired');
     expect((await runDomainBuyRequest(d, 'code', OWNER, { op: 'confirm', pending, approved: true })).body.error).toBe('confirmation_expired');
-    expect((await runDomainBuyRequest(d, 'chat', OWNER, { op: 'confirm', pending: pending.slice(0, -2) + 'AA', approved: true })).body.error).toBe('confirmation_expired');
+    expect((await runDomainBuyRequest(d, 'chat', OWNER, { op: 'confirm', pending: pending.slice(0, -5) + (pending.at(-5) === 'A' ? 'B' : 'A') + pending.slice(-4), approved: true })).body.error).toBe('confirmation_expired');
     const later = deps({ now: () => Date.now() + 11 * 60_000 });
     expect((await runDomainBuyRequest(later, 'chat', OWNER, { op: 'confirm', pending, approved: true })).body.error).toBe('confirmation_expired');
     expect(d.payments.charge).not.toHaveBeenCalled();
