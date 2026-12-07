@@ -9,11 +9,11 @@ import { QRCodeSVG } from "qrcode.react";
 import { supabase } from "@/integrations/supabase/client";
 import { appBase, appColor, DEFAULT_PERMISSIONS, detectPlatform, isAppId, isMobilePlatform, permissionsToCode, upsertInstalled, getInstalled, type AppPermissions } from "@/lib/vertalApps/core";
 import { vertalAppsAllowed } from "@/lib/vertalApps/flags";
-import { appsT, deviceAppsLang } from "@/lib/vertalApps/i18n";
+import { appsT, pageAppsLang, type AppsLang } from "@/lib/vertalApps/i18n";
 import { fetchLatest, saveSnapshot } from "@/lib/vertalApps/snapshot";
 import { PermissionsList } from "./PermissionsList";
 import { CodeStorage } from "./CodeStorage";
-import { currentProjectId, launcherVisibleOn } from "@/lib/vertalApps/launcher";
+import { currentProjectId, launcherMobileVisibleOn, launcherVisibleOn } from "@/lib/vertalApps/launcher";
 
 interface ProjectRow {
   id: string;
@@ -37,26 +37,42 @@ export default function InstallLauncher() {
   }, []);
 
   if (!vertalAppsAllowed(userId) || !launcherVisibleOn(path)) return null;
-  const t = appsT(deviceAppsLang());
+  const lang = pageAppsLang(path, document.documentElement.lang);
+  const t = appsT(lang);
   return (
     <>
+      {/* Computador/tablet (>= 640px): aba vertical no meio da borda esquerda. */}
       <button
         type="button"
         aria-label={t.installAsApp}
         title={t.installAsApp}
         data-testid="vertal-apps-launcher"
         onClick={() => setOpen(true)}
-        className="fixed left-0 top-1/2 z-[60] -translate-y-1/2 rounded-r-lg border border-l-0 border-neutral-300 bg-white/90 px-1.5 py-3 text-[11px] font-medium tracking-wide text-neutral-700 shadow-sm backdrop-blur [writing-mode:vertical-rl] hover:text-neutral-950"
+        className="fixed left-0 top-1/2 z-[60] hidden -translate-y-1/2 rounded-r-lg border border-l-0 border-neutral-300 bg-white/90 px-1.5 py-3 text-[11px] font-medium tracking-wide text-neutral-700 shadow-sm backdrop-blur [writing-mode:vertical-rl] hover:text-neutral-950 sm:block"
       >
         {t.installAsApp}
       </button>
-      {open && userId && <InstallSheet userId={userId} onClose={() => setOpen(false)} />}
+      {/* Celular (< 640px): só um botão pequeno de canto, e só onde não cobre a digitação. */}
+      {launcherMobileVisibleOn(path) && (
+        <button
+          type="button"
+          aria-label={t.installAsApp}
+          title={t.installAsApp}
+          data-testid="vertal-apps-launcher-mobile"
+          onClick={() => setOpen(true)}
+          className="fixed bottom-4 left-3 z-[60] flex h-9 w-9 items-center justify-center rounded-full border border-neutral-300 bg-white/90 text-neutral-700 shadow-sm backdrop-blur sm:hidden"
+          style={{ bottom: "max(16px, env(safe-area-inset-bottom))" }}
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg>
+        </button>
+      )}
+      {open && userId && <InstallSheet userId={userId} lang={lang} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-export function InstallSheet({ userId, onClose }: { userId: string; onClose: () => void }) {
-  const t = appsT(useMemo(deviceAppsLang, []));
+export function InstallSheet({ userId, onClose, lang }: { userId: string; onClose: () => void; lang?: AppsLang }) {
+  const t = appsT(useMemo(() => lang ?? pageAppsLang(window.location.pathname, document.documentElement.lang), [lang]));
   const platform = useMemo(() => detectPlatform(navigator.userAgent, navigator.maxTouchPoints || 0), []);
   const [projectId, setProjectId] = useState<string | null>(() => currentProjectId(window.location, localStorage));
   const [projects, setProjects] = useState<ProjectRow[] | null>(null);

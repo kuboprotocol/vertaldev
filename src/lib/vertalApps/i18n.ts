@@ -1,3 +1,4 @@
+import { isEnglishRoute } from "@/config/siteLanguage";
 /** Vertal Apps · textos em pt-BR, en e es (mesma regra do resto do produto: língua do usuário, senão pt-BR). */
 export type AppsLang = "pt" | "en" | "es";
 
@@ -264,6 +265,16 @@ export function appsT(lang: AppsLang): Dict {
 }
 
 /** Língua do aparelho: escolha salva no Vertal (vertal:lang), senão o navegador, senão pt-BR. */
+/**
+ * Língua do botão/folha "Instalar como app" seguindo a página: rotas só em
+ * inglês (siteLanguage) ficam em inglês; senão o lang do <html>, senão o aparelho.
+ */
+export function pageAppsLang(pathname: string, docLang?: string | null): AppsLang {
+  if (isEnglishRoute(pathname)) return "en";
+  const d = String(docLang ?? "").trim();
+  return d ? pickAppsLang(d) : deviceAppsLang();
+}
+
 export function deviceAppsLang(): AppsLang {
   let saved: string | null = null;
   try {
