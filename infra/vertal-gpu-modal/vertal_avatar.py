@@ -249,7 +249,7 @@ class Avatar:
             )
             bs = 16
             for i in range(0, n, bs):
-                wb = torch.stack(chunks[i:i + bs]).to(self.device)
+                wb = chunks[i:i + bs].to(self.device)
                 lb = torch.cat([latents] * wb.shape[0], dim=0).to(device=self.device, dtype=dtype)
                 feat = self.pe(wb)
                 pred = self.unet.model(lb, self.timesteps, encoder_hidden_states=feat).sample
