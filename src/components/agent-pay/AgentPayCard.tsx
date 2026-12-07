@@ -120,15 +120,15 @@ export function AgentPayCard({ surface, merchant, items, lang, autoStart = true,
           const stripe = await loadStripe(key);
           setPhase({ k: 'busy', label: t.auth });
           await stripe.confirmCardPayment(r.clientSecret, { payment_method: r.paymentMethodId });
-        } catch { /* a verificação abaixo diz o que aconteceu */ }
-        setPhase({ k: 'busy', label: t.checking });
-        await handle(await callAgentPay(surface, { op: 'verify', pending, lang }), pending);
+        } catch { /* a verificação a seguir diz o que aconteceu */ }
+        // Depois do banco: "verificando" consulta o servidor (nunca cobra) até saber o resultado.
+        setPhase({ k: 'verifying', pending, message: t.checking, polls: 0 });
         return;
       }
       case 'declined': if (lastOrder.current) setPhase({ k: 'order', order: lastOrder.current, pending }); return;
       default: setPhase({ k: 'error', message: String(r.message ?? '') });
     }
-  }, [surface, lang, propose, t.auth, t.checking]);
+  }, [propose, t.auth, t.checking]);
 
   // Único caminho que cobra: o toque em "Pagar" (approved:true). `cvcToken` só numa nova tentativa depois de CVC recusado.
   const pay = useCallback(async (pending: string, cvcToken?: string) => {
