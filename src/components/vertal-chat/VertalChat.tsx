@@ -49,6 +49,7 @@ import type { VertalChatPreset } from './chatPreset';
 import { isVertalTraderCommand as isVertalWalletTraderCommand, useVertalWalletAccess, vertalTraderHrefFromChat as vertalWalletTraderHref } from '@/lib/vertalWallet/client'; // VERTAL Code AI · ação wallet
 import { ChatFilesBar, ChatFilesMenuItems, chatFilesPickerIds } from './files/ChatFilesComposer'; // CHAT_FILES: + → Enviar arquivos (flag VERTAL_CHAT_FILES_*)
 import { ChatFilesUserMessage } from './files/ChatFilesUserMessage'; // CHAT_FILES
+import { ChatVoiceReplyButton, ChatVoiceSettingsButton, chatVoiceUnlockOnSend, useChatDictationLang, useChatVoiceAutoRead } from './voice/ChatVoice'; // CHAT_VOICE: Ouvir/Parar, leitura automática e voz (flag VERTAL_CHAT_VOICE_*)
 
 const SIDEBAR_KEY = 'vertal-chat-sidebar';
 const CHAT_ONLY_KEY = 'vertal-chat-only';
@@ -178,6 +179,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
     },
   });
 
+  useChatVoiceAutoRead(chat.messages, chat.conversationId); // CHAT_VOICE: lê respostas novas se "Falar automaticamente" estiver ligado
   const artifacts = useMemo(() => chat.messages.flatMap((m) => m.extras.artifacts), [chat.messages]);
   const openArtifact = side?.type === 'artifact' ? artifacts.find((a) => a.id === side.id) : undefined;
 
@@ -236,6 +238,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
     if (vertalWalletTraderAccess === 'allowed' && isVertalWalletTraderCommand(input)) return navigate(vertalWalletTraderHref(input)); // VertalWallet Trader: ordem vai para a MetaMask (testnet, só liberado; VERTAL Code AI · ação wallet)
     const text = input;
     setInput('');
+    chatVoiceUnlockOnSend(); // CHAT_VOICE: o toque em Enviar libera o áudio no celular para ler a resposta
     void chat.send(text);
   };
 
@@ -251,8 +254,9 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
 
   // Microfone: ditado direto na caixa de mensagem. O texto falado entra depois do que já estava escrito.
   const dictationBaseRef = useRef('');
+  const dictationLang = useChatDictationLang(); // CHAT_VOICE: ditado no idioma da conversa (pt-BR sem a flag)
   const dictation = useDictation({
-    lang: 'pt-BR',
+    lang: dictationLang,
     onText: (spoken) => {
       const base = dictationBaseRef.current;
       setInput(base ? `${base}${/\s$/.test(base) ? '' : ' '}${spoken}` : spoken);
@@ -336,6 +340,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
       inputRef={inputRef}
       onVoice={voiceInput}
       listening={dictation.listening}
+      voiceTools={<ChatVoiceSettingsButton onOpenCloner={() => openPanel('voice_clone')} />} // CHAT_VOICE
       placeholder={preset?.placeholder}
       ariaLabel={`Mensagem para ${brandName}`}
       starters={preset?.starters}
@@ -812,6 +817,7 @@ function MessageRow({
         </p>
       )}
       {message.text && <ChatMarkdown text={message.text} />}
+      {message.text && <ChatVoiceReplyButton messageId={message.id} text={message.text} pending={message.pending} />} {/* CHAT_VOICE */}
       <VertalNavigatorInline pending={message.pending} turnStartedAt={message.turnStartedAt} />
       {message.steps && message.steps.length > 0 && (
         <ul className="space-y-1.5" role="status" aria-live="polite">
@@ -872,7 +878,7 @@ function MessageRow({
 // ─── Compositor ──────────────────────────────────────────────────────────
 
 function Composer({
-  value, onChange, onSubmit, onFill, busy, onStop, inputRef, onVoice, listening = false,
+  value, onChange, onSubmit, onFill, busy, onStop, inputRef, onVoice, listening = false, voiceTools,
   placeholder = 'Peça o que quiser: um post, uma planilha, um app…', ariaLabel = 'Mensagem para o Vertal Chat', starters = STARTERS,
 }: {
   placeholder?: string;
@@ -888,6 +894,8 @@ function Composer({
   inputRef: React.RefObject<HTMLTextAreaElement>;
   onVoice?: () => void;
   listening?: boolean;
+  /** CHAT_VOICE: botão da voz das respostas (só aparece com a flag). */
+  voiceTools?: React.ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -1003,6 +1011,7 @@ function Composer({
           {listening && <span className="absolute inset-0 animate-ping rounded-full bg-red-500/25" aria-hidden />}
           <Mic className="relative h-4 w-4" />
         </button>
+        {voiceTools /* CHAT_VOICE */}
         <span className="flex-1" />
         {busy && onStop ? (
           <button

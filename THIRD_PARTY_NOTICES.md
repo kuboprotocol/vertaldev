@@ -173,3 +173,17 @@ SOFTWARE.
   `/api/onvif`). Ver `tools/vertal-camera-bridge/README.md`. Uma distribuição empacotada da Ponte (fase 2) deve levar
   o texto da licença MIT do go2rtc junto do binário.
 - O detector de pessoas do "Mapear" (Vertal Câmeras) é o mesmo MediaPipe + EfficientDet-Lite0 do Vigia de Mesas (acima).
+
+## Kokoro-82M (vozes prontas do Vertal Chat)
+
+- Projeto: Kokoro-82M por hexgrad — https://huggingface.co/hexgrad/Kokoro-82M (pesos e vozes); geração feita com
+  `kokoro-onnx` 0.4.9 (MIT) — https://github.com/thewh1teagle/kokoro-onnx
+- Licença: Apache-2.0
+- Uso: **não roda no Vertal.** Foi usado uma vez (07/12/2026) para gerar as 6 referências curtas em
+  `public/voices/presets/*.mp3` (vozes sintéticas `pf_dora`, `pm_alex`, `af_heart`, `am_michael`, `ef_dora`, `em_alex`),
+  que dão o timbre das "vozes prontas" do Vertal Chat no motor Chatterbox (app Modal `vertal-voice`). Detalhes em
+  `public/voices/presets/LICENSE.md`.
+- Atribuição Creative Commons pedida pelo cartão do modelo (áudios CC BY usados no treino do Kokoro v1.0):
+  - Koniwa (`tnc`) — https://github.com/koniwa/koniwa — CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/)
+  - SIWIS French Speech Synthesis Database — https://datashare.ed.ac.uk/handle/10283/2353 — CC BY 4.0
+    (https://creativecommons.org/licenses/by/4.0/)
