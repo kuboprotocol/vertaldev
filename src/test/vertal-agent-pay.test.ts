@@ -396,7 +396,8 @@ describe('navegador e guarda do motor', () => {
     const card = read('src/components/agent-pay/AgentPayCard.tsx');
     expect(card).toContain("create('cardCvc'");
     expect(card).toContain("createToken('cvc_update'");
-    expect(card).toContain("elements.create('payment'");
+    // Fase 1: sem formulário de cartão (Payment Element / setup) — ver o bloco "fase 1" abaixo.
+    expect(card).not.toContain("elements.create('payment'");
     expect(card).not.toMatch(/<input[^>]*(cvc|cvv|card)/i);
     const sends = card.match(/callAgentPay\(surface, \{[^}]*\}/g) ?? [];
     expect(sends.length).toBeGreaterThan(0);

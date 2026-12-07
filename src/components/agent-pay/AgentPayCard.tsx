@@ -20,7 +20,7 @@ const L = {
     cancelled: 'Pedido cancelado. Nada foi cobrado.', retry: 'Tentar de novo', again: 'Preparar de novo', checkAgain: 'Conferir de novo',
     cvcTitle: 'Código de segurança', cvcNote: (c: string) => `Digite o CVC do ${c}. Ele vai direto para o processador de pagamento; a Vertal não vê nem guarda o código.`,
     attemptsLeft: (n: number) => (n === 1 ? 'Resta 1 tentativa.' : `Restam ${n} tentativas.`),
-    noTestCard: 'Cartão de teste indisponível agora. Nada foi cobrado.',
+    noTestCard: 'Cartão de teste indisponível agora. Nada foi cobrado.', simCvc: 'Modo teste: não precisa digitar o código. Toque em Pagar de novo.',
     history: 'Ver pedidos', noHistory: 'Nenhum pedido ainda.', open: 'Abrir pedido',
     status: { paid: 'pago', failed: 'recusado', verifying: 'verificando', needs_cvc: 'aguardando CVC', needs_authentication: 'aguardando o banco', charging: 'em andamento' } as Record<string, string>,
   },
@@ -31,7 +31,7 @@ const L = {
     cancelled: 'Order cancelled. Nothing was charged.', retry: 'Try again', again: 'Prepare again', checkAgain: 'Check again',
     cvcTitle: 'Security code', cvcNote: (c: string) => `Enter the CVC of your ${c}. It goes straight to the payment processor; Vertal never sees or keeps it.`,
     attemptsLeft: (n: number) => (n === 1 ? '1 attempt left.' : `${n} attempts left.`),
-    noTestCard: 'Test card unavailable right now. Nothing was charged.',
+    noTestCard: 'Test card unavailable right now. Nothing was charged.', simCvc: 'Test mode: no code needed. Tap Pay again.',
     history: 'See orders', noHistory: 'No orders yet.', open: 'Open order',
     status: { paid: 'paid', failed: 'declined', verifying: 'checking', needs_cvc: 'waiting for CVC', needs_authentication: 'waiting for the bank', charging: 'in progress' } as Record<string, string>,
   },
@@ -42,7 +42,7 @@ const L = {
     cancelled: 'Pedido cancelado. No se cobró nada.', retry: 'Intentar de nuevo', again: 'Preparar de nuevo', checkAgain: 'Verificar de nuevo',
     cvcTitle: 'Código de seguridad', cvcNote: (c: string) => `Escribe el CVC de tu ${c}. Va directo al procesador de pagos; Vertal no lo ve ni lo guarda.`,
     attemptsLeft: (n: number) => (n === 1 ? 'Queda 1 intento.' : `Quedan ${n} intentos.`),
-    noTestCard: 'Tarjeta de prueba no disponible ahora. No se cobró nada.',
+    noTestCard: 'Tarjeta de prueba no disponible ahora. No se cobró nada.', simCvc: 'Modo de prueba: no hace falta el código. Toca Pagar de nuevo.',
     history: 'Ver pedidos', noHistory: 'Aún no hay pedidos.', open: 'Abrir pedido',
     status: { paid: 'pagado', failed: 'rechazado', verifying: 'verificando', needs_cvc: 'esperando CVC', needs_authentication: 'esperando al banco', charging: 'en curso' } as Record<string, string>,
   },
@@ -270,7 +270,7 @@ function CvcForm({ lang, cardLabel, message, attemptsLeft, publishableKey, simul
   const mountRef = useRef<HTMLDivElement>(null);
   const stripeRef = useRef<StripeJs>(null);
   const elementRef = useRef<StripeJs>(null);
-  const [complete, setComplete] = useState(false);
+  const [complete, setComplete] = useState(simulated); // simulado: nada para digitar
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -321,11 +321,7 @@ function CvcForm({ lang, cardLabel, message, attemptsLeft, publishableKey, simul
       <p className="mb-1 text-sm">{message}</p>
       <p className="mb-3 text-xs text-muted-foreground">{t.cvcNote(cardLabel)} {t.attemptsLeft(attemptsLeft)}</p>
       {simulated ? (
-        <input
-          inputMode="numeric" autoComplete="off" maxLength={4} aria-label={t.cvcTitle} data-testid="agent-pay-sim-cvc"
-          className="max-w-[160px] rounded-lg border border-border/60 bg-transparent px-3 py-2"
-          onChange={(e) => setComplete(/^\d{3,4}$/.test(e.target.value))}
-        />
+        <p className="text-xs text-muted-foreground" data-testid="agent-pay-sim-cvc">{t.simCvc}</p>
       ) : (
         <div ref={mountRef} className="max-w-[160px] rounded-lg border border-border/60 px-3 py-2" />
       )}
