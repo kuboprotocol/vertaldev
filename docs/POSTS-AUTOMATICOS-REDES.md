@@ -6,6 +6,48 @@ cartão, e com o **Permitir** a série roda sozinha no servidor, com texto novo 
 
 **Flag desligada por padrão.** Nada muda para ninguém até `SOCIAL_POSTS_ENABLED=true` + `SOCIAL_POSTS_USER_IDS`.
 
+> **Estado (06/12/2026):** PR rascunho #464, CI verde, flag desligada. Nada foi publicado em produção.
+> Preço por post é **proposta, não final**. Redes além do X dependem de análise das plataformas (ver tabela abaixo).
+
+## Para o usuário (linguagem simples)
+
+Guia público em **vertal.dev/docs#social-posts** (inglês, como o resto de `/docs`; seção "Social auto-posting"
+em `src/pages/DocsPage.tsx`, resumo para buscadores em `DOCS_OVERVIEW` de `src/config/seo.ts`). Enquanto
+`VITE_SOCIAL_POSTS_LIVE` não estiver ligada no build, a seção mostra o selo **"Early access"**.
+
+1. **Conecte suas contas** em vertal.dev/connectors (as mesmas conexões do Vertal Fluxos). Uma vez só; o Vertal Chat
+   e a Dona Maria Pix usam a mesma conexão. Senha de rede social nunca vai para o chat.
+2. **Peça no chat:** "escreve um post sobre o meu cardápio novo e publica no X", "posta amanhã às 9h na minha Página",
+   "posta sobre a minha loja a cada 3 horas, girando os produtos", "mostra meus posts agendados", "pausa", "retoma", "cancela".
+3. **Aprove o 1º post:** um cartão mostra o texto exato e o plano (redes, horário, frequência). Nada sai sem **Permitir**.
+   Retomar uma série pausada mostra o cartão de novo. Cada post seguinte da série é escrito de novo (não repete os últimos 12).
+4. **Proteções:** até 12 posts por rede por dia; no mínimo 1 h entre posts; até 5 séries; até 3 @menções; X com 280
+   caracteres (link conta 23); até 2 novas tentativas se falhar; a série **para e avisa** se a rede marcar spam/restrição,
+   se a conexão cair ou se acabarem os créditos.
+5. **Redes hoje:** X em acesso antecipado; Página do Facebook e Instagram **dependem da análise da Meta** (só contas de
+   teste até lá; Instagram precisa de foto); LinkedIn **em breve** (precisa do app LinkedIn da Vertal, que exige Página
+   de empresa); Threads **em breve**; TikTok só vídeo/foto e privado até a auditoria; YouTube sem API de post da
+   Comunidade (Shorts só por upload de vídeo).
+6. **Créditos:** rascunho, listar, pausar e cancelar são grátis. Publicar vai custar créditos (valor **ainda não definido**);
+   se o post falhar, os créditos voltam. Para lojistas da Dona Maria Pix a proposta é ser grátis.
+
+## Variáveis e flags (resumo para operação)
+
+| Onde | Variável | Padrão | Efeito |
+|---|---|---|---|
+| Segredo Supabase (edge) | `SOCIAL_POSTS_ENABLED` | desligada | `true` liga a ferramenta `social` e o tick do cron. Qualquer outro valor = o tick não faz nada. |
+| Segredo Supabase (edge) | `SOCIAL_POSTS_USER_IDS` | vazia = ninguém | Allowlist (ids ou e-mails, ou `*`) de quem vê a ferramenta no chat. |
+| Segredo Supabase (edge) | `SOCIAL_POSTS_CRON_KEY` | — | Chave que o pg_cron manda em `x-vertal-social-key` (guardar também no Vault como `social_posts_cron_key`). |
+| Segredo Supabase (edge) | `SOCIAL_POSTS_CREDITS` | 2 (proposta) | Créditos por post publicado, todas as redes. |
+| Segredo Supabase (edge) | `SOCIAL_POSTS_CREDITS_X_LINK` | = `SOCIAL_POSTS_CREDITS` | Créditos por post no X **com link** (a API do X cobra US$ 0,20 nesse caso). |
+| Segredo Supabase (edge) | `SOCIAL_POSTS_SERVICE_ENABLED` | desligada | `true` liga a ponte de serviço para a Dona Maria. |
+| Segredo Supabase (edge) | `SOCIAL_POSTS_SERVICE_KEY` | — | Chave que a Dona Maria manda em `x-vertal-social-service` (= `VERTAL_SOCIAL_BRIDGE_KEY` no Railway dela). |
+| Segredo Supabase (edge) | `SOCIAL_POSTS_SERVICE_CREDITS` | 0 | Créditos do Vertal Dev cobrados por post vindo da ponte (0 = grátis para o lojista). |
+| Build do front (Vite) | `VITE_SOCIAL_POSTS_LIVE` | desligada | Só tira o selo "Early access" da seção em `/docs`. Não liga nada no servidor. |
+
+Migração: `supabase/migrations/20261207010000_social_posts.sql` (aditiva: `social_post_series`, `social_posts`, RLS só
+leitura do dono). Cron: job `social-posts-tick` a cada minuto (SQL em "Ligar", abaixo). Sem edge function nova.
+
 ## Peças
 
 | Peça | Arquivo |

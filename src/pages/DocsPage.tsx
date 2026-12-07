@@ -27,6 +27,7 @@ import {
   Workflow,
   Users,
   Terminal,
+  Megaphone,
 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -52,6 +53,9 @@ const WhatsAppLogo = ({ className }: { className?: string }) => (
 
 /** Comandos /, conectores guiados e memória: selo "Coming soon" até o build ligar VITE_VERTAL_COMMANDS. */
 const AGENT_COMMANDS_LIVE = agentCommandsLive(import.meta.env as Record<string, unknown>)
+
+/** Posts automáticos nas redes: selo "Early access" até o build ligar VITE_SOCIAL_POSTS_LIVE (docs/POSTS-AUTOMATICOS-REDES.md). */
+const SOCIAL_POSTS_LIVE = /^(1|true|yes|on|sim)$/i.test(String(import.meta.env.VITE_SOCIAL_POSTS_LIVE ?? '').trim())
 
 const SHOW_CRM_DOCS = String(import.meta.env.VITE_VERTAL_CRM_DOCS ?? '').toLowerCase() !== 'false'
 
@@ -461,6 +465,86 @@ testimonials and a waitlist form.`}</Pre>
           <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS['pt-BR']} hrefLang="pt-BR" lang="pt-BR">Português</a>,{' '}
           <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS.es} hrefLang="es" lang="es">Español</a>
         </P>
+      </>
+    ),
+  },
+  {
+    id: 'social-posts',
+    title: 'Social auto-posting',
+    icon: Megaphone,
+    group: 'Core Features',
+    content: (
+      <>
+        {!SOCIAL_POSTS_LIVE && (
+          <p className="mb-3 inline-block rounded border border-amber-500/40 px-2.5 py-0.5 text-sm text-amber-300">
+            Early access: not turned on for every account yet
+          </p>
+        )}
+        <H2>Social auto-posting</H2>
+        <P>
+          Ask Vertal Chat to post about your business on your own social accounts. It writes the post, shows
+          it to you, and publishes only after you say yes. It can post once now, once at a time you pick, or
+          keep posting every few hours, rotating your products and links.
+        </P>
+        <H3>1. Connect your accounts</H3>
+        <P>
+          Social accounts use the same connections as Vertal Fluxos. Open{' '}
+          <Link to="/connectors" className="text-primary hover:underline">Connectors</Link> and connect X,
+          your Facebook Page, Instagram or LinkedIn. You connect each one once; Vertal Chat and Dona Maria Pix
+          both use that same connection. Vertal never asks for your social media password in the chat.
+        </P>
+        <H3>2. Ask in the chat</H3>
+        <Pre>{`"Write a post about my new cake menu and publish it on X"
+"Post this tomorrow at 9am on my Facebook Page"
+"Post about my store every 3 hours, rotating my products"
+"Show my scheduled posts"   "Pause the series"   "Resume"   "Cancel it"`}</Pre>
+        <H3>3. Approve the first post</H3>
+        <P>
+          Before anything goes out, a card shows the exact text of the first post and the plan (networks,
+          time, how often). Nothing is posted until you tap <strong>Allow</strong>. Resuming a paused series
+          shows the card again. In a series, each later post is written fresh, so your followers do not see
+          the same text twice (it avoids repeating your last 12 posts).
+        </P>
+        <H3>Built-in limits that protect your account</H3>
+        <UL>
+          <li>At most 12 posts per network per day, and at least 1 hour between posts.</li>
+          <li>Up to 5 active series per account, and at most 3 @mentions per post.</li>
+          <li>On X, posts fit in 280 characters (each link counts as 23).</li>
+          <li>If a post fails for a temporary reason, it tries again at most 2 times.</li>
+          <li>
+            If a network flags a post as spam or restricts it, the connection is lost, or you run out of
+            credits, the series <strong>stops</strong> and tells you in the chat. It only starts again when you
+            ask to resume and approve it.
+          </li>
+        </UL>
+        <H3>Networks</H3>
+        <UL>
+          <li><strong>X</strong>: available in early access.</li>
+          <li>
+            <strong>Facebook Page</strong> and <strong>Instagram</strong>: requires review. Until Meta
+            approves the Vertal app, only test accounts can post. Instagram posts need a photo.
+          </li>
+          <li><strong>LinkedIn</strong>: coming soon (requires a Vertal LinkedIn app).</li>
+          <li><strong>Threads</strong>: coming soon.</li>
+          <li>
+            <strong>TikTok</strong>: not supported for text posts. TikTok only accepts videos and photos, and
+            posts stay private until TikTok audits the app.
+          </li>
+          <li>
+            <strong>YouTube</strong>: not supported. YouTube has no API for community posts; Shorts need a
+            video upload.
+          </li>
+        </UL>
+        <H3>Credits</H3>
+        <P>
+          Writing drafts, listing, pausing and cancelling are free. Publishing a post will use credits; the
+          price is not final yet and will be shown before launch. If a post fails, its credits are refunded.
+          For Dona Maria Pix merchants, posting is planned to be free.
+        </P>
+        <Callout type="info">
+          Your posts go out from your own accounts, so each network&apos;s own rules apply. You can pause or
+          cancel any series at any time by asking in the chat.
+        </Callout>
       </>
     ),
   },
