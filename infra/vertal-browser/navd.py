@@ -18,6 +18,9 @@ O Worker do vertal.dev é o único cliente:
   GET  /audio                        áudio do navegador em MP3 (stream; ffmpeg no monitor do PulseAudio)
   POST /media     {action:"pause"}   pausa vídeo/áudio da aba (opção "Tocar no meu aparelho");
                                      devolve {paused, currentTime}. Script fixo, sem JS do cliente.
+  POST /social    {op:"post"|"check", network, text?, imageUrl?, target?{pageUrl}, dryRun?}
+                                     posts automáticos "via navegador" (navd_social.py): fluxo fixo por rede, sem IA,
+                                     texto exato conferido no editor; deslogado/captcha/2FA → para e devolve errorClass.
 
 Regras de segurança aplicadas aqui (as mesmas do núcleo TS navigatorCore.ts):
   * Gate de pagamento: todo clique/tecla cujo alvo pareça pagar/comprar/confirmar
@@ -81,6 +84,11 @@ try:
     import navd_kyc as KYCM  # type: ignore
 except Exception:  # pragma: no cover
     KYCM = None
+# Posts "via navegador" (navd_social.py). Ausente/quebrado = POST /social responde not_supported.
+try:
+    import navd_social as SOCIALM  # type: ignore
+except Exception:  # pragma: no cover
+    SOCIALM = None
 
 PORT = int(os.environ.get("NAVD_PORT", "8787"))
 CDP_PORT = 9222
@@ -2200,6 +2208,135 @@ async def kyc_file(request: web.Request) -> web.Response:
     return j({"ok": True, "files": count})
 
 
+# ── Posts automáticos "via navegador" (navd_social.py) ───────────────────────
+SOCIAL_LOCK = asyncio.Lock()
+SOCIAL_DIR = "/tmp/vtl-social"
+
+
+class CdpConn:
+    """Um WebSocket CDP para a aba: várias chamadas em sequência (ids crescentes, eventos ignorados)."""
+
+    def __init__(self, ws_url: str):
+        self.ws_url = ws_url
+        self.seq = 0
+
+    async def __aenter__(self):
+        self.http = ClientSession()
+        self.ws = await self.http.ws_connect(self.ws_url, max_msg_size=32 * 1024 * 1024)
+        return self
+
+    async def __aexit__(self, *_exc):
+        await self.ws.close()
+        await self.http.close()
+
+    async def call(self, method: str, params: dict | None = None, timeout: float = 30) -> dict:
+        self.seq += 1
+        my = self.seq
+        await self.ws.send_json({"id": my, "method": method, "params": params or {}})
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            msg = await self.ws.receive(timeout=max(0.1, deadline - time.time()))
+            if msg.type != WSMsgType.TEXT:
+                break
+            data = json.loads(msg.data)
+            if data.get("id") == my:
+                if "error" in data:
+                    raise RuntimeError(str(data["error"])[:200])
+                return data.get("result", {})
+        raise TimeoutError(method)
+
+
+async def social_image(url: str) -> str | None:
+    """Baixa a foto do post (só https público, até 3 redirecionamentos checados, 8 MB, JPEG/PNG/WebP de verdade)."""
+    from urllib.parse import urljoin
+    os.makedirs(SOCIAL_DIR, mode=0o700, exist_ok=True)
+    async with ClientSession() as http:
+        for _ in range(4):
+            if not (url.startswith("https://") and is_public_url(url)):
+                return None
+            async with http.get(url, allow_redirects=False, timeout=30) as r:
+                if r.status in (301, 302, 303, 307, 308) and r.headers.get("Location"):
+                    url = urljoin(url, r.headers["Location"])
+                    continue
+                if r.status != 200:
+                    return None
+                data = await r.content.read(SOCIALM.MAX_IMAGE_BYTES + 1)
+                if len(data) > SOCIALM.MAX_IMAGE_BYTES:
+                    return None
+                ext = SOCIALM.image_ext(data)
+                if not ext:
+                    return None
+                path = os.path.join(SOCIAL_DIR, f"post-{uuid.uuid4().hex[:10]}.{ext}")
+                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "wb") as fh:
+                    fh.write(data)
+                return path
+    return None
+
+
+_social_n = [0]
+
+
+def social_step(message: str) -> None:
+    """Passo no formato do agente (o cartão ao vivo do chat mostra a linha "goal")."""
+    _social_n[0] += 1
+    S.emit("step", runId=S.run_id, n=_social_n[0], url="", title="", goal=message[:400], evaluation="", memory="", actions=[])
+
+
+async def social(request: web.Request) -> web.Response:
+    """Publica (ou confere o login) numa rede com a sessão do usuário. Nunca digita senha/código."""
+    if not authed(request):
+        return j({"ok": False, "error": "unauthorized"}, 401)
+    if SOCIALM is None:
+        return j({"ok": False, "error": "not_supported"}, 501)
+    if (S.agent_task and not S.agent_task.done()) or S.takeover or SOCIAL_LOCK.locked():
+        return j({"ok": False, "error": "busy"}, 409)
+    req, err = SOCIALM.validate_request(await request.json())
+    if err:
+        return j({"ok": False, "error": err}, 400)
+    async with SOCIAL_LOCK:
+        image_path = None
+        S.status = "running"
+        S.run_id = uuid.uuid4().hex[:12]
+        _social_n[0] = 0
+        S.emit("status", status="running", runId=S.run_id, message=f"Posts automáticos: {req['network']}")
+        out: dict = {"ok": False, "errorClass": "transient", "message": "erro"}
+        try:
+            if req["op"] == "post" and req.get("imageUrl"):
+                image_path = await social_image(req["imageUrl"])
+                if not image_path:
+                    out = {"ok": False, "errorClass": "invalid", "message": "Não consegui baixar a foto (https público, JPEG/PNG/WebP, até 8 MB)."}
+                    return j(out)
+            target = await page_target()
+            if not target:
+                out = {"ok": False, "errorClass": "transient", "message": "no_page"}
+                return j(out)
+            async with CdpConn(target["webSocketDebuggerUrl"]) as conn:
+                page = SOCIALM.Page(conn.call, is_public_url)
+                if req["op"] == "check":
+                    out = await SOCIALM.check_login(page, req["network"])
+                else:
+                    out = await SOCIALM.post(page, req, image_path, emit=social_step)
+            S.last_screenshot = await capture_screenshot() or S.last_screenshot
+            return j({**out, "screenshot": S.last_screenshot})
+        except ValueError as e:
+            out = {"ok": False, "errorClass": "invalid", "message": redact_for_log(e, 120)}
+            return j(out)
+        except Exception as e:
+            S.emit("log", message=f"social_error: {type(e).__name__}")
+            out = {"ok": False, "errorClass": "transient", "message": type(e).__name__}
+            return j(out)
+        finally:
+            good = bool(out.get("ok")) and out.get("signedIn", True) is not False
+            S.status = "done" if good else "failed"
+            S.emit("done", runId=S.run_id, success=good, result=str(out.get("message") or ("Pronto." if good else ""))[:300], status=S.status)
+            if image_path:
+                try:
+                    os.remove(image_path)
+                except OSError:
+                    pass
+
+
 def main() -> None:
     os.environ.update(TELEMETRY_OFF_ENV)
     app = web.Application(middlewares=[errors], client_max_size=4 * 1024 * 1024)
@@ -2209,6 +2346,7 @@ def main() -> None:
         web.post("/stop", stop), web.get("/cookies", cookies), web.get("/pending", pending_list),
         web.get("/audio", audio), web.post("/media", media),
         web.post("/kyc/arm", kyc_arm), web.get("/kyc/probe", kyc_probe_route), web.post("/kyc/file", kyc_file),
+        web.post("/social", social),
     ])
     signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
     web.run_app(app, host="0.0.0.0", port=PORT, access_log=None, print=None)
