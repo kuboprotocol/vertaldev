@@ -88,6 +88,11 @@ ffmpeg + LAME 128 kb/s ≈ 2–4 % de 1 OCPU (+ a decodificação do vídeo no C
 128 kb/s ≈ **16 KB/s ≈ 58 MB por hora** por ouvinte (saída da VM → Worker → usuário). "Tocar no meu
 aparelho" custa ~0 na VM (a aba é pausada; o vídeo vem do serviço direto para o aparelho).
 
+**Posts automáticos "via navegador"** (rota interna, sem JWT): `POST /api/navigator/internal/social` com
+`x-navigator-token` = `NAVIGATOR_INTERNAL_TOKEN` e `{userId, op:"post"|"check", network, text?, imageUrl?, target?, dryRun?}`.
+Desligada sem `NAVIGATOR_SOCIAL=on`. Abre/reaproveita o navegador do usuário e chama o navd `POST /social`
+(`navd_social.py`). Ver docs/POSTS-AUTOMATICOS-REDES.md, "Modo via navegador".
+
 `status` pode ser `ok`, `blocked_url`, `busy`, `capacity`, `no_session`, `session_ended`, `not_pending`,
 `rate_limited`, `insufficient_credits`, `not_configured`, `unauthorized`, `bad_request`, `sandbox_error`, `error`.
 
