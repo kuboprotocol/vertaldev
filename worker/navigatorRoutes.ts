@@ -39,6 +39,7 @@ import { createSandbox, e2bDomain, E2BError, killSandbox, navd, navdStream, setS
 import { mediaResult, parseMediaAction, signAudioTicket, verifyAudioTicket } from './navigatorAudio';
 import { decryptWithConnectorKey, encryptWithConnectorKey, EncKeyMissingError, randomPassword, randomToken } from './navigatorCrypto';
 import { isAllowedOrigin } from './spotifyRoutes';
+import { navdHumanCheck } from './navHumanCheck'; // caixinha "Não sou um robô": só com a flag VERTAL_NAV_HUMAN_CHECK_*
 import { kycAccess, type KycEnv } from './kycRoutes'; // idioma da resposta final do navd: só com a flag do KYC (conta do Laércio)
 import { auditWriteKey, openAuditDetail, sealAuditDetail } from '../supabase/functions/_shared/navigatorAuditVault.ts';
 import { safeErrorMessage } from '../supabase/functions/_shared/logRedact.ts';
@@ -1016,6 +1017,7 @@ async function withSession(request: Request, env: NavigatorEnv, userId: string, 
       // do KYC ligada para este usuário. Fora dela (ou pt) nada muda: navd e tarefa em português, como sempre.
       const replyLang = await navdReplyLang(env, request.headers.get('Authorization'), userId, body.lang);
       const pageRead = await navdPageRead(env, request.headers.get('Authorization'), userId);
+      const humanCheck = await navdHumanCheck(env, request.headers.get('Authorization'), userId);
       const task = framedNavigatorTask(parsed.data.task, startUrl, { currentUrl, replyLang });
       const model = pickNavigatorModel(parsed.data.model, { defaultModel: env.NAVIGATOR_MODEL, allowed: env.NAVIGATOR_ALLOWED_MODELS, provider });
       const res = await navd<{ ok?: boolean; runId?: string; error?: string }>(env, target, 'POST', '/task', {
@@ -1024,6 +1026,7 @@ async function withSession(request: Request, env: NavigatorEnv, userId: string, 
         maxSteps: parsed.data.maxSteps, secrets: usable,
         ...(replyLang ? { lang: replyLang } : {}),
         ...(pageRead ? { pageRead: true } : {}),
+        ...(humanCheck ? { humanCheck: true } : {}),
       });
       if (res.status === 409) return fail(request, 'busy', {}, 409);
       // Defesa em profundidade: o navd também recusa senha/PIN/código com valor no texto.
