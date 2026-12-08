@@ -21,6 +21,9 @@ import {
 // Avatar na GPU própria (app Modal vertal-avatar), só para quem está liberado em VERTAL_OWN_AVATAR_*.
 import { avatarEnvFrom, avatarOwnAllowed } from "../_shared/avatarOwn.ts";
 import { avatarOwnCapabilities, avatarOwnStatus, avatarOwnSubmit } from "./avatarOwn.ts";
+// Vertal Cantar (VERTAL_SING): "desenho cantando" do Vertal Chat — voz cantada + boca sincronizada (mesmo motor do Avatar).
+import { vertalSingChatAllowed, vertalSingEnvFrom } from "../_shared/singing/singCore.ts";
+import { vertalSingStatusAction, vertalSingSubmit } from "./sing.ts";
 
 const FAL_RUN = "https://fal.run/";
 const FAL_QUEUE = "https://queue.fal.run/";
@@ -43,6 +46,12 @@ Deno.serve(withRefundOnFailure(async (req) => {
       const fal = !!Deno.env.get("FAL_KEY");
       const own = ownAvatar ? await avatarOwnCapabilities(user.id, avatarEnv) : {};
       return j(200, { ok: true, avatar: fal || ownAvatar, video_ai: fal, avatar_engine: ownAvatar ? "own" : fal ? "fal" : null, ...own });
+    }
+    if (body.mode === "sing") {
+      const singEnv = vertalSingEnvFrom(avatarEnv);
+      if (body.action === "status") return await vertalSingStatusAction(user.id, body.asset_id, singEnv);
+      if (!vertalSingChatAllowed(singEnv, user.id)) return j(403, { error: "sing_not_enabled" });
+      return await vertalSingSubmit(user, body, idempotencyKey, singEnv);
     }
     if (body.mode === "avatar") {
       if (body.action === "status") {

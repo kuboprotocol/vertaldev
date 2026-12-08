@@ -7,6 +7,7 @@
 //   POST …/vertal-ai-api/keys                     (JWT do usuário) create | list | revoke | set_cap | usage | statement
 //   …/v1/voices, /v1/audio/speech, /v1/audio/sing, /v1/voice-jobs/{id}, /v1/music/genres → voice.ts (flag própria)
 //   POST …/v1/videos/generations, GET …/v1/videos/{id} → video.ts (liberado por chave; trava de custo por minuto)
+//   POST …/v1/sing, GET …/v1/sing/{id} → sing.ts (voz cantada + boca sincronizada; chaves com vídeo; VERTAL_SING_API_ENABLED)
 //
 // Cobrança v2 (VERTAL_BILLING_V2_ENABLED, desligada): atacado/marca branca = NOSSO custo real
 // (piso por tipo) × 1,20; clonagem/raspagem → 403 feature_not_available_white_label; saldo
@@ -37,6 +38,7 @@ import { type BillingRuntime, notifyIfLow, usageStatement } from "../_shared/ver
 import { makeEngine as makeFluxosEngine } from "../_shared/fluxosApps.ts";
 import { handleVoiceApi } from "./voice.ts";
 import { handleVideoApi } from "./video.ts";
+import { handleSingApi } from "./sing.ts";
 import { CompatError, completionResponse, completionSse, errorBody, modelsList, parseChatRequest, requestIdFrom, sseDelta, sseEnd, sseError, sseRole } from "../_shared/vertalCodeAi/openaiCompat.ts";
 // Anti-clone canary (VERTAL_CANARY_ENABLED, off by default): see docs/VERTAL-ANTICLONE.md.
 import { anticloneTrap } from "../_shared/anticlone/edge.ts";
@@ -152,6 +154,9 @@ async function route(req: Request, admin: any, path: string): Promise<Response> 
   // Vídeo (marca branca): /v1/videos/generations, /v1/videos/{id} → video.ts (liberado por chave).
   const video = await handleVideoApi(req, admin, path);
   if (video) return video;
+  // Cantar (marca branca): /v1/sing, /v1/sing/{id} → sing.ts ("desenho cantando" com voz e boca de verdade).
+  const sing = await handleSingApi(req, admin, path);
+  if (sing) return sing;
   if (!path.endsWith("/v1/chat/completions")) return json(404, errorBody("Rota não encontrada.", "not_found"));
   if (req.method !== "POST") return json(405, errorBody("Use POST.", "method_not_allowed"));
   return await chatCompletions(req, admin);

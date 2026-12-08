@@ -154,6 +154,7 @@ export function checkEngine(base = 'origin/main') {
   vibeStrictIntegrationsAllow(violations); // VIBE_STRICT_INTEGRATIONS: só pede integração que o app precisa, só as próprias linhas novas (ver abaixo)
   vibeContinuityAllow(violations); // VIBE_CONTINUITY: arquivos preparados não somem + chat continua no mesmo projeto + variáveis do app, só as próprias linhas novas (ver abaixo)
   vibeEnvTemplateAllow(violations, mergeBase); // VIBE_ENV_TEMPLATE: .env.example sem valor pode entrar + caminho proibido não derruba a entrega (ver abaixo)
+  vertalSingAllow(violations, mergeBase); // VERTAL_SING: desenho/foto cantando (ferramenta sing + artefato de vídeo), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -600,6 +601,51 @@ export function vibeEnvTemplateAllow(violations, mergeBase) {
       else if (l.startsWith('+') && l.slice(1).trim() && !VIBE_ENV_TEMPLATE_LINE.test(l)) own.push(`${f}: linha nova fora do modelo .env: ${l.slice(1).trim().slice(0, 120)}`);
     }
     violations.splice(i, 1, ...own);
+  }
+  return violations;
+}
+
+/**
+ * VERTAL_SING (08/12/2026, aprovado pelo Laércio 00:25 "Sim"): "crie um desenho cantando" no Vertal Chat vira vídeo com
+ * voz cantada e boca sincronizada (ferramenta sing + artefato de vídeo). A lógica fica em supabase/functions/_shared/singing,
+ * src/lib/vertalSing e creative-video/sing.ts; no motor entra uma linha por ponto de ligação, todas com o marcador.
+ * Nenhuma linha existente sai ou muda. Compara a linha INTEIRA (o texto da violação é cortado em 120 caracteres).
+ * Coberta por src/test/vertal-sing.test.ts ("engine guard").
+ */
+export const VERTAL_SING_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/chatAgent.ts',
+  'src/lib/chatAgent/runAction.ts',
+  'src/lib/chatAgent/artifacts.ts',
+];
+export const VERTAL_SING_LINE = /VERTAL_SING|vertalSing|VertalSing/;
+export function vertalSingAllow(violations, mergeBase) {
+  if (!mergeBase) return violations;
+  const own = new Map();
+  for (const f of VERTAL_SING_FLAGGED) {
+    const set = new Set();
+    let diff = '';
+    try { diff = git(['diff', '-U0', mergeBase, '--', f]); } catch { diff = ''; }
+    for (const l of diff.split('\n')) {
+      if (l.startsWith('+') && !l.startsWith('+++') && VERTAL_SING_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+    }
+    own.set(f, set);
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && VERTAL_SING_FLAGGED.includes(whole[1])) {
+      const f = whole[1];
+      const out = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !VERTAL_SING_LINE.test(l)) out.push(`${f}: linha nova fora do Vertal Cantar: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...out);
+      continue;
+    }
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
   }
   return violations;
 }

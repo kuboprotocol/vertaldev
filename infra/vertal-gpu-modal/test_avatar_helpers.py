@@ -35,3 +35,14 @@ def test_box_clamps_to_image():
 def test_tiny_face_is_rejected():
     with pytest.raises(ValueError):
         face_box([(10, 10)] * 68, 100)
+
+
+def test_song_spec_needs_lyrics_and_clamps_seconds():
+    from vertal_avatar import song_spec
+
+    assert song_spec(None) is None
+    assert song_spec({"lyrics": "la"}) is None
+    s = song_spec({"lyrics": "Brilha, brilha, estrelinha", "seconds": 999, "language": "pt-BR", "style": "  canção   infantil  "})
+    assert s["seconds"] == 30 and s["language"] == "pt" and s["style"] == "canção infantil"
+    assert song_spec({"lyrics": "Twinkle twinkle", "seconds": 1})["seconds"] == 10
+    assert song_spec({"lyrics": "Twinkle twinkle"})["style"].startswith("catchy pop")

@@ -60,11 +60,12 @@ describe("IA do app no Preview instantâneo (Origin: null)", () => {
 
 describe("conector Vertal AI continua ativo em projeto que já usa a Vertal AI", () => {
   const active = { mode: "active" as const, needs: { any: true, text: true, image: false, video: true, voice: false }, connector: { keyId: "k", ref: "vapp_x", proxyUrl: "https://x/p/vapp_x", video: true } };
-  it("regra no prompt: helper direto do front, sem rota de servidor própria; desenho cantando = generateVideo", () => {
+  it("regra no prompt: helper direto do front, sem rota de servidor própria; desenho cantando = sing (VERTAL_SING), vídeo sem voz = generateVideo", () => {
     const p = formatVertalAiForPrompt(active);
     expect(p).toContain("NÃO crie rota de servidor própria para IA");
     expect(p).toContain("functions.invoke('generate-video')");
-    expect(p).toContain("desenho/personagem cantando");
+    expect(p).toContain("desenho cantando");
+    expect(p).toContain("use SEMPRE `sing`");
     expect(p).toContain("generateVideo");
   });
 

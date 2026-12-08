@@ -11,8 +11,11 @@ Foto (ou imagem gerada) + fala → vídeo MP4 com o rosto falando (lip-sync).
 
 API assíncrona (Bearer = VERTAL_AVATAR_TOKEN do segredo Modal `vertal-avatar-auth` OU o token do Clonador,
 VERTAL_VOICE_TOKEN de `vertal-voice-auth` — a edge function usa o do Clonador quando VERTAL_OWN_AVATAR_TOKEN não existe):
-  POST /submit {image_url, text?, language?, reference_url?, audio_url?, max_seconds?, motion?} → {id, status}
-  GET  /status?id=...  → {status: pending|completed|failed|expired, stage?, seconds?, gpu_s?, voice_gpu_s?, error?}
+  POST /submit {image_url, text?, language?, reference_url?, audio_url?, max_seconds?, motion?, song?} → {id, status}
+         song = {lyrics, style?, language?, seconds?, seed?} → CANTAR (desenho/foto cantando): a música com voz cantada
+         vem do app "vertal-music" (ACE-Step 1.5, MIT; chamada direta entre apps Modal), a boca segue a faixa
+         (banda da voz) e o MP4 sai com a música completa. Sem song = fala, como antes.
+  GET  /status?id=...  → {status: pending|completed|failed|expired, stage?, seconds?, gpu_s?, voice_gpu_s?, music_gpu_s?, error?}
   GET  /result?id=...&part=video|audio → bytes video/mp4 | audio/mpeg
   GET  /health         → {ok:true}
 As URLs são links https (assinados, do Supabase Storage); IPs privados são recusados.
@@ -275,6 +278,44 @@ def _stage(cid, value: str) -> None:
         pass
 
 
+SONG_MIN_S, SONG_MAX_S = 10, 30
+
+
+def song_spec(raw) -> dict | None:
+    """Pedido de canto já limpo (ou None): letra obrigatória, 10–30 s, estilo e idioma curtos."""
+    if not isinstance(raw, dict):
+        return None
+    lyrics = str(raw.get("lyrics") or "").strip()[:2000]
+    if len(lyrics) < 4:
+        return None
+    try:
+        seconds = int(float(raw.get("seconds") or 15))
+    except (TypeError, ValueError):
+        seconds = 15
+    seconds = max(SONG_MIN_S, min(SONG_MAX_S, seconds))
+    style = " ".join(str(raw.get("style") or "").split())[:300] or "catchy pop song, clear lead vocal"
+    lang = str(raw.get("language") or "unknown").lower().split("-")[0][:8] or "unknown"
+    out = {"lyrics": lyrics, "seconds": seconds, "style": style, "language": lang}
+    seed = raw.get("seed")
+    if isinstance(seed, int) and 0 <= seed < 2**31:
+        out["seed"] = seed
+    return out
+
+
+def _sing(spec: dict, d: str) -> tuple:
+    """Gera a música cantada no vertal-music. Devolve (caminho do mp3, segundos de GPU medidos pela chamada, GPU)."""
+    t0 = _time.time()
+    music = modal.Cls.from_name("vertal-music", "AceStep")
+    req = {"prompt": spec["style"], "lyrics": spec["lyrics"], "seconds": spec["seconds"], "language": spec["language"]}
+    if "seed" in spec:
+        req["seed"] = spec["seed"]
+    r = music().generate.remote(req)
+    path = f"{d}/song.mp3"
+    open(path, "wb").write(r["mp3"])
+    # Conta o tempo inteiro da chamada (inclui subir a GPU a frio): custo real, nunca menor.
+    return path, round(_time.time() - t0, 1), str(r.get("gpu") or "")[:40]
+
+
 @app.function(image=cpu_image, cpu=1.0, memory=1024, timeout=1800, max_containers=4)
 def make_avatar(spec: dict) -> dict:
     """Orquestra: baixa a foto, consegue a fala (áudio enviado ou vertal-voice) e chama a GPU do avatar."""
@@ -288,7 +329,16 @@ def make_avatar(spec: dict) -> dict:
     with tempfile.TemporaryDirectory() as d:
         img = f"{d}/img"
         _safe_get(spec.get("image_url"), img, MAX_IMAGE_BYTES)
-        if spec.get("audio_url"):
+        song = song_spec(spec.get("song"))
+        music_gpu_s, music_gpu = 0.0, ""
+        if song:
+            _stage(cid, "song")
+            try:
+                raw, music_gpu_s, music_gpu = _sing(song, d)
+            except Exception as e:  # noqa: BLE001
+                raise RuntimeError(f"song_failed: {str(e)[:120]}")
+            max_s = float(song["seconds"])
+        elif spec.get("audio_url"):
             _stage(cid, "audio")
             raw = f"{d}/audio"
             _safe_get(spec["audio_url"], raw, MAX_AUDIO_BYTES)
@@ -301,12 +351,27 @@ def make_avatar(spec: dict) -> dict:
             raw = f"{d}/voice.mp3"
             open(raw, "wb").write(r["mp3"])
         mp3 = f"{d}/speech.mp3"
-        _ffmpeg(["-i", raw, "-vn", "-ac", "1", "-ar", "44100", "-t", str(max_s), "-codec:a", "libmp3lame", "-b:a", "160k", mp3])
+        # Música (cantar) fica estéreo; fala, mono como antes.
+        _ffmpeg(["-i", raw, "-vn", "-ac", "2" if song else "1", "-ar", "44100", "-t", str(max_s), "-codec:a", "libmp3lame",
+                 "-b:a", "192k" if song else "160k", mp3])
         audio = open(mp3, "rb").read()
+        drive = audio
+        if song:
+            # A boca segue a banda da voz (menos bateria e baixo); o MP4 final leva a música inteira.
+            band = f"{d}/vocal.mp3"
+            _ffmpeg(["-i", mp3, "-af", "highpass=f=180,lowpass=f=3800", "-ac", "1", "-ar", "44100", "-codec:a", "libmp3lame", "-b:a", "128k", band])
+            drive = open(band, "rb").read()
         _stage(cid, "face")
-        out = Avatar().render.remote(open(img, "rb").read(), audio, bool(spec.get("motion", True)))
+        out = Avatar().render.remote(open(img, "rb").read(), drive, bool(spec.get("motion", True)))
+        if song:
+            v_in, v_out = f"{d}/lips.mp4", f"{d}/final.mp4"
+            open(v_in, "wb").write(out["mp4"])
+            _ffmpeg(["-i", v_in, "-i", mp3, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                     "-shortest", "-movflags", "+faststart", v_out])
+            out["mp4"] = open(v_out, "rb").read()
     _stage(cid, "done")
-    out.update(mp3=audio, voice_gpu_s=round(voice_gpu_s, 1), total_s=round(_time.time() - t0, 1))
+    out.update(mp3=audio, voice_gpu_s=round(voice_gpu_s, 1), music_gpu_s=music_gpu_s, music_gpu=music_gpu, sung=bool(song),
+               total_s=round(_time.time() - t0, 1))
     return out
 
 
@@ -344,7 +409,7 @@ def web():
             return "expired", None, None
         except Exception as e:  # noqa: BLE001
             msg = str(e)
-            code = next((c for c in ("no_face", "invalid_image", "empty_audio", "url_not_allowed", "file_too_large") if c in msg), "failed")
+            code = next((c for c in ("no_face", "invalid_image", "empty_audio", "url_not_allowed", "file_too_large", "song_failed") if c in msg), "failed")
             return "failed", None, code
 
     @api.get("/health")
@@ -358,12 +423,14 @@ def web():
         if not str(body.get("image_url") or "").startswith("https://"):
             raise HTTPException(status_code=400, detail="image_required")
         has_audio = str(body.get("audio_url") or "").startswith("https://")
-        if not has_audio:
+        if body.get("song") is not None and not song_spec(body.get("song")):
+            raise HTTPException(status_code=400, detail="lyrics_required")
+        if not has_audio and body.get("song") is None:
             if not str(body.get("text") or "").strip():
                 raise HTTPException(status_code=400, detail="empty_text")
             if not str(body.get("reference_url") or "").startswith("https://"):
                 raise HTTPException(status_code=400, detail="reference_required")
-        keys = ("image_url", "text", "language", "reference_url", "audio_url", "max_seconds", "motion")
+        keys = ("image_url", "text", "language", "reference_url", "audio_url", "max_seconds", "motion", "song")
         fc = make_avatar.spawn({k: body.get(k) for k in keys})
         return {"id": fc.object_id, "status": "pending"}
 
@@ -375,7 +442,7 @@ def web():
         if code:
             out["error"] = code
         if res:
-            out.update({k: res.get(k) for k in ("seconds", "gpu_s", "voice_gpu_s", "gpu", "cold", "frames", "total_s")})
+            out.update({k: res.get(k) for k in ("seconds", "gpu_s", "voice_gpu_s", "music_gpu_s", "music_gpu", "sung", "gpu", "cold", "frames", "total_s")})
             out["bytes"] = len(res["mp4"])
         elif st == "pending":
             try:

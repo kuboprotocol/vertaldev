@@ -3,6 +3,8 @@
 // são os de cada ferramenta: o chat não tem atalho por fora.
 import { supabase } from '@/integrations/supabase/client';
 import { functionErrorCode } from '@/lib/functionError';
+import { runVertalSingAction, vertalSingUiLang } from '@/lib/vertalSing/chatSing'; // VERTAL_SING: desenho/foto cantando
+import { vertalSingActionLabel } from '../../../supabase/functions/_shared/singing/singChat'; // VERTAL_SING
 import { streamChat, type Msg as CodeMsg } from '@/lib/streamChat';
 import { splitProseAndCode } from '@/lib/builderTurn';
 import type { AgentAction, GmailChatModifyOp, PanelKey, ToolResult } from './contract';
@@ -1519,6 +1521,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
       }
       case 'voice_clone':
         return await runVoiceClone(action, ctx);
+      case 'sing': return (await runVertalSingAction(action, ctx)) as unknown as ActionOutcome; // VERTAL_SING
       case 'weather':
         return await runWeather(action);
       case 'web_search':
@@ -1719,6 +1722,7 @@ export function actionLabel(action: AgentAction): string {
     case 'open_panel': return 'Abrindo painel';
     case 'voice_clone':
       return action.op === 'sing' ? 'Cantando a música com a sua voz (1 a 4 min)' : action.op === 'speak' ? 'Gerando o áudio com a sua voz' : action.op === 'list' ? 'Consultando suas vozes' : 'Abrindo o Clonador de voz';
+    case 'sing': return vertalSingActionLabel(vertalSingUiLang()); // VERTAL_SING
     case 'weather': return 'Consultando o clima';
     case 'web_search': return 'Buscando na web';
     case 'gmail_search': return 'Lendo o Gmail';

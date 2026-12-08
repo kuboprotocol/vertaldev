@@ -49,6 +49,7 @@ export type Artifact =
   | (Base & { kind: 'emo'; description?: string })
   | (Base & { kind: 'podcast_studio'; topic: string; duration?: number; style?: string; podcastId?: string })
   | (Base & { kind: 'download'; url: string; format: string })
+  | (Base & { kind: 'video'; videoUrl: string; posterUrl?: string; prompt: string }) // VERTAL_SING: desenho/foto cantando (MP4 com música)
   | (Base & { kind: 'api'; method: string; host: string; status: number; ok: boolean; body: string })
   | (Base & { kind: 'navigator' } & NavigatorArtifactData)
   /** Formulário de site lido/preenchido/enviado pelo navegador na nuvem. */
@@ -191,6 +192,7 @@ export const KIND_LABEL: Record<ArtifactKind, string> = {
   emo: 'Animação',
   podcast_studio: 'Podcast',
   download: 'Download',
+  video: 'Vídeo cantando', // VERTAL_SING
   api: 'Resposta da API',
   browser_form: 'Formulário',
   navigator: 'Navegador',
