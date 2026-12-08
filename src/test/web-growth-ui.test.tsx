@@ -39,13 +39,14 @@ describe('tela Crescer na internet', () => {
     expect(screen.getAllByText('Simulado').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Real').length).toBeGreaterThan(0);
     expect(screen.getByText(/muito acima do normal/)).toBeTruthy();
-    const approve = screen.getByRole('button', { name: 'Aprovar e abrir para postar' }) as HTMLButtonElement;
-    await waitFor(() => expect(approve.disabled).toBe(false));
-    fireEvent.click(approve);
-    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    // Busca o botão de novo antes de cada clique: com o CI carregado, a lista pode re-renderizar depois do
+    // primeiro carregamento e um clique num nó antigo (desmontado) não chega ao handler (falha intermitente).
+    const approveBtn = () => screen.getByRole('button', { name: 'Aprovar e abrir para postar' }) as HTMLButtonElement;
+    await waitFor(() => expect(approveBtn().disabled).toBe(false));
+    await waitFor(() => { fireEvent.click(approveBtn()); expect(confirm).toHaveBeenCalledTimes(1); });
     expect(calls.some((c) => c.op === 'approve_reply')).toBe(false);
-    await waitFor(() => expect(approve.disabled).toBe(false));
-    fireEvent.click(approve);
+    await waitFor(() => expect(approveBtn().disabled).toBe(false));
+    fireEvent.click(approveBtn());
     await waitFor(() => expect(open).toHaveBeenCalledWith('https://x.com/intent/post?in_reply_to=111111&text=x', '_blank', 'noopener,noreferrer'));
     expect(calls.find((c) => c.op === 'approve_reply')).toMatchObject({ id: 'o1', approved: true, text: 'Testei aqui: com cache o custo caiu.' });
   });
