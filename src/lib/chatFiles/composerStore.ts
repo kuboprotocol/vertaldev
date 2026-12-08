@@ -6,6 +6,7 @@
 import { useSyncExternalStore } from 'react';
 import { describeChatFile } from '../../../supabase/functions/_shared/chatFiles/catalog';
 import type { ChatFileRef } from '../../../supabase/functions/_shared/chatFiles/prompt';
+import { rememberSentImages } from './sentMedia';
 import {
   ChatFilesError, attachChatFiles, cachedChatFilesConfig, describeChatImage, registerChatFile, uploadChatFileObject,
   type ChatFileRecord, type ChatFilesPublicConfig,
@@ -264,7 +265,11 @@ export const addFiles = chatStore.add;
 export const waitAttachments = chatStore.wait;
 export const hasAttachments = chatStore.has;
 /** Tira os anexos do compositor para a mensagem (só os que foram guardados). */
-export const takeAttachments = chatStore.take;
+export const takeAttachments = (): ChatFileRef[] => {
+  const refs = chatStore.take();
+  rememberSentImages(refs); // foto do "+" segue para o Avatar IA / Video Studio que o chat abrir (sentMedia.ts)
+  return refs;
+};
 
 /** Conversa criada no envio: os anexos sem conversa passam a pertencer a ela. */
 export async function bindAttachments(refs: ChatFileRef[], conversationId: string): Promise<void> {

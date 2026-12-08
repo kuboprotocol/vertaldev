@@ -246,6 +246,15 @@ export function originAllowed(origin: string | null | undefined, patterns: strin
   });
 }
 
+/**
+ * "Origin: null" = página em iframe sandbox sem allow-same-origin (o Preview instantâneo do Vibe Code). Aceito por
+ * padrão para a IA do app funcionar no Preview; VERTAL_AI_CONNECTOR_NULL_ORIGIN="false" desliga.
+ */
+export function sandboxedPreviewOrigin(origin: string | null | undefined, env: Env = {}): boolean {
+  if (origin !== "null") return false;
+  return !/^(0|false|off|no|n[ãa]o|disabled?)$/i.test(String(env.VERTAL_AI_CONNECTOR_NULL_ORIGIN ?? "").trim());
+}
+
 // ---------------------------------------------------------------------------
 // Detecção: o app precisa de IA? Que tipo?
 // ---------------------------------------------------------------------------
@@ -352,7 +361,11 @@ export function formatVertalAiForPrompt(state: Extract<VertalAiState, { mode: "a
       "Não liste APIs de IA em \"requirements\" (a Vertal AI já está conectada). Mostre estados de carregando/erro e desabilite o botão enquanto gera. " +
       "Geração de imagem ainda não está na Vertal AI: se o app pedir imagem, diga isso em \"message\" e não use outro provedor.",
   ];
-  if (state.needs.video) lines.push("Este app gera VÍDEO: use `generateVideo` (ou `startVideo` + `getVideo` com barra de progresso), mostre o MP4 num <video controls> e um botão de download.");
+  lines.push(
+    "O helper funciona no Preview e no app publicado, SEM backend: NÃO crie rota de servidor própria para IA (supabase/functions/*, api/*, functions.invoke) nem cliente Supabase só para chamar IA — chame o helper direto do front. " +
+      "Se o projeto já tem uma rota assim (ex.: functions.invoke('generate-video')), troque a chamada do front pelo helper.",
+  );
+  if (state.needs.video) lines.push("Este app gera VÍDEO: use `generateVideo` (ou `startVideo` + `getVideo` com barra de progresso), mostre o MP4 num <video controls> e um botão de download. Pedido como \"desenho/personagem cantando ou dançando\" é um vídeo: monte um prompt descritivo (estilo de desenho, personagem, ação de cantar, cenário) e use `generateVideo`; se a geração falhar, mostre a mensagem do `VertalAiError` com um botão \"Tentar de novo\".");
   if (state.needs.voice) lines.push("Este app usa VOZ: use `speak` e toque o resultado num <audio controls>.");
   return lines.join("\n");
 }

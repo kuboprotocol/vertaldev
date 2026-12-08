@@ -153,6 +153,7 @@ export function checkEngine(base = 'origin/main') {
   speedFixAllow(violations, mergeBase); // SPEED_FIX: velocidade (diagnóstico da saída vazia do chat, flash sem raciocínio no Vibe Code), só as próprias linhas novas (ver abaixo)
   vibeStrictIntegrationsAllow(violations); // VIBE_STRICT_INTEGRATIONS: só pede integração que o app precisa, só as próprias linhas novas (ver abaixo)
   vibeContinuityAllow(violations); // VIBE_CONTINUITY: arquivos preparados não somem + chat continua no mesmo projeto + variáveis do app, só as próprias linhas novas (ver abaixo)
+  vibeEnvTemplateAllow(violations, mergeBase); // VIBE_ENV_TEMPLATE: .env.example sem valor pode entrar + caminho proibido não derruba a entrega (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -570,6 +571,35 @@ export function vibeContinuityAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
     if (m && VIBE_CONTINUITY_FLAGGED.includes(m[1]) && VIBE_CONTINUITY_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * VIBE_ENV_TEMPLATE (07/12/2026, SunkAI "Está dando erro ao pedir para criar um desenho cantando"): o próprio agente
+ * entregava `.env.example` (PR #496) e o caminho era recusado → "arquivo_recusado:.env.example" derrubava o pedido
+ * inteiro a cada volta. Agora: modelo de variáveis SEM valor pode entrar (vibeAgentCore) e, no "Aplicar", um caminho
+ * proibido fica de fora com aviso em vez de parar tudo (vibe-code-agent). Só linhas NOVAS, todas com o marcador.
+ * Coberta por src/test/vibe-env-template.test.ts ("engine guard").
+ */
+export const VIBE_ENV_TEMPLATE_FLAGGED = ['supabase/functions/_shared/vibeAgentCore.ts', 'supabase/functions/vibe-code-agent/index.ts'];
+export const VIBE_ENV_TEMPLATE_LINE = /VIBE_ENV_TEMPLATE/;
+export function vibeEnvTemplateAllow(violations, mergeBase) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VIBE_ENV_TEMPLATE_FLAGGED.includes(m[1]) && VIBE_ENV_TEMPLATE_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (!whole || !VIBE_ENV_TEMPLATE_FLAGGED.includes(whole[1]) || !mergeBase) continue;
+    const f = whole[1];
+    const own = [];
+    for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+      if (l.startsWith('+++') || l.startsWith('---')) continue;
+      if (l.startsWith('-')) own.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+      else if (l.startsWith('+') && l.slice(1).trim() && !VIBE_ENV_TEMPLATE_LINE.test(l)) own.push(`${f}: linha nova fora do modelo .env: ${l.slice(1).trim().slice(0, 120)}`);
+    }
+    violations.splice(i, 1, ...own);
   }
   return violations;
 }

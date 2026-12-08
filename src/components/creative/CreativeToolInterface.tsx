@@ -29,6 +29,7 @@ import { ClipStudio } from "./ClipStudio";
 import { VertalMusicStudio } from "./VertalMusicStudio";
 import { AvatarProgressSteps, type AvatarStepState, type AvatarStepKey } from "./AvatarProgressSteps";
 import { cn } from "@/lib/utils";
+import { chatImageAsFile, takeRecentSentImages } from "@/lib/chatFiles/sentMedia";
 import { PUTER_MODELS, creativeInvoke } from "@/lib/puterAI";
 import { AVATAR_LIMITS, quoteAvatar } from "@/config/avatarPricing";
 import { functionErrorCode } from "@/lib/functionError";
@@ -256,6 +257,22 @@ function StandardToolInterface({ toolKey, onSuccess, avatarCaps }: Props) {
   useEffect(() => {
     localStorage.setItem(`creative_history_${toolKey}`, JSON.stringify(sessionHistory));
   }, [sessionHistory, toolKey]);
+
+  // Foto enviada pelo "+" do Vertal Chat: o Avatar IA abre já com ela (recorte), sem escolher de novo.
+  useEffect(() => {
+    if (toolKey !== "avatar") return;
+    const [first] = takeRecentSentImages();
+    if (!first) return;
+    let alive = true;
+    void chatImageAsFile(first).then((file) => {
+      if (!alive || !file) return;
+      setAvatarCropSrc(URL.createObjectURL(file));
+      toast.success("Usando a foto que você enviou no chat");
+    });
+    return () => {
+      alive = false;
+    };
+  }, [toolKey]);
 
   // Imagem enviada no painel (Câmera/Imagem) chega aqui já aberta no editor
   useEffect(() => {
@@ -655,37 +672,37 @@ function StandardToolInterface({ toolKey, onSuccess, avatarCaps }: Props) {
                 <>
                   <div className="grid grid-cols-3 gap-2">
                     <Button
-                      type="button"
+                      asChild
                       variant="outline"
-                      className="h-auto flex-col gap-1.5 py-3 bg-background/50 border-border/10 hover:border-primary/40"
-                      onClick={() => document.getElementById("avatar-gallery-input")?.click()}
-                      disabled={avatarUploading}
+                      className={cn("h-auto flex-col gap-1.5 py-3 bg-background/50 border-border/10 hover:border-primary/40 cursor-pointer", avatarUploading && "pointer-events-none opacity-50")}
+                      aria-disabled={avatarUploading}
                     >
-                      <Upload className="h-5 w-5 text-primary" />
-                      <span className="text-[11px] leading-tight">Galeria</span>
+                      <label htmlFor="avatar-gallery-input" data-testid="avatar-gallery-input-label">
+                        <Upload className="h-5 w-5 text-primary" />
+                        <span className="text-[11px] leading-tight">Galeria</span>
+                      </label>
                     </Button>
                     <Button
-                      type="button"
+                      asChild
                       variant="outline"
-                      className="h-auto flex-col gap-1.5 py-3 bg-background/50 border-border/10 hover:border-primary/40"
-                      onClick={() => document.getElementById("avatar-camera-input")?.click()}
-                      disabled={avatarUploading}
+                      className={cn("h-auto flex-col gap-1.5 py-3 bg-background/50 border-border/10 hover:border-primary/40 cursor-pointer", avatarUploading && "pointer-events-none opacity-50")}
+                      aria-disabled={avatarUploading}
                     >
-                      <Camera className="h-5 w-5 text-primary" />
-                      <span className="text-[11px] leading-tight">Tirar foto</span>
+                      <label htmlFor="avatar-camera-input" data-testid="avatar-camera-input-label">
+                        <Camera className="h-5 w-5 text-primary" />
+                        <span className="text-[11px] leading-tight">Tirar foto</span>
+                      </label>
                     </Button>
                     <Button
-                      type="button"
+                      asChild
                       variant="outline"
-                      className="h-auto flex-col gap-1.5 py-3 bg-background/50 border-border/10 hover:border-primary/40"
-                      onClick={() => {
-                        toast.info("Escolha \"Google Fotos\" no seletor que vai abrir");
-                        document.getElementById("avatar-photos-input")?.click();
-                      }}
-                      disabled={avatarUploading}
+                      className={cn("h-auto flex-col gap-1.5 py-3 bg-background/50 border-border/10 hover:border-primary/40 cursor-pointer", avatarUploading && "pointer-events-none opacity-50")}
+                      aria-disabled={avatarUploading}
                     >
-                      <Images className="h-5 w-5 text-primary" />
-                      <span className="text-[11px] leading-tight">Google Fotos</span>
+                      <label htmlFor="avatar-photos-input" data-testid="avatar-photos-input-label" onClick={() => toast.info("Escolha \"Google Fotos\" no seletor que vai abrir")}>
+                        <Images className="h-5 w-5 text-primary" />
+                        <span className="text-[11px] leading-tight">Google Fotos</span>
+                      </label>
                     </Button>
                   </div>
                   {ownAvatar ? (
@@ -708,9 +725,9 @@ function StandardToolInterface({ toolKey, onSuccess, avatarCaps }: Props) {
                   )}
                 </>
               )}
-              <input id="avatar-gallery-input" type="file" accept="image/*,.heic,.heif" className="hidden" onChange={handleAvatarFilePick} />
-              <input id="avatar-camera-input" type="file" accept="image/*" capture="user" className="hidden" onChange={handleAvatarFilePick} />
-              <input id="avatar-photos-input" type="file" accept="image/*" className="hidden" onChange={handleAvatarFilePick} />
+              <input id="avatar-gallery-input" type="file" accept="image/*,.heic,.heif" className="sr-only" tabIndex={-1} onChange={handleAvatarFilePick} />
+              <input id="avatar-camera-input" type="file" accept="image/*" capture="user" className="sr-only" tabIndex={-1} onChange={handleAvatarFilePick} />
+              <input id="avatar-photos-input" type="file" accept="image/*" className="sr-only" tabIndex={-1} onChange={handleAvatarFilePick} />
             </div>
           )}
 
@@ -750,7 +767,7 @@ function StandardToolInterface({ toolKey, onSuccess, avatarCaps }: Props) {
                   </Button>
                 )
               )}
-              <input id="avatar-audio-input" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg" className="hidden" onChange={handleAvatarAudioPick} />
+              <input id="avatar-audio-input" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg" className="sr-only" tabIndex={-1} onChange={handleAvatarAudioPick} />
               <p className="text-[11px] text-muted-foreground">Vídeo gerado na GPU Vertal. Se falhar, os créditos voltam.</p>
             </div>
           )}

@@ -804,6 +804,10 @@ Deno.serve(async (req) => {
        * correções e pelo executor do plano.
        */
       const applyFiles = async (store: FileStore, files: Array<{ path: string; content: string; baseHash?: string }>, meta: { summary?: string; reason: string }) => {
+        /* VIBE_ENV_TEMPLATE */ const refusedPaths = files.filter((f) => !isSafePath(f.path)).map((f) => f.path); // VIBE_ENV_TEMPLATE: caminho proibido fica de fora com aviso; o resto é aplicado
+        /* VIBE_ENV_TEMPLATE */ if (refusedPaths.length && refusedPaths.length === files.length) throw new UserFacingError(`Não gravei ${refusedPaths.slice(0, 4).join(", ")}: esse caminho não pode ir para o projeto (arquivo de segredo ou pasta interna). Os valores ficam no Cofre de segredos.`); // VIBE_ENV_TEMPLATE
+        /* VIBE_ENV_TEMPLATE */ if (refusedPaths.length) send({ kind: "message", status: "success", title: `Deixei de fora: ${refusedPaths.slice(0, 4).join(", ")}`, detail: "Esse caminho não pode ser gravado no projeto (arquivo de segredo ou pasta interna). O resto foi aplicado; os valores ficam no Cofre de segredos." }); // VIBE_ENV_TEMPLATE
+        /* VIBE_ENV_TEMPLATE */ if (refusedPaths.length) files = files.filter((f) => isSafePath(f.path)); // VIBE_ENV_TEMPLATE
         for (const f of files) {
           if (!isSafePath(f.path)) throw new Error(`arquivo_recusado:${f.path}: caminho não permitido`);
           let problems = lintGeneratedFile(f.path, f.content).filter((p) => !p.startsWith("sintaxe"));
