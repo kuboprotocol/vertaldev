@@ -10,5 +10,7 @@ describe('creative-design: idioma do texto na arte', () => {
     expect(src).toMatch(/const TEXT_LANGUAGE_DIRECTIVE =[\s\S]*mesmo idioma do pedido do cliente/);
     const build = src.slice(src.indexOf('function buildPrompt('), src.indexOf('async function generateVariant('));
     expect(build).toContain('TEXT_LANGUAGE_DIRECTIVE');
+    // Texto longo saía com grafia trocada ("LANLAMENTO", "BAIXE AGOVA"): pede pouco texto e grafia correta.
+    expect(src).toMatch(/Use pouco texto[\s\S]*grafia correta/);
   });
 });
