@@ -23,6 +23,10 @@ const TIER_DIRECTIVES: Record<keyof typeof TIERS, string> = {
     "Direção de arte de agência: composição equilibrada, hierarquia tipográfica clara, paleta de no máximo três cores, iluminação e profundidade cinematográficas, grid rigoroso, acabamento de marca premium. Sem clip-art, sem elementos genéricos, sem marca d'água.",
 };
 
+// A arte escrevia os textos em inglês ("APP LAUNCH", "COMING SOON") mesmo com o pedido em português.
+const TEXT_LANGUAGE_DIRECTIVE =
+  "Todo texto escrito na arte (títulos, chamadas, botões) deve estar no mesmo idioma do pedido do cliente, sem traduzir para outro idioma e sem inventar frases em outro idioma; nomes de marca ficam como estão.";
+
 const VARIATION_ANGLES = [
   "composição central minimalista",
   "composição editorial assimétrica",
@@ -114,6 +118,7 @@ function buildPrompt(
     `Crie um design profissional ${FORMATS[format]}.`,
     `Pedido do cliente: "${prompt}".`,
     TIER_DIRECTIVES[tier],
+    TEXT_LANGUAGE_DIRECTIVE,
     variants > 1 ? `Variação ${index + 1} de ${variants}: ${angle}.` : "",
   ].filter(Boolean).join(" ");
 }
