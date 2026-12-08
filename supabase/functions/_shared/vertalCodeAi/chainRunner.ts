@@ -105,7 +105,8 @@ export function ownHealthWindowMs(env: VcaEnv): number {
 
 /** Última resposta boa de cada LLM própria (id → Date.now()), por isolate. */
 export const ownHealth = new Map<string, number>();
-const ownPingAt = new Map<string, number>();
+// Último ping por modelo, um mapa por mapa de saúde (cada isolate/teste tem o seu).
+const ownPingAt = new WeakMap<Map<string, number>, Map<string, number>>();
 
 /** Própria sem resposta recente vai para depois do último Ollama Cloud (ou para o fim). Retorna a nova ordem e as frias. */
 export function orderByOwnHealth(chain: VcaModel[], health: Map<string, number>, now: number, windowMs: number): { chain: VcaModel[]; cold: VcaModel[] } {
@@ -122,15 +123,19 @@ export function orderByOwnHealth(chain: VcaModel[], health: Map<string, number>,
 
 /** Ping de aquecimento (1 token) de uma própria fria; não bloqueia. Sucesso = conta como resposta recente. */
 export function pingOwn(m: VcaModel, deps: Pick<ChainRunnerDeps, "fetch" | "env" | "defer" | "log" | "health">, now = Date.now()): boolean {
-  if ((ownPingAt.get(m.id) ?? 0) > now - OWN_PING_EVERY_MS) return false;
-  ownPingAt.set(m.id, now);
   const health = deps.health ?? ownHealth;
+  let pings = ownPingAt.get(health);
+  if (!pings) ownPingAt.set(health, (pings = new Map()));
+  if ((pings.get(m.id) ?? 0) > now - OWN_PING_EVERY_MS) return false;
+  pings.set(m.id, now);
   const key = (deps.env[m.keyEnv] ?? "").trim();
   const p = (async () => {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(new DOMException("timeout", "TimeoutError")), OWN_PING_TIMEOUT_MS);
     try {
       const r = await deps.fetch(m.url, {
         method: "POST",
-        signal: AbortSignal.timeout(OWN_PING_TIMEOUT_MS),
+        signal: abort.signal,
         headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
         body: JSON.stringify({ model: m.model, messages: [{ role: "user", content: "ok" }], max_tokens: 1, stream: false }),
       });
@@ -139,6 +144,8 @@ export function pingOwn(m: VcaModel, deps: Pick<ChainRunnerDeps, "fetch" | "env"
       deps.log?.(`[vertal-code-ai] warm ping ${m.id} ${r.status}`);
     } catch (err) {
       deps.log?.(`[vertal-code-ai] warm ping ${m.id} ${err instanceof Error ? err.name : "err"}`);
+    } finally {
+      clearTimeout(timer);
     }
   })();
   if (deps.defer) deps.defer(p);
