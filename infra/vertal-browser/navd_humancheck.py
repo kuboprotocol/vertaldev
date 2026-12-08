@@ -131,9 +131,12 @@ def checkbox_point(vendor: str, box: dict, inner: dict | None = None, rng: rando
     r = rng or random.Random()
     x0, y0, w, h = float(box["x"]), float(box["y"]), float(box["w"]), float(box["h"])
     if inner and inner.get("w", 0) >= 8 and inner.get("h", 0) >= 8 and inner.get("w", 0) <= w and inner.get("h", 0) <= h:
-        cx = x0 + float(inner["x"]) + float(inner["w"]) / 2
-        cy = y0 + float(inner["y"]) + float(inner["h"]) / 2
-        jx, jy = min(4.0, float(inner["w"]) / 4), min(4.0, float(inner["h"]) / 4)
+        iw, ih = float(inner["w"]), float(inner["h"])
+        # O elemento pode ser a linha toda (quadradinho + "Verify you are human", ex.: Turnstile 182×24): mira o quadrado da esquerda.
+        side = min(iw, ih)
+        cx = x0 + float(inner["x"]) + side / 2
+        cy = y0 + float(inner["y"]) + ih / 2
+        jx, jy = min(4.0, side / 4), min(4.0, ih / 4)
     else:
         ox, oy = FALLBACK_OFFSET.get(vendor, (30, None))
         cx = x0 + min(ox, w / 2)
