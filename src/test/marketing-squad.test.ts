@@ -426,3 +426,28 @@ describe('MARKETING_SQUAD · engine guard', () => {
     if (res) expect(res.violations).toEqual([]);
   });
 });
+
+// Teste ao vivo 08/12 (19:49 BRT): JSON cru nos próximos passos, título cortado no meio da palavra,
+// link markdown sem renderizar e "Video unavailable" dentro do documento.
+describe('documento do esquadrão: texto limpo para o usuário', () => {
+  it('próximo passo mostra o porquê e o nome da ferramenta, sem JSON', async () => {
+    const { handoffLine } = await import('@/lib/marketingSquad/runSquad');
+    const line = handoffLine({ tool: 'fluxos', why: 'Criar a campanha pausada', args: { op: 'actions', app: 'meta-ads' } } as never, 'pt');
+    expect(line).toBe('Criar a campanha pausada (Vertal Fluxos)');
+    expect(line).not.toContain('{');
+  });
+  it('link markdown vira "texto (url)" e restos de player somem', async () => {
+    const { cleanBlockText, isJunkBlock } = await import('@/lib/marketingSquad/runSquad');
+    expect(cleanBlockText('Veja [Google Maps](https://www.google.com/maps/x) hoje')).toBe('Veja Google Maps (https://www.google.com/maps/x) hoje');
+    expect(isJunkBlock('Video unavailable — https://www.google.com/goto?url=CAES')).toBe(true);
+    expect(isJunkBlock('Vídeo curto de 30 s')).toBe(false);
+  });
+  it('título não corta palavra no meio', async () => {
+    const { squadDocTopic } = await import('@/lib/marketingSquad/runSquad');
+    const t = squadDocTopic('Splittpeças (splittpecas.com.br), marketplace de autopeças em São Paulo, público: oficinas');
+    expect(t.endsWith('…')).toBe(true);
+    expect(t).not.toMatch(/ e…$/);
+    expect(t.length).toBeLessThanOrEqual(61);
+    expect(squadDocTopic('Padaria na Mooca')).toBe('Padaria na Mooca');
+  });
+});

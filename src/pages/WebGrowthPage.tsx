@@ -92,6 +92,7 @@ export default function WebGrowthPage() {
     const reads = (r.data.reads as Array<{ channel: GrowthChannel; via: string; count: number; stop?: string }>) ?? [];
     setReadNotes(reads.map((x) => `${CHANNELS[x.channel]?.name[lang] ?? x.channel}: ${x.count} · ${x.via}${x.stop ? ` · ${growthError(lang, x.stop)}` : ''}`));
     await loadList();
+    void loadReport(); // o relatório ("Oportunidades achadas hoje") acompanha o radar que acabou de rodar
   });
 
   const draftOne = (o: Opp) => run(`draft-${o.id}`, async () => {

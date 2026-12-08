@@ -147,9 +147,42 @@ export function squadApprovalReason(order: SquadAgentId[], costs: Partial<Record
   return fill(MSG[lang].approveReason, { n: order.length, lines, total });
 }
 
-export function handoffLine(h: SquadHandoff): string {
-  const args = JSON.stringify(h.args ?? {});
-  return `${h.why ? `${h.why} → ` : ''}${h.tool}${args !== '{}' ? ` ${args.slice(0, 300)}` : ''}`;
+/** Nome da ferramenta para o usuário ler no documento (nunca o JSON da chamada). */
+const TOOL_LABEL: Record<SquadLang, Record<string, string>> = {
+  pt: { design: 'Design do chat', image: 'Imagem', spreadsheet: 'Planilha', document: 'Documento', social: 'Redes sociais (agendador)', clips: 'Cortes', video_studio: 'Estúdio de Vídeo', open_panel: 'Painel', fluxos: 'Vertal Fluxos', gmail_draft: 'Rascunho no Gmail', email: 'E-mail', channel_inbox: 'Caixa de mensagens', web_growth: 'Crescer na internet' },
+  en: { design: 'Chat Design', image: 'Image', spreadsheet: 'Spreadsheet', document: 'Document', social: 'Social (scheduler)', clips: 'Clips', video_studio: 'Video Studio', open_panel: 'Panel', fluxos: 'Vertal Fluxos', gmail_draft: 'Gmail draft', email: 'Email', channel_inbox: 'Inbox', web_growth: 'Grow online' },
+  es: { design: 'Diseño del chat', image: 'Imagen', spreadsheet: 'Hoja de cálculo', document: 'Documento', social: 'Redes sociales (programador)', clips: 'Cortes', video_studio: 'Estudio de Video', open_panel: 'Panel', fluxos: 'Vertal Fluxos', gmail_draft: 'Borrador en Gmail', email: 'Correo', channel_inbox: 'Bandeja de mensajes', web_growth: 'Crecer en internet' },
+};
+
+/** Linha do próximo passo no documento: o porquê + o nome da ferramenta. Os argumentos ficam só no resumo do agente do chat. */
+export function handoffLine(h: SquadHandoff, lang: SquadLang = 'pt'): string {
+  const label = TOOL_LABEL[lang]?.[h.tool] ?? TOOL_LABEL.pt[h.tool] ?? h.tool;
+  const why = (h.why ?? '').trim();
+  return why ? `${why} (${label})` : label;
+}
+
+/** Restos de página lida da web que não são texto do agente (player de vídeo, avisos de cookie). */
+const JUNK_LINE = /^(video unavailable|v[íi]deo indispon[íi]vel|this video is unavailable|watch on youtube|assistir no youtube)\b/i;
+
+/** Texto do bloco para o documento: link em markdown vira "texto (url)"; o editor não renderiza markdown. */
+export function cleanBlockText(text: string): string {
+  return String(text ?? '')
+    .replace(/\[([^\]\n]{1,200})\]\((https?:\/\/[^\s)]+)\)/g, (_, t: string, u: string) => (t.trim() === u ? u : `${t.trim()} (${u})`))
+    .trim();
+}
+
+export function isJunkBlock(text: string): boolean {
+  return JUNK_LINE.test(String(text ?? '').trim());
+}
+
+/** Título curto sem cortar palavra no meio. */
+export function squadDocTopic(brief: string, max = 60): string {
+  const one = String(brief ?? '').split('\n')[0].replace(/\s+/g, ' ').trim();
+  if (one.length <= max) return one;
+  const cut = one.slice(0, max + 1);
+  const sp = cut.lastIndexOf(' ');
+  const base = (sp > max * 0.5 ? cut.slice(0, sp) : one.slice(0, max)).replace(/[\s,;:·–—-]+$/, '');
+  return `${base}…`;
 }
 
 export function runBlocks(results: SquadAgentResult[], lang: SquadLang): Block[] {
@@ -157,13 +190,17 @@ export function runBlocks(results: SquadAgentResult[], lang: SquadLang): Block[]
   const blocks: Block[] = [];
   for (const r of results) {
     blocks.push({ type: 'heading', text: `${r.name} · ${r.title}` });
-    for (const b of r.blocks) blocks.push({ type: b.type, text: b.text });
+    for (const b of r.blocks) {
+      if (isJunkBlock(b.text)) continue;
+      const text = cleanBlockText(b.text);
+      if (text) blocks.push({ type: b.type, text });
+    }
     if (r.assumptions.length) blocks.push({ type: 'paragraph', text: `${t.assumptions}: ${r.assumptions.join('; ')}` });
   }
   const handoffs = results.flatMap((r) => r.handoffs.map((h) => ({ r, h })));
   if (handoffs.length) {
     blocks.push({ type: 'heading', text: t.next });
-    for (const { r, h } of handoffs) blocks.push({ type: 'bullet', text: `${r.name}: ${handoffLine(h)}` });
+    for (const { r, h } of handoffs) blocks.push({ type: 'bullet', text: `${r.name}: ${handoffLine(h, lang)}` });
   }
   return blocks;
 }
@@ -299,7 +336,7 @@ export async function runMarketingSquad(action: MarketingSquadAction, ctx: Squad
     const m = code === 'insufficient_credits' || code === 'not_found' || code === 'squad_rate_limited' ? squadMessage(code, lang) : MSG[lang].none;
     return { error: m, result: { tool: 'squad', ok: false, summary: m } };
   }
-  const topic = action.brief.split('\n')[0].replace(/\s+/g, ' ').trim().slice(0, 60);
+  const topic = squadDocTopic(action.brief);
   const title = topic ? `${SQUAD_NAME[lang]} · ${topic}` : SQUAD_NAME[lang];
   const doc = docFromAi(title, runBlocks(results, lang));
   const officeId = await (ctx.save ?? ((d: DocData) => saveDoc(ctx.userId, d)))(doc);
