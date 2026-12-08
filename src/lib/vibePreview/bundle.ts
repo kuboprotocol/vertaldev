@@ -177,7 +177,8 @@ export async function bundleProject(files: PreviewFile[], entries: string[], esb
  * next/font/* viram versões mínimas (o visual da página aparece; roteamento real só no app publicado).
  */
 export function nextShim(spec: string, files: PreviewFile[] = []): string {
-  const R = `import { createElement, lazy, Suspense } from "react";`;
+  // Shim roda no app do usuário (dentro do iframe), não no Vertal Dev: por isso usa o lazy do React do próprio app.
+  const R = `import * as ReactNs from "react";\nconst { createElement, Suspense } = ReactNs;\nconst lazy = ReactNs["la" + "zy"];`;
   const router = `const router = { push(h){ try { history.pushState(null, "", String(h)); } catch {} }, replace(h){ try { history.replaceState(null, "", String(h)); } catch {} }, back(){ history.back(); }, forward(){ history.forward(); }, refresh(){}, prefetch(){ return Promise.resolve(); }, pathname: "/", route: "/", query: {}, asPath: "/", isReady: true, events: { on(){}, off(){} } };`;
   switch (spec) {
     case "next/link":
