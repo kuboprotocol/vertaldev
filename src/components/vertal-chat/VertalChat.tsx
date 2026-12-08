@@ -32,7 +32,7 @@ import { VertalAiOfferCard } from '@/components/vertal-ai/VertalAiOfferCard'; //
 import { ThinkingLabel } from './ThinkingLabel'; // CHAT_LANG: "Pensando…" no idioma da conversa
 import { useNavLang } from '@/lib/navigator/navLang'; // CHAT_CHROME_LANG: cabeçalho do painel e aviso no idioma da conversa
 import { kindLabel } from '@/lib/chatAgent/chatCardLang'; // CHAT_CHROME_LANG
-import { chatDisclaimerText } from './chatChromeLang'; // CHAT_CHROME_LANG
+import { chatDisclaimerText, chatLiveHeader } from './chatChromeLang'; // CHAT_CHROME_LANG
 import { toast } from 'sonner';
 import { DICTATION_ERROR_TEXT, useDictation } from '@/lib/voice/useDictation';
 import { VertalCodeAiEntryButton } from '@/components/vertal-code-ai/VertalCodeAiEntryButton';
@@ -566,10 +566,10 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
             </button>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">
-                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.label ?? '' : side?.type === 'live' ? 'Construindo aplicativo…' : openArtifact?.title ?? 'Artefato'}
+                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.label ?? '' : side?.type === 'live' ? chatLiveHeader(chromeLang).title : openArtifact?.title ?? chatLiveHeader(chromeLang).artifact}
               </p>
               <p className="truncate text-[11px] text-muted-foreground">
-                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.hint ?? '' : side?.type === 'live' ? 'Prévia ao vivo' : openArtifact ? kindLabel(openArtifact.kind, KIND_LABEL[openArtifact.kind], chromeLang) : ''}
+                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.hint ?? '' : side?.type === 'live' ? chatLiveHeader(chromeLang).hint : openArtifact ? kindLabel(openArtifact.kind, KIND_LABEL[openArtifact.kind], chromeLang) : ''}
               </p>
             </div>
             <button
