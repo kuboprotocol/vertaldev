@@ -44,6 +44,8 @@ export interface WelcomeConfig {
   vibePayOpen: boolean;
   /** Vazio = todas as contas novas. Com ids = só essas (para o Laércio testar sozinho primeiro). */
   userIds: string[];
+  /** Corte (ms epoch): contas criadas ANTES disto nunca recebem (sem backfill). Lista vazia exige corte. */
+  notBefore: number | null;
 }
 
 type Env = Record<string, string | undefined>;
@@ -84,12 +86,22 @@ export function welcomeConfig(env: Env): WelcomeConfig | null {
     crmOpen: c.crmOpen === undefined ? WELCOME_DEFAULTS.crmOpen : truthy(c.crmOpen),
     vibePayOpen: c.vibePayOpen === undefined ? WELCOME_DEFAULTS.vibePayOpen : truthy(c.vibePayOpen),
     userIds: Array.isArray(c.userIds) ? c.userIds.filter((x): x is string => typeof x === "string" && UUID_RE.test(x)) : [],
+    notBefore: parseNotBefore(c.notBefore),
   };
 }
 
+function parseNotBefore(v: unknown): number | null {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(v.trim())) return null;
+  const t = Date.parse(v.trim());
+  return Number.isFinite(t) ? t : null;
+}
+
 /** v2 vale para este usuário? (config ligada + allowlist vazia ou contendo o id). */
+// Aberto a todos (lista vazia) SÓ com corte notBefore: sem ele, contas antigas (≤ 7 dias) receberiam — falha fechada.
 export function welcomeAppliesTo(cfg: WelcomeConfig | null, userId: string): cfg is WelcomeConfig {
-  return !!cfg && (cfg.userIds.length === 0 || cfg.userIds.includes(userId));
+  if (!cfg) return false;
+  if (cfg.userIds.length > 0) return cfg.userIds.includes(userId);
+  return cfg.notBefore !== null;
 }
 
 // ───────────────────────────── Nome ─────────────────────────────

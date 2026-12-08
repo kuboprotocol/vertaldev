@@ -31,8 +31,10 @@ describe('welcome v2 · flag', () => {
       crmOpen: false,
       vibePayOpen: false,
       userIds: [],
+      notBefore: null,
     });
-    expect(welcomeAppliesTo(cfgOn, ME)).toBe(true);
+    // Lista vazia sem corte notBefore = falha fechada (nunca backfill de contas existentes).
+    expect(welcomeAppliesTo(cfgOn, ME)).toBe(false);
   });
 
   it('segredo avulso vence; allowlist restringe; valores inseguros caem no padrão', () => {

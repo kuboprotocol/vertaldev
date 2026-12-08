@@ -38,6 +38,10 @@ export interface WelcomeDeps {
   /** Já existe envio com status "sent" deste destinatário em algum dos templates? */
   alreadySent(recipient: string, templates: readonly string[]): Promise<boolean>;
   send(input: WelcomeSendInput): Promise<{ sent: boolean; reason?: string; id?: string }>;
+  /** Trava atômica "uma vez por destinatário" ANTES do envio (índice único no banco). "error" = não envia. */
+  claim?(recipient: string): Promise<"claimed" | "taken" | "error">;
+  /** Libera a trava quando o provedor recusou/falhou, para uma nova tentativa poder enviar. */
+  release?(recipient: string): Promise<void>;
   log(entry: { status: "sent" | "suppressed" | "failed"; recipient: string; error?: string; template?: string; messageId?: string }): Promise<void>;
   now(): number;
 }
@@ -71,9 +75,16 @@ export async function runWelcomeV2(
     if (!Number.isFinite(created) || deps.now() - created > cfg.maxAccountAgeHours * 3_600_000) {
       return { status: "skipped", reason: "account_not_new" };
     }
+    // Sem backfill: conta criada antes do corte nunca recebe.
+    if (cfg.notBefore !== null && created < cfg.notBefore) return { status: "skipped", reason: "account_not_new" };
 
     if (await deps.alreadySent(user.email, WELCOME_TEMPLATES_SENT)) return { status: "skipped", reason: "already_sent" };
+    if (deps.claim) {
+      const c = await deps.claim(user.email);
+      if (c !== "claimed") return { status: "skipped", reason: "already_sent" };
+    }
   }
+  const claimed = !opts.test && !!deps.claim;
   const template = opts.test?.template ?? WELCOME_V2_TEMPLATE;
 
   const email = buildWelcomeEmail({ firstName: firstNameFrom(user.meta), cfg });
@@ -88,6 +99,7 @@ export async function runWelcomeV2(
       label: template,
     });
     if (!r.sent) {
+      if (claimed) await deps.release?.(user.email);
       await deps.log({ status: "suppressed", recipient: user.email, template });
       return { status: "skipped", reason: "suppressed" };
     }
@@ -95,6 +107,7 @@ export async function runWelcomeV2(
     return { status: "sent" };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
+    if (claimed) await deps.release?.(user.email);
     await deps.log({ status: "failed", recipient: user.email, error, template });
     return { status: "failed", error };
   }
