@@ -37,7 +37,8 @@ export type SquadHandoffTool =
   | "fluxos"
   | "gmail_draft"
   | "email"
-  | "channel_inbox";
+  | "channel_inbox"
+  | "web_growth"; // WEB_GROWTH: Crescer na internet (radar, rascunhos, relatório). Só sugerido com a flag VERTAL_WEB_GROWTH_* ligada para a conta.
 
 /** O que funciona hoje, de verdade (o documento e o menu mostram isso; nada de prometer o que não roda). */
 export type SquadStatus = "ready" | "partial";
@@ -88,7 +89,7 @@ export const SQUAD_AGENTS: readonly SquadAgent[] = [
       es: "Lee páginas públicas y cuenta qué funciona en la competencia, con fuentes.",
     },
     research: "competitors",
-    handoffs: [],
+    handoffs: ["web_growth"],
     status: "partial",
     blocked: "Só lê o que é público na web (busca + páginas abertas). Não entra em contas, não vê métricas privadas e o Instagram/TikTok quase sempre pede login, então perfis fechados ficam de fora.",
     brief: [
@@ -109,7 +110,7 @@ export const SQUAD_AGENTS: readonly SquadAgent[] = [
       es: "Encuentra temas en alza y arma grupos de hashtags por red, con fuentes.",
     },
     research: "trends",
-    handoffs: [],
+    handoffs: ["web_growth"],
     status: "partial",
     blocked: "Sem dado oficial de volume de hashtag (as redes não abrem isso sem conta de anunciante). Usa busca pública e marca o que é estimativa.",
     brief: [
@@ -273,7 +274,7 @@ export const SQUAD_AGENTS: readonly SquadAgent[] = [
       en: "Prepares posts for your connected networks and schedules them with the existing scheduler; you approve on the card.",
       es: "Prepara los posts en tus redes conectadas y los agenda con el programador existente; tú apruebas en la tarjeta.",
     },
-    handoffs: ["social"],
+    handoffs: ["social", "web_growth"],
     status: "partial",
     blocked: "Usa a ferramenta de posts que já existe (sem conexão nova). X: a conta de API da Vertal está sem crédito. Facebook/Instagram: aguardam a App Review da Meta. LinkedIn: falta o app da Vertal (precisa de Página). TikTok e YouTube não aceitam post de texto pela API.",
     brief: [
@@ -291,7 +292,7 @@ export const SQUAD_AGENTS: readonly SquadAgent[] = [
       en: "Writes ready replies for comments and DMs, in the brand's tone.",
       es: "Crea respuestas listas para comentarios y mensajes, en el tono de la marca.",
     },
-    handoffs: ["channel_inbox"],
+    handoffs: ["channel_inbox", "web_growth"],
     status: "partial",
     blocked: "Lê e responde Instagram/WhatsApp só se estiverem conectados, e a resposta só vale para quem escreveu nas últimas 24 h (regra da Meta). Cada resposta pede a sua confirmação.",
     brief: [
@@ -308,7 +309,7 @@ export const SQUAD_AGENTS: readonly SquadAgent[] = [
       en: "Says what to measure, reads the numbers you have and points out next week's moves.",
       es: "Dice qué medir, lee los números que tengas y señala qué hacer la próxima semana.",
     },
-    handoffs: ["fluxos", "social"],
+    handoffs: ["fluxos", "social", "web_growth"],
     status: "partial",
     blocked: "Métricas das redes (alcance, salvamentos) pedem a App Review da Meta. Hoje lê os números que o usuário colar, a lista de posts feitos pela ferramenta de posts e o relatório do Meta Ads/Google Ads se a conta estiver conectada no Vertal Fluxos.",
     brief: [

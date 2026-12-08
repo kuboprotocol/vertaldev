@@ -27,6 +27,8 @@ export interface MarketingSquadDeps {
   /** A mesma busca/leitura grátis do chat (DuckDuckGo + Jina; Firecrawl de reserva): op web_search | web_read. */
   web: (input: Record<string, unknown>) => Promise<OpResult>;
   now?: () => Date;
+  /** WEB_GROWTH: DADOS do Crescer na internet para este agente ("" = sem flag/sem dados; o Esquadrão segue igual). */
+  growthContext?: (agentId: string) => Promise<string>;
 }
 
 export async function marketingSquadEdge(
@@ -95,8 +97,9 @@ export async function marketingSquadEdge(
     research = formatResearch(sources.slice(0, SQUAD_LIMITS.maxSources), researchFailed, summaries);
   }
 
+  const growth = deps.growthContext ? await deps.growthContext(agent.id).catch(() => "") : ""; // WEB_GROWTH
   const messages = buildAgentMessages({
-    agent, brief, lang, previous, research,
+    agent, brief, lang, previous, research, ...(growth ? { growth } : {}), // WEB_GROWTH
     ...(agent.id === "revisor" ? { lint: lintForReviewer(previous) } : {}),
   });
   let out;
@@ -110,6 +113,7 @@ export async function marketingSquadEdge(
       try { out = parseAgentOutput(agent, await deps.model(messages)); } catch { return deps.json(502, { error: "invalid_model_output" }); }
     }
   }
+  if (!growth) out = { ...out, handoffs: out.handoffs.filter((h) => h.tool !== "web_growth") }; // WEB_GROWTH: sem a flag, nunca sugere
   const final = withSources(out, sources.slice(0, SQUAD_LIMITS.maxSources), lang);
   return deps.json(200, {
     ok: true,
@@ -121,6 +125,7 @@ export async function marketingSquadEdge(
     assumptions: final.assumptions,
     sources: sources.slice(0, SQUAD_LIMITS.maxSources),
     ...(agent.research ? { research: researchFailed ? "failed" : sources.length ? "ok" : "empty" } : {}),
+    ...(growth ? { growth: true } : {}), // WEB_GROWTH: o agente usou dados reais do radar/relatório
     credits: (charge as { charged?: boolean }).charged === false ? 0 : credits,
   });
 }
