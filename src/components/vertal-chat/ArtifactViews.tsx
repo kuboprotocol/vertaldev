@@ -453,6 +453,16 @@ function SheetTable({ artifact }: { artifact: Extract<Artifact, { kind: 'sheet' 
   );
 }
 
+// Abas do painel do app (Dev Code) no idioma da conversa (aqui e não em chatCardLang.ts, que é do motor).
+const APP_TABS: Record<'preview' | 'code' | 'title', Record<CardLang, string>> = {
+  preview: { pt: 'Prévia', en: 'Preview', es: 'Vista previa' },
+  code: { pt: 'Código', en: 'Code', es: 'Código' },
+  title: { pt: 'Prévia do aplicativo', en: 'App preview', es: 'Vista previa de la app' },
+};
+export function appTabLabel(key: 'preview' | 'code' | 'title', lang: CardLang | null | undefined): string {
+  return APP_TABS[key][lang ?? 'pt'] ?? APP_TABS[key].pt;
+}
+
 function AppView({ html, lang = null }: { html: string; lang?: CardLang | null }) {
   const [tab, setTab] = useState<'preview' | 'code'>('preview');
   return (
@@ -467,14 +477,14 @@ function AppView({ html, lang = null }: { html: string; lang?: CardLang | null }
             className={cn('inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium', tab === t ? 'bg-secondary text-foreground' : 'text-muted-foreground')}
           >
             {t === 'preview' ? <AppWindow className="h-3.5 w-3.5" /> : <Code2 className="h-3.5 w-3.5" />}
-            {t === 'preview' ? cardText('previewTab', lang) : cardText('codeTab', lang)}
+            {appTabLabel(t, lang)}
           </button>
         ))}
       </div>
       {tab === 'preview' ? (
         // Sem allow-same-origin: o app gerado roda isolado, sem acesso à sessão do usuário.
         <iframe
-          title={cardText('appPreviewTitle', lang)}
+          title={appTabLabel('title', lang)}
           srcDoc={previewHtml(html)}
           sandbox="allow-scripts allow-forms allow-modals allow-popups"
           className="min-h-[60vh] w-full flex-1 rounded-xl border border-border/60 bg-white"
