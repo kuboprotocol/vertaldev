@@ -14,13 +14,16 @@ vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: STABLE_USER }) }));
 vi.mock('@/components/ChatWidget', () => ({ default: () => null }));
 vi.mock('heic2any', () => ({ default: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => {
-  const result = { data: [], error: null, count: 0 };
+  // Lista vazia; leitura de uma linha (single/maybeSingle) sem linha = data null, como no banco.
   const makeChain = (table: string): any => {
+    let one = false;
     const chain: any = new Proxy(function () {}, {
       get: (_t, prop) => {
-        if (prop === 'then') return (res: any) => res(result);
+        if (prop === 'then') return (res: any) => res({ data: one ? null : [], error: null, count: 0 });
+        if (typeof prop !== 'string') return undefined;
         return (...args: unknown[]) => {
-          calls.push({ table, method: String(prop), args });
+          if (prop === 'single' || prop === 'maybeSingle') one = true;
+          calls.push({ table, method: prop, args });
           return chain;
         };
       },
