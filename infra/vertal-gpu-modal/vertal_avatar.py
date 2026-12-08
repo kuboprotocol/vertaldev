@@ -195,6 +195,28 @@ class Avatar:
             return ""
 
     @modal.method()
+    def has_face(self, image: bytes) -> bool:
+        """Checagem rápida (cantar): acha um rosto que o lip-sync consegue animar? Roda junto com a música."""
+        import cv2
+        import numpy as np
+
+        frame = cv2.imdecode(np.frombuffer(image, np.uint8), cv2.IMREAD_COLOR)
+        if frame is None:
+            return False
+        h, w = frame.shape[:2]
+        scale = min(1.0, 1280.0 / max(h, w))
+        frame = cv2.resize(frame, (int(w * scale) // 2 * 2, int(h * scale) // 2 * 2), interpolation=cv2.INTER_AREA)
+        faces = self.fa.get_landmarks_from_image(frame[:, :, ::-1].copy())
+        if not faces:
+            return False
+        lm = max(faces, key=lambda f: (f[:, 0].max() - f[:, 0].min()) * (f[:, 1].max() - f[:, 1].min()))
+        try:
+            face_box(lm, frame.shape[0])
+            return True
+        except ValueError:
+            return False
+
+    @modal.method()
     def render(self, image: bytes, audio: bytes, motion: bool = True) -> dict:
         import copy
         import subprocess
@@ -302,14 +324,22 @@ def song_spec(raw) -> dict | None:
     return out
 
 
-def _sing(spec: dict, d: str) -> tuple:
-    """Gera a música cantada no vertal-music. Devolve (caminho do mp3, segundos de GPU medidos pela chamada, GPU)."""
+def _sing(spec: dict, d: str, image: bytes) -> tuple:
+    """Gera a música cantada no vertal-music e, AO MESMO TEMPO, confere se a imagem tem um rosto animável (sem rosto:
+    cancela a música e falha com no_face antes de gastar a GPU do rosto). Devolve (mp3, segundos de GPU da música, GPU)."""
     t0 = _time.time()
     music = modal.Cls.from_name("vertal-music", "AceStep")
     req = {"prompt": spec["style"], "lyrics": spec["lyrics"], "seconds": spec["seconds"], "language": spec["language"]}
     if "seed" in spec:
         req["seed"] = spec["seed"]
-    r = music().generate.remote(req)
+    call = music().generate.spawn(req)
+    if not Avatar().has_face.remote(image):
+        try:
+            call.cancel()
+        except Exception:  # noqa: BLE001
+            pass
+        raise ValueError("no_face")
+    r = call.get(timeout=600)
     path = f"{d}/song.mp3"
     open(path, "wb").write(r["mp3"])
     # Conta o tempo inteiro da chamada (inclui subir a GPU a frio): custo real, nunca menor.
@@ -334,7 +364,9 @@ def make_avatar(spec: dict) -> dict:
         if song:
             _stage(cid, "song")
             try:
-                raw, music_gpu_s, music_gpu = _sing(song, d)
+                raw, music_gpu_s, music_gpu = _sing(song, d, open(img, "rb").read())
+            except ValueError:
+                raise
             except Exception as e:  # noqa: BLE001
                 raise RuntimeError(f"song_failed: {str(e)[:120]}")
             max_s = float(song["seconds"])

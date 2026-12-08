@@ -178,14 +178,29 @@ export function vertalSingLanguage(requested: unknown, detected: string | null |
   return ACE_LANGS.has(d) ? d : "unknown";
 }
 
-/** Prompt da imagem do personagem quando não vem foto: desenho com rosto frontal e boca visível (o lip-sync precisa achar o rosto). */
+/** Bicho, brinquedo ou objeto: o lip-sync (MuseTalk + face-alignment) só anima rosto HUMANO. */
+const NON_HUMAN_RE = /\b(gat[ao]s?|gatinh\w*|gatit\w*|cachorr\w*|c[ãa]o|c[ãa]ozinho|urs[ao]s?|ursinh\w*|coelh\w*|p[áa]ssar\w*|passarinh\w*|peix\w*|le[ãa]o|leoa|tigre|macac\w*|sapo\w*|pat[ao]s?|patinh\w*|galinh\w*|vac[ao]\w*|porc\w*|cavalo\w*|unic[óo]rnio|drag[ãa]o|dinossaur\w*|rob[ôo]\w*|bich\w*|animal\w*|pinguim|raposa|lob[ao]|elefante|girafa|panda|coruja|abelha|borboleta|tartaruga|banana|abacaxi|cats?|kittens?|kitty|dogs?|pupp(?:y|ies)|bears?|bunn(?:y|ies)|rabbits?|birds?|fish|lions?|tigers?|monkeys?|frogs?|ducks?|chickens?|cows?|pigs?|horses?|unicorns?|dragons?|dinosaurs?|robots?|fox(?:es)?|wolf|wolves|penguins?|owls?|bees?|perr[oa]s?|perrit\w*|osos?|osit\w*|conej\w*|p[áa]jar\w*|monos?|ranas?|pollit\w*)\b/i;
+
+export function vertalSingNonHuman(character: unknown): boolean {
+  return NON_HUMAN_RE.test(cleanSingText(character, VERTAL_SING_LIMITS.maxCharacterChars));
+}
+
+/**
+ * Prompt da imagem do personagem quando não vem foto: desenho com rosto HUMANO frontal e boca visível. Bicho/objeto vira
+ * uma criança fantasiada dele (orelhas, capuz, cores) — visto ao vivo em 08/12: gatinho com focinho dá "no_face".
+ */
 export function vertalSingCartoonPrompt(character: unknown): string {
   const desc = cleanSingText(character, VERTAL_SING_LIMITS.maxCharacterChars);
+  const subject = !desc
+    ? "A cheerful cartoon kid singer"
+    : vertalSingNonHuman(desc)
+      ? `A cute cartoon human child wearing a cosy costume with a hood that looks like: ${desc} (ears, colors and accessories on the hood and clothes). The child has a normal HUMAN face with human eyes, human nose and human lips, no animal snout, no muzzle, no whiskers`
+      : `Cartoon character: ${desc}, with a human face`;
   return [
-    "Colorful 3D cartoon character portrait, Pixar-like animated movie style, head and shoulders, facing the camera,",
-    "big friendly expressive eyes, human-like face with a clearly visible mouth, mouth closed, face centered and fully",
-    "visible, soft studio light, simple background, sharp focus, no text, no microphone covering the face, no hands near the face.",
-    desc ? `Character: ${desc}.` : "Character: a cheerful cartoon singer.",
+    `${subject}.`,
+    "Colorful 3D cartoon portrait, Pixar-like animated movie style, head and shoulders, looking straight at the camera,",
+    "big friendly expressive eyes, clearly visible mouth, mouth closed, face centered and fully visible, soft studio light,",
+    "simple plain background, sharp focus, no text, no microphone, no hands near the face.",
   ].join(" ");
 }
 
