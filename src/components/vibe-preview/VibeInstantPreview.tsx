@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { normalizePreviewMessage, previewErrorStore } from "@/lib/vibeReview/previewErrors";
 import { applyBundle, planPreview } from "@/lib/vibePreview/buildPreview";
-import { injectPreviewNotice, isPreviewEnvError, planPreviewEnv, previewEnvNoticeText, type PreviewEnvPlan } from "@/lib/vibePreview/env";
+import { injectPreviewNotice, isPreviewEnvError, planPreviewEnv, previewEnvNoticeText, projectEnvFromFiles, referencedPublicEnv, type PreviewEnvPlan } from "@/lib/vibePreview/env";
+import { loadPublicEnvFromVault } from "@/lib/vibePreview/vaultEnv";
 import { loadProjectSnapshot } from "@/lib/vibePreview/loadProject";
 import { VibeLivePreview } from "@/components/vibe-code/VibeLivePreview";
 import { VIBE_INSTANT_PREVIEW_OFF, VibeInstantPreviewContext } from "@/lib/vibePreview/context";
@@ -61,7 +62,9 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
         if (!force && snap.stamp === lastStamp.current) return;
         const plan = planPreview(snap.files, snap.generatedCode);
         // VIBE_PREVIEW_ENV: variáveis públicas reais (.env do projeto) + substitutos só no Preview para as que faltam.
-        const envPlan: PreviewEnvPlan = planPreviewEnv(snap.files);
+        const declared = projectEnvFromFiles(snap.files);
+        const fromVault = await loadPublicEnvFromVault(referencedPublicEnv(snap.files).filter((k) => declared[k] === undefined));
+        const envPlan: PreviewEnvPlan = planPreviewEnv(snap.files, fromVault);
         const notice = previewEnvNoticeText(envPlan) || undefined;
         if (plan.kind === "empty") {
           lastStamp.current = snap.stamp;

@@ -152,6 +152,7 @@ export function checkEngine(base = 'origin/main') {
   agentPayAllow(violations, mergeBase); // AGENT_PAY: Vertal Agent Pay (pedido + "Pagar"), só as próprias linhas novas (ver abaixo)
   speedFixAllow(violations, mergeBase); // SPEED_FIX: velocidade (diagnóstico da saída vazia do chat, flash sem raciocínio no Vibe Code), só as próprias linhas novas (ver abaixo)
   vibeStrictIntegrationsAllow(violations); // VIBE_STRICT_INTEGRATIONS: só pede integração que o app precisa, só as próprias linhas novas (ver abaixo)
+  vibeContinuityAllow(violations); // VIBE_CONTINUITY: arquivos preparados não somem + chat continua no mesmo projeto + variáveis do app, só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -552,6 +553,23 @@ export function vibeStrictIntegrationsAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
     if (m && VIBE_STRICT_INTEGRATIONS_FLAGGED.includes(m[1]) && VIBE_STRICT_INTEGRATIONS_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * VIBE_CONTINUITY (07/12/2026, "o chat que está implantando mais demora e perde o que está implementando"): arquivos
+ * preparados e não aplicados viram ponto de partida do pedido seguinte, pedido do chat sem conversa continua na conversa
+ * do Vibe Code que o mesmo chat abriu, e variáveis públicas do app vão para .env.example (kill switches
+ * VERTAL_VIBE_STAGED_CARRY / VERTAL_CHAT_HANDOFF_REUSE / VERTAL_VIBE_ENV_WIRING, ligados por padrão). Só linhas NOVAS no
+ * vibe-code-agent com o marcador VIBE_CONTINUITY. Lista fechada; coberta por src/test/vibe-continuity.test.ts.
+ */
+export const VIBE_CONTINUITY_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
+export const VIBE_CONTINUITY_LINE = /VIBE_CONTINUITY/;
+export function vibeContinuityAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VIBE_CONTINUITY_FLAGGED.includes(m[1]) && VIBE_CONTINUITY_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }
