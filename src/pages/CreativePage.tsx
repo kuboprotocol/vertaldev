@@ -230,21 +230,9 @@ export default function CreativePage() {
   const [auditDateStart, setAuditDateStart] = useState("");
   const [auditDateEnd, setAuditDateEnd] = useState("");
 
-  const logAuditAction = useCallback(async (step: string, action: string, params: any = {}, correlationId?: string, traceId?: string) => {
-    if (!user) return;
-    try {
-      await supabase.from("creative_audit_trail").insert({
-        user_id: user.id,
-        step,
-        action,
-        params,
-        correlation_id: correlationId,
-        trace_id: traceId
-      });
-    } catch (e) {
-      console.error("Failed to log audit trail:", e);
-    }
-  }, [user]);
+  const logAuditAction = useCallback(async (_step: string, _action: string, _params: any = {}, _correlationId?: string, _traceId?: string) => {
+    // A trilha de auditoria só aceita gravação do servidor (RLS: service_role); gravar daqui dava 403 em toda abertura.
+  }, []);
   const [selectedAssetForInvestigation, setSelectedAssetForInvestigation] = useState<any | null>(null);
   const [investigationSearch, setInvestigationSearch] = useState("");
   const [investigationDateStart, setInvestigationDateStart] = useState("");
@@ -367,7 +355,7 @@ export default function CreativePage() {
         search_query: debouncedSearch,
         sort_order: sortOrder,
         timezone: selectedTimezone
-      });
+      }, { onConflict: "user_id" });
     };
     const t = setTimeout(savePrefs, 2000);
     return () => clearTimeout(t);
@@ -378,7 +366,7 @@ export default function CreativePage() {
   useEffect(() => {
     if (!user) return;
     const loadData = async () => {
-      const { data: prefs } = await supabase.from("creative_user_settings").select("*").eq("user_id", user.id).single();
+      const { data: prefs } = await supabase.from("creative_user_settings").select("*").eq("user_id", user.id).maybeSingle();
       if (prefs) {
         setFilter(prefs.filter as any);
         setSearchQuery(prefs.search_query);
@@ -390,14 +378,14 @@ export default function CreativePage() {
       const { data: p } = await supabase.from("creative_filter_presets").select("*").eq("user_id", user.id).order("created_at", { ascending: false });
       setPresets(p || []);
 
-      const { data: sch } = await supabase.from("creative_audit_schedules").select("*").eq("user_id", user.id).single();
+      const { data: sch } = await supabase.from("creative_audit_schedules").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (sch) {
         setAuditEmail(sch.email);
         setAuditTime(sch.schedule_time);
         setAuditInterval(sch.export_interval_days || 7);
       }
 
-      const { data: nPrefs } = await supabase.from("creative_notification_preferences").select("*").eq("user_id", user.id).single();
+      const { data: nPrefs } = await supabase.from("creative_notification_preferences").select("*").eq("user_id", user.id).maybeSingle();
       if (nPrefs) {
         setNotificationPrefs({
           notify_cancel: nPrefs.notify_cancel,
@@ -880,7 +868,7 @@ export default function CreativePage() {
     const { error } = await supabase.from("creative_notification_preferences").upsert({
       user_id: user.id,
       ...newPrefs
-    });
+    }, { onConflict: "user_id" });
     if (error) toast.error("Could not save preferences");
   }
 
