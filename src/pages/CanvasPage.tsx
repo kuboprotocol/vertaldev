@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, useMemo } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,6 +10,16 @@ import TemplateSelector from '@/components/canvas/TemplateSelector'
 import CanvasInfoPanel from '@/components/canvas/CanvasInfoPanel'
 import RunwayDialog from '@/components/runway/RunwayDialog'
 import { toast } from 'sonner'
+
+/** Canvas guardado neste navegador (o /canvas salva no localStorage). */
+export function readStoredCanvas(id: string): { name?: string; snapshot?: unknown } | null {
+  try {
+    const raw = localStorage.getItem(`canvas-${id}`)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
 
 export default function CanvasPage() {
   const { canvasId } = useParams()
@@ -40,6 +50,12 @@ export default function CanvasPage() {
     }
   }
 
+  // O editor monta de novo ao fechar os templates; sempre abre o que já está guardado deste canvas.
+  const initialSnapshot = useMemo(
+    () => (showTemplates ? undefined : readStoredCanvas(currentCanvasId)?.snapshot),
+    [showTemplates, currentCanvasId],
+  )
+
   const persistCanvas = useCallback((snapshot: any) => {
     const data = {
       canvasId: currentCanvasId,
@@ -56,7 +72,11 @@ export default function CanvasPage() {
     else list.push(entry)
     localStorage.setItem('canvas-list', JSON.stringify(list))
     setLastSavedAt(new Date())
-  }, [currentCanvasId, canvasName])
+    // Canvas novo: a URL passa a ter o id, para recarregar a página abrir este mesmo canvas.
+    if (!canvasId && window.location.pathname === '/canvas') {
+      window.history.replaceState(window.history.state, '', `/canvas/${currentCanvasId}`)
+    }
+  }, [currentCanvasId, canvasName, canvasId])
 
   const handleSave = useCallback(async (snapshot: any) => {
     setSaving(true)
@@ -89,8 +109,28 @@ export default function CanvasPage() {
     }
   }
 
-  const handleExport = (format: 'png' | 'svg' | 'json') => {
-    toast.info(`Export ${format.toUpperCase()}: coming later`)
+  const handleExport = async (format: 'png' | 'svg') => {
+    const editor = (window as any).tldrawEditor
+    const ids = editor ? [...editor.getCurrentPageShapeIds()] : []
+    if (ids.length === 0) {
+      toast.info('Adicione algo ao canvas antes de exportar.')
+      return
+    }
+    try {
+      const blob: Blob =
+        format === 'png'
+          ? (await editor.toImage(ids, { format: 'png', background: true, scale: 2 })).blob
+          : new Blob([(await editor.getSvgString(ids, { background: true }))?.svg ?? ''], { type: 'image/svg+xml' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${(canvasName.trim() || 'canvas').replace(/[^\p{L}\p{N}]+/gu, '-')}.${format}`
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (err) {
+      console.error('[Canvas] Export failed:', err)
+      toast.error('Não foi possível exportar o canvas.')
+    }
   }
 
   const handleShare = () => {
@@ -201,7 +241,7 @@ export default function CanvasPage() {
         </AnimatePresence>
 
         {!showTemplates && (
-          <TLDrawEditor onSave={handleSave} onChange={handleAutoChange} />
+          <TLDrawEditor initialSnapshot={initialSnapshot} onSave={handleSave} onChange={handleAutoChange} />
         )}
 
         <AnimatePresence>
