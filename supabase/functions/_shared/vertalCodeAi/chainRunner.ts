@@ -71,6 +71,88 @@ export function fastOwnModel(m: VcaModel): VcaModel {
   };
 }
 
+// Própria fria vai para depois do Ollama Cloud (08/12/2026, aprovação dele "Bora arrumar essas pendências"): mesmo com a
+// cadeia rápida, VM + GPU frias ainda custavam ~18 s (8 s + 10 s sem 1º token) antes do Ollama Cloud responder. Agora uma
+// LLM própria só fica na frente se respondeu (pedido ou ping de aquecimento) nos últimos OWN_HEALTH_WINDOW_MS neste
+// isolate; senão vai para logo depois do último Ollama Cloud da cadeia (continua como reserva) e recebe um ping em
+// segundo plano (1 token, sem bloquear o pedido) que a deixa quente para os próximos pedidos. Provedores, classes de
+// custo e cobrança não mudam. Desligar sem deploy: VERTAL_CODE_AI_OWN_HEALTH_SKIP="false" (segredo ou VERTAL_GPU_CONFIG).
+export const OWN_HEALTH_WINDOW_MS = 110_000; // GPU Modal desce depois de 120 s sem uso
+export const OWN_PING_EVERY_MS = 60_000;
+export const OWN_PING_TIMEOUT_MS = 90_000;
+
+function cfgFlag(env: VcaEnv, key: string): string {
+  let v = (env[key] ?? "").trim();
+  if (!v) {
+    try {
+      const c = JSON.parse((env.VERTAL_GPU_CONFIG ?? "").trim() || "{}")?.[key];
+      if (typeof c === "string" || typeof c === "boolean" || typeof c === "number") v = String(c);
+    } catch {
+      /* config inválida = padrão */
+    }
+  }
+  return v;
+}
+
+export function ownHealthSkipOn(env: VcaEnv): boolean {
+  return !OFF.test(cfgFlag(env, "VERTAL_CODE_AI_OWN_HEALTH_SKIP"));
+}
+
+export function ownHealthWindowMs(env: VcaEnv): number {
+  const s = Number(cfgFlag(env, "VERTAL_CODE_AI_OWN_HEALTH_WINDOW_S"));
+  return s > 0 ? s * 1_000 : OWN_HEALTH_WINDOW_MS;
+}
+
+/** Última resposta boa de cada LLM própria (id → Date.now()), por isolate. */
+export const ownHealth = new Map<string, number>();
+// Último ping por modelo, um mapa por mapa de saúde (cada isolate/teste tem o seu).
+const ownPingAt = new WeakMap<Map<string, number>, Map<string, number>>();
+
+/** Própria sem resposta recente vai para depois do último Ollama Cloud (ou para o fim). Retorna a nova ordem e as frias. */
+export function orderByOwnHealth(chain: VcaModel[], health: Map<string, number>, now: number, windowMs: number): { chain: VcaModel[]; cold: VcaModel[] } {
+  const cold = chain.filter((m) => m.budget && !((health.get(m.id) ?? 0) > now - windowMs));
+  if (!cold.length) return { chain, cold };
+  const rest = chain.filter((m) => !cold.includes(m));
+  let at = -1;
+  rest.forEach((m, i) => {
+    if (m.provider === "ollama_cloud") at = i;
+  });
+  const pos = at >= 0 ? at + 1 : rest.length;
+  return { chain: [...rest.slice(0, pos), ...cold, ...rest.slice(pos)], cold };
+}
+
+/** Ping de aquecimento (1 token) de uma própria fria; não bloqueia. Sucesso = conta como resposta recente. */
+export function pingOwn(m: VcaModel, deps: Pick<ChainRunnerDeps, "fetch" | "env" | "defer" | "log" | "health">, now = Date.now()): boolean {
+  const health = deps.health ?? ownHealth;
+  let pings = ownPingAt.get(health);
+  if (!pings) ownPingAt.set(health, (pings = new Map()));
+  if ((pings.get(m.id) ?? 0) > now - OWN_PING_EVERY_MS) return false;
+  pings.set(m.id, now);
+  const key = (deps.env[m.keyEnv] ?? "").trim();
+  const p = (async () => {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(new DOMException("timeout", "TimeoutError")), OWN_PING_TIMEOUT_MS);
+    try {
+      const r = await deps.fetch(m.url, {
+        method: "POST",
+        signal: abort.signal,
+        headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+        body: JSON.stringify({ model: m.model, messages: [{ role: "user", content: "ok" }], max_tokens: 1, stream: false }),
+      });
+      await r.body?.cancel().catch(() => {});
+      if (r.ok) health.set(m.id, Date.now());
+      deps.log?.(`[vertal-code-ai] warm ping ${m.id} ${r.status}`);
+    } catch (err) {
+      deps.log?.(`[vertal-code-ai] warm ping ${m.id} ${err instanceof Error ? err.name : "err"}`);
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  if (deps.defer) deps.defer(p);
+  else (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime?.waitUntil?.(p);
+  return true;
+}
+
 /** LLM própria que falhou por erro/tempo fica de fora por este tempo (por isolate). */
 export const SELF_HOSTED_COOLDOWN_MS = 60_000;
 /** Tempo que sempre sobra para a reserva (grátis/paga) depois de tentar a LLM própria. */
@@ -99,6 +181,10 @@ export interface ChainRunnerDeps {
     skipReason(m: VcaModel, inputTokens: number): string | null;
     record(m: VcaModel, ev: QuotaEvent): void;
   } | null;
+  /** Saúde das próprias (a edge function passa ownHealth). Sem ele, nada muda (ordem e pings de antes). */
+  health?: Map<string, number>;
+  /** Mantém vivo o ping em segundo plano (EdgeRuntime.waitUntil). Sem ele, tenta EdgeRuntime direto. */
+  defer?: (p: Promise<unknown>) => void;
 }
 
 /** Lê o streaming OpenAI-compatível; `onFirst` é chamado no 1º pedaço com texto. */
@@ -149,6 +235,16 @@ export async function runChain(
   const failures: string[] = [];
   const inputTokens = estimateTokens(messages);
   const fast = fastChainOn(e);
+  // Só quem passa `health` (a edge function vertal-code-ai) usa a ordem por saúde; sem ele, a cadeia é a de antes.
+  const health = deps.health ?? new Map<string, number>();
+  if (deps.health && ownHealthSkipOn(e)) {
+    const o = orderByOwnHealth(chain, health, Date.now(), ownHealthWindowMs(e));
+    if (o.cold.length) {
+      chain = o.chain;
+      for (const m of o.cold) pingOwn(m, deps);
+      failures.push(...o.cold.map((m) => `${m.id}:skip(cold→reserva)`));
+    }
+  }
   for (let i = 0; i < chain.length; i++) {
     const m = fast ? fastOwnModel(chain[i]) : chain[i];
     let gotFirstToken = false;
@@ -215,6 +311,7 @@ export async function runChain(
         }
         await r.body?.cancel().catch(() => {});
         if (budget && !requestScoped(r.status)) deps.cooldown.set(m.id, Date.now() + SELF_HOSTED_COOLDOWN_MS);
+        if (budget && !requestScoped(r.status)) health.delete(m.id);
         if (budget || shouldFallback(r.status)) continue;
         break;
       }
@@ -259,6 +356,7 @@ export async function runChain(
           `cost_usd=${costUsd.toFixed(6)} retail_credits=${retailCredits(costUsd)} (cobrança desligada)` +
           (failures.length ? ` after=${failures.join(",")}` : ""),
       );
+      if (budget) health.set(m.id, Date.now());
       const info = publicModelInfo(m);
       return {
         content,
@@ -273,6 +371,7 @@ export async function runChain(
       // Cadeia rápida: GPU serverless sem 1º token = subindo a frio; espera curta em vez do castigo de 60 s.
       const warming = fast && m.id === "vca-self-hosted-2" && !gotFirstToken;
       if (budget) deps.cooldown.set(m.id, Date.now() + (warming ? FAST_GPU_WARMING_MS : SELF_HOSTED_COOLDOWN_MS));
+      if (budget) health.delete(m.id);
     } finally {
       clearFirst();
       clearTimeout(totalTimer);
