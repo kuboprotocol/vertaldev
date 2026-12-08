@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildOptionChain, expandVcaEnv, type VcaChatMessage } from '../../../supabase/functions/_shared/vertalCodeAi/router';
 import {
-  LATENCY_CLOUD_PRIOR_MS, LATENCY_TTL_MS, latencyOrderOn, latencyP50, type LatencyBook, orderByLatency, recordLatency, runChain,
+  LATENCY_CLOUD_PRIOR_MS, LATENCY_TTL_MS, latencyOrderOn, latencyRefProvider, latencyP50, type LatencyBook, orderByLatency, recordLatency, runChain,
 } from '../../../supabase/functions/_shared/vertalCodeAi/chainRunner';
 
 const env = (extra: Record<string, string> = {}) => expandVcaEnv({
@@ -139,5 +139,27 @@ describe('VERTAL Code AI · ordem pela latência (p50)', () => {
       await settle(runChain(chain, msgs, { json: true, maxTokens: 3_000, effort: 'auto', deadline: Date.now() + 140_000 }, { fetch: ff.fn, env: e, cooldown: new Map(), health, ...(withLatency ? { latency } : {}), defer: () => {} }));
       expect(isOwn(ff.calls[0].url)).toBe(true);
     }
+  });
+
+  it('Livre (sem Ollama Cloud): própria quente lenta vai para depois do Cerebras ("Livre · Veloz"); sem Cerebras nada muda', () => {
+    const e = env({ VERTAL_CEREBRAS_KEY: 'ck' });
+    const chain = buildOptionChain(e, { option: 'livre', effort: 'auto', promptTokens: 570, userRun: true });
+    // coordenação/Decide (sem userRun) não tem Cerebras: ordem igual
+    const coord = buildOptionChain(e, { option: 'livre', effort: 'low', promptTokens: 570 });
+    expect(latencyRefProvider(coord)).toBeNull();
+    expect(chain.some((m) => m.provider === 'ollama_cloud')).toBe(false);
+    expect(latencyRefProvider(chain)).toBe('cerebras');
+    const own = chain.filter((m) => m.budget).map((m) => m.id);
+    expect(own.length).toBeGreaterThan(0);
+    const now = 10_000_000;
+    const b: LatencyBook = new Map();
+    for (const id of own) { recordLatency(b, id, 9_000, now - 2); recordLatency(b, id, 9_500, now - 1); }
+    const o = orderByLatency(chain, b, now);
+    expect(o.chain[0].provider).not.toBe('ollama');
+    const lastRef = o.chain.map((m) => m.provider).lastIndexOf('cerebras');
+    expect(o.chain[lastRef + 1].budget).toBeTruthy();
+    expect(o.chain.map((m) => m.id).sort()).toEqual(chain.map((m) => m.id).sort());
+    const noRef = chain.filter((m) => m.provider !== 'cerebras');
+    expect(orderByLatency(noRef, b, now).chain).toBe(noRef);
   });
 });
