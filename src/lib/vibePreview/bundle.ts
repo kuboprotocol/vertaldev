@@ -8,6 +8,7 @@
  */
 import type { PreviewFile } from "./buildPreview";
 import { resolvePath } from "./buildPreview";
+import { envDefines } from "./env";
 
 export const ESBUILD_VERSION = "0.24.2";
 const ESBUILD_URL = `https://unpkg.com/esbuild-wasm@${ESBUILD_VERSION}/esm/browser.min.js`;
@@ -77,7 +78,7 @@ export function usesTailwind(files: PreviewFile[]): boolean {
 
 const loaderFor = (p: string) => {
   const ext = p.slice(p.lastIndexOf(".") + 1).toLowerCase();
-  return ({ ts: "ts", tsx: "tsx", jsx: "jsx", js: "js", mjs: "js", cjs: "js", json: "json", css: "css" } as Record<string, string>)[ext] ?? "text";
+  return ({ ts: "ts", tsx: "tsx", jsx: "jsx", js: "jsx" /* VIBE_PREVIEW_ENV: CRA escreve JSX em .js */, mjs: "js", cjs: "js", json: "json", css: "css" } as Record<string, string>)[ext] ?? "text";
 };
 
 export interface BundleResult {
@@ -86,7 +87,8 @@ export interface BundleResult {
   tailwind: boolean;
 }
 
-export async function bundleProject(files: PreviewFile[], entries: string[], esbuild?: Esbuild): Promise<BundleResult> {
+/** opts.env (VIBE_PREVIEW_ENV): variáveis públicas do app em import.meta.env / process.env. Sem opts = igual a antes. */
+export async function bundleProject(files: PreviewFile[], entries: string[], esbuild?: Esbuild, opts?: { env?: Record<string, string> }): Promise<BundleResult> {
   const eb = esbuild ?? (await loadEsbuild());
   const byPath = new Map(files.map((f) => [f.path, f.content]));
   const versions = packageVersions(files);
@@ -104,7 +106,7 @@ export async function bundleProject(files: PreviewFile[], entries: string[], esb
         const spec = a.path.split("?")[0];
         if (/^(https?:)?\/\//.test(spec)) return { path: a.path, external: true };
         if (spec.startsWith("@/")) {
-          const hit = find(`src/${spec.slice(2)}`);
+          const hit = find(`src/${spec.slice(2)}`) ?? find(spec.slice(2)); // VIBE_PREVIEW_ENV: estilo Next ("@/*" → raiz)
           return hit ? { path: hit, namespace: "vfs" } : { path: spec, namespace: "missing" };
         }
         if (spec.startsWith(".") || spec.startsWith("/")) {
@@ -112,6 +114,7 @@ export async function bundleProject(files: PreviewFile[], entries: string[], esb
           const hit = find(resolvePath(spec.startsWith("/") ? "" : from, spec));
           return hit ? { path: hit, namespace: "vfs" } : { path: spec, namespace: "missing" };
         }
+        if (spec === "next" || spec.startsWith("next/")) return { path: spec, namespace: "next-shim" }; // VIBE_PREVIEW_ENV: next/* vira shim leve no navegador
         if (a.namespace === "entry" || a.namespace === "vfs" || a.namespace === "") {
           if (/\.css$/i.test(spec)) {
             cssLinks.push(cdnUrl(spec, versions).split("?")[0]);
@@ -136,6 +139,7 @@ export async function bundleProject(files: PreviewFile[], entries: string[], esb
         return { contents, loader };
       });
       build.onLoad({ filter: /.*/, namespace: "empty" }, () => ({ contents: "", loader: "js" }));
+      build.onLoad({ filter: /.*/, namespace: "next-shim" }, (a) => ({ contents: nextShim(a.path, files), loader: "js" })); // VIBE_PREVIEW_ENV
       build.onLoad({ filter: /.*/, namespace: "missing" }, (a) => ({
         contents: `console.warn(${JSON.stringify(`Preview: arquivo não encontrado no projeto: ${a.path}`)}); export default {};`,
         loader: "js",
@@ -152,10 +156,12 @@ export async function bundleProject(files: PreviewFile[], entries: string[], esb
     target: "es2020",
     jsx: "automatic",
     platform: "browser",
-    define: {
-      "import.meta.env": JSON.stringify({ MODE: "development", DEV: true, PROD: false, SSR: false, BASE_URL: "/" }),
-      "process.env.NODE_ENV": '"development"',
-    },
+    define: opts?.env
+      ? envDefines(opts.env)
+      : {
+        "import.meta.env": JSON.stringify({ MODE: "development", DEV: true, PROD: false, SSR: false, BASE_URL: "/" }),
+        "process.env.NODE_ENV": '"development"',
+      },
     plugins: [vfs],
     logLevel: "silent",
   });
@@ -163,4 +169,43 @@ export async function bundleProject(files: PreviewFile[], entries: string[], esb
   const js = res.outputFiles?.find((f) => f.path.endsWith(".js"))?.text ?? res.outputFiles?.[0]?.text ?? "";
   const css = [...cssLinks.map((u) => `@import url(${JSON.stringify(u)});`), ...cssChunks].join("\n");
   return { js, css, tailwind };
+}
+
+/**
+ * VIBE_PREVIEW_ENV (2026-12-07): projetos estilo Next no Preview instantâneo. O pacote "next" inteiro não roda no
+ * navegador, então next/link, next/image, next/navigation, next/router, next/head, next/script, next/dynamic e
+ * next/font/* viram versões mínimas (o visual da página aparece; roteamento real só no app publicado).
+ */
+export function nextShim(spec: string, files: PreviewFile[] = []): string {
+  // Shim roda no app do usuário (dentro do iframe), não no Vertal Dev: por isso usa o lazy do React do próprio app.
+  const R = `import * as ReactNs from "react";\nconst { createElement, Suspense } = ReactNs;\nconst lazy = ReactNs["la" + "zy"];`;
+  const router = `const router = { push(h){ try { history.pushState(null, "", String(h)); } catch {} }, replace(h){ try { history.replaceState(null, "", String(h)); } catch {} }, back(){ history.back(); }, forward(){ history.forward(); }, refresh(){}, prefetch(){ return Promise.resolve(); }, pathname: "/", route: "/", query: {}, asPath: "/", isReady: true, events: { on(){}, off(){} } };`;
+  switch (spec) {
+    case "next/link":
+      return `${R}\nexport default function Link({ href, children, prefetch, replace, scroll, shallow, legacyBehavior, passHref, locale, ...rest }) { const h = typeof href === "string" ? href : (href && href.pathname) || "#"; return createElement("a", { href: h, ...rest }, children); }`;
+    case "next/image":
+    case "next/legacy/image":
+      return `${R}\nexport default function Image({ src, alt, fill, priority, placeholder, blurDataURL, quality, loader, unoptimized, sizes, style, ...rest }) { const s = typeof src === "string" ? src : (src && src.src) || ""; const st = fill ? { position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", ...(style || {}) } : style; return createElement("img", { src: s, alt: alt ?? "", style: st, ...rest }); }`;
+    case "next/navigation":
+    case "next/router":
+      return `${router}\nexport function useRouter(){ return router; }\nexport function usePathname(){ return "/"; }\nexport function useSearchParams(){ return new URLSearchParams(location.search); }\nexport function useParams(){ return {}; }\nexport function useSelectedLayoutSegment(){ return null; }\nexport function useSelectedLayoutSegments(){ return []; }\nexport function redirect(){}\nexport function permanentRedirect(){}\nexport function notFound(){}\nexport default router;`;
+    case "next/head":
+    case "next/script":
+      return `export default function Noop(){ return null; }`;
+    case "next/dynamic":
+      return `${R}\nexport default function dynamic(loader){ const C = lazy(async () => { const m = await (typeof loader === "function" ? loader() : loader); return { default: (m && m.default) || m }; }); return function Dynamic(props){ return createElement(Suspense, { fallback: null }, createElement(C, props)); }; }`;
+    default:
+      break;
+  }
+  if (spec.startsWith("next/font/")) {
+    const names = new Set<string>();
+    const re = new RegExp(`import\\s*(?:(\\w+)\\s*,?\\s*)?(?:\\{([^}]*)\\})?\\s*from\\s*["']${spec.replace(/[/]/g, "\\/")}["']`, "g");
+    for (const f of files) for (const m of f.content.matchAll(re)) for (const n of (m[2] ?? "").split(",")) {
+      const local = n.trim().split(/\s+as\s+/)[0]?.trim();
+      if (local && /^[A-Za-z_$][\w$]*$/.test(local)) names.add(local);
+    }
+    const font = `function font(){ return { className: "", variable: "", style: { fontFamily: "inherit" } }; }`;
+    return `${font}\n${[...names].map((n) => `export const ${n} = font;`).join("\n")}\nexport default font;`;
+  }
+  return `export default {};`;
 }

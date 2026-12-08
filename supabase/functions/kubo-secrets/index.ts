@@ -17,6 +17,7 @@
 //   POST { action: "targets" }
 //   POST { action: "plan", target?: slug, env_keys?: string[] }
 //   POST { action: "overview" }
+//   POST { action: "public_env", keys: ["VITE_…"] } → { env } só de variáveis públicas (Preview do Vibe Code)
 // Autenticação: JWT do usuário logado (getUser). Acesso aos dados: service role,
 // com as regras de dono e convidado aplicadas aqui. Nenhum cliente lê as tabelas.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -38,7 +39,8 @@ import {
   summarizePlan,
   validateValue,
 } from "../_shared/kuboSecretsCore.ts";
-import { audit, listVisibleSecrets, SECRET_COLUMNS, type SecretRowRecord } from "../_shared/kuboSecrets.ts";
+import { audit, listVisibleSecrets, resolveEnvForRun, SECRET_COLUMNS, type SecretRowRecord } from "../_shared/kuboSecrets.ts";
+import { PUBLIC_ENV_RE } from "../_shared/vibeContinuity.ts";
 import { isTotpSecretName, parseTotpSeed, totpNow } from "../_shared/totp.ts";
 import { secretMatchesHost } from "../_shared/navigatorCore.ts";
 
@@ -461,6 +463,16 @@ Deno.serve(async (req) => {
       }
 
       // ── Orquestrador ────────────────────────────────────────────────────
+      // Preview do Vibe Code (VIBE_PREVIEW_ENV, 2026-12-07): valores de variáveis PÚBLICAS do app (VITE_*, NEXT_PUBLIC_*…)
+      // que o usuário guardou no Cofre. Nome fora desses prefixos nunca sai daqui (segredo de servidor fica no servidor).
+      case "public_env": {
+        const keys = Array.isArray(body.keys) ? [...new Set((body.keys as unknown[]).map((k) => String(k)).filter((k) => PUBLIC_ENV_RE.test(k)))].slice(0, 50) : [];
+        if (!keys.length) return json({ env: {}, missing: [] });
+        const resolved = await resolveEnvForRun(admin, userId, keys, { target: "vibe-preview" });
+        const env = Object.fromEntries(Object.entries(resolved.env).filter(([k]) => PUBLIC_ENV_RE.test(k)));
+        return json({ env, missing: resolved.missing });
+      }
+
       case "targets": {
         return json({ targets: ORCHESTRATION_TARGETS });
       }

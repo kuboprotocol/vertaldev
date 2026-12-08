@@ -124,6 +124,7 @@ import { VIBE_FINAL_NUDGE, autoContinueAllowed, loadAutoContinueConfig } from ".
 import { isFastBuildCandidate, loadVibeFastConfig, runVibeFastBuild, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep } from "../_shared/vibeFastBuild.ts"; // VIBE_FAST: app novo em paralelo, sem raciocínio no volume de código (flag desligada por padrão)
 import { preferChatOnFlash, vibeFastFlashChatOn } from "../_shared/vibeFastBuild.ts"; // SPEED_FIX: flash sem raciocínio (VERTAL_VIBE_FAST_FLASH_CHAT)
 import { vibeFreshProjectFor } from "../_shared/vibeFreshProjectStore.ts"; import { vibeFreshProjectEnabled } from "../_shared/vibeFreshProject.ts"; // VIBE_FRESH_PROJECT: app novo em conversa nova = projeto novo (kill switch ligado por padrão)
+/* VIBE_CONTINUITY */ import { applyEnvWiring, applyStagedCarry, envWiringMessage, handoffReuseFor, stagedCarryFor } from "../_shared/vibeContinuityStore.ts"; // VIBE_CONTINUITY: arquivos preparados não somem, chat continua na mesma conversa/projeto, variáveis do app declaradas (kill switches ligados por padrão)
 import { vibeUserLangFor, vibeUserLangMessages, vibeUserLangReply, vibeUserLangScrubStep } from "../_shared/vibeUserLang.ts"; // VIBE_USER_LANG: respostas e rótulos no idioma do usuário (flag desligada por padrão)
 import { adoptConversationProject, shouldSeedFromProjectApp, vibeProjectBindFor } from "../_shared/vibeProjectBinding.ts"; // VIBE_PROJECT_BIND: projeto da conversa vence + app salvo como ponto de partida (flag desligada por padrão)
 import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibePatchEditMessages, vibePatchEditObservations, vibePatchEditRepairHint, vibePatchEditSeed } from "../_shared/vibePatchEdit.ts"; // VIBE_PATCH_EDIT: edição por trechos de arquivo grande (flag desligada por padrão)
@@ -1200,6 +1201,7 @@ Deno.serve(async (req) => {
         userPrompt = prompt;
         const mode = body.mode === "apply" ? "apply" : "preview";
 
+        /* VIBE_CONTINUITY */ const vibeContinuityReuse = await handoffReuseFor({ env: Deno.env.toObject(), admin, userId, origin, prompt, conversationId: body.conversationId, chatConversationId: body.chatConversationId, projectId, send }); if (vibeContinuityReuse) { body.conversationId = vibeContinuityReuse.conversationId; projectId = vibeContinuityReuse.projectId; } // VIBE_CONTINUITY: pedido do chat sem conversa → a conversa do Vibe Code que este chat já abriu (mesmo projeto)
         projectId = (await vibeFreshProjectFor({ enabled: vibeFreshProjectEnabled(Deno.env.toObject()), admin, userClient, userId, prompt, projectId, conversationId: body.conversationId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send })) ?? projectId; // VIBE_FRESH_PROJECT: app novo numa conversa nova → projeto novo, sem semente do app velho (VIBE_USER_LANG: idioma do passo)
         const conv = await resolveConversation(true, prompt);
         conversationId = conv?.id ?? null;
@@ -1356,6 +1358,7 @@ Deno.serve(async (req) => {
 
         const proposed = new Map<string, { content: string; reason?: string }>();
         if (vibePatchEdit.enabled && chatAppSeed && projectId) await vibePatchEditSeed(vibePatchEdit, { userClient, projectId, chatAppSeed, messages, proposed, prompt, send }).catch((e) => console.warn("[vibe-code-agent] vibePatchEdit seed:", e instanceof Error ? e.message : e)); // VIBE_PATCH_EDIT: app do Chat inteiro como index.html base (sem corte em 16k)
+        /* VIBE_CONTINUITY */ applyStagedCarry(await stagedCarryFor({ env: Deno.env.toObject(), admin, userId, conversationId, prompt }), { proposed, tree, messages, send }); messages.splice(messages.length - 1, 0, ...envWiringMessage(Deno.env.toObject())); // VIBE_CONTINUITY: preparados e não aplicados = ponto de partida (nada some); regra de variáveis/servidor em mensagem separada
         const questions: string[] = [];
         const notes: string[] = [];
         let finalTurn: ReturnType<typeof parseAgentTurn> | null = null;
@@ -1714,6 +1717,7 @@ Deno.serve(async (req) => {
           }
         }
 
+        /* VIBE_CONTINUITY */ await applyEnvWiring({ env: Deno.env.toObject(), proposed, read: (p) => store.read(p), send }); // VIBE_CONTINUITY: código lê variável pública não declarada → .env.example na entrega + aviso
         // Último ponto de saída: depois daqui cobra e commita.
         abortIfRequested();
         if (mode === "apply" && proposed.size) {

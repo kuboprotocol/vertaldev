@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { normalizePreviewMessage, previewErrorStore } from "@/lib/vibeReview/previewErrors";
 import { applyBundle, planPreview } from "@/lib/vibePreview/buildPreview";
+import { injectPreviewNotice, isPreviewEnvError, planPreviewEnv, previewEnvNoticeText, projectEnvFromFiles, referencedPublicEnv, type PreviewEnvPlan } from "@/lib/vibePreview/env";
+import { loadPublicEnvFromVault } from "@/lib/vibePreview/vaultEnv";
 import { loadProjectSnapshot } from "@/lib/vibePreview/loadProject";
 import { VibeLivePreview } from "@/components/vibe-code/VibeLivePreview";
 import { VIBE_INSTANT_PREVIEW_OFF, VibeInstantPreviewContext } from "@/lib/vibePreview/context";
@@ -12,7 +14,7 @@ type State =
   | { kind: "no-project" }
   | { kind: "loading"; note?: string }
   | { kind: "empty"; title: string }
-  | { kind: "ready"; html: string; title: string; source: "vault" | "generated_code"; stamp: string }
+  | { kind: "ready"; html: string; title: string; source: "vault" | "generated_code"; stamp: string; notice?: string; serverRoutes?: string[] }
   | { kind: "error"; title: string; message: string; files: string[] };
 
 /** Sem allow-same-origin: o app do usuário nunca enxerga a sessão do Vertal Dev. */
@@ -45,6 +47,8 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
   const [mode, setMode] = useState<"instant" | "e2b">("instant");
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const lastStamp = useRef<string>("");
+  /** VIBE_PREVIEW_ENV: troca automática para o E2B (uma vez por projeto) quando há rota de servidor; "Voltar" respeita a escolha. */
+  const autoE2b = useRef<{ project: string | null; done: boolean }>({ project: null, done: false });
 
   const load = useCallback(
     async (force: boolean) => {
@@ -57,6 +61,11 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
         const snap = await loadProjectSnapshot(projectId);
         if (!force && snap.stamp === lastStamp.current) return;
         const plan = planPreview(snap.files, snap.generatedCode);
+        // VIBE_PREVIEW_ENV: variáveis públicas reais (.env do projeto) + substitutos só no Preview para as que faltam.
+        const declared = projectEnvFromFiles(snap.files);
+        const fromVault = await loadPublicEnvFromVault(referencedPublicEnv(snap.files).filter((k) => declared[k] === undefined));
+        const envPlan: PreviewEnvPlan = planPreviewEnv(snap.files, fromVault);
+        const notice = previewEnvNoticeText(envPlan) || undefined;
         if (plan.kind === "empty") {
           lastStamp.current = snap.stamp;
           setState({ kind: "empty", title: snap.title });
@@ -64,15 +73,15 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
         }
         if (plan.kind === "html") {
           lastStamp.current = snap.stamp;
-          setState({ kind: "ready", html: plan.html, title: snap.title, source: plan.source, stamp: snap.stamp });
+          setState({ kind: "ready", html: plan.source === "vault" ? injectPreviewNotice(plan.html, envPlan, { banner: false }) : plan.html, title: snap.title, source: plan.source, stamp: snap.stamp, notice: plan.source === "vault" ? notice : undefined, serverRoutes: envPlan.serverRoutes });
           return;
         }
         setState({ kind: "loading", note: "Montando o app React no navegador…" });
         try {
           const { bundleProject } = await import("@/lib/vibePreview/bundle");
-          const out = await bundleProject(snap.files, plan.moduleEntries);
+          const out = await bundleProject([...snap.files, ...(plan.extraFiles ?? [])], plan.moduleEntries, undefined, { env: envPlan.env });
           lastStamp.current = snap.stamp;
-          setState({ kind: "ready", html: applyBundle(plan, out), title: snap.title, source: "vault", stamp: snap.stamp });
+          setState({ kind: "ready", html: injectPreviewNotice(applyBundle(plan, out), envPlan, { banner: false }), title: snap.title, source: "vault", stamp: snap.stamp, notice, serverRoutes: envPlan.serverRoutes });
         } catch (e) {
           lastStamp.current = snap.stamp;
           setState({
@@ -115,11 +124,19 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
     const onMessage = (e: MessageEvent) => {
       if (!iframeRef.current || e.source !== iframeRef.current.contentWindow) return;
       const text = normalizePreviewMessage(e.data);
-      if (text) previewErrorStore.add(text, "preview");
+      if (text && !isPreviewEnvError(text)) previewErrorStore.add(text, "preview"); // VIBE_PREVIEW_ENV: configuração ausente no Preview não é bug do app
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
+
+  // VIBE_PREVIEW_ENV: projeto com rota de servidor + sandbox completo configurado → abre o E2B sozinho (uma vez por projeto).
+  useEffect(() => {
+    if (autoE2b.current.project !== (projectId ?? null)) autoE2b.current = { project: projectId ?? null, done: false };
+    if (!e2b || autoE2b.current.done || state.kind !== "ready" || !state.serverRoutes?.length) return;
+    autoE2b.current.done = true;
+    setMode("e2b");
+  }, [e2b, state, projectId]);
 
   if (mode === "e2b") {
     return (
@@ -164,6 +181,12 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
         </div>
       </div>
 
+      {state.kind === "ready" && state.notice && (
+        <div className="border-b border-amber-500/20 bg-amber-500/5 px-3 py-1.5 text-[10px] leading-snug text-amber-200/80" data-testid="vibe-preview-env-notice">
+          {state.notice}
+          {e2b && state.serverRoutes?.length ? " Use Avançado para rodar com servidor." : ""}
+        </div>
+      )}
       <div className="relative min-h-0 flex-1">
         {state.kind === "no-project" && (
           <Centered>
