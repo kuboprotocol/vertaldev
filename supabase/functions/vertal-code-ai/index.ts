@@ -56,7 +56,7 @@ import {
 } from "../_shared/vertalCodeAi/router.ts";
 import { isSafePath } from "../_shared/vibeAgentCore.ts";
 import { type ModelReply, runVertalCodeAi, type VcaEvent, type VcaPlan } from "../_shared/vertalCodeAi/core.ts";
-import { runChain } from "../_shared/vertalCodeAi/chainRunner.ts";
+import { ownHealth, runChain } from "../_shared/vertalCodeAi/chainRunner.ts";
 import {
   CEREBRAS_MODELS_URL,
   FreeQuotaMonitor,
@@ -279,6 +279,9 @@ async function callChain(
     fetch: (url, init) => fetch(url, init),
     env: env(),
     cooldown: selfHostedCooldown,
+    // Própria fria vai para depois do Ollama Cloud + ping de aquecimento (VERTAL_CODE_AI_OWN_HEALTH_SKIP="false" desliga).
+    health: ownHealth,
+    defer: (p) => (globalThis as Loose).EdgeRuntime?.waitUntil?.(p),
     quota: freeQuota,
     log: (m) => console.log(m),
     warn: (m) => console.warn(m),
