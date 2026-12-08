@@ -57,6 +57,7 @@ import { VOICE_CLONE_RULES, parseVoiceCloneAction, voiceCloneToolPrompt, type Vo
 import { VERTAL_SING_PRICE_LABEL, parseVertalSingAction, vertalSingToolPrompt, type VertalSingAction } from "./singing/singChat.ts"; // VERTAL_SING: desenho/foto cantando (flag VERTAL_SING_CHAT_*)
 // Posts automáticos nas redes do próprio usuário (flag SOCIAL_POSTS_*, desligada por padrão): só entra no prompt com ctx.social.
 import { SOCIAL_PRICE_LABEL, SOCIAL_RULES, SOCIAL_TOOL_PROMPT, parseSocialAction, type SocialAction } from "./socialPosts/chatTool.ts";
+import { MARKETING_SQUAD_PRICE_LABEL, MARKETING_SQUAD_RULES, marketingSquadToolPrompt, parseMarketingSquadAction, type MarketingSquadAction } from "./marketingSquad/core.ts"; // MARKETING_SQUAD: Esquadrão de Marketing (flag VERTAL_MARKETING_SQUAD_*)
 
 export type Msg = { role: "system" | "user" | "assistant"; content: string };
 
@@ -207,6 +208,7 @@ export type AgentAction =
   // Clonador de voz (flag): configurar, listar, falar e cantar com a voz clonada do próprio usuário.
   | VoiceCloneAction
   | VertalSingAction // VERTAL_SING: desenho/foto cantando de verdade (voz cantada + boca sincronizada)
+  | MarketingSquadAction // MARKETING_SQUAD: 15 agentes de marketing (menu e run); só com a flag ligada para a conta
   // Posts automáticos (flag): rascunho, publicar, agendar e séries com rodízio nas redes conectadas pelo usuário.
   | SocialAction;
 
@@ -306,6 +308,7 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   voice_clone: "salvar a voz é grátis; falar 1 crédito; cantar uma música 3 créditos (devolvidos se falhar)",
   sing: VERTAL_SING_PRICE_LABEL, // VERTAL_SING
   social: SOCIAL_PRICE_LABEL, // SOCIAL_POSTS
+  squad: MARKETING_SQUAD_PRICE_LABEL, // MARKETING_SQUAD
 };
 
 export interface AgentPromptContext {
@@ -364,6 +367,7 @@ export interface AgentPromptContext {
   social?: boolean;
   /** Clonador de voz: só com a flag ligada para o usuário E a conversa pedindo (ver wantsVoiceClone); leva os custos configurados. */
   voiceClone?: { create: number; speak: number; sing: number };
+  marketingSquad?: boolean; // MARKETING_SQUAD: ferramenta squad só com a flag ligada para a conta E a conversa falando de marketing. Ausente = prompt igual ao de antes.
   vertalSing?: boolean; // VERTAL_SING: ferramenta sing (desenho/foto cantando) só com a flag ligada para a conta E o pedido de cantar. Ausente = prompt igual ao de antes.
   /** Atitude Vertal (flag VERTAL_PERSONA_ENABLED, ligada por padrão): soma a camada de personalidade após a PERSONA. */
   persona?: boolean;
@@ -622,6 +626,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.social ? SOCIAL_TOOL_PROMPT : "", // SOCIAL_POSTS
     ctx.voiceClone ? voiceCloneToolPrompt(ctx.voiceClone) : "",
     ctx.vertalSing ? vertalSingToolPrompt() : "", // VERTAL_SING
+    ctx.marketingSquad ? marketingSquadToolPrompt() : "", // MARKETING_SQUAD
     ctx.chatFiles ? CHAT_FILES_TOOL_PROMPT : "", // CHAT_FILES
     `- {"tool":"api_request","method":"GET|POST|PUT|PATCH|DELETE","url":"https://...","headers":{},"body":"texto ou JSON em string","reason":"por que esta chamada"} → chama uma API externa quando nenhuma ferramenta acima resolve. O usuário aprova cada chamada. Para autenticar, escreva {{NOME_DO_SEGREDO}} no valor do cabeçalho, na query ou no corpo; o servidor troca pelo valor do cofre. Nunca peça para o usuário colar chaves no chat. Segredos disponíveis: ${secrets}. Se faltar um segredo, explique qual nome criar e use {"tool":"open_panel","panel":"secrets"}.`,
     `- {"tool":"open_panel","panel":"${PANELS.filter((p) => p !== "navigator").join("|")}"} → abre um painel dentro do chat para o usuário trabalhar à mão. Use quando o pedido precisa de arquivos do usuário (video_studio: fotos viram vídeo; clips: cortes de vídeo longo; avatar: avatar falante; emo: animar foto; notebook: conversar com PDFs e links; office/design/canvas: edição manual).`,
@@ -679,6 +684,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.sniperpay ? `${ctx.sniperpay}\n` : "", // SNIPERPAY
     ctx.scheduler ? `${SCHEDULER_RULES}\n` : "",
     ctx.social ? `${SOCIAL_RULES}\n` : "", // SOCIAL_POSTS
+    ctx.marketingSquad ? `${MARKETING_SQUAD_RULES}\n` : "", // MARKETING_SQUAD
     ctx.voiceClone ? `${VOICE_CLONE_RULES}\n` : "",
     ctx.chatFiles ? `${CHAT_FILES_RULES}\n` : "", // CHAT_FILES
     ctx.autoContinue ? `${AUTO_CONTINUE_RULES}\n` : "",
@@ -1115,6 +1121,7 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
     case "agendador":
       return parseSchedulerAction(a);
     case "social": return parseSocialAction(a); // SOCIAL_POSTS
+    case "squad": return parseMarketingSquadAction(a); // MARKETING_SQUAD
     case "world_time": {
       const list = Array.isArray(a.places) ? a.places : typeof a.places === "string" ? a.places.split(",") : typeof a.place === "string" ? [a.place] : [];
       const places = list.map((p) => str(p, 80)).filter(Boolean).slice(0, 8);

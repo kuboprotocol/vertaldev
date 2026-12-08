@@ -108,6 +108,8 @@ import { schedulerAllowed, wantsScheduler } from "../_shared/chatScheduler.ts";
 import { voiceCloneAllowed, voiceCloneCosts, voiceEnvFrom, wantsVoiceClone } from "../_shared/voiceClone.ts";
 import { vertalSingChatAllowed, vertalSingEnvFrom, wantsVertalSing } from "../_shared/singing/singCore.ts"; // VERTAL_SING
 import { ensureVertalSingAction, isAppRequest as isVertalSingAppRequest } from "../_shared/singing/singChat.ts"; // VERTAL_SING
+import { marketingSquadEdge } from "../_shared/marketingSquad/edge.ts"; // MARKETING_SQUAD: Esquadrão de Marketing (15 agentes)
+import { ensureMarketingSquadAction, marketingSquadAllowed, marketingSquadEnvFrom, wantsMarketingSquad } from "../_shared/marketingSquad/core.ts"; // MARKETING_SQUAD
 import { vertalPersonaEnabled, withVertalPersona } from "../_shared/vertalPersona.ts";
 import { guardPersonaV2Reply, loadPersonaV2Config, personaV2Allowed, stripEngineFields } from "../_shared/vertalPersonaV2.ts";
 import { domainDeskUrlFrom } from "../_shared/vertalDomainDesk.ts"; // DOMAIN_DESK
@@ -217,6 +219,12 @@ Deno.serve(withRefundOnFailure(async (req) => {
     // Vertal Fluxos: conectar apps do catálogo por usuário e rodar ações/buscas (chat cobra por ação).
     if (body?.tool === "fluxos_apps") return await handleFluxosApps(user, body?.fluxos ?? {});
     if (body?.tool === "social_posts") return await socialPostsEdge(user, body?.social ?? {}); // SOCIAL_POSTS: fora da flag/allowlist → 404
+    if (body?.tool === "marketing_squad") return await marketingSquadEdge(user, body?.squad ?? {}, { // MARKETING_SQUAD: fora da flag/allowlist → 404; 1 crédito por agente, devolvido se falhar
+      env: Deno.env.toObject(), json: jsonResponse, rateLimit: enforceRateLimit, // MARKETING_SQUAD
+      deduct: (amount, meta, key, chargeAdmins) => deductCredits(user.id, amount, "creative_marketing_squad", meta, user.email, key, { chargeAdmins }), // MARKETING_SQUAD
+      model: async (msgs) => (await runGateway({ messages: msgs, kind: "marketing", tier: "flash", json: true, temperature: 0.6, maxTokens: 3500, noCache: true })).content, // MARKETING_SQUAD
+      web: (input) => handleChatBrainOp(user, input), // MARKETING_SQUAD
+    }, idempotencyKey); // MARKETING_SQUAD
     if (body?.tool === "cameras") return await camerasEdge(user, body?.cameras ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // VERTAL_CAMERAS: fora da flag/allowlist → 404
     if (body?.tool === "dns") return await dnsToolsEdge(user, body?.dns ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // DNS_TOOLS: fora da flag/allowlist → 404
     if (body?.tool === "domain_buy") domainBuyRememberCountry(user.id, domainBuyCountryFromHeaders(req.headers)); // DOMAIN_BUY: moeda do cartão do pedido quando o cf-ipcountry não vem (só guarda o país; flag off → nada usa)
@@ -876,6 +884,8 @@ async function handleAgentChat(
   const vertalSingOk = !delegated && vertalSingChatAllowed(vertalSingEnvFrom(Deno.env.toObject()), user.id); // VERTAL_SING: desenho/foto cantando (flag + allowlist)
   const vertalSingText = [...all].reverse().find((m) => m.role === "user")?.content ?? ""; // VERTAL_SING
   const vertalSingOn = vertalSingOk && wantsVertalSing(vertalSingText) && !isVertalSingAppRequest(vertalSingText); // VERTAL_SING: app que canta segue para o Vibe Code (helper sing)
+  const marketingSquadOk = !delegated && marketingSquadAllowed(marketingSquadEnvFrom(Deno.env.toObject()), user.id); // MARKETING_SQUAD (fora da allowlist nada muda)
+  const marketingSquadOn = marketingSquadOk && wantsMarketingSquad(all.filter((m) => m.role === "user").map((m) => m.content)); // MARKETING_SQUAD: senão o prompt é o mesmo
   const chatFilesOk = !delegated && chatFilesAllowedFor(user.id); // CHAT_FILES (fora da allowlist nada muda)
   const chatFilesOn = chatFilesOk && wantsChatFiles([...all.slice(-8), ...results.slice(-6)]); // CHAT_FILES
   // Dona Maria Pix: só com a flag do servidor E a conversa vindo da subpágina; senão o prompt é o mesmo.
@@ -934,6 +944,7 @@ async function handleAgentChat(
     ...(voiceCloneOn ? { voiceClone: voiceCloneCosts(voiceEnv) } : {}),
     ...(vertalSingOn ? { vertalSing: true } : {}), // VERTAL_SING
     ...(chatFilesOn ? { chatFiles: true } : {}), // CHAT_FILES
+    ...(marketingSquadOn ? { marketingSquad: true } : {}), // MARKETING_SQUAD
     ...(!delegated && socialPostsAllowed((k) => Deno.env.get(k), user) && wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content)) ? { social: true } : {}), // SOCIAL_POSTS: senão o prompt é o mesmo
   }) + (delegated ? DELEGATED_CHAT_PROMPT : "");
   const system = withPersonaV3(projectRecall?.block ? `${systemBase}\n\n${projectRecall.block}` : systemBase, personaV3On, [...all].reverse().find((m) => m.role === "user")?.content) + (kycChatOn ? `\n\n${KYC_CHAT_RULE}` : ""); // PROJECT_RECALL + PERSONA_V3 (bloco curto no fim + idioma; desligada = igual) // KYC_HANDOFF: regra no fim (flag desligada = igual)
@@ -1135,6 +1146,8 @@ async function handleAgentChat(
     if (!vertalSingOk) actions = actions.filter((a) => a.tool !== "sing"); // VERTAL_SING: conta fora da lista nunca recebe a ação
     { const vertalSingFix = ensureVertalSingAction({ enabled: vertalSingOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (vertalSingFix.forced) { actions = vertalSingFix.actions as typeof actions; console.warn("[creative-router] VERTAL_SING: pedido de cantar virou a ação sing"); } } // VERTAL_SING
     if (!chatFilesOk) actions = actions.filter((a) => a.tool !== "files"); // CHAT_FILES
+    if (!marketingSquadOk) actions = actions.filter((a) => a.tool !== "squad"); // MARKETING_SQUAD: conta fora da lista nunca recebe a ação
+    { const squadFix = ensureMarketingSquadAction({ enabled: marketingSquadOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (squadFix.forced) { actions = squadFix.actions as typeof actions; console.warn("[creative-router] MARKETING_SQUAD: pedido explícito do esquadrão virou a ação squad"); } } // MARKETING_SQUAD
     if (!camerasOk) actions = actions.filter((a) => a.tool !== "cameras"); // VERTAL_CAMERAS: conta fora da lista nunca recebe a ação
     if (!dnsAllowed) actions = actions.filter((a) => a.tool !== "dns"); // DNS_TOOLS: conta fora da lista nunca recebe a ação
     // Pedido do Vibe Code: só leitura/pesquisa/imagem, filtrado AQUI no servidor (nunca vibe_code).

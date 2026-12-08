@@ -155,6 +155,7 @@ export function checkEngine(base = 'origin/main') {
   vibeContinuityAllow(violations); // VIBE_CONTINUITY: arquivos preparados não somem + chat continua no mesmo projeto + variáveis do app, só as próprias linhas novas (ver abaixo)
   vibeEnvTemplateAllow(violations, mergeBase); // VIBE_ENV_TEMPLATE: .env.example sem valor pode entrar + caminho proibido não derruba a entrega (ver abaixo)
   vertalSingAllow(violations, mergeBase); // VERTAL_SING: desenho/foto cantando (ferramenta sing + artefato de vídeo), só as próprias linhas novas (ver abaixo)
+  marketingSquadAllow(violations, mergeBase); // MARKETING_SQUAD: Esquadrão de Marketing (ferramenta squad + menu "+"), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -640,6 +641,50 @@ export function vertalSingAllow(violations, mergeBase) {
         if (l.startsWith('+++') || l.startsWith('---')) continue;
         if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
         else if (l.startsWith('+') && l.slice(1).trim() && !VERTAL_SING_LINE.test(l)) out.push(`${f}: linha nova fora do Vertal Cantar: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...out);
+      continue;
+    }
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Esquadrão de Marketing (MARKETING_SQUAD; flag VERTAL_MARKETING_SQUAD_*, ligado só na conta do Laércio; ver docs/MARKETING-SQUAD.md).
+ * Mesma regra: só linhas NOVAS nestes arquivos, e toda linha nova tem a marca do esquadrão. Lista fechada, coberta por
+ * src/test/marketing-squad.test.ts ("engine guard"). Roda depois do vertalSingAllow: tira só as violações "linha nova" destes
+ * arquivos cujo texto é uma linha do esquadrão; linha existente removida/alterada e qualquer outro arquivo continuam falhando.
+ */
+export const MARKETING_SQUAD_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/chatAgent.ts',
+  'src/lib/chatAgent/runAction.ts',
+  'src/components/vertal-chat/VertalChat.tsx',
+];
+export const MARKETING_SQUAD_LINE = /MARKETING_SQUAD|marketingSquad|MarketingSquad|marketing_squad/;
+export function marketingSquadAllow(violations, mergeBase) {
+  if (!mergeBase) return violations;
+  const own = new Map();
+  for (const f of MARKETING_SQUAD_FLAGGED) {
+    const set = new Set();
+    let diff = '';
+    try { diff = git(['diff', '-U0', mergeBase, '--', f]); } catch { diff = ''; }
+    for (const l of diff.split('\n')) {
+      if (l.startsWith('+') && !l.startsWith('+++') && MARKETING_SQUAD_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+    }
+    own.set(f, set);
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && MARKETING_SQUAD_FLAGGED.includes(whole[1])) {
+      const f = whole[1];
+      const out = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !MARKETING_SQUAD_LINE.test(l)) out.push(`${f}: linha nova fora do Esquadrão de Marketing: ${l.slice(1).trim().slice(0, 120)}`);
       }
       violations.splice(i, 1, ...out);
       continue;
