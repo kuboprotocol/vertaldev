@@ -15,6 +15,8 @@
  * Módulo PURO (sem rede, sem DOM): testado em src/test/vibe-instant-preview.test.ts.
  */
 
+import { PREVIEW_ENV_ERROR_SOURCE } from "./env"; // VIBE_PREVIEW_ENV: erro de configuração ausente não vai para a fila
+
 export interface PreviewFile {
   path: string;
   content: string;
@@ -23,7 +25,7 @@ export interface PreviewFile {
 export type PreviewPlan =
   | { kind: "empty" }
   | { kind: "html"; html: string; source: "vault" | "generated_code"; entry: string }
-  | { kind: "bundle"; html: string; entry: string; moduleEntries: string[]; source: "vault" };
+  | { kind: "bundle"; html: string; entry: string; moduleEntries: string[]; source: "vault"; extraFiles?: PreviewFile[] };
 
 const REMOTE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i; // http:, https:, data:, blob:, //cdn…
 const MODULE_EXT = /\.(tsx?|jsx|mts|cts)$/i;
@@ -117,8 +119,9 @@ export function inlineLocalAssets(html: string, htmlPath: string, files: Preview
 export const PREVIEW_RUNTIME = `<script data-vibe-runtime>(function(){
 function mem(){var d={};return{getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){d[String(k)]=String(v)},removeItem:function(k){delete d[String(k)]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}
 ["localStorage","sessionStorage"].forEach(function(n){var ok=true;try{var s=window[n];s.setItem("__v","1");s.removeItem("__v")}catch(e){ok=false}if(!ok){try{Object.defineProperty(window,n,{value:mem(),configurable:true})}catch(e){}}});
-function show(msg){setTimeout(function(){try{var b=document.body;if(!b||(b.innerText||"").trim()||document.getElementById("__vibe_err"))return;var d=document.createElement("div");d.id="__vibe_err";d.setAttribute("style","position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#0b0b0c;color:#e8e8ea;font:14px/1.5 system-ui,sans-serif;text-align:center;z-index:2147483647");d.textContent="O app parou com um erro: "+msg+" — ele foi para a fila de correções do agente.";b.appendChild(d)}catch(e){}},400)}
-function post(m){try{parent.postMessage(Object.assign({type:"vibe-preview-error"},m),"*")}catch(e){}show(String(m&&m.message||"erro"))}
+function show(msg,env){setTimeout(function(){try{var b=document.body;if(!b||(b.innerText||"").trim()||document.getElementById("__vibe_err"))return;var d=document.createElement("div");d.id="__vibe_err";d.setAttribute("style","position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#0b0b0c;color:#e8e8ea;font:14px/1.5 system-ui,sans-serif;text-align:center;z-index:2147483647");d.textContent=env?"Preview: este app precisa de uma configuração de servidor que não existe aqui ("+msg+"). O código está salvo e isso não foi para a fila de correções.":"O app parou com um erro: "+msg+" — ele foi para a fila de correções do agente.";b.appendChild(d)}catch(e){}},400)}
+var ENV=new RegExp(${JSON.stringify(PREVIEW_ENV_ERROR_SOURCE)},"i"),NET=/Failed to fetch|NetworkError|Load failed|ERR_NAME_NOT_RESOLVED|Unexpected token '?<'?/i;
+function post(m){var t=String(m&&m.message||"")+" "+String(m&&m.stack||"");var env=ENV.test(t)||(window.__vibePreviewServer&&NET.test(t));try{parent.postMessage(Object.assign({type:env?"vibe-preview-notice":"vibe-preview-error"},m),"*")}catch(e){}show(String(m&&m.message||"erro"),env)}
 window.addEventListener("error",function(e){post({message:String(e.message||"Erro no app"),filename:e.filename||undefined,lineno:typeof e.lineno==="number"?e.lineno:undefined,stack:e.error&&e.error.stack?String(e.error.stack).slice(0,1500):undefined})});
 window.addEventListener("unhandledrejection",function(e){var r=e.reason;post({message:"Promise rejeitada: "+String(r&&r.message||r),stack:r&&r.stack?String(r.stack).slice(0,1500):undefined})});
 document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href")||"";if(h.charAt(0)==="#"){e.preventDefault();var t=h.length>1&&document.getElementById(decodeURIComponent(h.slice(1)));if(t)t.scrollIntoView({behavior:"smooth"});else if(h==="#"||h==="#top")window.scrollTo({top:0,behavior:"smooth"});}},true);
@@ -132,11 +135,55 @@ export function injectRuntime(html: string): string {
   return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${PREVIEW_RUNTIME}</head><body>${html}</body></html>`;
 }
 
+// VIBE_PREVIEW_ENV (2026-12-07): projetos sem <script type=module> (CRA com public/index.html, só src/main.tsx,
+// estilo Next com app/page.tsx) também montam no Preview, em vez de tela vazia ou app salvo antigo.
+const ROOT_ENTRY = ["src/main.tsx", "src/main.jsx", "src/main.ts", "src/main.js", "src/index.tsx", "src/index.jsx", "src/index.js", "src/index.ts"];
+const NEXT_PAGE = ["app/page.tsx", "app/page.jsx", "app/page.js", "src/app/page.tsx", "src/app/page.jsx", "src/app/page.js", "pages/index.tsx", "pages/index.jsx", "pages/index.js", "src/pages/index.tsx", "src/pages/index.jsx", "src/pages/index.js"];
+export const SYNTH_ENTRY = "__vertal_preview__/entry.tsx";
+const BASE_HTML = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Preview</title></head><body><div id="root"></div></body></html>`;
+
+/** Arquivo de entrada do React montado pelo próprio projeto (src/main.tsx, src/index.tsx…). */
+export function rootModuleEntry(files: PreviewFile[]): string | null {
+  return ROOT_ENTRY.find((p) => /createRoot|ReactDOM\.render|\brender\(|hydrateRoot|createApp\(|\.mount\(/.test(files.find((f) => f.path === p)?.content ?? "")) ?? null;
+}
+
+/** Página estilo Next (app/page.tsx ou pages/index.tsx) + CSS global, montadas num entry sintético. */
+export function nextLikeEntry(files: PreviewFile[]): { page: string; extra: PreviewFile } | null {
+  const have = new Set(files.map((f) => f.path));
+  const page = NEXT_PAGE.find((p) => have.has(p));
+  if (!page) return null;
+  const dir = page.slice(0, page.lastIndexOf("/"));
+  const css = [`${dir}/globals.css`, "app/globals.css", "src/app/globals.css", "styles/globals.css", "src/styles/globals.css"].find((p) => have.has(p));
+  const content = [
+    css ? `import "/${css}";` : "",
+    `import { createRoot } from "react-dom/client";`,
+    `import Page from "/${page}";`,
+    `createRoot(document.getElementById("root")!).render(<Page />);`,
+  ].filter(Boolean).join("\n");
+  return { page, extra: { path: SYNTH_ENTRY, content } };
+}
+
+const appendModule = (html: string, entry: string) => {
+  const tag = `<script type="module" src="/${entry}"></script>`;
+  const i = html.toLowerCase().lastIndexOf("</body>");
+  return i >= 0 ? `${html.slice(0, i)}${tag}${html.slice(i)}` : `${html}${tag}`;
+};
+
 /** Decide o que mostrar: cofre do projeto primeiro, senão o app salvo. */
 export function planPreview(files: PreviewFile[], generatedCode?: string | null): PreviewPlan {
   const entry = findEntryHtml(files);
+  if (!entry) { // VIBE_PREVIEW_ENV: sem index.html, mas com app React/Next no cofre
+    const next = nextLikeEntry(files);
+    if (next) return { kind: "bundle", html: appendModule(BASE_HTML, SYNTH_ENTRY), entry: "index.html", moduleEntries: [SYNTH_ENTRY], source: "vault", extraFiles: [next.extra] };
+    const root = rootModuleEntry(files);
+    if (root) return { kind: "bundle", html: appendModule(BASE_HTML, root), entry: "index.html", moduleEntries: [root], source: "vault" };
+  }
   if (entry) {
     const mods = moduleEntries(entry.content, entry.path, files);
+    if (!mods.length && /id\s*=\s*["'](root|app)["']/i.test(entry.content)) { // VIBE_PREVIEW_ENV: CRA (public/index.html sem script)
+      const root = rootModuleEntry(files);
+      if (root) return { kind: "bundle", html: inlineLocalAssets(appendModule(entry.content, root), entry.path, files, [root]), entry: entry.path, moduleEntries: [root], source: "vault" };
+    }
     const inlined = inlineLocalAssets(entry.content, entry.path, files, mods);
     if (mods.length) return { kind: "bundle", html: inlined, entry: entry.path, moduleEntries: mods, source: "vault" };
     return { kind: "html", html: injectRuntime(inlined), source: "vault", entry: entry.path };

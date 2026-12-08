@@ -76,7 +76,8 @@ export async function buildHtml(src: AppSource): Promise<string> {
   if (plan.kind === "empty") throw new Error("Projeto sem conteúdo");
   if (plan.kind === "html") return plan.html;
   const { bundleProject } = await import("@/lib/vibePreview/bundle");
-  const out = await bundleProject(src.files, plan.moduleEntries);
+  const { planPreviewEnv } = await import("@/lib/vibePreview/env"); // VIBE_PREVIEW_ENV: app publicado recebe as variáveis públicas reais dos .env do projeto (nunca substitutos)
+  const out = await bundleProject([...src.files, ...(plan.extraFiles ?? [])], plan.moduleEntries, undefined, { env: planPreviewEnv(src.files, {}, { stubs: false }).env });
   return applyBundle(plan, out);
 }
 
