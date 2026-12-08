@@ -154,9 +154,28 @@ export function isSafePath(path: string): boolean {
   if (parts.some((p) => p === ".." || p === "." || p === "")) return false;
   if (parts.some((p) => BLOCKED_SEGMENTS.has(p))) return false;
   if (BLOCKED_SEGMENTS.has(parts.slice(0, 2).join("/"))) return false;
+  if (ENV_TEMPLATE_RE.test(path)) return true; // VIBE_ENV_TEMPLATE: modelo de variáveis sem valor pode entrar no projeto
   if (BLOCKED_NAME_RE.test(path)) return false;
   return true;
 }
+
+// VIBE_ENV_TEMPLATE (07/12/2026, SunkAI): o agente entrega `.env.example` (fiação de variáveis do PR #496), mas o caminho
+// VIBE_ENV_TEMPLATE era recusado e o pedido inteiro parava com "arquivo_recusado:.env.example". Modelo SEM valores
+// VIBE_ENV_TEMPLATE (.env.example, .env.local.example, .env.sample, .env.template) pode entrar; o conteúdo é checado no lint.
+export const ENV_TEMPLATE_RE = /(^|\/)\.env(?:\.[A-Za-z0-9_-]+)*\.(?:example|sample|template)$/i; // VIBE_ENV_TEMPLATE
+
+/** VIBE_ENV_TEMPLATE: nomes de variáveis com valor que não é só exemplo (modelo não guarda valor real). */
+export function envTemplateValued(content: string): string[] { // VIBE_ENV_TEMPLATE
+  const bad: string[] = []; // VIBE_ENV_TEMPLATE
+  for (const raw of String(content ?? "").split(/\r?\n/)) { // VIBE_ENV_TEMPLATE
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(raw); // VIBE_ENV_TEMPLATE
+    const value = m ? m[2].replace(/^["']|["']$/g, "").trim() : ""; // VIBE_ENV_TEMPLATE
+    if (!m || !value || raw.trim().startsWith("#")) continue; // VIBE_ENV_TEMPLATE
+    /* VIBE_ENV_TEMPLATE */ const sample = value.length <= 80 && (/^(?:<[^>]*>|(?:your|seu|sua)[-_ ].*|x{3,}|changeme|change[-_]me|example|exemplo|true|false|\d{1,6})$/i.test(value) || /^https?:\/\/(?:localhost|127\.0\.0\.1|(?:[a-z0-9-]+\.)*example\.(?:com|org)|(?:your|seu|sua)[-a-z0-9.]*)(?:[:/][^\s]*)?$/i.test(value)); // VIBE_ENV_TEMPLATE
+    if (!sample) bad.push(m[1]); // VIBE_ENV_TEMPLATE
+  } // VIBE_ENV_TEMPLATE
+  return bad; // VIBE_ENV_TEMPLATE
+} // VIBE_ENV_TEMPLATE
 
 const SECRET_PATTERNS: RegExp[] = [
   /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/,
@@ -237,6 +256,7 @@ export function lintGeneratedFile(path: string, content: string): string[] {
   if (looksLikeSecret(content)) {
     problems.push("parece conter um segredo escrito no código; use variável de ambiente");
   }
+  /* VIBE_ENV_TEMPLATE */ if (ENV_TEMPLATE_RE.test(path) && envTemplateValued(content).length) problems.push(`modelo de variáveis com valor real (${envTemplateValued(content).slice(0, 5).join(", ")}); deixe só o nome, sem valor`); // VIBE_ENV_TEMPLATE
   if (/\.json$/i.test(path) && content.trim()) {
     try {
       JSON.parse(content);

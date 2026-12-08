@@ -24,6 +24,8 @@ import {
   loadConnectorConfig,
   matchProxyPath,
   originAllowed,
+  sandboxedPreviewOrigin,
+  connectorEnvFrom,
   proxyRouteAllowed,
 } from "../_shared/vertalAiConnector.ts";
 import { loadActiveConnector, makeConnectorDeps, resolveProxyKey } from "../_shared/vertalAiConnectorStore.ts";
@@ -110,7 +112,9 @@ async function proxy(
   route: (req: Request, path: string) => Promise<Response>,
 ): Promise<Response> {
   if (!proxyRouteAllowed(req.method, p.path)) return err(404, "not_found", "Rota não disponível pelo proxy do projeto.");
-  if (!originAllowed(req.headers.get("Origin"), cfg.allowedOrigins)) return err(403, "origin_not_allowed", "Origem não autorizada para este app.");
+  // Preview instantâneo do Vibe Code = iframe srcdoc sem allow-same-origin → o navegador manda "Origin: null".
+  // Sem isso a IA do app nunca funcionava no Preview (403). Teto mensal + rpm por chave seguem valendo.
+  if (!originAllowed(req.headers.get("Origin"), cfg.allowedOrigins) && !sandboxedPreviewOrigin(req.headers.get("Origin"), connectorEnvFrom(Deno.env.toObject()))) return err(403, "origin_not_allowed", "Origem não autorizada para este app.");
   const k = await resolveProxyKey(admin, p.ref);
   // Chave revogada (no /keys), expirada, ou dono fora da allowlist do conector: o app para na hora.
   if (!k || !connectorAllowed(cfg, k.ownerId)) return err(401, "vertal_ai_inactive", "A Vertal AI não está ativa neste app.");

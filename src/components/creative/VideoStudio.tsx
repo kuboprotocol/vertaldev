@@ -23,6 +23,7 @@ import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { chatImageAsFile, takeRecentSentImages } from "@/lib/chatFiles/sentMedia";
 
 const ACCEPTED_IMAGES = ["image/jpeg", "image/png", "image/webp"];
 const ACCEPTED_AUDIO = ["audio/mpeg", "audio/mp3", "audio/wav", "audio/ogg", "audio/x-m4a", "audio/mp4", "audio/aac"];
@@ -120,7 +121,7 @@ export function VideoStudio() {
   const t = VIDEO_TIERS[tier];
   const estSeconds = t.engine === "local" ? images.length * secondsPerImage : images.length * t.clipSeconds;
 
-  const addImages = (files: FileList | null) => {
+  const addImages = (files: FileList | File[] | null) => {
     if (!files) return;
     const room = VIDEO_LIMITS.maxImages - images.length;
     const picked = Array.from(files).filter((f) => {
@@ -138,6 +139,22 @@ export function VideoStudio() {
     const next = picked.slice(0, room).map((file) => ({ id: crypto.randomUUID(), file, preview: URL.createObjectURL(file), caption: "" }));
     setImages((prev) => [...prev, ...next]);
   };
+
+  // Fotos enviadas pelo "+" do Vertal Chat entram direto como cenas (o chat abriu este painel para elas).
+  useEffect(() => {
+    const refs = takeRecentSentImages().slice(0, VIDEO_LIMITS.maxImages);
+    if (!refs.length) return;
+    let alive = true;
+    void Promise.all(refs.map((r) => chatImageAsFile(r))).then((files) => {
+      const ok = files.filter((f): f is File => !!f);
+      if (!alive || !ok.length) return;
+      addImages(ok);
+      toast.success(ok.length === 1 ? "Usando a foto que você enviou no chat" : `Usando as ${ok.length} fotos que você enviou no chat`);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const removeImage = (id: string) =>
     setImages((prev) => {
@@ -298,7 +315,7 @@ export function VideoStudio() {
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => imageInput.current?.click()}><ImagePlus className="h-4 w-4 mr-1" /> Adicionar</Button>
               )}
             </div>
-            <input ref={imageInput} type="file" accept={ACCEPTED_IMAGES.join(",")} multiple className="hidden"
+            <input ref={imageInput} id="video-studio-images" type="file" accept={ACCEPTED_IMAGES.join(",")} multiple className="sr-only" tabIndex={-1}
               onChange={(e) => { addImages(e.target.files); e.target.value = ""; }} />
 
             {images.length === 0 ? (
@@ -361,7 +378,7 @@ export function VideoStudio() {
             </div>
             <div className="space-y-2">
               <Label className="text-xs">Trilha sonora (opcional)</Label>
-              <input ref={audioInput} type="file" accept={ACCEPTED_AUDIO.join(",")} className="hidden"
+              <input ref={audioInput} type="file" accept={ACCEPTED_AUDIO.join(",")} className="sr-only" tabIndex={-1}
                 onChange={(e) => { pickAudio(e.target.files); e.target.value = ""; }} />
               {audio ? (
                 <div className="flex items-center gap-2 rounded-lg border border-border/10 bg-background/50 p-2">
