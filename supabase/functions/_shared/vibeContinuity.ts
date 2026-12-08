@@ -195,7 +195,7 @@ export function declaredEnvNames(files: Array<{ path: string; content: string }>
 export function envExampleFor(files: Array<{ path: string; content: string }>, existingExample: string | null): { content: string; added: string[] } | null {
   const used = publicEnvNamesIn(files);
   if (!used.length) return null;
-  const declared = declaredEnvNames(files);
+  const declared = declaredEnvNames([...files, { path: ".env.example", content: existingExample ?? "" }]);
   const missing = used.filter((n) => !declared.has(n));
   if (!missing.length) return null;
   const base = (existingExample ?? "").replace(/\s*$/, "");
