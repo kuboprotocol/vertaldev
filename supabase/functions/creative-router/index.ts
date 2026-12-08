@@ -110,6 +110,10 @@ import { vertalSingChatAllowed, vertalSingEnvFrom, wantsVertalSing } from "../_s
 import { ensureVertalSingAction, isAppRequest as isVertalSingAppRequest } from "../_shared/singing/singChat.ts"; // VERTAL_SING
 import { marketingSquadEdge } from "../_shared/marketingSquad/edge.ts"; // MARKETING_SQUAD: Esquadrão de Marketing (15 agentes)
 import { ensureMarketingSquadAction, marketingSquadAllowed, marketingSquadEnvFrom, wantsMarketingSquad } from "../_shared/marketingSquad/core.ts"; // MARKETING_SQUAD
+import { webGrowthEdge, webGrowthSquadContext } from "../_shared/webGrowth/edge.ts"; // WEB_GROWTH: Crescer na internet (flag VERTAL_WEB_GROWTH_*, desligada por padrão)
+import { webGrowthAllowed, webGrowthEnvFrom, wantsWebGrowth } from "../_shared/webGrowth/core.ts"; // WEB_GROWTH
+import { supabaseGrowthStore } from "../_shared/webGrowth/store.ts"; // WEB_GROWTH
+import { makeNavigatorRead as webGrowthNavigatorRead } from "../_shared/webGrowth/navigator.ts"; // WEB_GROWTH: leitura pela sessão do usuário no Navigator (Worker NAVIGATOR_GROWTH=on)
 import { vertalPersonaEnabled, withVertalPersona } from "../_shared/vertalPersona.ts";
 import { guardPersonaV2Reply, loadPersonaV2Config, personaV2Allowed, stripEngineFields } from "../_shared/vertalPersonaV2.ts";
 import { domainDeskUrlFrom } from "../_shared/vertalDomainDesk.ts"; // DOMAIN_DESK
@@ -224,7 +228,16 @@ Deno.serve(withRefundOnFailure(async (req) => {
       deduct: (amount, meta, key, chargeAdmins) => deductCredits(user.id, amount, "creative_marketing_squad", meta, user.email, key, { chargeAdmins }), // MARKETING_SQUAD
       model: async (msgs) => (await runGateway({ messages: msgs, kind: "marketing", tier: "flash", json: true, temperature: 0.6, maxTokens: 3500, noCache: true })).content, // MARKETING_SQUAD
       web: (input) => handleChatBrainOp(user, input), // MARKETING_SQUAD
+      growthContext: (agentId) => webGrowthSquadContext(user, agentId, { env: Deno.env.toObject(), store: supabaseGrowthStore(supaAdmin()) }), // MARKETING_SQUAD + WEB_GROWTH: espião/tendências/atendimento/analista/publicador recebem o radar e o relatório ("" sem a flag)
     }, idempotencyKey); // MARKETING_SQUAD
+    if (body?.tool === "web_growth") return await webGrowthEdge(user, body?.growth ?? {}, { // WEB_GROWTH: fora da flag/allowlist → 404; radar 2 créditos só com VERTAL_WEB_GROWTH_CHARGE=true (proposta)
+      env: Deno.env.toObject(), json: jsonResponse, rateLimit: enforceRateLimit, store: supabaseGrowthStore(supaAdmin()), fetch: (u, init) => fetch(u, { ...init, signal: AbortSignal.timeout(20_000) }), // WEB_GROWTH
+      deduct: (amount, meta, key) => deductCredits(user.id, amount, "creative_web_growth", meta, user.email, key), // WEB_GROWTH
+      model: async (msgs) => (await runGateway({ messages: msgs, kind: "marketing", tier: "flash", json: true, temperature: 0.6, maxTokens: 2500, noCache: true })).content, // WEB_GROWTH
+      web: (input) => handleChatBrainOp(user, input), // WEB_GROWTH: a mesma busca/leitura grátis do chat
+      navigatorRead: webGrowthNavigatorRead((k) => Deno.env.get(k)), // WEB_GROWTH: sem NAVIGATOR_INTERNAL_TOKEN = sem Navigator (cai para a busca pública)
+      socialPublish: async (args) => { const r = await socialPostsEdge(user, args); return { status: r.status, body: await r.json().catch(() => ({})) }; }, // WEB_GROWTH: post novo sai pela ferramenta social de sempre (approved:true só depois do cartão)
+    }, idempotencyKey); // WEB_GROWTH
     if (body?.tool === "cameras") return await camerasEdge(user, body?.cameras ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // VERTAL_CAMERAS: fora da flag/allowlist → 404
     if (body?.tool === "dns") return await dnsToolsEdge(user, body?.dns ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // DNS_TOOLS: fora da flag/allowlist → 404
     if (body?.tool === "domain_buy") domainBuyRememberCountry(user.id, domainBuyCountryFromHeaders(req.headers)); // DOMAIN_BUY: moeda do cartão do pedido quando o cf-ipcountry não vem (só guarda o país; flag off → nada usa)
@@ -886,6 +899,8 @@ async function handleAgentChat(
   const vertalSingOn = vertalSingOk && wantsVertalSing(vertalSingText) && !isVertalSingAppRequest(vertalSingText); // VERTAL_SING: app que canta segue para o Vibe Code (helper sing)
   const marketingSquadOk = !delegated && marketingSquadAllowed(marketingSquadEnvFrom(Deno.env.toObject()), user.id); // MARKETING_SQUAD (fora da allowlist nada muda)
   const marketingSquadOn = marketingSquadOk && wantsMarketingSquad(all.filter((m) => m.role === "user").map((m) => m.content)); // MARKETING_SQUAD: senão o prompt é o mesmo
+  const webGrowthOk = !delegated && webGrowthAllowed(webGrowthEnvFrom(Deno.env.toObject()), user.id); // WEB_GROWTH (fora da allowlist nada muda)
+  const webGrowthOn = webGrowthOk && (wantsWebGrowth(all.filter((m) => m.role === "user").map((m) => m.content)) || marketingSquadOn); // WEB_GROWTH: conversa de crescer na internet (ou do Esquadrão); senão o prompt é o mesmo
   const chatFilesOk = !delegated && chatFilesAllowedFor(user.id); // CHAT_FILES (fora da allowlist nada muda)
   const chatFilesOn = chatFilesOk && wantsChatFiles([...all.slice(-8), ...results.slice(-6)]); // CHAT_FILES
   // Dona Maria Pix: só com a flag do servidor E a conversa vindo da subpágina; senão o prompt é o mesmo.
@@ -945,6 +960,7 @@ async function handleAgentChat(
     ...(vertalSingOn ? { vertalSing: true } : {}), // VERTAL_SING
     ...(chatFilesOn ? { chatFiles: true } : {}), // CHAT_FILES
     ...(marketingSquadOn ? { marketingSquad: true } : {}), // MARKETING_SQUAD
+    ...(webGrowthOn ? { webGrowth: true } : {}), // WEB_GROWTH
     ...(!delegated && socialPostsAllowed((k) => Deno.env.get(k), user) && wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content)) ? { social: true } : {}), // SOCIAL_POSTS: senão o prompt é o mesmo
   }) + (delegated ? DELEGATED_CHAT_PROMPT : "");
   const system = withPersonaV3(projectRecall?.block ? `${systemBase}\n\n${projectRecall.block}` : systemBase, personaV3On, [...all].reverse().find((m) => m.role === "user")?.content) + (kycChatOn ? `\n\n${KYC_CHAT_RULE}` : ""); // PROJECT_RECALL + PERSONA_V3 (bloco curto no fim + idioma; desligada = igual) // KYC_HANDOFF: regra no fim (flag desligada = igual)
@@ -1147,6 +1163,7 @@ async function handleAgentChat(
     { const vertalSingFix = ensureVertalSingAction({ enabled: vertalSingOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (vertalSingFix.forced) { actions = vertalSingFix.actions as typeof actions; console.warn("[creative-router] VERTAL_SING: pedido de cantar virou a ação sing"); } } // VERTAL_SING
     if (!chatFilesOk) actions = actions.filter((a) => a.tool !== "files"); // CHAT_FILES
     if (!marketingSquadOk) actions = actions.filter((a) => a.tool !== "squad"); // MARKETING_SQUAD: conta fora da lista nunca recebe a ação
+    if (!webGrowthOk) actions = actions.filter((a) => a.tool !== "web_growth"); // WEB_GROWTH: conta fora da lista nunca recebe a ação
     { const squadFix = ensureMarketingSquadAction({ enabled: marketingSquadOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (squadFix.forced) { actions = squadFix.actions as typeof actions; console.warn("[creative-router] MARKETING_SQUAD: pedido explícito do esquadrão virou a ação squad"); } } // MARKETING_SQUAD
     if (!camerasOk) actions = actions.filter((a) => a.tool !== "cameras"); // VERTAL_CAMERAS: conta fora da lista nunca recebe a ação
     if (!dnsAllowed) actions = actions.filter((a) => a.tool !== "dns"); // DNS_TOOLS: conta fora da lista nunca recebe a ação

@@ -22,6 +22,7 @@ import { VibePayDevGate } from "@/components/vibepay/VibePayDevGate";
 import { isVertalCodeAiEnabled, VERTAL_CODE_AI_ROUTE } from "@/lib/vertalCodeAi/client";
 // Vertal Prospector (aditivo, desligado por padrão: VITE_VERTAL_PROSPECTOR=true liga a rota; o servidor libera por usuário).
 import { isVertalProspectorEnabled, VERTAL_PROSPECTOR_ROUTE } from "@/lib/vertalProspector/client";
+import { isWebGrowthBuildEnabled, WEB_GROWTH_ROUTE } from "@/lib/webGrowth/client"; // WEB_GROWTH: Crescer na internet (VITE_VERTAL_WEB_GROWTH, desligado por padrão; o servidor libera por conta)
 // VertalGrowth Team (aditivo, desligado por padrão: VITE_VERTAL_GROWTH_TEAM=true liga a rota; o servidor libera por usuário).
 import { isVertalGrowthEnabled, VERTAL_GROWTH_ROUTE } from "@/lib/vertalGrowth/client";
 import { isVertalCodeAiChatAliasesEnabled } from "@/lib/vertalCodeAi/chatAliases";
@@ -138,6 +139,7 @@ const GameScenePage = lazy(() => import("./pages/GameScenePage"));
 const CreativeChatPage = lazy(() => import("./pages/CreativeChatPage"));
 const VertalCodeAIPage = lazy(() => import("./pages/VertalCodeAIPage"));
 const VertalProspectorPage = lazy(() => import("./pages/VertalProspectorPage"));
+const WebGrowthPage = lazy(() => import("./pages/WebGrowthPage")); // WEB_GROWTH
 const VertalGrowthPage = lazy(() => import("./pages/VertalGrowthPage"));
 
 // Loading fallback component
@@ -355,6 +357,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/navegar/:sessionId" element={<ProtectedRoute><NavigatorSessionPage /></ProtectedRoute>} />
                 {isVertalCodeAiEnabled() && <Route path={VERTAL_CODE_AI_ROUTE} element={<ProtectedRoute><VertalCodeAIPage /></ProtectedRoute>} />}
                 {isVertalProspectorEnabled() && <Route path={VERTAL_PROSPECTOR_ROUTE} element={<ProtectedRoute><VertalProspectorPage /></ProtectedRoute>} />}
+                {isWebGrowthBuildEnabled() && <Route path={WEB_GROWTH_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="WebGrowth"><WebGrowthPage /></ErrorBoundary></ProtectedRoute>} />}{/* WEB_GROWTH */}
                 {isVertalGrowthEnabled() && <Route path={VERTAL_GROWTH_ROUTE} element={<ProtectedRoute><VertalGrowthPage /></ProtectedRoute>} />}
                 {/* VERTAL Code AI · aliases do Vertal Chat (antes 404): /chat e /vertal-chat → /builder. Desligado por padrão (VITE_VERTAL_CHAT_ALIASES). */}
                 {isVertalCodeAiChatAliasesEnabled() && <Route path="/chat" element={<KeepQueryRedirect to="/builder" />} />}

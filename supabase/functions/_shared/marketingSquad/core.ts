@@ -293,6 +293,7 @@ const HANDOFF_HELP: Record<SquadHandoffTool, string> = {
   gmail_draft: '{"tool":"gmail_draft","args":{"to":"","subject":"…","body":"…"}}',
   email: '{"tool":"email","args":{"prompt":"…"}}',
   channel_inbox: '{"tool":"channel_inbox","args":{"channel":"instagram|whatsapp"}}',
+  web_growth: '{"tool":"web_growth","args":{"op":"radar|drafts|articles|report","channel":"x|linkedin|threads|instagram|facebook|communities|web"}}', // WEB_GROWTH
 };
 
 export function buildAgentMessages(input: {
@@ -302,8 +303,9 @@ export function buildAgentMessages(input: {
   previous: SquadPrevious[];
   research?: string;
   lint?: string;
+  growth?: string; // WEB_GROWTH: DADOS do Crescer na internet (radar/respostas/relatório). Ausente = sem o handoff web_growth.
 }): Array<{ role: "system" | "user"; content: string }> {
-  const a = input.agent;
+  const a = { ...input.agent, handoffs: input.agent.handoffs.filter((h) => h !== "web_growth" || !!input.growth) }; // WEB_GROWTH
   const handoffs = a.handoffs.length
     ? `Próximos passos que você PODE sugerir (até ${SQUAD_LIMITS.maxHandoffs}, só estes): ${a.handoffs.map((h) => HANDOFF_HELP[h]).join(" ; ")}`
     : "Este agente não sugere ferramentas: \"handoffs\": [].";
@@ -321,6 +323,7 @@ export function buildAgentMessages(input: {
     parts.push(`TRABALHO DOS OUTROS AGENTES (use, não repita):\n${input.previous.map((p) => `## ${squadAgent(p.agent)?.name.pt ?? p.agent}: ${p.title}\n${p.text}`).join("\n\n")}`);
   }
   if (input.research) parts.push(input.research);
+  if (input.growth) parts.push(input.growth); // WEB_GROWTH
   if (input.lint) parts.push(input.lint);
   return [{ role: "system", content: system }, { role: "user", content: parts.join("\n\n---\n\n") }];
 }
@@ -373,6 +376,7 @@ export function sanitizeHandoffs(agent: SquadAgent, raw: unknown): SquadHandoff[
     }
     if (tool === "social" && !["networks", "compose", "schedule", "list"].includes(String(args0.op ?? ""))) continue;
     if (tool === "open_panel" && !["avatar", "clips", "video_studio", "design"].includes(String(args0.panel ?? ""))) continue;
+    if (tool === "web_growth" && !["radar", "drafts", "articles", "report", "list"].includes(String(args0.op ?? ""))) continue; // WEB_GROWTH: só ler/rascunhar; publicar e aprovar passam pelo cartão
     out.push({ tool, why: cleanText(r.why, 200), args: args0 });
     if (out.length >= SQUAD_LIMITS.maxHandoffs) break;
   }

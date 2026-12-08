@@ -40,6 +40,7 @@ import { mediaResult, parseMediaAction, signAudioTicket, verifyAudioTicket } fro
 import { decryptWithConnectorKey, encryptWithConnectorKey, EncKeyMissingError, randomPassword, randomToken } from './navigatorCrypto';
 import { isAllowedOrigin } from './spotifyRoutes';
 import { kycAccess, type KycEnv } from './kycRoutes'; // idioma da resposta final do navd: só com a flag do KYC (conta do Laércio)
+import { handleInternalGrowth, NAVIGATOR_GROWTH_ROUTE } from './navigatorGrowth'; // WEB_GROWTH: leitura do Crescer na internet (NAVIGATOR_GROWTH=on; desligada por padrão)
 import { auditWriteKey, openAuditDetail, sealAuditDetail } from '../supabase/functions/_shared/navigatorAuditVault.ts';
 import { safeErrorMessage } from '../supabase/functions/_shared/logRedact.ts';
 import { getUserId, rpc, table, type SupabaseEnv } from './supabaseRest';
@@ -65,6 +66,8 @@ export interface NavigatorEnv extends SupabaseEnv, E2BEnv {
   NAVIGATOR_ENC_KEY?: string;
   /** Token interno compartilhado com a edge function kubo-secrets (fill_secret). */
   NAVIGATOR_INTERNAL_TOKEN?: string;
+  /** WEB_GROWTH: "on" liga a rota interna de leitura do Crescer na internet (creative-router → Worker). Desligada por padrão. */
+  NAVIGATOR_GROWTH?: string;
   /** Chave dedicada da auditoria cifrada (AES-256-GCM, 32 bytes). Ausente: usa NAVIGATOR_ENC_KEY/CONNECTOR_ENC_KEY (key_version 0). */
   NAVIGATOR_AUDIT_KEY?: string;
   /** OpenRouter: "deny" (padrão) só usa provedores que não guardam/treinam com os prompts. "allow" só em emergência. */
@@ -748,6 +751,7 @@ export async function handleNavigator(request: Request, env: NavigatorEnv, url: 
   // Áudio: GET com ticket na URL (o <audio> não envia JWT). Antes da checagem de POST/JWT.
   if (request.method === 'GET' && route === 'audio') return handleAudio(env, url);
   if (request.method !== 'POST') return fail(request, 'bad_request', {}, 405);
+  if (route === NAVIGATOR_GROWTH_ROUTE) return handleInternalGrowth(request, env, webGrowthHelpers); // WEB_GROWTH: servidor→servidor (token interno), só leitura
   if (!['start', 'task', 'status', 'input', 'takeover', 'release', 'stop', 'forget', 'settings', 'activity', 'audio-ticket', 'media'].includes(route)) return fail(request, 'bad_request', {}, 404);
 
   let userId: string | null;
@@ -1263,3 +1267,6 @@ async function activityRoute(request: Request, env: NavigatorEnv, userId: string
 /** Só para testes: o resumo que o cartão recebe a partir do pedido cru do navd. */
 export const __test = { withSummary, summaryAudit, llmPrivacy, authInput, fulfillLoginFromVault, fulfillPhoneFromVault, sanitizeAuthView, autoDecide, fulfillCardFromWallet, cardInput, spentInPeriod };
 export type { NavigatorPending };
+
+// WEB_GROWTH: funções de sessão reaproveitadas pela rota interna de leitura (worker/navigatorGrowth.ts), sem duplicar a gestão.
+const webGrowthHelpers = { activeSessionOf, secretsOf, sealSecrets, endSession, recordAudit, loadProfileCookies, saveProfile, sessions, maxSessions, navKey, readBody } as unknown as Parameters<typeof handleInternalGrowth>[2]; // WEB_GROWTH

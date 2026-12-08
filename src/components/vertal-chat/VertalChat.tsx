@@ -55,6 +55,7 @@ import { isVertalTraderCommand as isVertalWalletTraderCommand, useVertalWalletAc
 import { ChatFilesBar, ChatFilesMenuItems, chatFilesPickerIds } from './files/ChatFilesComposer'; // CHAT_FILES: + → Enviar arquivos (flag VERTAL_CHAT_FILES_*)
 import { ChatFilesUserMessage } from './files/ChatFilesUserMessage'; // CHAT_FILES
 import { MarketingSquadMenuItems } from './MarketingSquadMenu'; // MARKETING_SQUAD: + → Esquadrão de Marketing (só conta liberada)
+import { WebGrowthMenuItems } from './WebGrowthMenu'; // WEB_GROWTH: + → Crescer na internet (só conta liberada)
 import { ChatVoiceReplyButton, ChatVoiceSettingsButton, chatVoiceUnlockOnSend, useChatDictationLang, useChatVoiceAutoRead } from './voice/ChatVoice'; // CHAT_VOICE: Ouvir/Parar, leitura automática e voz (flag VERTAL_CHAT_VOICE_*)
 
 const SIDEBAR_KEY = 'vertal-chat-sidebar';
@@ -1004,6 +1005,7 @@ function Composer({
             >
               <ChatFilesMenuItems ids={pickerIds} onDone={() => setMenuOpen(false)} />{/* CHAT_FILES */}
               <MarketingSquadMenuItems onPick={(text) => { setMenuOpen(false); onFill(text); }} />{/* MARKETING_SQUAD */}
+              <WebGrowthMenuItems onPick={(text) => { setMenuOpen(false); onFill(text); }} />{/* WEB_GROWTH */}
               <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Pedir ao chat</p>
               <ul>
                 {starters.map((s) => (
