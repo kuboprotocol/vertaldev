@@ -112,6 +112,7 @@ import { vertalHallmarkDesignMessages } from "../_shared/vertalHallmarkDesign.ts
 import { vertalKarpathyRulesMessages } from "../_shared/vertalKarpathyRules.ts"; // VERTAL_KARPATHY_RULES: coding rules for the agent (flag off by default)
 // Conector Vertal AI (flag VERTAL_AI_CONNECTOR_ENABLED, desligada por padrão; ver docs/VERTAL-AI-CONECTOR.md).
 import { applyVertalAiToRequirements, isVertalAiPath, vertalAiFilesFor, vertalAiPromptBlock, vertalAiSteps } from "../_shared/vertalAiConnector.ts";
+import { vertalAiRouteProblems } from "../_shared/vertalAiConnector.ts"; // Vertal AI: auto-revisão da rota própria
 import { vertalAiForRequest } from "../_shared/vertalAiConnectorStore.ts";
 import { vertalAiAwarenessFor } from "../_shared/vertalAiChatStore.ts"; // Vertal AI: conectores do Dev (só nomes/status)
 import { sanitizeVertalAiReply, vertalAiFixEnvNames } from "../_shared/vertalAiChat.ts"; // Vertal AI: nunca pedir chave/env à mão
@@ -1629,6 +1630,7 @@ Deno.serve(async (req) => {
               (designProblems[f.path] ??= []).push(`design: ${f.message} Correção: ${f.fix}${f.line ? ` (linha ${f.line})` : ""}`);
             }
           }
+          for (const [p, list] of Object.entries(vertalAiRouteProblems(vertalAi.state, proposed))) (designProblems[p] ??= []).push(...list); // Vertal AI: IA por rota própria → helper (funciona no Preview); só pede correção
           const failing = [...new Set([...Object.keys(reviewProblems), ...Object.keys(designProblems)])];
           if (failing.length && !firstProblems.length) {
             firstProblems = failing.flatMap((p) => [...(reviewProblems[p] ?? []), ...(designProblems[p] ?? [])]);

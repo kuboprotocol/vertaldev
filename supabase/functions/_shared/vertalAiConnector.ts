@@ -371,6 +371,47 @@ export function formatVertalAiForPrompt(state: Extract<VertalAiState, { mode: "a
 }
 
 // ---------------------------------------------------------------------------
+// Auto-revisão: IA do app por rota de servidor própria (não roda no Preview)
+// ---------------------------------------------------------------------------
+
+const FRONT_RE = /^(?:src|app|pages|components|lib)\/.*\.(?:[cm]?[jt]sx?)$/i;
+const SERVER_FN_RE = /^supabase\/functions\/([A-Za-z0-9_-]+)\/index\.[jt]s$/;
+const INVOKE_RE = /functions\.invoke\s*(?:<[^>]*>)?\s*\(\s*["'`]([A-Za-z0-9_-]+)["'`]/g;
+const FETCH_FN_RE = /fetch\s*\(\s*[^)]*?\/functions\/v1\/([A-Za-z0-9_-]+)/g;
+const AI_ROUTE_NAME_RE = /(?:^|[-_])(?:ai|ia|llm|gpt|tts)(?:[-_]|$)|video|v[ií]deo|avatar|music|m[uú]sica|(?:^|[-_])voices?(?:[-_]|$)|(?:^|[-_])voz(?:[-_]|$)|speech|(?:^|[-_])sing|cantar|openai/i;
+
+/**
+ * Caso SunkAI (07/12): com o conector ATIVO, o agente ainda escrevia `supabase.functions.invoke('generate-video')`
+ * para uma rota própria que lê VERTAL_AI_API_KEY — no Preview ela não existe e a geração falha. Devolve, por arquivo
+ * do front, o pedido de troca pelo helper. Só pede correção (não barra o arquivo). Conector desligado/oferta → {}.
+ */
+export function vertalAiRouteProblems(state: VertalAiState, proposed: Map<string, { content: string }>): Record<string, string[]> {
+  if (state.mode !== "active") return {};
+  const aiServer = new Set<string>();
+  for (const [p, f] of proposed) {
+    const m = SERVER_FN_RE.exec(p.replace(/^\.?\//, ""));
+    if (m && m[1] !== "vertal-ai" && /VERTAL_AI_|videos\/generations|chat\/completions|audio\/speech/.test(f.content)) aiServer.add(m[1]);
+  }
+  const out: Record<string, string[]> = {};
+  for (const [p, f] of proposed) {
+    const path = p.replace(/^\.?\//, "");
+    if (!FRONT_RE.test(path) || isVertalAiPath(path)) continue;
+    const names = new Set<string>();
+    for (const re of [INVOKE_RE, FETCH_FN_RE]) {
+      re.lastIndex = 0;
+      for (let m = re.exec(f.content); m; m = re.exec(f.content)) if (m[1] !== "vertal-ai-api" && (aiServer.has(m[1]) || AI_ROUTE_NAME_RE.test(m[1]))) names.add(m[1]);
+    }
+    if (!names.size) continue;
+    out[p] = [
+      `IA do app pela rota de servidor ${[...names].map((n) => `'${n}'`).join(", ")}, que não roda no Preview nem sem backend publicado. ` +
+        `Troque a chamada por \`${VERTAL_AI_PATHS.client}\` (já conectado): \`generateVideo({ prompt, onProgress })\` para vídeo (inclusive "desenho cantando"), \`chat\` para texto, \`speak\` para voz; ` +
+        "trate VertalAiError com mensagem amigável. Não precisa de cliente Supabase nem de variável para isso.",
+    ];
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Arquivos determinísticos do app
 // ---------------------------------------------------------------------------
 
