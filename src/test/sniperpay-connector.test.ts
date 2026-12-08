@@ -271,7 +271,7 @@ describe("engine guard (motor só ganha linhas do SniperPay)", () => {
     ]);
     const src = readFileSync(path.resolve(__dirname, "../../supabase/functions/vibe-code-agent/index.ts"), "utf8");
     const touched = src.split("\n").filter((l) => /sniperpay|SniperPay|SNIPERPAY/.test(l));
-    expect(touched.length).toBe(9); // +1: VIBE_FAST lista os arquivos gerados pelo conector para o plano rápido não reescrevê-los
+    expect(touched.length).toBe(11); // +1: VIBE_FAST lista os arquivos gerados pelo conector para o plano rápido não reescrevê-los; +2: VIBE_STRICT_INTEGRATIONS (import de SNIPERPAY_PATHS e Maria Pay só quando o app cobra)
     for (const l of touched) expect(SNIPERPAY_LINE.test(l)).toBe(true);
     const v = ["supabase/functions/vibe-code-agent/index.ts: linha nova fora do x: const sniperpay = 1", "supabase/functions/vibe-code-agent/index.ts: linha nova fora do x: const outra = 1"];
     expect(sniperpayAllow([...v])).toEqual([v[1]]);

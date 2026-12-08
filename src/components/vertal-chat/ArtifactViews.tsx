@@ -453,7 +453,17 @@ function SheetTable({ artifact }: { artifact: Extract<Artifact, { kind: 'sheet' 
   );
 }
 
-function AppView({ html }: { html: string }) {
+// Abas do painel do app (Dev Code) no idioma da conversa (aqui e não em chatCardLang.ts, que é do motor).
+const APP_TABS: Record<'preview' | 'code' | 'title', Record<CardLang, string>> = {
+  preview: { pt: 'Prévia', en: 'Preview', es: 'Vista previa' },
+  code: { pt: 'Código', en: 'Code', es: 'Código' },
+  title: { pt: 'Prévia do aplicativo', en: 'App preview', es: 'Vista previa de la app' },
+};
+export function appTabLabel(key: 'preview' | 'code' | 'title', lang: CardLang | null | undefined): string {
+  return APP_TABS[key][lang ?? 'pt'] ?? APP_TABS[key].pt;
+}
+
+function AppView({ html, lang = null }: { html: string; lang?: CardLang | null }) {
   const [tab, setTab] = useState<'preview' | 'code'>('preview');
   return (
     <div className="flex h-full min-h-[420px] flex-col">
@@ -467,14 +477,14 @@ function AppView({ html }: { html: string }) {
             className={cn('inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium', tab === t ? 'bg-secondary text-foreground' : 'text-muted-foreground')}
           >
             {t === 'preview' ? <AppWindow className="h-3.5 w-3.5" /> : <Code2 className="h-3.5 w-3.5" />}
-            {t === 'preview' ? 'Prévia' : 'Código'}
+            {appTabLabel(t, lang)}
           </button>
         ))}
       </div>
       {tab === 'preview' ? (
         // Sem allow-same-origin: o app gerado roda isolado, sem acesso à sessão do usuário.
         <iframe
-          title="Prévia do aplicativo"
+          title={appTabLabel('title', lang)}
           srcDoc={previewHtml(html)}
           sandbox="allow-scripts allow-forms allow-modals allow-popups"
           className="min-h-[60vh] w-full flex-1 rounded-xl border border-border/60 bg-white"
@@ -631,7 +641,7 @@ export function ArtifactViewer({ artifact, actions }: { artifact: Artifact; acti
           </button>
         </>
       );
-      body = a.html ? <AppView html={a.html} /> : <p className="text-sm text-muted-foreground">{cardText('appSaved', uiLang)}</p>;
+      body = a.html ? <AppView html={a.html} lang={uiLang} /> : <p className="text-sm text-muted-foreground">{cardText('appSaved', uiLang)}</p>;
       break;
     case 'vibe':
       toolbar = (

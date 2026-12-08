@@ -151,6 +151,7 @@ export function checkEngine(base = 'origin/main') {
   memoryImportAllow(violations); // MEMORY_IMPORT: Importar memória (Configurações → Memória), só as próprias linhas novas (ver abaixo)
   agentPayAllow(violations, mergeBase); // AGENT_PAY: Vertal Agent Pay (pedido + "Pagar"), só as próprias linhas novas (ver abaixo)
   speedFixAllow(violations, mergeBase); // SPEED_FIX: velocidade (diagnóstico da saída vazia do chat, flash sem raciocínio no Vibe Code), só as próprias linhas novas (ver abaixo)
+  vibeStrictIntegrationsAllow(violations); // VIBE_STRICT_INTEGRATIONS: só pede integração que o app precisa, só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -536,6 +537,21 @@ export function speedFixAllow(violations, mergeBase) {
       }
       violations.splice(i, 1, ...own);
     }
+  }
+  return violations;
+}
+
+/**
+ * VIBE_STRICT_INTEGRATIONS (07/12/2026): landing de padaria pedia Maria Pay e Twilio sem motivo. Filtro atrás da
+ * flag VERTAL_VIBE_STRICT_INTEGRATIONS (sem valor = só a conta do Laércio). Só linhas NOVAS no vibe-code-agent com o
+ * marcador VIBE_STRICT_INTEGRATIONS. Lista fechada; coberta por src/test/vibe-strict-integrations.test.ts.
+ */
+export const VIBE_STRICT_INTEGRATIONS_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
+export const VIBE_STRICT_INTEGRATIONS_LINE = /VIBE_STRICT_INTEGRATIONS/;
+export function vibeStrictIntegrationsAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VIBE_STRICT_INTEGRATIONS_FLAGGED.includes(m[1]) && VIBE_STRICT_INTEGRATIONS_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }

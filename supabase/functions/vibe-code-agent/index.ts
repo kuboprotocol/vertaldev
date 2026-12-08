@@ -117,6 +117,7 @@ import { vertalAiAwarenessFor } from "../_shared/vertalAiChatStore.ts"; // Verta
 import { sanitizeVertalAiReply, vertalAiFixEnvNames } from "../_shared/vertalAiChat.ts"; // Vertal AI: nunca pedir chave/env à mão
 import { applySniperPayToRequirements, isSniperPayPath, loadSniperPayConfig, sniperpayFilesFor, sniperpayPromptBlock, sniperpaySteps } from "../_shared/sniperpay.ts"; // SNIPERPAY: conector nativo Pix/boleto p/ apps brasileiros (flag VERTAL_SNIPERPAY_ENABLED)
 import { sniperpayForRequest } from "../_shared/sniperpayStore.ts"; // SNIPERPAY: chave do Dev (api_credentials + espelho no Cofre)
+/* VIBE_STRICT_INTEGRATIONS */ import { dropUnneededRequirements, keepSniperPay, strictIntegrationsAllowed } from "../_shared/vibeStrictIntegrations.ts"; import { SNIPERPAY_PATHS } from "../_shared/sniperpay.ts"; // VIBE_STRICT_INTEGRATIONS: só pede integração que o app precisa (flag; sem valor = só a conta dele)
 import { vibeWebDocsForRequest } from "../_shared/vibeWebDocsStore.ts"; // VIBE_WEB_SEARCH: docs na web antes de gerar (flag desligada por padrão)
 import { vibeWebDocsMessages } from "../_shared/vibeWebDocs.ts"; // VIBE_WEB_SEARCH: docs entram como DADOS, em mensagem separada
 import { VIBE_FINAL_NUDGE, autoContinueAllowed, loadAutoContinueConfig } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: 1 volta extra para entregar em vez de parar no limite de leituras (flag + allowlist)
@@ -1291,6 +1292,7 @@ Deno.serve(async (req) => {
         for (const st of vertalAiSteps(vertalAi.state, vertalAi).filter((x) => x.status !== "success" || x.vertalAi.created)) send(st);
         const vertalAiAwareness = await vertalAiAwarenessFor(admin, Deno.env.toObject(), userId, projectId, connected).catch(() => ""); // Vertal AI: flag off → "" sem banco
         const sniperpay = await sniperpayForRequest(admin, Deno.env.toObject(), { userId, prompt, tree }).catch(() => ({ cfg: loadSniperPayConfig({}), state: { mode: "off" as const } })); // SNIPERPAY: flag off → off, sem banco
+        /* VIBE_STRICT_INTEGRATIONS */ if (sniperpay.state.mode !== "off" && strictIntegrationsAllowed(Deno.env.toObject(), userId) && !keepSniperPay(prompt, tree.some((p) => p.replace(/^\.?\//, "") === SNIPERPAY_PATHS.client))) sniperpay.state = { mode: "off" }; // VIBE_STRICT_INTEGRATIONS: landing sem cobrança não pede Maria Pay
         for (const st of sniperpaySteps(sniperpay.state)) send(st); // SNIPERPAY: ligado / pendente (como obter a chave)
         const vibeWebDocs = await vibeWebDocsForRequest(Deno.env.toObject(), { userId, prompt, send }).catch(() => ({ block: "", sources: [] })); // VIBE_WEB_SEARCH: flag off → vazio, sem rede
         const vibePatchEdit = vibePatchEditFor(Deno.env.toObject(), { userId, prompt }); // VIBE_PATCH_EDIT: flag off → { enabled: false } e nada muda
@@ -1793,6 +1795,7 @@ Deno.serve(async (req) => {
         // Conector Vertal AI: tira chaves de outros provedores de IA e mostra "Vertal AI" conectada. Off: nada.
         if (vertalAi.state.mode !== "off") requirements.splice(0, requirements.length, ...applyVertalAiToRequirements(requirements, vertalAi.state, prompt));
         if (sniperpay.state.mode !== "off") requirements.splice(0, requirements.length, ...applySniperPayToRequirements(requirements, sniperpay.state, sniperpay.cfg)); // SNIPERPAY: tira outros meios de pagamento, mostra SniperPay ligado/pendente
+        /* VIBE_STRICT_INTEGRATIONS */ if (strictIntegrationsAllowed(Deno.env.toObject(), userId)) requirements.splice(0, requirements.length, ...dropUnneededRequirements(requirements, prompt, files)); // VIBE_STRICT_INTEGRATIONS: sem Twilio por botão de WhatsApp, sem pagamento sem cobrança
         let pendingForReply: Parameters<typeof composeAgentReply>[0]["pendingRequirements"] = [];
         if (requirements.length) {
           const scoped = (q: any) => (projectId ? q.eq("project_id", projectId) : q.is("project_id", null));

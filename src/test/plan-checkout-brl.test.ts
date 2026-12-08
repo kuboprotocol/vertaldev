@@ -90,6 +90,24 @@ describe('checkout de planos em BRL e Pix (conta Stripe BR)', () => {
     expect(looksBrazilian(['en-US'], 'America/Sao_Paulo')).toBe(true)
     expect(looksBrazilian(['pt-BR'], 'Europe/Lisbon')).toBe(true)
     expect(looksBrazilian(['pt-PT', 'en'], 'Europe/Lisbon')).toBe(false)
-    expect(USD_CARD_NOTICE).toBe('Pagamento em dólar: aceita apenas cartão internacional. Cartão brasileiro? Pague em reais ou com Pix.')
+    expect(USD_CARD_NOTICE).toBe('Paying in US dollars accepts international cards only. Brazilian card? Pay in reais (BRL) or with Pix.')
+  })
+})
+
+// Regressão (07/12/2026): a tabela "Compare plans" do /pricing ficava em dólar
+// com os cartões em reais, e os rótulos do checkout em reais estavam em português
+// numa página só em inglês.
+import { BRL_COPY as BRL_COPY_EN, comparisonMonthlyPrices } from '../../supabase/functions/_shared/planCheckout'
+describe('pricing: comparação na moeda dos cartões e rótulos em inglês', () => {
+  it('usa a mesma moeda dos cartões', () => {
+    expect(comparisonMonthlyPrices('usd')).toEqual(['$0', '$4.99', '$19.99', '$49.99'])
+    const brl = comparisonMonthlyPrices('brl')
+    expect(brl[0]).toBe('R$ 0')
+    expect(brl.slice(1).every((v) => v.startsWith('R$ '))).toBe(true)
+  })
+  it('rótulos do checkout em reais estão em inglês', () => {
+    const texts = Object.values(BRL_COPY_EN).map((v) => (typeof v === 'function' ? v(30) : v))
+    for (const t of texts) expect(t).not.toMatch(/\b(Pagar|Assinar|Comprar|reais ou|por mês|por ano|Gerando|Não conseguimos)\b/)
+    expect(BRL_COPY_EN.pixDays(30)).toBe('Pay with Pix · 30 days')
   })
 })

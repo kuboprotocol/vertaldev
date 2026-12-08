@@ -45,6 +45,7 @@ const FILES = [
   'components/shortlinks/GamesCard.tsx',
   'lib/gamesOfferwall.ts',
   'pages/AffiliateProgramPage.tsx',
+  'components/affiliate/AffiliatePublicLanding.tsx',
   'components/affiliate/AffiliateInstallsManager.tsx',
   // Connector pages (batch 3)
   'lib/connectorsCopyEn.ts',

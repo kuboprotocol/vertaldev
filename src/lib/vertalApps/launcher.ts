@@ -8,6 +8,16 @@ export function launcherVisibleOn(pathname: string): boolean {
   return LAUNCHER_PATHS.some((re) => re.test(pathname));
 }
 
+/**
+ * Celular (< 640px): a aba vertical cobria o conteúdo (input do Chat, Builder).
+ * Lá só aparece um botão pequeno de canto, e só em telas sem barra de digitação.
+ */
+export const LAUNCHER_MOBILE_PATHS = [/^\/dashboard(\/|$)/];
+
+export function launcherMobileVisibleOn(pathname: string): boolean {
+  return LAUNCHER_MOBILE_PATHS.some((re) => re.test(pathname));
+}
+
 /** Projeto aberto na tela, se der para saber sem tocar no motor. */
 export function currentProjectId(loc: { pathname: string; search: string }, storage: Pick<Storage, "getItem"> | null): string | null {
   const m = /^\/builder\/([0-9a-fA-F-]{36})/.exec(loc.pathname);
