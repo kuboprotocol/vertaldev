@@ -20,10 +20,20 @@ interface CommissionSummary {
   total: number
 }
 
+export const AFFILIATE_PAGE_TITLE = 'Affiliate program · Vertal'
+
 export default function AffiliateProgramPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const [loading, setLoading] = useState(true)
+  // Título da aba (antes ficava o título da página anterior / padrão).
+  useEffect(() => {
+    const prev = document.title
+    document.title = AFFILIATE_PAGE_TITLE
+    return () => {
+      document.title = prev
+    }
+  }, [])
   // Programa único (affiliates_v2): o servidor diz se esta conta já usa a versão nova.
   const [v2, setV2] = useState<boolean | null>(null)
   useEffect(() => {
