@@ -231,6 +231,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
       model: async (msgs) => (await runGateway({ messages: msgs, kind: "marketing", tier: "flash", json: true, temperature: 0.6, maxTokens: 3500, noCache: true })).content, // MARKETING_SQUAD
       web: (input) => handleChatBrainOp(user, input), // MARKETING_SQUAD
       growthContext: (agentId) => webGrowthSquadContext(user, agentId, { env: Deno.env.toObject(), store: supabaseGrowthStore(supaAdmin()) }), // MARKETING_SQUAD + WEB_GROWTH: espião/tendências/atendimento/analista/publicador recebem o radar e o relatório ("" sem a flag)
+      balance: async (chargeAdmins) => { const a = supaAdmin(); const { data: adm } = await a.rpc("is_admin", { p_user_id: user.id }); if (adm && !chargeAdmins) return null; const { data: sub } = await a.from("subscriptions").select("edits_limit,edits_used").eq("user_id", user.id).eq("is_active", true).maybeSingle(); return sub ? Math.max(0, Number(sub.edits_limit ?? 0) - Number(sub.edits_used ?? 0)) : 0; }, // MARKETING_SQUAD: saldo para o plano avisar antes de rodar (admin sem cobrança = null)
     }, idempotencyKey); // MARKETING_SQUAD
     if (body?.tool === "web_growth") return await webGrowthEdge(user, body?.growth ?? {}, { // WEB_GROWTH: fora da flag/allowlist → 404; radar 2 créditos só com VERTAL_WEB_GROWTH_CHARGE=true (proposta)
       env: Deno.env.toObject(), json: jsonResponse, rateLimit: enforceRateLimit, store: supabaseGrowthStore(supaAdmin()), fetch: (u, init) => fetch(u, { ...init, signal: AbortSignal.timeout(20_000) }), // WEB_GROWTH

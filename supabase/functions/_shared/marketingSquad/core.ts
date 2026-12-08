@@ -5,7 +5,11 @@
 // Flag (dentro do VERTAL_GPU_CONFIG ou segredo avulso; o avulso vence):
 //   VERTAL_MARKETING_SQUAD_ENABLED  "false" desliga para todos (sem deploy). Ausente = ligado.
 //   VERTAL_MARKETING_SQUAD_USER_IDS vazio = só a conta do Laércio; "*" = todos (decisão dele); lista de UUIDs.
-//   VERTAL_MARKETING_SQUAD_CREDITS  créditos por agente (padrão 1 = preço do "documento"; 0 = grátis).
+//   VERTAL_MARKETING_SQUAD_CREDITS  créditos por agente de texto (padrão 6, decisão do Laércio 08/12/2026; 0 = grátis).
+//   VERTAL_MARKETING_SQUAD_CREDITS_HEAVY créditos dos agentes pesados de imagem/vídeo/áudio (designer, editor_video;
+//                                    padrão 12; com CREDITS "0" e sem HEAVY, tudo grátis).
+//   VERTAL_MARKETING_SQUAD_CREDITS_MAP preço por agente que vence os dois acima: "designer:12,editor_video:10" ou JSON
+//                                    {"designer":12}. Ids desconhecidos são ignorados. Tudo limitado a 0–50.
 //   VERTAL_MARKETING_SQUAD_CHARGE_ADMINS "true" cobra também contas admin (teste ao vivo do preço).
 //   VERTAL_MARKETING_SQUAD_MAX_PER_HOUR  agentes por hora por conta (padrão 60).
 import {
@@ -33,7 +37,9 @@ export const SQUAD_LIMITS = {
   maxHandoffArgsChars: 2_000,
   maxResearchChars: 6_000,
   maxSources: 8,
-  defaultCredits: 1,
+  defaultCredits: 6,
+  defaultHeavyCredits: 12,
+  maxCredits: 50,
   defaultMaxPerHour: 60,
 } as const;
 
@@ -51,6 +57,7 @@ export function marketingSquadEnvFrom(env: Env): Env {
     if (!/^VERTAL_MARKETING_SQUAD_[A-Z_]+$/.test(k) || (out[k] ?? "").trim()) continue;
     if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") out[k] = String(v);
     else if (Array.isArray(v)) out[k] = v.map(String).join(",");
+    else if (v && typeof v === "object") out[k] = JSON.stringify(v); // CREDITS_MAP como objeto no JSON
   }
   return out;
 }
@@ -69,8 +76,57 @@ function num(v: string | undefined, def: number, min: number, max: number): numb
   return (v ?? "").trim() !== "" && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
 }
 
+/** Preço base: agentes que só escrevem (texto/pesquisa). */
 export function marketingSquadCredits(env: Env): number {
-  return Math.floor(num(env.VERTAL_MARKETING_SQUAD_CREDITS, SQUAD_LIMITS.defaultCredits, 0, 20));
+  return Math.floor(num(env.VERTAL_MARKETING_SQUAD_CREDITS, SQUAD_LIMITS.defaultCredits, 0, SQUAD_LIMITS.maxCredits));
+}
+
+/** Agentes pesados: trabalho de imagem/vídeo/áudio (decisão do Laércio: até 12 créditos). */
+export const SQUAD_HEAVY_AGENTS: readonly SquadAgentId[] = ["designer", "editor_video"];
+
+/** Preço dos agentes pesados. Sem a chave: 12; mas se o base foi zerado (rollback "0"), também zera. */
+export function marketingSquadHeavyCredits(env: Env): number {
+  const base = marketingSquadCredits(env);
+  const def = base === 0 ? 0 : Math.max(base, SQUAD_LIMITS.defaultHeavyCredits);
+  return Math.floor(num(env.VERTAL_MARKETING_SQUAD_CREDITS_HEAVY, def, 0, SQUAD_LIMITS.maxCredits));
+}
+
+/** VERTAL_MARKETING_SQUAD_CREDITS_MAP → { agente: créditos } (só ids válidos; valores 0–50). */
+export function marketingSquadCreditsMap(env: Env): Partial<Record<SquadAgentId, number>> {
+  const raw = (env.VERTAL_MARKETING_SQUAD_CREDITS_MAP ?? "").trim();
+  if (!raw) return {};
+  let pairs: Array<[string, unknown]> = [];
+  if (raw.startsWith("{")) {
+    try {
+      const j = JSON.parse(raw);
+      if (j && typeof j === "object" && !Array.isArray(j)) pairs = Object.entries(j as Record<string, unknown>);
+    } catch { return {}; }
+  } else {
+    pairs = raw.split(/[,;\s]+/).filter(Boolean).map((p) => p.split(/[:=]/, 2) as [string, string]);
+  }
+  const out: Partial<Record<SquadAgentId, number>> = {};
+  for (const [k, v] of pairs) {
+    const agent = squadAgent(String(k ?? "").trim().toLowerCase());
+    const n = Number(typeof v === "string" ? v.trim() : v);
+    if (!agent || v === "" || v == null || !Number.isFinite(n)) continue;
+    out[agent.id] = Math.floor(Math.min(SQUAD_LIMITS.maxCredits, Math.max(0, n)));
+  }
+  return out;
+}
+
+/** Preço de UM agente: mapa → pesado (imagem/vídeo) → base. */
+export function marketingSquadAgentCredits(env: Env, agentId: SquadAgentId): number {
+  const map = marketingSquadCreditsMap(env);
+  if (map[agentId] !== undefined) return map[agentId] as number;
+  return SQUAD_HEAVY_AGENTS.includes(agentId) ? marketingSquadHeavyCredits(env) : marketingSquadCredits(env);
+}
+
+/** Preço de cada agente do plano e o total (o usuário vê e aprova antes de qualquer cobrança). */
+export function marketingSquadQuote(env: Env, agents: SquadAgentId[]): { costs: Partial<Record<SquadAgentId, number>>; total: number } {
+  const costs: Partial<Record<SquadAgentId, number>> = {};
+  let total = 0;
+  for (const a of agents) { const c = marketingSquadAgentCredits(env, a); costs[a] = c; total += c; }
+  return { costs, total };
 }
 
 export function marketingSquadMaxPerHour(env: Env): number {
@@ -435,7 +491,7 @@ export type MarketingSquadAction =
   | { tool: "squad"; op: "menu" }
   | { tool: "squad"; op: "run"; brief: string; agents?: SquadAgentId[] };
 
-export const MARKETING_SQUAD_PRICE_LABEL = "1 crédito por agente que trabalhar (devolvido se falhar); ver o menu é grátis; as ferramentas que você usar depois cobram o preço normal delas";
+export const MARKETING_SQUAD_PRICE_LABEL = "6 créditos por agente que trabalhar (12 nos agentes de imagem/vídeo: Designer e Editor de vídeo); o total aparece num cartão e só roda se o usuário aprovar; cobrado só quando o agente termina (devolvido se falhar); ver o menu é grátis; as ferramentas que você usar depois cobram o preço normal delas";
 
 export function parseMarketingSquadAction(a: Record<string, unknown>): MarketingSquadAction | null {
   const op = typeof a.op === "string" ? a.op.trim().toLowerCase() : "run";
@@ -485,7 +541,10 @@ export function squadProgressLabel(lang: SquadLang, agentId: SquadAgentId | null
 }
 
 /** Catálogo público (menu "+" e cartão): sem os prompts internos. */
-export function squadCatalog(lang: SquadLang) {
-  return SQUAD_AGENTS.map((a) => ({ id: a.id, name: a.name[lang], role: a.role[lang], status: a.status, ...(a.blocked ? { blocked: a.blocked } : {}) }));
+export function squadCatalog(lang: SquadLang, env?: Env) {
+  return SQUAD_AGENTS.map((a) => ({
+    id: a.id, name: a.name[lang], role: a.role[lang], status: a.status, ...(a.blocked ? { blocked: a.blocked } : {}),
+    ...(env ? { credits: marketingSquadAgentCredits(env, a.id) } : {}),
+  }));
 }
 

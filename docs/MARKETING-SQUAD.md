@@ -70,15 +70,26 @@ Fora da flag/allowlist a rota responde 404 e a ferramenta não entra no prompt n
 
 ## Preço
 
-Preço existente, sem preço novo: **1 crédito por agente que trabalhar** (o mesmo do "documento" no Vertal Chat),
-devolvido se o agente falhar (resposta não-2xx → `withRefundOnFailure`). Menu e plano são grátis. A busca na web dos
-agentes de pesquisa é a busca grátis do chat. As ferramentas usadas depois cobram o preço normal delas
-(design, image, social 2 créditos/post publicado, fluxos 2 créditos/ação…). Campanha completa = 8 créditos;
-esquadrão inteiro = 15.
+Decisão do Laércio (08/12/2026 19:16 BRT): **6 créditos por agente de texto/pesquisa** e **12 créditos nos agentes de
+imagem/vídeo** (Designer de criativos e capas, Editor de vídeo). Não existe "esquadrão inteiro" como uma ação única:
+cada agente é uma chamada, então o run paga a soma dos agentes do plano.
+
+| Agentes | Créditos |
+|---|---|
+| estrategista, espiao, tendencias, roteirista, copy_anuncios, seo_blog, email_whatsapp, calendario, trafego, publicador, atendimento, analista, revisor | 6 |
+| designer, editor_video | 12 |
+
+Campanha completa padrão (8 agentes, com o designer) = 54 créditos; esquadrão inteiro (15) = 102.
+
+- **Antes de cobrar**: o plano (`op: plan`, grátis) devolve o preço de cada agente, o total e o saldo. O chat mostra um
+  cartão de aprovação com a lista e o total; só roda com "Aprovar". Recusou → nada roda, nada é cobrado. O menu "+" e
+  o documento do menu mostram o preço de cada agente.
+- **Saldo curto**: se o saldo é menor que o total, aparece "Créditos insuficientes… custa X e você tem Y" e nenhum
+  agente roda.
+- **Cobrança**: cada agente é cobrado ao rodar (idempotente por run+agente) e devolvido se falhar (resposta não-2xx →
+  `withRefundOnFailure`). Menu e plano são grátis. As ferramentas usadas depois cobram o preço normal delas.
 
 Contas admin não são cobradas (regra geral do `deductCredits`), a menos que `VERTAL_MARKETING_SQUAD_CHARGE_ADMINS=true`.
-
-**Proposta (não decidida, não implementada):** pacote "campanha completa" por 6 créditos em vez de 8. Fica para o Laércio.
 
 ## Flags (dentro do `VERTAL_GPU_CONFIG` ou segredo avulso; o avulso vence)
 
@@ -86,7 +97,9 @@ Contas admin não são cobradas (regra geral do `deductCredits`), a menos que `V
 |---|---|---|
 | `VERTAL_MARKETING_SQUAD_ENABLED` | ausente = ligado | `"false"` desliga para todos, na hora, sem deploy |
 | `VERTAL_MARKETING_SQUAD_USER_IDS` | vazio = só a conta do Laércio (`5441b397-…`) | `"*"` = todos (decisão dele); ou lista de UUIDs |
-| `VERTAL_MARKETING_SQUAD_CREDITS` | `1` | créditos por agente (0 = grátis) |
+| `VERTAL_MARKETING_SQUAD_CREDITS` | `6` | créditos por agente de texto/pesquisa (0 = grátis) |
+| `VERTAL_MARKETING_SQUAD_CREDITS_HEAVY` | `12` (0 se `CREDITS` = 0) | créditos do designer e do editor de vídeo |
+| `VERTAL_MARKETING_SQUAD_CREDITS_MAP` | vazio | preço por agente que vence os dois acima: `"designer:12,editor_video:10"` ou objeto `{"espiao":8}`; limite 0–50 |
 | `VERTAL_MARKETING_SQUAD_CHARGE_ADMINS` | ausente | `"true"` cobra também contas admin (teste ao vivo do preço) |
 | `VERTAL_MARKETING_SQUAD_MAX_PER_HOUR` | `60` | agentes por hora por conta |
 
@@ -120,3 +133,8 @@ Com a flag `VERTAL_WEB_GROWTH_*` ligada para a conta, o Esquadrão recebe dados 
 docs/VERTAL-WEB-GROWTH.md): espião e tendências usam as conversas que o radar achou (com fontes), atendimento usa as
 respostas aprovadas, analista usa o relatório e o aprendizado, publicador usa os tetos e o caminho de publicação com
 cartão. Esses agentes podem sugerir o handoff `web_growth` (só ler/rascunhar). Sem a flag nada muda.
+
+### Rollback do preço
+
+Sem deploy: no `VERTAL_GPU_CONFIG`, `VERTAL_MARKETING_SQUAD_CREDITS="0"` e `VERTAL_MARKETING_SQUAD_CREDITS_HEAVY="0"`
+(e sem `_CREDITS_MAP`) = grátis de novo. Desligar o esquadrão: `VERTAL_MARKETING_SQUAD_ENABLED="false"`.

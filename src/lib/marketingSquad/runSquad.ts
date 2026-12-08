@@ -4,7 +4,10 @@
 //    preso numa chamada longa), recebe o trabalho dos anteriores e devolve um trabalho real. No fim sai UM
 //    documento (no chat e no Vertal Office) e os próximos passos sugeridos voltam para o agente do chat, que
 //    OFERECE usar as ferramentas de sempre (design, social, clips, fluxos…) com os cartões de aprovação de sempre.
-// Servidor: creative-router {tool:"marketing_squad"} (fora da flag/allowlist → 404). 1 crédito por agente, devolvido se falhar.
+// Servidor: creative-router {tool:"marketing_squad"} (fora da flag/allowlist → 404).
+// Preço (config VERTAL_MARKETING_SQUAD_CREDITS*/_MAP): 6 créditos por agente de texto, 12 no Designer e no Editor de vídeo.
+// Antes de rodar, o plano traz o preço de cada agente e o total: o cartão mostra e só roda com "Aprovar".
+// Saldo curto → nada roda. Cada agente é cobrado ao rodar e devolvido se falhar (withRefundOnFailure).
 import { supabase } from '@/integrations/supabase/client';
 import { functionErrorCode } from '@/lib/functionError';
 import { navUiLang } from '@/lib/navigator/navLang';
@@ -14,7 +17,7 @@ import {
 } from '../../../supabase/functions/_shared/marketingSquad/core';
 import type { DocData } from '@/lib/office/documentModel';
 
-export interface SquadCatalogItem { id: SquadAgentId; name: string; role: string; status: 'ready' | 'partial'; blocked?: string }
+export interface SquadCatalogItem { id: SquadAgentId; name: string; role: string; status: 'ready' | 'partial'; blocked?: string; credits?: number }
 
 export interface SquadAgentResult {
   agent: SquadAgentId;
@@ -51,6 +54,11 @@ const MSG: Record<SquadLang, Record<string, string>> = {
     howText: 'Escreva o pedido normalmente ("faz 3 roteiros de Reels para minha padaria") ou use o + → Esquadrão de Marketing. Os agentes passam o trabalho um para o outro e o revisor fecha. Nada é publicado, enviado ou pago sem você aprovar.',
     limits: 'Limite de hoje', assumptions: 'O que foi suposto (confira)', next: 'Próximos passos sugeridos (você aprova cada um)',
     menuTitle: 'Esquadrão de Marketing: 15 agentes',
+    price: 'Preço', credits: 'créditos', free: 'grátis',
+    notEnough: 'Créditos insuficientes para o Esquadrão de Marketing: este pedido custa {total} créditos e você tem {have}. Nada foi cobrado.',
+    declined: 'Esquadrão de Marketing cancelado. Nada foi cobrado.',
+    approveTitle: 'ESQUADRÃO DE MARKETING',
+    approveReason: 'Rodar {n} agente(s) do Esquadrão de Marketing, nesta ordem:\n{lines}\n\nTotal: {total} créditos. Cada agente é cobrado só quando roda e devolvido se falhar.',
   },
   en: {
     not_found: 'The Marketing Squad is not enabled for this account yet.',
@@ -62,6 +70,11 @@ const MSG: Record<SquadLang, Record<string, string>> = {
     howText: 'Just ask ("write 3 Reels scripts for my bakery") or use + → Marketing Squad. Agents hand work to each other and the reviewer closes. Nothing is posted, sent or paid without your approval.',
     limits: 'Limit today', assumptions: 'Assumptions (check them)', next: 'Suggested next steps (you approve each one)',
     menuTitle: 'Marketing Squad: 15 agents',
+    price: 'Price', credits: 'credits', free: 'free',
+    notEnough: 'Not enough credits for the Marketing Squad: this request costs {total} credits and you have {have}. Nothing was charged.',
+    declined: 'Marketing Squad cancelled. Nothing was charged.',
+    approveTitle: 'MARKETING SQUAD',
+    approveReason: 'Run {n} Marketing Squad agent(s), in this order:\n{lines}\n\nTotal: {total} credits. Each agent is charged only when it runs and refunded if it fails.',
   },
   es: {
     not_found: 'El Escuadrón de Marketing aún no está habilitado para esta cuenta.',
@@ -73,6 +86,11 @@ const MSG: Record<SquadLang, Record<string, string>> = {
     howText: 'Pide normalmente ("haz 3 guiones de Reels para mi panadería") o usa + → Escuadrón de Marketing. Los agentes se pasan el trabajo y el revisor cierra. Nada se publica, envía ni paga sin tu aprobación.',
     limits: 'Límite de hoy', assumptions: 'Suposiciones (revísalas)', next: 'Próximos pasos sugeridos (tú apruebas cada uno)',
     menuTitle: 'Escuadrón de Marketing: 15 agentes',
+    price: 'Precio', credits: 'créditos', free: 'gratis',
+    notEnough: 'Créditos insuficientes para el Escuadrón de Marketing: este pedido cuesta {total} créditos y tienes {have}. No se cobró nada.',
+    declined: 'Escuadrón de Marketing cancelado. No se cobró nada.',
+    approveTitle: 'ESCUADRÓN DE MARKETING',
+    approveReason: 'Ejecutar {n} agente(s) del Escuadrón de Marketing, en este orden:\n{lines}\n\nTotal: {total} créditos. Cada agente se cobra solo cuando trabaja y se devuelve si falla.',
   },
 };
 
@@ -111,9 +129,22 @@ export function menuBlocks(catalog: SquadCatalogItem[], lang: SquadLang): Block[
     blocks.push({ type: 'heading', text: a.name });
     blocks.push({ type: 'paragraph', text: a.role });
     blocks.push({ type: 'bullet', text: a.status === 'ready' ? t.ready : t.partial });
+    if (typeof a.credits === 'number') blocks.push({ type: 'bullet', text: `${t.price}: ${creditsText(a.credits, lang)}` });
     if (a.blocked) blocks.push({ type: 'bullet', text: `${t.limits}: ${a.blocked}` });
   }
   return blocks;
+}
+
+export function creditsText(n: number, lang: SquadLang): string {
+  return n > 0 ? `${n} ${MSG[lang].credits}` : MSG[lang].free;
+}
+
+const fill = (tpl: string, v: Record<string, string | number>) => tpl.replace(/\{(\w+)\}/g, (_, k) => String(v[k] ?? ''));
+
+/** Texto do cartão de preço antes do run (o usuário vê o preço de cada agente e o total). */
+export function squadApprovalReason(order: SquadAgentId[], costs: Partial<Record<SquadAgentId, number>>, total: number, lang: SquadLang): string {
+  const lines = order.map((id, i) => `${i + 1}. ${squadAgent(id)?.name[lang] ?? id}: ${creditsText(Number(costs[id] ?? 0), lang)}`).join('\n');
+  return fill(MSG[lang].approveReason, { n: order.length, lines, total });
 }
 
 export function handoffLine(h: SquadHandoff): string {
@@ -179,6 +210,8 @@ export interface SquadRunContext {
   invoke?: (body: Record<string, unknown>, idempotencyKey?: string) => Promise<{ data: Record<string, unknown> | null; error: unknown }>;
   /** Para testes: não grava no Vertal Office. */
   save?: (doc: DocData) => Promise<string | undefined>;
+  /** Cartão de aprovação do chat: mostra o preço e o total; só roda com "Aprovar". Sem ele (chamada antiga), não roda nada pago. */
+  approveApi?: (request: { method: string; url: string; host: string; reason: string; secrets: string[]; hasBody: boolean }) => Promise<boolean>;
 }
 
 export async function runMarketingSquad(action: MarketingSquadAction, ctx: SquadRunContext): Promise<SquadOutcome> {
@@ -207,7 +240,7 @@ export async function runMarketingSquad(action: MarketingSquadAction, ctx: Squad
       artifact: { id: ctx.newId(), kind: 'doc', title: doc.title, doc },
       result: {
         tool: 'squad', ok: true,
-        summary: `Menu do Esquadrão de Marketing mostrado no chat (15 agentes, ${Number(data.credits_per_agent ?? 1)} crédito por agente). Agentes: ${catalog.map((a) => `${a.id} = ${a.name}`).join('; ')}. Pergunte o que o usuário quer fazer primeiro (sugira a campanha completa).`,
+        summary: `Menu do Esquadrão de Marketing mostrado no chat (15 agentes, ${Number(data.credits_per_agent ?? 6)} créditos por agente de texto, ${Number(data.credits_heavy ?? 12)} no Designer e no Editor de vídeo; o total aparece num cartão para aprovar antes de rodar). Agentes: ${catalog.map((a) => `${a.id} = ${a.name}`).join('; ')}. Pergunte o que o usuário quer fazer primeiro (sugira a campanha completa).`,
       },
       needsFollowUp: true,
     };
@@ -220,6 +253,21 @@ export async function runMarketingSquad(action: MarketingSquadAction, ctx: Squad
     return { error: m, result: { tool: 'squad', ok: false, summary: m } };
   }
   const order = planRes.data.agents as SquadAgentId[];
+  const total = Number(planRes.data.credits_estimate ?? 0) || 0;
+  const costs = (planRes.data.costs && typeof planRes.data.costs === 'object' ? planRes.data.costs : {}) as Partial<Record<SquadAgentId, number>>;
+  if (total > 0) {
+    if (planRes.data.enough === false) {
+      const m = fill(MSG[lang].notEnough, { total, have: Number(planRes.data.credits_available ?? 0) });
+      return { error: m, result: { tool: 'squad', ok: false, summary: `${m} (nenhum agente rodou)` } };
+    }
+    const approved = ctx.approveApi
+      ? await ctx.approveApi({ method: MSG[lang].approveTitle, url: `${SQUAD_NAME[lang]} · ${total} ${MSG[lang].credits}`, host: SQUAD_NAME[lang], reason: squadApprovalReason(order, costs, total, lang), secrets: [], hasBody: false })
+      : false;
+    if (!approved) {
+      const m = MSG[lang].declined;
+      return { error: m, result: { tool: 'squad', ok: false, summary: `${m} O usuário não aprovou o preço (${total} créditos); nenhum agente rodou.` } };
+    }
+  }
   const results: SquadAgentResult[] = [];
   const failed: Array<{ agent: SquadAgentId; error: string }> = [];
   const runId = crypto.randomUUID();

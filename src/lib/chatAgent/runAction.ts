@@ -1337,6 +1337,7 @@ async function runMcp(action: Extract<AgentAction, { tool: 'mcp_call' }>, ctx: A
 /** Executa uma ação. Nunca lança: falhas voltam em `error`. */
 export async function runAction(action: AgentAction, ctx: ActionContext): Promise<ActionOutcome> {
   try {
+    if ((action as { tool: string }).tool === 'squad') return (await runMarketingSquad(action as never, { userId: ctx.userId, newId: ctx.newId, onProgress: ctx.onProgress, approveApi: ctx.approveApi as never })) as unknown as ActionOutcome; // MARKETING_SQUAD: com o cartão de preço (o total aparece e só roda com Aprovar)
     if ((action as { tool: string }).tool === 'domain_buy') return await runDomainBuyAction(action as unknown as DomainBuyAction); // DOMAIN_BUY: só abre o cartão (cobra só no "Aprovar" do cliente)
     if ((action as { tool: string }).tool === 'agent_pay') return await runAgentPayAction(action as unknown as AgentPayAction); // AGENT_PAY: só abre o cartão (cobra só no toque em "Pagar")
     switch (action.tool) {
