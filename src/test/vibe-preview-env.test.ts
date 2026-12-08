@@ -30,7 +30,7 @@ describe(".env do projeto e Cofre", () => {
   it("lê .env como o Vite (ordem, aspas, comentários) e só entrega variáveis públicas", () => {
     expect(parseDotEnv(`# c\nexport VITE_A="1 2"\nVITE_B=x # nota\nVITE_C='y'\nBAD LINE`)).toEqual({ VITE_A: "1 2", VITE_B: "x", VITE_C: "y" });
     const files = [
-      { path: ".env", content: "VITE_URL=a\nSUPABASE_SERVICE_ROLE_KEY=segredo\nNEXT_PUBLIC_X=1" },
+      { path: ".env", content: "VITE_URL=a\nPRIVATE_ADMIN_KEY=segredo\nNEXT_PUBLIC_X=1" },
       { path: ".env.local", content: "VITE_URL=b\nVITE_EMPTY=" },
       { path: ".env.example", content: "VITE_FROM_EXAMPLE=nao-usa" },
     ];

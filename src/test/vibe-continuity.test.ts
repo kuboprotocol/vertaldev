@@ -141,7 +141,7 @@ describe("variáveis do app: o agente declara o que o código lê", () => {
   it("servidor e cliente usam a mesma lista de prefixos públicos (o Cofre só entrega essas)", () => {
     expect(PUBLIC_ENV_RE.source).toBe(CLIENT_PUBLIC_ENV_RE.source);
     for (const k of ["VITE_X", "NEXT_PUBLIC_X", "REACT_APP_X", "EXPO_PUBLIC_X"]) expect(PUBLIC_ENV_RE.test(k)).toBe(true);
-    for (const k of ["SUPABASE_SERVICE_ROLE_KEY", "VERTAL_AI_API_KEY", "STRIPE_SECRET_KEY"]) expect(PUBLIC_ENV_RE.test(k)).toBe(false);
+    for (const k of ["PRIVATE_ADMIN_KEY", "VERTAL_AI_API_KEY", "STRIPE_SECRET_KEY"]) expect(PUBLIC_ENV_RE.test(k)).toBe(false);
     const fn = readFileSync(path.join(ROOT, "supabase/functions/kubo-secrets/index.ts"), "utf8");
     expect(fn).toContain('case "public_env"');
     expect(fn).toMatch(/filter\(\(k\) => PUBLIC_ENV_RE\.test\(k\)\)/);

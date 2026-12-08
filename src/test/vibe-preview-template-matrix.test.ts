@@ -138,7 +138,7 @@ const TEMPLATES: Record<string, { files: PreviewFile[]; expectText: string; serv
   "Vite + Supabase (com .env)": {
     files: [
       pkg({ "@supabase/supabase-js": "^2.98.0" }),
-      { path: ".env", content: `VITE_SUPABASE_URL=https://abc.supabase.co\nVITE_SUPABASE_ANON_KEY="anon123"\nSUPABASE_SERVICE_ROLE_KEY=nunca-vai-pro-navegador` },
+      { path: ".env", content: `VITE_SUPABASE_URL=https://abc.supabase.co\nVITE_SUPABASE_ANON_KEY="anon123"\nPRIVATE_ADMIN_KEY=nunca-vai-pro-navegador` },
       VITE_HTML,
       MAIN,
       { path: "src/App.tsx", content: `import { createClient } from "@supabase/supabase-js";\nconst sb = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY);\nexport default function App(){ return <p>{sb ? import.meta.env.VITE_SUPABASE_URL : "-"}</p>; }` },
