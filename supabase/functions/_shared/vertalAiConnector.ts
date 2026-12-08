@@ -378,7 +378,7 @@ const FRONT_RE = /^(?:src|app|pages|components|lib)\/.*\.(?:[cm]?[jt]sx?)$/i;
 const SERVER_FN_RE = /^supabase\/functions\/([A-Za-z0-9_-]+)\/index\.[jt]s$/;
 const INVOKE_RE = /functions\.invoke\s*(?:<[^>]*>)?\s*\(\s*["'`]([A-Za-z0-9_-]+)["'`]/g;
 const FETCH_FN_RE = /fetch\s*\(\s*[^)]*?\/functions\/v1\/([A-Za-z0-9_-]+)/g;
-const AI_ROUTE_NAME_RE = /(?:^|[-_])(?:ai|ia|llm|gpt|tts)(?:[-_]|$)|video|v[ií]deo|avatar|music|m[uú]sica|voice|(?:^|[-_])voz(?:[-_]|$)|speech|(?:^|[-_])sing|cantar|openai/i;
+const AI_ROUTE_NAME_RE = /(?:^|[-_])(?:ai|ia|llm|gpt|tts)(?:[-_]|$)|video|v[ií]deo|avatar|music|m[uú]sica|(?:^|[-_])voices?(?:[-_]|$)|(?:^|[-_])voz(?:[-_]|$)|speech|(?:^|[-_])sing|cantar|openai/i;
 
 /**
  * Caso SunkAI (07/12): com o conector ATIVO, o agente ainda escrevia `supabase.functions.invoke('generate-video')`
