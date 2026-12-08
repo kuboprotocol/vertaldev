@@ -30,6 +30,9 @@ import { DomainBuyChatSlot } from '@/components/domain-buy/DomainBuySlots'; // D
 import { AgentPayChatSlot } from '@/components/agent-pay/AgentPaySlots'; // AGENT_PAY: cartão do pedido do Vertal Agent Pay
 import { VertalAiOfferCard } from '@/components/vertal-ai/VertalAiOfferCard'; // Vertal AI: cartão de um clique no chat
 import { ThinkingLabel } from './ThinkingLabel'; // CHAT_LANG: "Pensando…" no idioma da conversa
+import { useNavLang } from '@/lib/navigator/navLang'; // CHAT_CHROME_LANG: cabeçalho do painel e aviso no idioma da conversa
+import { kindLabel } from '@/lib/chatAgent/chatCardLang'; // CHAT_CHROME_LANG
+import { chatDisclaimerText } from './chatChromeLang'; // CHAT_CHROME_LANG
 import { toast } from 'sonner';
 import { DICTATION_ERROR_TEXT, useDictation } from '@/lib/voice/useDictation';
 import { VertalCodeAiEntryButton } from '@/components/vertal-code-ai/VertalCodeAiEntryButton';
@@ -99,6 +102,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
   const presetRef = useRef(preset);
   presetRef.current = preset;
   const navigate = useNavigate();
+  const chromeLang = useNavLang(); // CHAT_CHROME_LANG: null (flag do idioma desligada) = textos de sempre
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const vertalProspectorAccess = useVertalProspectorAccess(); // Vertal Prospector (desligado por padrão)
@@ -525,7 +529,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
                 )}
                 {composer}
                 <p className="mt-2 text-center text-[11px] text-muted-foreground">
-                  {preset?.disclaimer ?? 'O Vertal Chat pode errar. Cada criação usa os créditos da ferramenta correspondente.'}
+                  {preset?.disclaimer ?? chatDisclaimerText(chromeLang)}
                 </p>
               </div>
             </div>
@@ -565,7 +569,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
                 {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.label ?? '' : side?.type === 'live' ? 'Construindo aplicativo…' : openArtifact?.title ?? 'Artefato'}
               </p>
               <p className="truncate text-[11px] text-muted-foreground">
-                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.hint ?? '' : side?.type === 'live' ? 'Prévia ao vivo' : openArtifact ? KIND_LABEL[openArtifact.kind] : ''}
+                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.hint ?? '' : side?.type === 'live' ? 'Prévia ao vivo' : openArtifact ? kindLabel(openArtifact.kind, KIND_LABEL[openArtifact.kind], chromeLang) : ''}
               </p>
             </div>
             <button
