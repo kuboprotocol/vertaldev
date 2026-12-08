@@ -33,6 +33,8 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
+const WELCOME_CLAIM_TEMPLATE = 'vertal_welcome_claim'
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function json(body: Record<string, unknown>, status = 200): Response {
@@ -92,6 +94,10 @@ Deno.serve(async (req) => {
       dryRun: true,
       sent: false,
       enabledForUser: welcomeAppliesTo(welcomeV2, userId),
+      openToAll: Boolean(welcomeV2 && welcomeV2.userIds.length === 0),
+      notBefore: welcomeV2?.notBefore ? new Date(welcomeV2.notBefore).toISOString() : null,
+      accountCreatedAt: u.created_at ?? null,
+      accountBeforeCutoff: Boolean(welcomeV2?.notBefore && u.created_at && Date.parse(u.created_at) < welcomeV2.notBefore),
       provider: provider.key ? 'resend' : null,
       providerKeySource: provider.source,
       from: safeFrom(cfg?.fromName ?? 'Vertal', cfg?.fromAddress),
@@ -159,6 +165,21 @@ function welcomeV2Deps(admin: any, apiKey: string): WelcomeDeps {
       // Falha ao consultar = não envia (nunca arriscar mandar duas boas-vindas).
       if (error) return true
       return (count ?? 0) > 0
+    },
+    // Trava: linha "vertal_welcome_claim" com índice único (migração 20261208121500). Conflito = outra chamada já enviou/está enviando.
+    async claim(recipient) {
+      const { error } = await admin
+        .from('email_send_log')
+        .insert({ template_name: WELCOME_CLAIM_TEMPLATE, recipient_email: recipient.toLowerCase(), status: 'sent', metadata: { claim: true } })
+      if (!error) return 'claimed'
+      return error.code === '23505' ? 'taken' : 'error'
+    },
+    async release(recipient) {
+      await admin
+        .from('email_send_log')
+        .delete()
+        .eq('template_name', WELCOME_CLAIM_TEMPLATE)
+        .eq('recipient_email', recipient.toLowerCase())
     },
     async send(input) {
       const r = await sendViaResend(
