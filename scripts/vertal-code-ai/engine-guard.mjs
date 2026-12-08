@@ -156,6 +156,7 @@ export function checkEngine(base = 'origin/main') {
   vibeEnvTemplateAllow(violations, mergeBase); // VIBE_ENV_TEMPLATE: .env.example sem valor pode entrar + caminho proibido não derruba a entrega (ver abaixo)
   vertalSingAllow(violations, mergeBase); // VERTAL_SING: desenho/foto cantando (ferramenta sing + artefato de vídeo), só as próprias linhas novas (ver abaixo)
   marketingSquadAllow(violations, mergeBase); // MARKETING_SQUAD: Esquadrão de Marketing (ferramenta squad + menu "+"), só as próprias linhas novas (ver abaixo)
+  webGrowthAllow(violations, mergeBase); // WEB_GROWTH: Crescer na internet (ferramenta web_growth + menu "+" + rota /crescer), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -685,6 +686,52 @@ export function marketingSquadAllow(violations, mergeBase) {
         if (l.startsWith('+++') || l.startsWith('---')) continue;
         if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
         else if (l.startsWith('+') && l.slice(1).trim() && !MARKETING_SQUAD_LINE.test(l)) out.push(`${f}: linha nova fora do Esquadrão de Marketing: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...out);
+      continue;
+    }
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Crescer na internet (WEB_GROWTH; flag VERTAL_WEB_GROWTH_*, desligada por padrão; ver docs/VERTAL-WEB-GROWTH.md).
+ * Mesma regra: só linhas NOVAS nestes arquivos, e toda linha nova tem a marca WEB_GROWTH. Lista fechada, coberta por
+ * src/test/web-growth.test.ts ("engine guard"). Roda depois do marketingSquadAllow: tira só as violações "linha nova"
+ * destes arquivos cujo texto é uma linha do Crescer na internet; linha existente removida/alterada e qualquer outro
+ * arquivo continuam falhando.
+ */
+export const WEB_GROWTH_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/chatAgent.ts',
+  'src/lib/chatAgent/runAction.ts',
+  'src/components/vertal-chat/VertalChat.tsx',
+  'src/App.tsx',
+];
+export const WEB_GROWTH_LINE = /WEB_GROWTH|webGrowth|WebGrowth|web_growth/;
+export function webGrowthAllow(violations, mergeBase) {
+  if (!mergeBase) return violations;
+  const own = new Map();
+  for (const f of WEB_GROWTH_FLAGGED) {
+    const set = new Set();
+    let diff = '';
+    try { diff = git(['diff', '-U0', mergeBase, '--', f]); } catch { diff = ''; }
+    for (const l of diff.split('\n')) {
+      if (l.startsWith('+') && !l.startsWith('+++') && WEB_GROWTH_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+    }
+    own.set(f, set);
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && WEB_GROWTH_FLAGGED.includes(whole[1])) {
+      const f = whole[1];
+      const out = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !WEB_GROWTH_LINE.test(l)) out.push(`${f}: linha nova fora do Crescer na internet: ${l.slice(1).trim().slice(0, 120)}`);
       }
       violations.splice(i, 1, ...out);
       continue;

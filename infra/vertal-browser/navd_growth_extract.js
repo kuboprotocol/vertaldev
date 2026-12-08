@@ -32,7 +32,7 @@
   function metricsFromLabel(label) {
     var out = {};
     if (!label) return out;
-    var parts = String(label).toLowerCase().split(/,|\. /);
+    var parts = String(label).toLowerCase().split(/,\s+|\.\s+/);
     for (var i = 0; i < parts.length; i++) {
       var p = parts[i];
       for (var k in KEYS) {

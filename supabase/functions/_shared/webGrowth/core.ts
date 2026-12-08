@@ -412,7 +412,7 @@ export function textProblem(text: string, channel: GrowthChannel, kind: "reply" 
   if (!t) return "empty_text";
   if (t.length > GROWTH_LIMITS.maxDraftChars) return "too_long";
   if (channel === "x" ? xLength(t) > 280 : CHANNELS[channel].replyMax > 0 && kind === "reply" && t.length > CHANNELS[channel].replyMax) return "too_long";
-  const mentions = (t.match(/(^|\s)@[\w.]{2,}/g) ?? []).length;
+  const mentions = (t.match(/(^|\s)@\w{1,15}/g) ?? []).length;
   if (mentions > GROWTH_LIMITS.maxMentions) return "too_many_mentions";
   const tags = (t.match(/(^|\s)#[\p{L}\d_]{2,}/gu) ?? []).length;
   if (tags > GROWTH_LIMITS.maxHashtags) return "too_many_hashtags";
@@ -747,7 +747,7 @@ export function parsePastedMetrics(text: string): Partial<Pick<MetricRow, "impre
     ["followers", /(seguidores|followers)/],
   ];
   for (const [k, re] of pairs) {
-    const m = t.match(new RegExp(`([\\d.,]+\\s?(?:k|mil|mi|m)?)\\s*${re.source}`)) ?? t.match(new RegExp(`${re.source}\\s*[:=]?\\s*([\\d.,]+\\s?(?:k|mil|mi|m)?)`));
+    const m = t.match(new RegExp(`(\\d[\\d.,]*\\s?(?:k|mil|mi|m)?)\\s*${re.source}`)) ?? t.match(new RegExp(`${re.source}\\s*[:=]?\\s*(\\d[\\d.,]*\\s?(?:k|mil|mi|m)?)`));
     const raw = m ? (m[1] && /\d/.test(m[1]) ? m[1] : m[m.length - 1]) : null;
     const v = raw ? val(raw) : null;
     if (v !== null) out[k] = v;
