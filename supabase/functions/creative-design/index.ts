@@ -25,7 +25,7 @@ const TIER_DIRECTIVES: Record<keyof typeof TIERS, string> = {
 
 // A arte escrevia os textos em inglês ("APP LAUNCH", "COMING SOON") mesmo com o pedido em português.
 const TEXT_LANGUAGE_DIRECTIVE =
-  "Todo texto escrito na arte (títulos, chamadas, botões) deve estar no mesmo idioma do pedido do cliente, sem traduzir para outro idioma e sem inventar frases em outro idioma; nomes de marca ficam como estão.";
+  "Todo texto escrito na arte (títulos, chamadas, botões) deve estar no mesmo idioma do pedido do cliente, sem traduzir para outro idioma e sem inventar frases em outro idioma; nomes de marca ficam como estão. Use pouco texto (um título curto e no máximo uma chamada curta), com cada palavra escrita com a grafia correta; não invente frases extras.";
 
 const VARIATION_ANGLES = [
   "composição central minimalista",
