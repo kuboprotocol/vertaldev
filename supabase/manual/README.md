@@ -10,7 +10,6 @@ arquivos de novo nele duplicaria políticas.
 | `20261102_restore_missing_objects.sql` | Cria os objetos (tabelas, funções, views, políticas e triggers) que existem nas migrations mas nunca chegaram à produção, que foi montada com os blocos consolidados `part_001`–`part_005`. Extraído só com comandos sobre objetos ausentes; funções e views na definição mais recente. Não redefine nada que já existe. | 2026-11-01, migration `restore_missing_objects` |
 | `20261204_backfill_vertalcompany_entri.sql` | Proposto: grava em Mine o vertalcompany.com comprado pela Entri antes de o app mandar userId. Só se a sincronização não cobrir. | não aplicado |
 | `20261205_vertal_domain_buy_orders.sql` | Proposto: livro de pedidos do "compro o domínio pra você" (idempotência, tetos, auditoria). Sem ela o modo real recusa a compra. Ver docs/VERTAL-COMPRA-DE-DOMINIO.md. | não aplicado |
-| `20261206_vertal_agent_pay_orders.sql` | Proposto: livro de pedidos e histórico do Vertal Agent Pay (pagamento pelo Vertal Chat / Vibe Code: idempotência por tentativa, "verificando", teto mensal). Sem ela o modo de teste usa memória. Ver docs/VERTAL-AGENT-PAY.md. | não aplicado |
 | `20261102_harden_restored_objects.sql` | Views restauradas com `security_invoker` (`affiliate_install_stats` exporia todos os afiliados), `detect_fraud_by_ip` só para service role, `can_be_affiliate` fora do acesso anônimo, `search_path` fixo em `update_shortlinks_updated_at`. | 2026-11-01, migration `harden_restored_objects` |
 
 Desvio intencional: as tabelas `app_logos`, `logo_ai_generations`,

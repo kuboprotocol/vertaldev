@@ -1,6 +1,6 @@
 /**
  * Livro de pedidos do Vertal Agent Pay (idempotência, tentativas, teto de gasto e histórico). PURO: a versão Supabase
- * fica em edge.ts. Tabela proposta (NÃO aplicada): supabase/manual/20261206_vertal_agent_pay_orders.sql.
+ * fica em edge.ts. Tabela: supabase/migrations/20261208120000_vertal_agent_pay_orders.sql.
  *
  * Status:
  *  charging              tentativa em curso (o servidor está falando com o banco)

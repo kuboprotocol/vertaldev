@@ -71,10 +71,9 @@ desligado por padrão.
 3. No Vertal Chat ou no Vibe Code, pedir "faz uma compra de teste" → aparece o cartão → tocar em **Pagar**.
 4. **Opcional — Stripe em modo teste**: `VERTAL_AGENT_PAY_MODE=stripe_test` + `VERTAL_AGENT_PAY_STRIPE_TEST_KEY` (sk_test_)
    + `VERTAL_AGENT_PAY_STRIPE_TEST_PUBLISHABLE_KEY` (pk_test_). Os pagamentos aparecem no painel de teste do Stripe.
-5. **Opcional — SQL**: `supabase/manual/20261206_vertal_agent_pay_orders.sql` cria o livro de pedidos
-   (`vertal_agent_pay_orders`). **Não está aplicado.** Sem ele, o modo de teste guarda pedidos e histórico em memória da
-   instância (some quando a função reinicia). Aplicar só com o OK do Laércio (rodar à mão ou mover para
-   `supabase/migrations/`, que o `main` aplica sozinho em produção).
+5. **SQL**: `supabase/migrations/20261208120000_vertal_agent_pay_orders.sql` cria o livro de pedidos
+   (`vertal_agent_pay_orders`). Aplicado em produção (OK do Laércio em 2026-12-08). Sem a tabela, o servidor cai para a
+   memória da instância.
 
 ## Só modo de teste
 
