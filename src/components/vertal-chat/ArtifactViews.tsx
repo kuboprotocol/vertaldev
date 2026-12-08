@@ -79,6 +79,7 @@ const KIND_ICON: Record<ArtifactKind, typeof FileText> = {
   emo: Sparkles,
   podcast_studio: Radio,
   download: Download,
+  video: Film, // VERTAL_SING
   api: Globe,
   browser_form: ClipboardCheck,
   navigator: Globe,
@@ -159,6 +160,12 @@ export const CanvasPreview = memo(function CanvasPreview({ spec, className }: { 
   );
 });
 
+/** VERTAL_SING: legenda do cartão do vídeo cantando no idioma da conversa. */
+function uiLangVideo(lang: CardLang | null): string {
+  const l = String(lang ?? '').toLowerCase();
+  return l.startsWith('en') ? 'singing video · with sound' : l.startsWith('es') ? 'video cantando · con sonido' : 'vídeo cantando · com som';
+}
+
 function summary(a: Artifact, lang: CardLang | null = null): string {
   switch (a.kind) {
     case 'doc': return `${a.doc.blocks.length} blocos`;
@@ -187,6 +194,7 @@ function summary(a: Artifact, lang: CardLang | null = null): string {
     case 'browser_form':
       return `${a.host} · ${{ inspect: 'campos lidos', preview: 'prévia, não enviado', submitted: 'enviado', cancelled: 'cancelado', failed: 'não enviado' }[a.stage]}`;
     case 'download': return a.format.toUpperCase();
+    case 'video': return uiLangVideo(lang); // VERTAL_SING
     case 'email': return 'Rascunho';
     case 'design': return `${a.images.length} variação${a.images.length === 1 ? '' : 'ões'}`;
     default: return '';
@@ -257,6 +265,11 @@ export function ArtifactCard({ artifact, onOpen, active }: { artifact: Artifact;
       {artifact.kind === 'spotify' && (
         <div className="border-t border-border/50 px-4 py-3">
           <SpotifyEmbed trackId={artifact.tracks[0].id} title={artifact.tracks[0].title} compact />
+        </div>
+      )}
+      {artifact.kind === 'video' && ( // VERTAL_SING: desenho/foto cantando, toca direto no chat
+        <div className="border-t border-border/50 px-4 py-3">
+          <video controls playsInline preload="metadata" poster={artifact.posterUrl} src={artifact.videoUrl} className="max-h-[420px] w-full rounded-xl bg-black" />
         </div>
       )}
       {artifact.kind === 'music' && (
@@ -689,6 +702,14 @@ export function ArtifactViewer({ artifact, actions }: { artifact: Artifact; acti
           ))}
         </ul>
       );
+      break;
+    case 'video': // VERTAL_SING
+      toolbar = (
+        <a href={a.videoUrl} target="_blank" rel="noreferrer noopener" download className={actionBtn} aria-label={`Baixar ${a.title}`}>
+          <Download className="h-3.5 w-3.5" /> MP4
+        </a>
+      );
+      body = <video controls playsInline autoPlay poster={a.posterUrl} src={a.videoUrl} className="mx-auto max-h-[75vh] w-full rounded-xl bg-black" />;
       break;
     case 'music':
       body = (

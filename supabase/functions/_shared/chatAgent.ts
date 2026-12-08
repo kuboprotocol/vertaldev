@@ -54,6 +54,7 @@ import { CAMERAS_PRICE_LABEL, CAMERAS_RULES, CAMERAS_TOOL_PROMPT, parseCamerasAc
 import { SCHEDULER_RULES, SCHEDULER_TOOL_PROMPT, parseSchedulerAction, type SchedulerOp } from "./chatScheduler.ts";
 // Clonador de voz (flag VERTAL_OWN_VOICE_ENABLED, só contas liberadas): a ferramenta só entra no prompt com ctx.voiceClone.
 import { VOICE_CLONE_RULES, parseVoiceCloneAction, voiceCloneToolPrompt, type VoiceCloneAction } from "./voiceClone.ts";
+import { VERTAL_SING_PRICE_LABEL, parseVertalSingAction, vertalSingToolPrompt, type VertalSingAction } from "./singing/singChat.ts"; // VERTAL_SING: desenho/foto cantando (flag VERTAL_SING_CHAT_*)
 // Posts automáticos nas redes do próprio usuário (flag SOCIAL_POSTS_*, desligada por padrão): só entra no prompt com ctx.social.
 import { SOCIAL_PRICE_LABEL, SOCIAL_RULES, SOCIAL_TOOL_PROMPT, parseSocialAction, type SocialAction } from "./socialPosts/chatTool.ts";
 
@@ -205,6 +206,7 @@ export type AgentAction =
   | ({ tool: "agendador" } & SchedulerOp)
   // Clonador de voz (flag): configurar, listar, falar e cantar com a voz clonada do próprio usuário.
   | VoiceCloneAction
+  | VertalSingAction // VERTAL_SING: desenho/foto cantando de verdade (voz cantada + boca sincronizada)
   // Posts automáticos (flag): rascunho, publicar, agendar e séries com rodízio nas redes conectadas pelo usuário.
   | SocialAction;
 
@@ -302,6 +304,7 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   fluxos: "2 créditos por ação ou busca executada (devolvidos se falhar); listar ações e opções é grátis",
   agendador: "grátis (você confirma no cartão; o que a tarefa fizer tem o custo normal de cada ferramenta)",
   voice_clone: "salvar a voz é grátis; falar 1 crédito; cantar uma música 3 créditos (devolvidos se falhar)",
+  sing: VERTAL_SING_PRICE_LABEL, // VERTAL_SING
   social: SOCIAL_PRICE_LABEL, // SOCIAL_POSTS
 };
 
@@ -361,6 +364,7 @@ export interface AgentPromptContext {
   social?: boolean;
   /** Clonador de voz: só com a flag ligada para o usuário E a conversa pedindo (ver wantsVoiceClone); leva os custos configurados. */
   voiceClone?: { create: number; speak: number; sing: number };
+  vertalSing?: boolean; // VERTAL_SING: ferramenta sing (desenho/foto cantando) só com a flag ligada para a conta E o pedido de cantar. Ausente = prompt igual ao de antes.
   /** Atitude Vertal (flag VERTAL_PERSONA_ENABLED, ligada por padrão): soma a camada de personalidade após a PERSONA. */
   persona?: boolean;
   /** Atitude Vertal v2 (VERTAL_PERSONA_V2_* + allowlist, ver vertalPersonaV2.ts): substitui o bloco v1. Ausente = prompt igual ao de antes. */
@@ -617,6 +621,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.scheduler ? SCHEDULER_TOOL_PROMPT : "",
     ctx.social ? SOCIAL_TOOL_PROMPT : "", // SOCIAL_POSTS
     ctx.voiceClone ? voiceCloneToolPrompt(ctx.voiceClone) : "",
+    ctx.vertalSing ? vertalSingToolPrompt() : "", // VERTAL_SING
     ctx.chatFiles ? CHAT_FILES_TOOL_PROMPT : "", // CHAT_FILES
     `- {"tool":"api_request","method":"GET|POST|PUT|PATCH|DELETE","url":"https://...","headers":{},"body":"texto ou JSON em string","reason":"por que esta chamada"} → chama uma API externa quando nenhuma ferramenta acima resolve. O usuário aprova cada chamada. Para autenticar, escreva {{NOME_DO_SEGREDO}} no valor do cabeçalho, na query ou no corpo; o servidor troca pelo valor do cofre. Nunca peça para o usuário colar chaves no chat. Segredos disponíveis: ${secrets}. Se faltar um segredo, explique qual nome criar e use {"tool":"open_panel","panel":"secrets"}.`,
     `- {"tool":"open_panel","panel":"${PANELS.filter((p) => p !== "navigator").join("|")}"} → abre um painel dentro do chat para o usuário trabalhar à mão. Use quando o pedido precisa de arquivos do usuário (video_studio: fotos viram vídeo; clips: cortes de vídeo longo; avatar: avatar falante; emo: animar foto; notebook: conversar com PDFs e links; office/design/canvas: edição manual).`,
@@ -1203,6 +1208,7 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
     case "files": return parseChatFilesAction(a); // CHAT_FILES
     case "voice_clone":
       return parseVoiceCloneAction(a);
+    case "sing": return parseVertalSingAction(a); // VERTAL_SING
     case "voice_input":
       return {
         tool: "voice_input",

@@ -106,6 +106,8 @@ import { GMAIL_SECRETARY_COST } from "../_shared/gmailBilling.ts";
 import { schedulerAllowed, wantsScheduler } from "../_shared/chatScheduler.ts";
 // Clonador de voz: só com VERTAL_OWN_VOICE_ENABLED + conta na lista (padrão: só o Laércio); senão nada muda.
 import { voiceCloneAllowed, voiceCloneCosts, voiceEnvFrom, wantsVoiceClone } from "../_shared/voiceClone.ts";
+import { vertalSingChatAllowed, vertalSingEnvFrom, wantsVertalSing } from "../_shared/singing/singCore.ts"; // VERTAL_SING
+import { ensureVertalSingAction, isAppRequest as isVertalSingAppRequest } from "../_shared/singing/singChat.ts"; // VERTAL_SING
 import { vertalPersonaEnabled, withVertalPersona } from "../_shared/vertalPersona.ts";
 import { guardPersonaV2Reply, loadPersonaV2Config, personaV2Allowed, stripEngineFields } from "../_shared/vertalPersonaV2.ts";
 import { domainDeskUrlFrom } from "../_shared/vertalDomainDesk.ts"; // DOMAIN_DESK
@@ -871,6 +873,9 @@ async function handleAgentChat(
   const voiceEnv = voiceEnvFrom(Deno.env.toObject());
   const voiceCloneOk = !delegated && voiceCloneAllowed(voiceEnv, user.id);
   const voiceCloneOn = voiceCloneOk && wantsVoiceClone([...all.slice(-6), ...results.slice(-4).map((r) => JSON.stringify(r))]);
+  const vertalSingOk = !delegated && vertalSingChatAllowed(vertalSingEnvFrom(Deno.env.toObject()), user.id); // VERTAL_SING: desenho/foto cantando (flag + allowlist)
+  const vertalSingText = [...all].reverse().find((m) => m.role === "user")?.content ?? ""; // VERTAL_SING
+  const vertalSingOn = vertalSingOk && wantsVertalSing(vertalSingText) && !isVertalSingAppRequest(vertalSingText); // VERTAL_SING: app que canta segue para o Vibe Code (helper sing)
   const chatFilesOk = !delegated && chatFilesAllowedFor(user.id); // CHAT_FILES (fora da allowlist nada muda)
   const chatFilesOn = chatFilesOk && wantsChatFiles([...all.slice(-8), ...results.slice(-6)]); // CHAT_FILES
   // Dona Maria Pix: só com a flag do servidor E a conversa vindo da subpágina; senão o prompt é o mesmo.
@@ -927,6 +932,7 @@ async function handleAgentChat(
       ? { scheduler: true }
       : {}),
     ...(voiceCloneOn ? { voiceClone: voiceCloneCosts(voiceEnv) } : {}),
+    ...(vertalSingOn ? { vertalSing: true } : {}), // VERTAL_SING
     ...(chatFilesOn ? { chatFiles: true } : {}), // CHAT_FILES
     ...(!delegated && socialPostsAllowed((k) => Deno.env.get(k), user) && wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content)) ? { social: true } : {}), // SOCIAL_POSTS: senão o prompt é o mesmo
   }) + (delegated ? DELEGATED_CHAT_PROMPT : "");
@@ -1126,6 +1132,8 @@ async function handleAgentChat(
     if (brain.planPhase) actions = actions.filter((a) => a.tool !== "plan");
     // Clonador de voz: conta fora da lista nunca recebe a ação (o creative-music também recusa).
     if (!voiceCloneOk) actions = actions.filter((a) => a.tool !== "voice_clone");
+    if (!vertalSingOk) actions = actions.filter((a) => a.tool !== "sing"); // VERTAL_SING: conta fora da lista nunca recebe a ação
+    { const vertalSingFix = ensureVertalSingAction({ enabled: vertalSingOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (vertalSingFix.forced) { actions = vertalSingFix.actions as typeof actions; console.warn("[creative-router] VERTAL_SING: pedido de cantar virou a ação sing"); } } // VERTAL_SING
     if (!chatFilesOk) actions = actions.filter((a) => a.tool !== "files"); // CHAT_FILES
     if (!camerasOk) actions = actions.filter((a) => a.tool !== "cameras"); // VERTAL_CAMERAS: conta fora da lista nunca recebe a ação
     if (!dnsAllowed) actions = actions.filter((a) => a.tool !== "dns"); // DNS_TOOLS: conta fora da lista nunca recebe a ação

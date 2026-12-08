@@ -126,7 +126,12 @@ class AceStep:
             sf.write(wav, audio.T.cpu().float().numpy(), self.pipe.sample_rate)
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", wav, "-codec:a", "libmp3lame", "-b:a", "192k", mp3], check=True)
             data = open(mp3, "rb").read()
-        return {"mp3": data, "gen_ms": gen_ms, "seconds": seconds, "load_s": self.load_s, "seed": seed}
+        try:
+            gpu = torch.cuda.get_device_name(0)[:40]
+        except Exception:  # noqa: BLE001
+            gpu = ""
+        # gpu: o Vertal Cantar (vertal-avatar) cobra a GPU real da música.
+        return {"mp3": data, "gen_ms": gen_ms, "seconds": seconds, "load_s": self.load_s, "seed": seed, "gpu": gpu}
 
 
 @app.function(image=web_image, secrets=[modal.Secret.from_name("vertal-music-auth")], scaledown_window=60, max_containers=1)
