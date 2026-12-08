@@ -587,7 +587,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     '"reply" é a sua resposta ao usuário, em markdown: responda a pergunta ou diga o que vai fazer. Nunca diga que criou, buscou ou salvou algo sem incluir a ação correspondente. Não descreva o JSON.',
     `"actions" tem no máximo ${AGENT_LIMITS.maxActions} itens; use [] quando for só conversa. Cada item é uma ferramenta:`,
     "",
-    `- {"tool":"image","prompt":"descrição detalhada da imagem"} → gera imagem/desenho/ilustração (${TOOL_COSTS.image}); "desenho de…" é SEMPRE image. O prompt mantém TODOS os detalhes pedidos (cores, posições como "no meio").`,
+    `- {"tool":"image","prompt":"descrição detalhada da imagem"} → gera imagem/desenho/ilustração (${TOOL_COSTS.image}); "desenho de…" é SEMPRE image. O prompt mantém TODOS os detalhes pedidos (cores, posições como "no meio") e o SUJEITO pedido no começo (sapo continua sapo; nunca troque por pessoa).`,
     `- {"tool":"design","prompt":"...","format":"post|story|banner|poster","tier":"simple|premium"} → arte pronta do Design Premium (${TOOL_COSTS.design}). Use para posts, stories, banners e cartazes.`,
     `- {"tool":"document","prompt":"o que escrever"} → documento do Vertal Office (${TOOL_COSTS.document}).`,
     `- {"tool":"spreadsheet","prompt":"que tabela montar"} → planilha do Vertal Office (${TOOL_COSTS.spreadsheet}).`,
