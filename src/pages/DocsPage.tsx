@@ -56,6 +56,8 @@ const AGENT_COMMANDS_LIVE = agentCommandsLive(import.meta.env as Record<string, 
 
 /** Posts automáticos nas redes: selo "Early access" até o build ligar VITE_SOCIAL_POSTS_LIVE (docs/POSTS-AUTOMATICOS-REDES.md). */
 const SOCIAL_POSTS_LIVE = /^(1|true|yes|on|sim)$/i.test(String(import.meta.env.VITE_SOCIAL_POSTS_LIVE ?? '').trim())
+/** Crescer na internet (WEB_GROWTH): selo "Early access" até o build ligar VITE_VERTAL_WEB_GROWTH_LIVE (docs/VERTAL-WEB-GROWTH.md). */
+const WEB_GROWTH_LIVE = /^(1|true|yes|on|sim)$/i.test(String(import.meta.env.VITE_VERTAL_WEB_GROWTH_LIVE ?? '').trim())
 
 const SHOW_CRM_DOCS = String(import.meta.env.VITE_VERTAL_CRM_DOCS ?? '').toLowerCase() !== 'false'
 
@@ -545,6 +547,70 @@ testimonials and a waitlist form.`}</Pre>
           Your posts go out from your own accounts, so each network&apos;s own rules apply. You can pause or
           cancel any series at any time by asking in the chat.
         </Callout>
+      </>
+    ),
+  },
+  {
+    id: 'grow-online',
+    title: 'Grow online',
+    icon: Megaphone,
+    group: 'Core Features',
+    content: (
+      <>
+        {!WEB_GROWTH_LIVE && (
+          <p className="mb-3 inline-block rounded border border-amber-500/40 px-2.5 py-0.5 text-sm text-amber-300">
+            Early access: not turned on for every account yet
+          </p>
+        )}
+        <H2>Grow online</H2>
+        <P>
+          Grow online watches the conversations in your niche, finds the ones doing far better than usual right
+          now, and helps you join them with a useful reply or a post of your own. You choose every reply and
+          every post. Nothing is published without your approval, and reach comes from real conversations,
+          never from fake activity.
+        </P>
+        <H3>1. Tell it your niche</H3>
+        <P>
+          Open <Code>/crescer</Code> or ask Vertal Chat. Add what you talk about, a few topics, how you write,
+          your languages, your goal (for example 1,000 followers by a date), the places you want to grow (X,
+          LinkedIn, Threads, Instagram, Facebook Page, Bluesky, communities and forums, your website) and the X
+          accounts you want to follow.
+        </P>
+        <H3>2. Run the radar</H3>
+        <P>
+          The radar reads public posts and discussions, scores them (fresh, above the usual pace, many bookmarks
+          and replies, on your topic) and shows the best ones as cards. Each card has three reply angles written
+          in your voice and your language. Pick one, edit it, and approve it. The card then opens the post so
+          you publish the reply yourself.
+        </P>
+        <Pre>{`"Run the radar on my niche"
+"Write 3 X posts with sources about what is trending"
+"Find article ideas for my website"
+"Show today's report"`}</Pre>
+        <H3>3. Learn from your numbers</H3>
+        <P>
+          Grow online reads the numbers of your own X posts through your Vertal Navigator session, or you paste
+          numbers from any network. It records which angles, formats and hours worked and uses that in the next
+          drafts. Each night it can remind you to open a short report with real numbers only.
+        </P>
+        <H3>Limits that protect your account</H3>
+        <UL>
+          <li>At most 10 approved replies a day (you can set fewer), one per author per day, never the same text twice.</li>
+          <li>At most 3 new posts per network per day, 2 @mentions and 2 hashtags per text.</li>
+          <li>No fake followers, likes or views, no bots, no multiple accounts, no automatic follow, like or DM.</li>
+          <li>If a network asks you to sign in or solve a check, Grow online stops and tells you.</li>
+        </UL>
+        <H3>Marketing Squad</H3>
+        <P>
+          When you call the Marketing Squad, its spy and trends agents use what the radar found, the comments
+          agent uses your approved replies, the metrics agent uses your report, and the publisher suggests
+          posts that go through the same approval card.
+        </P>
+        <H3>Credits</H3>
+        <P>
+          Setting up, approving replies and the report are free. The price of a radar run and of a published
+          post is not final yet and will be shown before launch.
+        </P>
       </>
     ),
   },

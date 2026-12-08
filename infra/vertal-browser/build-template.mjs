@@ -12,7 +12,7 @@ const here = process.env.TEMPLATE_DIR || dirname(fileURLToPath(import.meta.url))
 const b64 = (f) => readFileSync(join(here, f)).toString('base64')
 // Cada arquivo vira RUNs de até 48 KB de base64 (um argumento > 128 KB = "error starting process").
 const CHUNK = 48 * 1024
-const files = { navd: 'navd.py', navd_kyc: 'navd_kyc.py', navd_hc: 'navd_humancheck.py', start: 'start.sh', policy: 'chromium-policy.json' }
+const files = { navd: 'navd.py', navd_kyc: 'navd_kyc.py', navd_growth: 'navd_growth.py', navd_growth_extract: 'navd_growth_extract.js', navd_hc: 'navd_humancheck.py', start: 'start.sh', policy: 'chromium-policy.json' }
 // Impressão digital de TODOS os arquivos no 1º RUN: mudou qualquer arquivo → todas as camadas dos pedaços
 // refazem juntas. Sem isso, um pedaço inicial igual vinha do cache e o /tmp/vtl-b64 dos pedaços seguintes
 // voltava vazio ("/tmp/vtl-b64/navd: No such file or directory", build de 06/12).

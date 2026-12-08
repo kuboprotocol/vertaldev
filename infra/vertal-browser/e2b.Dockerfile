@@ -39,6 +39,8 @@ __FILE_CHUNKS__
 
 RUN base64 -d /tmp/vtl-b64/navd > /opt/navigator/navd.py && \
   base64 -d /tmp/vtl-b64/navd_kyc > /opt/navigator/navd_kyc.py && \
+  base64 -d /tmp/vtl-b64/navd_growth > /opt/navigator/navd_growth.py && \
+  base64 -d /tmp/vtl-b64/navd_growth_extract > /opt/navigator/navd_growth_extract.js && \
   base64 -d /tmp/vtl-b64/navd_hc > /opt/navigator/navd_humancheck.py && \
   base64 -d /tmp/vtl-b64/start > /opt/navigator/start.sh && \
   base64 -d /tmp/vtl-b64/policy > /etc/chromium/policies/managed/vertal.json && \
@@ -46,9 +48,9 @@ RUN base64 -d /tmp/vtl-b64/navd > /opt/navigator/navd.py && \
   cp /etc/chromium/policies/managed/vertal.json /etc/opt/chrome/policies/managed/vertal.json && \
   cp /etc/chromium/policies/managed/vertal.json /etc/opt/chrome_for_testing/policies/managed/vertal.json && \
   chmod 755 /opt/navigator/start.sh && \
-  chmod 644 /opt/navigator/navd.py /opt/navigator/navd_kyc.py /opt/navigator/navd_humancheck.py /etc/chromium/policies/managed/vertal.json /etc/opt/chrome/policies/managed/vertal.json \
+  chmod 644 /opt/navigator/navd.py /opt/navigator/navd_kyc.py /opt/navigator/navd_growth.py /opt/navigator/navd_growth_extract.js /opt/navigator/navd_humancheck.py /etc/chromium/policies/managed/vertal.json /etc/opt/chrome/policies/managed/vertal.json \
     /etc/opt/chrome_for_testing/policies/managed/vertal.json && \
-  chown -R user:user /home/user && /usr/local/bin/python3 -m py_compile /opt/navigator/navd.py /opt/navigator/navd_kyc.py /opt/navigator/navd_humancheck.py
+  chown -R user:user /home/user && /usr/local/bin/python3 -m py_compile /opt/navigator/navd.py /opt/navigator/navd_kyc.py /opt/navigator/navd_growth.py /opt/navigator/navd_humancheck.py
 
 USER user
 WORKDIR /home/user

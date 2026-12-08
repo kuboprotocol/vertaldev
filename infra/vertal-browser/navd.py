@@ -16,6 +16,9 @@ O Worker do vertal.dev é o único cliente:
   GET  /cookies                      exporta os cookies (CDP Storage.getCookies)
   GET  /pending                      pedidos pendentes (com texto da página, sem screenshot) — auditoria
   GET  /audio                        áudio do navegador em MP3 (stream; ffmpeg no monitor do PulseAudio)
+  POST /growth    {op:"x_search"|"x_profile", query?, handle?, tab?}
+                                     WEB_GROWTH: só leitura (navd_growth.py): abre a busca/perfil do X e devolve os posts
+                                     visíveis com métricas públicas; deslogado/captcha → errorClass, nunca digita nada.
   POST /media     {action:"pause"}   pausa vídeo/áudio da aba (opção "Tocar no meu aparelho");
                                      devolve {paused, currentTime}. Script fixo, sem JS do cliente.
 
@@ -81,6 +84,11 @@ try:
     import navd_kyc as KYCM  # type: ignore
 except Exception:  # pragma: no cover
     KYCM = None
+# WEB_GROWTH: leitura do Crescer na internet (navd_growth.py). Ausente/quebrado = POST /growth responde not_supported.
+try:
+    import navd_growth as GROWTHM  # type: ignore
+except Exception:  # pragma: no cover
+    GROWTHM = None
 # Caixinha "Não sou um robô" (navd_humancheck.py). Só age com humanCheck:true do Worker (flag VERTAL_NAV_HUMAN_CHECK_*).
 try:
     import navd_humancheck as HCM  # type: ignore
@@ -2332,6 +2340,38 @@ async def kyc_file(request: web.Request) -> web.Response:
     return j({"ok": True, "files": count})
 
 
+# ── WEB_GROWTH: leitura do Crescer na internet (navd_growth.py) ─────────────
+GROWTH_LOCK = asyncio.Lock()
+
+
+async def growth(request: web.Request) -> web.Response:
+    """Lê posts públicos do X com a sessão do usuário. Só leitura; um pedido por vez."""
+    if not authed(request):
+        return j({"ok": False, "error": "unauthorized"}, 401)
+    if GROWTHM is None:
+        return j({"ok": False, "error": "not_supported"}, 501)
+    if (S.agent_task and not S.agent_task.done()) or S.takeover or GROWTH_LOCK.locked():
+        return j({"ok": False, "error": "busy"}, 409)
+    req, err = GROWTHM.validate_request(await request.json())
+    if err:
+        return j({"ok": False, "error": err}, 400)
+    async with GROWTH_LOCK:
+        try:
+            target = await page_target()
+            if not target:
+                return j({"ok": False, "errorClass": "transient", "message": "no_page"})
+            ws = target["webSocketDebuggerUrl"]
+
+            async def call(method: str, params: dict | None = None) -> dict:
+                return await cdp_call(ws, method, params, timeout=20)
+
+            out = await GROWTHM.read(call, req, is_public_url)
+            return j(out)
+        except Exception as e:
+            S.emit("log", message=f"growth_error: {type(e).__name__}")
+            return j({"ok": False, "errorClass": "transient", "message": type(e).__name__})
+
+
 def main() -> None:
     os.environ.update(TELEMETRY_OFF_ENV)
     app = web.Application(middlewares=[errors], client_max_size=4 * 1024 * 1024)
@@ -2341,6 +2381,7 @@ def main() -> None:
         web.post("/stop", stop), web.get("/cookies", cookies), web.get("/pending", pending_list),
         web.get("/audio", audio), web.post("/media", media),
         web.post("/kyc/arm", kyc_arm), web.get("/kyc/probe", kyc_probe_route), web.post("/kyc/file", kyc_file),
+        web.post("/growth", growth),  # WEB_GROWTH
     ])
     signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
     web.run_app(app, host="0.0.0.0", port=PORT, access_log=None, print=None)
