@@ -69,7 +69,8 @@ export function CanvasWorld({
   onExit,
   initialCopy,
   onCopyConsumed,
-}: WorldProps & { initialCopy?: DesignCopy | null; onCopyConsumed?: () => void }) {
+  onOpenCopy,
+}: WorldProps & { initialCopy?: DesignCopy | null; onCopyConsumed?: () => void; onOpenCopy?: (copy: DesignCopy) => void }) {
   const jumpTo = useMemo(() => (initialCopy ? { key: 'editor' } : undefined), [initialCopy]);
   return (
     <DesignWorld
@@ -118,9 +119,13 @@ export function CanvasWorld({
         {
           key: 'models',
           label: 'Modelos',
-          render: () => (
-            <PendingPage title="Modelos do Canvas" description="Modelos publicados para começar um canvas pronto aparecem aqui." />
-          ),
+          // Modelos = designs publicados na galeria; usar um abre a cópia no editor.
+          render: () =>
+            onOpenCopy ? (
+              <DesignGalleryFeed onOpenCopy={onOpenCopy} />
+            ) : (
+              <PendingPage title="Modelos do Canvas" description="Modelos publicados para começar um canvas pronto aparecem aqui." />
+            ),
         },
       ]}
     />
