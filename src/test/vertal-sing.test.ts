@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   VERTAL_SING_LIMITS, decodeSingImageDataUrl, gpuUsdPerHour, loadVertalSingCost, matchSingRoute, parseSingSeconds, signSingJob, verifySingJob,
-  vertalSingApiEnabledFor, vertalSingCartoonPrompt, vertalSingChatAllowed, vertalSingCostUsd, vertalSingDefaultLyrics, vertalSingEnvFrom,
+  vertalSingApiEnabledFor, vertalSingCartoonPrompt, vertalSingNonHuman, vertalSingChatAllowed, vertalSingCostUsd, vertalSingDefaultLyrics, vertalSingEnvFrom,
   vertalSingLanguage, vertalSingMaxPerHour, vertalSingStageMessage, vertalSingWorstCostUsd, wantsVertalSing,
 } from "../../supabase/functions/_shared/singing/singCore";
 import { ensureVertalSingAction, parseVertalSingAction, vertalSingToolPrompt } from "../../supabase/functions/_shared/singing/singChat";
@@ -96,8 +96,13 @@ describe("VERTAL_SING · pedido", () => {
     expect(decodeSingImageDataUrl("https://x")).toBeNull();
   });
   it("personagem com rosto frontal (o lip-sync precisa achar a boca); letra de reserva por idioma", () => {
-    expect(vertalSingCartoonPrompt("gatinho laranja")).toContain("Character: gatinho laranja.");
+    expect(vertalSingCartoonPrompt("menina de cabelo cacheado")).toContain("Cartoon character: menina de cabelo cacheado, with a human face.");
+    // Ao vivo 08/12: gatinho com focinho → no_face. Bicho vira criança fantasiada (rosto humano).
+    expect(vertalSingCartoonPrompt("um gatinho laranja de óculos")).toContain("human child wearing a cosy costume");
+    expect(vertalSingCartoonPrompt("a cute puppy")).toContain("no animal snout");
     expect(vertalSingCartoonPrompt("")).toContain("clearly visible mouth");
+    expect(vertalSingNonHuman("ursinho de pelúcia")).toBe(true);
+    expect(vertalSingNonHuman("um homem de chapéu")).toBe(false);
     expect(vertalSingDefaultLyrics("en", "")).toContain("[chorus]");
     expect(vertalSingDefaultLyrics("pt", "Gabi")).toContain("Canta comigo, Gabi");
     expect(vertalSingStageMessage("song", 1000, "en")).toBe("Composing and singing the song…");
