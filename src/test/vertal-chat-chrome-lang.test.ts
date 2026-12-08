@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { chatDisclaimerText } from '@/components/vertal-chat/chatChromeLang';
+import { chatDisclaimerText, chatLiveHeader } from '@/components/vertal-chat/chatChromeLang';
 import { kindLabel } from '@/lib/chatAgent/chatCardLang';
 import { KIND_LABEL } from '@/lib/chatAgent/artifacts';
 
@@ -27,5 +27,17 @@ describe('Vertal Chat · cabeçalho do painel e aviso no idioma da conversa', ()
     expect(src).toContain('chatDisclaimerText(chromeLang)');
     expect(src).toContain('kindLabel(openArtifact.kind, KIND_LABEL[openArtifact.kind], chromeLang)');
     expect(src).not.toMatch(/openArtifact \? KIND_LABEL\[openArtifact\.kind\] :/);
+  });
+
+  it('cabeçalho do app em construção ("Construindo aplicativo…" / "Prévia ao vivo") segue o idioma; null/pt = de sempre', () => {
+    expect(chatLiveHeader(null)).toEqual({ title: 'Construindo aplicativo…', hint: 'Prévia ao vivo', artifact: 'Artefato' });
+    expect(chatLiveHeader('pt')).toEqual(chatLiveHeader(null));
+    expect(chatLiveHeader('en')).toEqual({ title: 'Building app…', hint: 'Live preview', artifact: 'Artifact' });
+    expect(chatLiveHeader('es').hint).toBe('Vista previa en vivo');
+    const src = readFileSync('src/components/vertal-chat/VertalChat.tsx', 'utf-8');
+    expect(src).not.toContain("'Construindo aplicativo…'");
+    expect(src).not.toContain("? 'Prévia ao vivo'");
+    expect(src).toContain('chatLiveHeader(chromeLang).title');
+    expect(src).toContain('chatLiveHeader(chromeLang).hint');
   });
 });
