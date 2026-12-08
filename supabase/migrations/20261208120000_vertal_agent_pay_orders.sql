@@ -1,5 +1,4 @@
--- PROPOSTO — NÃO APLICADO. Fica em supabase/manual/ de propósito: supabase/migrations/ no main é aplicado sozinho em
--- produção pela integração do GitHub. Aplicar só com o OK do Laércio (mover para supabase/migrations/ ou rodar à mão).
+-- Aprovado pelo Laércio em 2026-12-08 09:14 BRT. Puramente aditivo: tabela nova, índice, RLS e grants só nesta tabela.
 --
 -- Vertal Agent Pay (Vertal Chat / Vibe Code): livro de pedidos e histórico.
 -- Serve para: idempotência (o mesmo toque nunca cobra duas vezes; uma tentativa por chave vap_<nonce>_a<n>), trava de
