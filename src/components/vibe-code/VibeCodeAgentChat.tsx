@@ -87,6 +87,8 @@ import { vibeActivityToggleLabel, vibeLangSourceMessages } from "@/lib/vibeConve
 import { NavigatorApprovalDialog } from "@/components/vertal-chat/NavigatorApprovalDialog";
 import { GithubConfirmDialog } from "@/components/vibe-code/GithubConfirmDialog";
 import { confirmGithubAction } from "@/lib/github/confirm";
+import { isVibePostCommand, parseVibePostCommand, VIBE_POST_HELP } from "@/lib/socialPosts/vibeCommand"; // SOCIAL_POSTS: /postar
+import { browserLoginTask, runSocial } from "@/lib/socialPosts/runSocial"; // SOCIAL_POSTS
 import { useVibeFilesAccess, vibeFilesAttachToPayload, vibeFilesWait } from "@/lib/vibeFiles/store"; // VIBE_FILES: "+" do Vibe Code (anexos; só a allowlist)
 import { VibeFilesBar } from "@/components/vibe-files/VibeFilesBar"; // VIBE_FILES
 
@@ -972,6 +974,53 @@ export function VibeCodeAgentChat({
     if (/^\/navegar(\s|$)/i.test(prompt)) {
       if (!override) setInput("");
       await addLocalExchange(prompt, 'Diga o que o navegador deve fazer, por exemplo: "/navegar abra https://example.com e me diga o título da página".');
+      return;
+    }
+
+    // "/postar …": posts nas redes do usuário (ferramenta "social" do Vertal Chat; flag no servidor).
+    // Pela API ou pelo navegador (sessão do próprio usuário no Vertal Navigator); sempre com cartão de confirmação.
+    if (isVibePostCommand(prompt)) {
+      if (!override) setInput("");
+      const cmd = parseVibePostCommand(prompt);
+      if (!cmd || cmd.kind === "help") {
+        await addLocalExchange(prompt, VIBE_POST_HELP);
+        return;
+      }
+      const approveApi = async (r: { method: string; url: string; reason: string }) =>
+        confirmGithubAction(r.reason, { title: `${r.method === "PUBLICAR" ? "Publicar" : r.method} · ${r.url}`, description: "Posts automáticos do Vertal: confira o texto exato antes de publicar." });
+      if (cmd.kind === "login") {
+        const out = await runSocial({ tool: "social", op: "browser_login", args: { network: cmd.network } }, { approveApi });
+        if (!out.ok || !out.navigatorTask) {
+          await addLocalExchange(prompt, out.error ?? out.summary);
+          return;
+        }
+        await runNavigatorInChat(browserLoginTask(cmd.network, out.navigatorTask.url), out.navigatorTask.url, { prompt, origin: "command" });
+        return;
+      }
+      setChatAsking(true);
+      let reply: string;
+      try {
+        if (cmd.kind === "check") {
+          const out = await runSocial({ tool: "social", op: "browser_check", args: { network: cmd.network } }, { approveApi });
+          reply = out.ok ? (/"signedIn":true/.test(out.summary) ? "Você está logado nessa rede no navegador do Vertal." : `Você não está logado nessa rede no navegador. Use "/postar entrar ${cmd.network}".`) : (out.error ?? out.summary);
+        } else {
+          let text = cmd.text ?? "";
+          if (!text && cmd.topic) {
+            const d = await runSocial({ tool: "social", op: "compose", args: { network: cmd.network, topic: cmd.topic } }, { approveApi });
+            const m = /"text":"((?:[^"\\]|\\.)*)"/.exec(d.summary);
+            text = m ? JSON.parse(`"${m[1]}"`) : "";
+            if (!d.ok || !text) throw new Error(d.error ?? "Não consegui escrever o rascunho.");
+          }
+          const out = await runSocial({ tool: "social", op: "publish", args: { network: cmd.network, text, ...(cmd.via === "browser" ? { via: "browser" } : {}) } }, { approveApi });
+          const url = /"url":"(https:[^"]+)"/.exec(out.summary)?.[1];
+          reply = out.ok ? `Publicado${cmd.via === "browser" ? " pelo navegador" : ""}.${url ? ` ${url}` : ""}` : `${out.error ?? "Não publiquei."}${/login_required/.test(out.summary) ? ` Use "/postar entrar ${cmd.network}" e tente de novo.` : /browserAlternative/.test(out.summary) ? ` Dá para publicar pelo navegador: "/postar ${cmd.network} navegador …".` : ""}`;
+        }
+      } catch (e) {
+        reply = e instanceof Error ? e.message : "Não deu certo.";
+      } finally {
+        setChatAsking(false);
+      }
+      await addLocalExchange(prompt, reply);
       return;
     }
 

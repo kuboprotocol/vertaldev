@@ -6,6 +6,10 @@
 // O envio usa as conexões do Vertal Fluxos (fluxos_connections): nada de OAuth novo.
 //
 // FLAG: SOCIAL_POSTS_ENABLED=true + SOCIAL_POSTS_USER_IDS (ids/e-mails, ou "*"). Desligado por padrão.
+//
+// Modo "via navegador" (delivery "browser"): em vez da API, o post sai pelo Vertal Navigator com a sessão
+// que o PRÓPRIO usuário abriu na rede (infra/vertal-browser/navd_social.py). Só para quem tem a flag do
+// Navigator/KYC (VERTAL_KYC_HANDOFF_*) além da flag dos posts, e o Worker precisa de NAVIGATOR_SOCIAL=on.
 
 export type SocialNetwork = "x" | "instagram" | "facebook" | "linkedin" | "threads" | "bluesky" | "tiktok" | "youtube";
 
@@ -261,8 +265,10 @@ export interface SeriesSpec {
   fixedText?: string | null;
   /** Rascunho do 1º post que o usuário viu e aprovou no cartão (por rede). */
   firstTexts?: Partial<Record<SocialNetwork, string>>;
-  /** Destino por rede (pageId, igUserId…). */
+  /** Destino por rede (pageId, igUserId…; no navegador, pageUrl da Página do Facebook). */
   targets: Partial<Record<SocialNetwork, Record<string, string>>>;
+  /** "api" (Vertal Fluxos, padrão) ou "browser" (Vertal Navigator, sessão do próprio usuário). */
+  delivery?: Delivery;
 }
 
 function str(v: unknown, max: number): string {
@@ -297,8 +303,14 @@ export function normalizeSeriesSpec(raw: Record<string, unknown>, now: Date): Sp
   const nets = (Array.isArray(raw.networks) ? raw.networks : [raw.network]).map(normalizeNetwork).filter((n): n is SocialNetwork => !!n);
   const networks = [...new Set(nets)];
   if (!networks.length) return { ok: false, error: "network_required" };
-  const blocked = networks.find((n) => NETWORKS[n].status === "not_supported");
-  if (blocked) return { ok: false, error: `network_not_supported:${blocked}` };
+  const delivery = normalizeDelivery(raw.via ?? raw.delivery);
+  if (delivery === "browser") {
+    const nob = networks.find((n) => !BROWSER_FLOWS[n]);
+    if (nob) return { ok: false, error: `browser_not_available:${nob}` };
+  } else {
+    const blocked = networks.find((n) => NETWORKS[n].status === "not_supported");
+    if (blocked) return { ok: false, error: `network_not_supported:${blocked}` };
+  }
   const items: SeriesItem[] = [];
   for (const it of (Array.isArray(raw.items) ? raw.items : []).slice(0, SOCIAL_LIMITS.maxItems)) {
     const o = (it && typeof it === "object" ? it : { name: it }) as Record<string, unknown>;
@@ -329,6 +341,15 @@ export function normalizeSeriesSpec(raw: Record<string, unknown>, now: Date): Sp
   const targets: SeriesSpec["targets"] = {};
   const rawTargets = raw.targets && typeof raw.targets === "object" ? raw.targets as Record<string, unknown> : {};
   for (const n of networks) {
+    if (delivery === "browser") {
+      if (!BROWSER_FLOWS[n]?.target) continue;
+      const rawUrl = (rawTargets[n] as Record<string, unknown> | undefined)?.pageUrl ?? rawTargets.pageUrl ?? raw.pageUrl;
+      if (rawUrl === undefined || rawUrl === null || rawUrl === "") continue;
+      const u = cleanFacebookPageUrl(rawUrl);
+      if (!u) return { ok: false, error: `bad_target:${n}` };
+      targets[n] = { pageUrl: u };
+      continue;
+    }
     const t = NETWORKS[n].target;
     if (!t) continue;
     const v = str((rawTargets[n] as Record<string, unknown> | undefined)?.[t.param] ?? rawTargets[t.param], 64);
@@ -349,6 +370,7 @@ export function normalizeSeriesSpec(raw: Record<string, unknown>, now: Date): Sp
     spec: {
       networks, items, everyHours, startAt: start.toISOString(), endAt: end?.toISOString() ?? null, maxRuns,
       mentions, hashtags, lang: str(raw.lang, 12) || "pt-BR", tone: str(raw.tone, 120) || null, fixedText, targets, firstTexts,
+      ...(delivery === "browser" ? { delivery } : {}),
     },
   };
 }
@@ -381,6 +403,8 @@ export function retryDelayMs(attempt: number): number {
 
 export type ErrorClass =
   | "duplicate" // texto repetido: gera outro e tenta de novo
+  | "login_required" // navegador: deslogado, captcha ou 2FA → PAUSA a série e pede para entrar de novo
+  | "uncertain" // navegador: cliquei em publicar e a rede não confirmou → não repete (pode ter saído), avisa
   | "rate_limited" // espera e tenta de novo
   | "transient" // rede/5xx: tenta de novo (máx. 2)
   | "auth" // conexão caiu/perdeu permissão: para e pede reconectar
@@ -390,6 +414,7 @@ export type ErrorClass =
 
 export function classifyPublishError(message: string, status?: number): ErrorClass {
   const m = (message ?? "").toLowerCase();
+  if (/browser_login_required|login_required|captcha|challenge/.test(m)) return "login_required";
   if (/duplicate|already (been )?(posted|said)|\b187\b/.test(m)) return "duplicate";
   if (/spam|automated|\b226\b|suspend|restrict|locked|temporarily blocked|\(#368\)|violat|abuse/.test(m)) return "spam_or_restricted";
   if (status === 402 || /creditsdepleted|credits ?depleted|does not have any credits|insufficient_credits|payment required|client-not-enrolled|billing/.test(m)) return "payment";
@@ -398,6 +423,11 @@ export function classifyPublishError(message: string, status?: number): ErrorCla
   if (status && status >= 500) return "transient";
   if (/timeout|timed out|econn|network|fetch failed|unavailable|bad gateway|temporar/.test(m)) return "transient";
   return "invalid";
+}
+
+/** Pausa a série (o usuário entra de novo na rede pelo navegador e manda retomar). */
+export function pausesSeries(c: ErrorClass): boolean {
+  return c === "login_required";
 }
 
 /** Para a série inteira (e avisa o usuário) nestas classes. */
@@ -419,13 +449,17 @@ export function retryable(c: ErrorClass): boolean {
  */
 export const SOCIAL_POST_DEFAULT_CREDITS = 2;
 
-export function postCredits(network: SocialNetwork, hasLink: boolean, env: (k: string) => string | undefined): number {
+/** Proposta para post pelo navegador: ~2–3 min de Navigator (1 crédito/min) num valor fechado; sem custo de API. */
+export const SOCIAL_POST_BROWSER_DEFAULT_CREDITS = 3;
+
+export function postCredits(network: SocialNetwork, hasLink: boolean, env: (k: string) => string | undefined, delivery: Delivery = "api"): number {
   const n = (k: string) => {
     const raw = env(k);
     if (raw === undefined || raw === "") return null;
     const v = Number(raw);
     return Number.isFinite(v) && v >= 0 && v <= 1000 ? Math.floor(v) : null;
   };
+  if (delivery === "browser") return n("SOCIAL_POSTS_CREDITS_BROWSER") ?? SOCIAL_POST_BROWSER_DEFAULT_CREDITS;
   const base = n("SOCIAL_POSTS_CREDITS") ?? SOCIAL_POST_DEFAULT_CREDITS;
   if (network === "x" && hasLink) return n("SOCIAL_POSTS_CREDITS_X_LINK") ?? base;
   return base;
@@ -490,4 +524,68 @@ export function fallbackText(o: { item?: SeriesItem | null; topic?: string | nul
   const ment = o.mentions.length ? ` ${o.mentions.map((m) => `@${m}`).join(" ")}` : "";
   const tags = o.hashtags.length ? `\n${o.hashtags.slice(0, 3).map((h) => `#${h}`).join(" ")}` : "";
   return `${openers[o.variant % openers.length]} ${name}.${desc}${ment}${tags}`.trim();
+}
+
+// ─── Modo "via navegador" (Vertal Navigator) ─────────────────────────────
+
+export type Delivery = "api" | "browser";
+
+/** "pelo navegador", "navigator", "browser" → browser; o resto → api (padrão). */
+export function normalizeDelivery(v: unknown): Delivery {
+  const s = String(v ?? "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return /^(browser|navegador|navigator|nav|pelo navegador|via navegador)$/.test(s) ? "browser" : "api";
+}
+
+export interface BrowserFlowSpec {
+  /** "simulated" = fluxo testado em página simulada (test_navd_social.py); "live" = testado publicando de verdade. */
+  tested: "simulated" | "live";
+  /** Página onde o usuário entra na conta (no cartão do Navigator; senha/2FA digitados por ele). */
+  loginUrl: string;
+  needsImage: boolean;
+  target?: { param: "pageUrl"; label: string };
+  note: string;
+}
+
+/** Redes com fluxo de post pelo navegador (espelho de FLOWS em infra/vertal-browser/navd_social.py). */
+export const BROWSER_FLOWS: Partial<Record<SocialNetwork, BrowserFlowSpec>> = {
+  x: { tested: "simulated", loginUrl: "https://x.com/i/flow/login", needsImage: false, note: "Sem custo de API do X (o post sai da sua sessão)." },
+  instagram: { tested: "simulated", loginUrl: "https://www.instagram.com/accounts/login/", needsImage: true, note: "Só com foto (o Instagram não tem post de texto)." },
+  facebook: {
+    tested: "simulated", loginUrl: "https://www.facebook.com/login/", needsImage: false,
+    target: { param: "pageUrl", label: "endereço da sua Página (https://www.facebook.com/…)" },
+    note: "Publica na Página como ela (o navegador alterna para o perfil da Página se o Facebook pedir).",
+  },
+  linkedin: { tested: "simulated", loginUrl: "https://www.linkedin.com/login", needsImage: false, note: "Publica no seu perfil pessoal." },
+  threads: { tested: "simulated", loginUrl: "https://www.threads.com/login", needsImage: false, note: "Sem API: só pelo navegador." },
+};
+
+export const BROWSER_TESTED_LABEL: Record<BrowserFlowSpec["tested"], string> = {
+  simulated: "testado em página simulada; ainda não testado publicando numa conta real",
+  live: "testado publicando numa conta real",
+};
+
+export function cleanFacebookPageUrl(v: unknown): string | null {
+  const s = str(v, 300);
+  if (!/^https:\/\/(www\.|m\.|web\.)?facebook\.com\/[^\s]{2,200}$/i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    if (/^\/(login|checkpoint|settings|dialog|sharer)/i.test(u.pathname)) return null;
+    return `https://www.facebook.com${u.pathname}${u.search}`.replace(/\/+$/, "");
+  } catch {
+    return null;
+  }
+}
+
+/** errorClass do navd (navd_social.py) ou do Worker → classe do servidor. */
+export function browserErrorClass(raw: unknown): ErrorClass {
+  switch (String(raw ?? "")) {
+    case "login_required": case "challenge": return "login_required";
+    case "spam_or_restricted": return "spam_or_restricted";
+    case "duplicate": return "duplicate";
+    case "rate_limited": return "rate_limited";
+    case "unconfirmed": case "uncertain": return "uncertain";
+    case "compose_mismatch": case "invalid": case "needs_image": case "target_required": case "bad_text": return "invalid";
+    case "payment": case "insufficient_credits": return "payment";
+    default: return "transient"; // ui_not_found, busy, capacity, sandbox_error… (antes do clique de publicar)
+  }
 }

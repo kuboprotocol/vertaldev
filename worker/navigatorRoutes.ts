@@ -11,6 +11,8 @@
 //   POST /api/navigator/settings  {} | {autoApproveEnabled, autoApproveMaxCents, confirmed?}
 //                                                                → lê/grava "aprovar automático até R$X" (padrão: sempre pedir)
 //   POST /api/navigator/activity  {}                             → histórico: sessões e auditoria (segredos só por nome)
+//   POST /api/navigator/internal/social {userId, op, network, …}  → posts automáticos "via navegador" (só servidor:
+//        x-navigator-token = NAVIGATOR_INTERNAL_TOKEN; desligado sem NAVIGATOR_SOCIAL=on). Ver handleInternalSocial.
 //
 // Roda no Worker do vertal.dev (o Supabase está no limite de edge functions).
 // O navegador fica num sandbox E2B self-hosted (template vertal-browser, ver
@@ -73,6 +75,8 @@ export interface NavigatorEnv extends SupabaseEnv, E2BEnv {
   NAVIGATOR_LLM_ZDR?: string;
   /** "on" liga o Vertal Vibe Pay como fonte no cartão de pagamento (só leitura de saldo até o Pay ter API de pagar). */
   VERTAL_PAY_NAVIGATOR?: string;
+  /** "on" liga a rota interna dos posts automáticos "via navegador" (creative-router → Worker). Desligada por padrão. */
+  NAVIGATOR_SOCIAL?: string;
 }
 
 const startLimiter = createRateLimiter(6, 10 * 60_000);
@@ -748,6 +752,8 @@ export async function handleNavigator(request: Request, env: NavigatorEnv, url: 
   // Áudio: GET com ticket na URL (o <audio> não envia JWT). Antes da checagem de POST/JWT.
   if (request.method === 'GET' && route === 'audio') return handleAudio(env, url);
   if (request.method !== 'POST') return fail(request, 'bad_request', {}, 405);
+  // Posts "via navegador": chamada servidor→servidor (sem JWT do usuário), com o token interno.
+  if (route === NAVIGATOR_SOCIAL_ROUTE) return handleInternalSocial(request, env);
   if (!['start', 'task', 'status', 'input', 'takeover', 'release', 'stop', 'forget', 'settings', 'activity', 'audio-ticket', 'media'].includes(route)) return fail(request, 'bad_request', {}, 404);
 
   let userId: string | null;
@@ -1263,3 +1269,153 @@ async function activityRoute(request: Request, env: NavigatorEnv, userId: string
 /** Só para testes: o resumo que o cartão recebe a partir do pedido cru do navd. */
 export const __test = { withSummary, summaryAudit, llmPrivacy, authInput, fulfillLoginFromVault, fulfillPhoneFromVault, sanitizeAuthView, autoDecide, fulfillCardFromWallet, cardInput, spentInPeriod };
 export type { NavigatorPending };
+
+
+// ─── Posts automáticos "via navegador" (rota interna) ────────────────────
+// O creative-router (agendador dos posts e "publicar agora") chama com x-navigator-token = NAVIGATOR_INTERNAL_TOKEN.
+// Abre (ou reaproveita) o navegador do usuário com os cookies DELE, chama o navd POST /social (fluxo fixo por
+// rede, sem IA, texto exato), salva os cookies e fecha o navegador que abriu. Nunca digita senha/código: deslogado,
+// captcha ou 2FA voltam como errorClass "login_required"/"challenge" e o servidor pausa a série.
+// Créditos: cobrados por post no creative-router (SOCIAL_POSTS_CREDITS_BROWSER); aqui não cobra minutos.
+export const NAVIGATOR_SOCIAL_ROUTE = 'internal/social';
+export const NAVIGATOR_SOCIAL_NETWORKS = ['x', 'instagram', 'facebook', 'linkedin', 'threads'] as const;
+
+export interface SocialInternalRequest {
+  userId: string;
+  op: 'post' | 'check';
+  network: (typeof NAVIGATOR_SOCIAL_NETWORKS)[number];
+  text?: string;
+  imageUrl?: string | null;
+  target?: { pageUrl: string };
+  dryRun?: boolean;
+}
+
+export function parseSocialInternalBody(body: Record<string, unknown> | null): { ok: true; data: SocialInternalRequest } | { ok: false; detail: string } {
+  if (!body) return { ok: false, detail: 'body' };
+  const userId = String(body.userId ?? '');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(userId)) return { ok: false, detail: 'userId' };
+  const op = body.op === 'check' ? 'check' : body.op === 'post' ? 'post' : null;
+  if (!op) return { ok: false, detail: 'op' };
+  const network = String(body.network ?? '') as SocialInternalRequest['network'];
+  if (!(NAVIGATOR_SOCIAL_NETWORKS as readonly string[]).includes(network)) return { ok: false, detail: 'network' };
+  if (op === 'check') return { ok: true, data: { userId, op, network } };
+  const text = typeof body.text === 'string' ? body.text.trim() : '';
+  if (!text || text.length > 5000) return { ok: false, detail: 'text' };
+  const imageUrl = typeof body.imageUrl === 'string' && body.imageUrl ? body.imageUrl : null;
+  if (imageUrl && (!/^https:\/\//.test(imageUrl) || !normalizeNavigatorUrl(imageUrl))) return { ok: false, detail: 'imageUrl' };
+  const t = body.target && typeof body.target === 'object' ? (body.target as Record<string, unknown>) : {};
+  const pageUrl = typeof t.pageUrl === 'string' ? t.pageUrl : '';
+  if (pageUrl && !/^https:\/\/(www\.|m\.|web\.)?facebook\.com\/[^\s]{2,200}$/i.test(pageUrl)) return { ok: false, detail: 'target' };
+  return { ok: true, data: { userId, op, network, text, imageUrl, ...(pageUrl ? { target: { pageUrl } } : {}), ...(body.dryRun === true ? { dryRun: true } : {}) } };
+}
+
+function sameToken(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+const plain = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
+
+type SocialSession = { ok: true; row: SessionRow; secrets: SessionSecrets; created: boolean } | { ok: false; status: NavigatorStatus };
+
+/** Navegador do usuário para o post: reaproveita a sessão viva; senão abre uma com os cookies dele (sem tela ao vivo para ninguém). */
+async function socialSession(env: NavigatorEnv, userId: string): Promise<SocialSession> {
+  const existing = await activeSessionOf(env, userId);
+  if (existing) {
+    if (existing.status === 'starting') return { ok: false, status: 'busy' };
+    const alive = Date.parse(existing.expires_at) > Date.now() && existing.sandbox_id && (await waitNavd(env, existing.sandbox_id, 4_000));
+    if (alive) {
+      await setSandboxTimeout(env, existing.sandbox_id!, NAVIGATOR_LIMITS.idleTimeoutSeconds);
+      return { ok: true, row: existing, secrets: await secretsOf(env, existing), created: false };
+    }
+    await endSession(env, existing, 'sandbox_gone');
+  }
+  const live = await sessions(env).select<{ id: string }>({ status: 'in.(starting,active)', expires_at: `gt.${new Date().toISOString()}`, select: 'id' });
+  if (live.length >= maxSessions(env)) return { ok: false, status: 'capacity' };
+  const secrets: SessionSecrets = { token: randomToken(), viewPassword: randomPassword(), controlPassword: randomPassword() };
+  while (secrets.controlPassword === secrets.viewPassword) secrets.controlPassword = randomPassword();
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const row: SessionRow = {
+    id, user_id: userId, sandbox_id: null, status: 'starting', secret_ciphertext: null, secret_iv: null, secret_tag: null,
+    started_at: new Date(now).toISOString(), expires_at: new Date(now + 15 * 60_000).toISOString(), billed_minutes: 0, ended_at: null,
+  };
+  try {
+    await sessions(env).insert({ ...row, ...(await sealSecrets(env, secrets)) });
+  } catch {
+    return { ok: false, status: 'busy' };
+  }
+  let sandboxId: string | null = null;
+  try {
+    const sandbox = await createSandbox(env, { timeoutSeconds: NAVIGATOR_LIMITS.idleTimeoutSeconds, metadata: { app: 'vertal-navigator', session: id, purpose: 'social' } });
+    sandboxId = sandbox.sandboxId;
+    row.sandbox_id = sandboxId;
+    await sessions(env).update({ id: `eq.${id}` }, { sandbox_id: sandboxId });
+    if (!(await waitNavd(env, sandboxId))) throw new E2BError('navd_not_ready');
+    const init = await navd<{ ok?: boolean }>(env, { sandboxId }, 'POST', '/init', {
+      token: secrets.token, viewPassword: secrets.viewPassword, controlPassword: secrets.controlPassword, cookies: await loadProfileCookies(env, userId),
+    }, 60_000);
+    if (!init.data.ok) throw new E2BError('navd_init_failed');
+    await sessions(env).update({ id: `eq.${id}` }, { status: 'active', last_activity_at: new Date().toISOString() });
+    row.status = 'active';
+    await recordAudit(env, userId, id, 'session_start', { source: 'social_posts' });
+    return { ok: true, row, secrets, created: true };
+  } catch (e) {
+    console.warn('[navigator] social: abrir falhou', safeErrorMessage(e));
+    await endSession(env, row, 'start_failed');
+    return { ok: false, status: 'sandbox_error' };
+  }
+}
+
+/** POST /api/navigator/internal/social — ver o comentário acima. */
+export async function handleInternalSocial(request: Request, env: NavigatorEnv): Promise<Response> {
+  if (env.NAVIGATOR_SOCIAL !== 'on') return plain({ ok: false, status: 'not_found' }, 404);
+  const token = env.NAVIGATOR_INTERNAL_TOKEN ?? '';
+  if (token.length < 16 || !sameToken(request.headers.get('x-navigator-token') ?? '', token)) return plain({ ok: false, status: 'unauthorized' }, 401);
+  if (!env.E2B_API_KEY || !env.SUPABASE_SECRET_KEY || !navKey(env)) return plain({ ok: false, status: 'not_configured', errorClass: 'transient' }, 503);
+  const parsed = parseSocialInternalBody(await readBody(request));
+  if (!parsed.ok) return plain({ ok: false, status: 'bad_request', errorClass: 'invalid', detail: parsed.detail }, 400);
+  const q = parsed.data;
+  try {
+    const opened = await socialSession(env, q.userId);
+    if (!opened.ok) return plain({ ok: false, status: opened.status, errorClass: 'transient', message: NAVIGATOR_MESSAGES[opened.status as Exclude<NavigatorStatus, 'ok'>] ?? opened.status });
+    const { row, secrets, created } = opened;
+    const target: NavdTarget = { sandboxId: row.sandbox_id!, token: secrets.token };
+    let res: { status: number; data: Record<string, unknown> };
+    try {
+      res = await navd<Record<string, unknown>>(env, target, 'POST', '/social', {
+        op: q.op, network: q.network, ...(q.op === 'post' ? { text: q.text, imageUrl: q.imageUrl ?? null, target: q.target ?? {}, dryRun: q.dryRun === true } : {}),
+      }, 165_000);
+    } catch (e) {
+      // Sem resposta do navd depois de mandar publicar: pode ter saído. O servidor não repete.
+      console.warn('[navigator] social: navd sem resposta', safeErrorMessage(e));
+      res = { status: 504, data: { ok: false, errorClass: q.op === 'post' ? 'unconfirmed' : 'transient', message: 'navd_timeout' } };
+    }
+    const d = res.data ?? {};
+    let out: Record<string, unknown>;
+    if (res.status === 409) out = { ok: false, errorClass: 'transient', status: 'busy', message: 'O navegador está ocupado com outra tarefa.' };
+    else if (res.status === 501 || res.status === 404) out = { ok: false, errorClass: 'transient', status: 'template_outdated', message: 'O navegador ainda não tem a função de posts (rebuild do template vertal-browser).' };
+    else if (res.status === 400) out = { ok: false, errorClass: 'invalid', message: String(d.error ?? 'bad_request') };
+    else out = {
+      ok: d.ok === true, errorClass: typeof d.errorClass === 'string' ? d.errorClass : undefined, message: typeof d.message === 'string' ? d.message.slice(0, 300) : undefined,
+      url: typeof d.url === 'string' && /^https:\/\//.test(d.url) ? d.url.slice(0, 500) : null,
+      ...(q.op === 'check' ? { signedIn: d.signedIn === true } : {}), ...(d.dryRun === true ? { dryRun: true } : {}),
+    };
+    await saveProfile(env, q.userId, target);
+    if (created) {
+      await navd(env, target, 'POST', '/stop', {}, 12_000).catch(() => undefined);
+      await endSession(env, row, 'social_done');
+    }
+    await recordAudit(env, q.userId, row.id, 'auto_action', {
+      source: 'social_posts', network: q.network, op: q.op, ok: out.ok, url: out.url ?? undefined, errorClass: out.errorClass ?? undefined, dryRun: q.dryRun || undefined,
+    });
+    return plain(out);
+  } catch (e) {
+    if (e instanceof EncKeyMissingError) return plain({ ok: false, status: 'not_configured', errorClass: 'transient' }, 503);
+    console.error('[navigator] social: erro', safeErrorMessage(e));
+    return plain({ ok: false, status: e instanceof E2BError ? 'sandbox_error' : 'error', errorClass: q.op === 'post' ? 'unconfirmed' : 'transient' }, 502);
+  }
+}

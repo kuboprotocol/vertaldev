@@ -1517,6 +1517,11 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
         return await runScheduler(action, ctx);
       case 'social': { // SOCIAL_POSTS: publicar/agendar só depois do cartão de aprovação
         const r = await runSocial(action, { approveApi: ctx.approveApi, chatConversationId: ctx.chatConversationId });
+        // Via navegador, 1ª vez: o usuário entra na rede no cartão ao vivo do Vertal Navigator (senha/2FA só no cartão seguro).
+        if (r.ok && r.navigatorTask) {
+          const nav = await runNavigator({ tool: 'navigator', op: 'run', task: r.navigatorTask.task, url: r.navigatorTask.url }, ctx);
+          return { ...nav, result: { ...nav.result, summary: `${r.summary}\n${nav.result.summary}` } };
+        }
         return { ...followUp('social', r.ok, r.summary, r.error), ...(r.panel ? { panel: r.panel } : {}) };
       }
       case 'voice_clone':

@@ -6,8 +6,10 @@ cartão, e com o **Permitir** a série roda sozinha no servidor, com texto novo 
 
 **Flag desligada por padrão.** Nada muda para ninguém até `SOCIAL_POSTS_ENABLED=true` + `SOCIAL_POSTS_USER_IDS`.
 
-> **Estado (06/12/2026):** PR rascunho #464, CI verde, flag desligada. Nada foi publicado em produção.
-> Preço por post é **proposta, não final**. Redes além do X dependem de análise das plataformas (ver tabela abaixo).
+> **Estado (06/12/2026):** #464 entrou na `main` (flag desligada). O **modo via navegador** está no PR rascunho
+> `feat/social-autopost-browser` (seção "Modo via navegador" abaixo), também desligado. Nada foi publicado em produção.
+> Preço por post é **proposta, não final**. Redes além do X dependem de análise das plataformas (ver tabela abaixo),
+> ou do modo via navegador.
 
 ## Para o usuário (linguagem simples)
 
@@ -29,7 +31,7 @@ em `src/pages/DocsPage.tsx`, resumo para buscadores em `DOCS_OVERVIEW` de `src/c
    de empresa); Threads **em breve**; TikTok só vídeo/foto e privado até a auditoria; YouTube sem API de post da
    Comunidade (Shorts só por upload de vídeo).
 6. **Créditos:** rascunho, listar, pausar e cancelar são grátis. Publicar vai custar créditos (valor **ainda não definido**);
-   se o post falhar, os créditos voltam. Para lojistas da Dona Maria Pix a proposta é ser grátis.
+   se o post falhar, os créditos voltam. **A Dona Maria Pix tem preço próprio, separado** (ver abaixo).
 
 ## Variáveis e flags (resumo para operação)
 
@@ -142,6 +144,13 @@ O lojista conecta X/Facebook/Instagram/LinkedIn uma vez em vertal.dev/connectors
 Liga com `SOCIAL_POSTS_SERVICE_ENABLED=true`; créditos do Vertal Dev nessa ponte: `SOCIAL_POSTS_SERVICE_CREDITS` (padrão 0).
 O "sim" é o cartão da Dona Maria; a série e o agendador ficam no Railway da Dona Maria.
 
+**Preço da Dona Maria é separado do Vertal Dev** (decisão do Laércio, 06/12/2026): na Dona Maria só existem WhatsApp,
+Facebook e Instagram (sem X); postar agora é grátis; o automático (agendado/série) é um plano próprio da Dona Maria:
+Brasil R$ 50 (até 3 posts por dia em cada rede), fora do Brasil US$ 20 (até 6), período mensal (suposição). Cobrado
+pela Dona Maria (Pix Maria Pay / Stripe), não em créditos do Vertal Dev: por isso a ponte fica com
+`SOCIAL_POSTS_SERVICE_CREDITS=0`. Detalhes em kuboprotocol/dona-maria `docs/POSTS-AUTOMATICOS.md` (PR rascunho #18; a base #16 já está na main).
+O WhatsApp da Dona Maria não passa por esta ponte (usa a API oficial do WhatsApp da própria Dona Maria).
+
 ## OAuth de cada rede hoje (conferido em 06/12/2026)
 
 | Rede | Conectar hoje? | Permissão de postar | O que falta |
@@ -156,3 +165,115 @@ O "sim" é o cartão da Dona Maria; a série e o agendador ficam no Railway da D
 
 Nenhum desses é falta de escopo ou de URL de volta no código: os escopos de postar já estão no motor e as URLs já
 estão cadastradas no X. O que falta é saldo (X), análise/modo Live (Meta), cliente (LinkedIn) ou não existe API (TikTok/YouTube/Threads).
+
+
+## Modo via navegador (Vertal Navigator) — PR rascunho `feat/social-autopost-browser`
+
+Quando o usuário pede ("posta pelo navegador") ou aceita a oferta do chat porque a API não está disponível (X sem
+saldo de API, Meta em análise, LinkedIn sem app, Threads sem API), o post sai do **navegador do próprio usuário** no
+Vertal Navigator, com a sessão (cookies) que ele mesmo abriu na rede. Igual ao que o Hark faz para a Vertal no X.
+
+**Desligado por padrão.** Precisa de TUDO isto: `SOCIAL_POSTS_ENABLED` + allowlist (já existentes), a flag do
+Navigator/KYC do usuário (`VERTAL_KYC_HANDOFF_ENABLED` + `VERTAL_KYC_HANDOFF_USER_IDS`, hoje só a conta do Laércio)
+e, no Worker, `NAVIGATOR_SOCIAL=on`.
+
+### Como funciona
+
+1. **1ª vez (login):** o chat chama `social browser_login` → abre o cartão ao vivo do Navigator na página de login da
+   rede. O usuário entra sozinho: senha e código 2FA só no **cartão seguro** (`request_login` / `request_user_code`);
+   o agente nunca vê nem guarda (só o Cofre, se o próprio usuário marcar "salvar"). Ao terminar, os cookies ficam no
+   perfil cifrado do Navigator (`navigator_profiles`), como em qualquer tarefa.
+2. **Cada post:** cartão de aprovação com o texto exato ("PUBLICAR · X · pelo navegador") → `publish` com
+   `via:"browser"` → `creative-router` cobra o post e chama o Worker `POST /api/navigator/internal/social`
+   (cabeçalho `x-navigator-token` = `NAVIGATOR_INTERNAL_TOKEN`) → o Worker reaproveita o navegador vivo do usuário ou
+   abre um com os cookies dele → navd `POST /social` executa o **fluxo fixo da rede** (sem IA): abre o compositor,
+   digita o texto, **confere o texto no editor** (diferente = não publica), anexa a foto, clica em publicar, espera
+   a confirmação da rede e pega o link do post → o Worker salva os cookies e fecha o navegador que abriu.
+3. **Série/agendado:** o cron (`social-posts-tick`) faz o mesmo a cada horário, no máximo **2 séries pelo navegador
+   por rodada** (a VM tem poucas vagas de navegador). Texto novo a cada vez, mesmas regras do modo API.
+4. **Deslogado, captcha, 2FA ou "confirme que é você":** o navd nunca digita senha/código. Devolve
+   `login_required`/`challenge` → a série **pausa** (`status=paused`) e o chat avisa: "entre no X pelo navegador e
+   depois diga retomar". Retomar mostra o cartão de novo.
+5. **Aviso de spam / ação bloqueada / conta restrita:** a série **para** (`stopped`) e avisa.
+6. **Cliquei em publicar e a rede não confirmou** (ou o navd não respondeu depois do clique): **não repete** (o post
+   pode ter saído), avisa para conferir e segue no próximo horário. Erros antes do clique (página não carregou,
+   navegador ocupado, sem vaga) contam como passageiros: no máximo 2 novas tentativas (5 e 20 min).
+7. **Regras iguais ao modo API:** cartão antes do 1º post, texto novo a cada vez (sem repetir os últimos 12), X com
+   280 (link = 23), no máximo 3 @menções, 12 posts por rede por dia, intervalo mínimo de 1 h, até 5 séries.
+
+### Redes (fluxos em `infra/vertal-browser/navd_social.py`)
+
+| Rede | Fluxo | Testado |
+|---|---|---|
+| **X** | `x.com/compose/post` → editor `tweetTextarea_0` → foto `fileInput` → `tweetButton` → toast com link `/status/` (plano B: perfil) | Página simulada (texto exato, foto, prévia sem publicar, aviso de spam, editor que muda o texto, deslogado). **Não testado publicando numa conta real.** |
+| **Instagram** | `instagram.com` → "Nova publicação"/"Criar" → foto no diálogo → Avançar ×2 → legenda → Compartilhar → "Seu post foi compartilhado" (link pelo perfil) | Página simulada. Exige foto. **Não testado em conta real.** |
+| **Página do Facebook** | endereço da Página (`target.pageUrl`) → "Alternar agora" se pedir → "No que você está pensando?" → texto → (Avançar) → Publicar → diálogo some; link `/posts/` no feed | Página simulada. **Não testado em conta real** (o fluxo de "alternar para a Página" varia por conta). |
+| **LinkedIn** | `linkedin.com/feed` → "Começar publicação" → editor `ql-editor` → Publicar → "Publicação feita · Ver publicação" (`/feed/update/`) | Página simulada. Perfil pessoal. **Não testado em conta real.** |
+| **Threads** | `threads.com` → "Novidades?" → texto → Publicar → "Publicado · Ver" (`/post/`) | Página simulada. **Não testado em conta real.** |
+| TikTok, YouTube, Bluesky | sem fluxo | — |
+
+Os seletores das redes mudam sem aviso; quando um passo não acha o botão, o post falha como passageiro (sem publicar)
+e o erro diz o passo (`step`). Testes: `python3 -m unittest infra/vertal-browser/test_navd_social.py` (precisa de
+Chromium; `VTL_CHROME` ou o headless shell do Playwright). `dryRun:true` no navd faz tudo menos o clique final.
+
+### Peças
+
+| Peça | Arquivo |
+|---|---|
+| Fluxos por rede, verificação do texto, classificação de login/captcha/spam (Python, sem IA) | `infra/vertal-browser/navd_social.py` (+ `test_navd_social.py`) |
+| Rota do navd `POST /social` (`op: post | check`, `dryRun`), foto baixada só de https público até 8 MB | `infra/vertal-browser/navd.py` |
+| Rota interna do Worker (abre/reaproveita o navegador do usuário, salva cookies, auditoria `auto_action`) | `worker/navigatorRoutes.ts` (`handleInternalSocial`, teste `worker/navigatorSocial.test.ts`) |
+| Modo no servidor (delivery, `BROWSER_FLOWS`, créditos, pausa no login, `uncertain`) | `supabase/functions/_shared/socialPosts/{core,handler,edge}.ts` |
+| Ferramenta do chat: `via:"browser"`, `browser_login`, `browser_check` | `supabase/functions/_shared/socialPosts/chatTool.ts`, `src/lib/socialPosts/runSocial.ts`, `src/lib/chatAgent/runAction.ts` |
+| Vibe Code: `/postar` (API ou navegador, `/postar entrar <rede>`) | `src/lib/socialPosts/vibeCommand.ts`, `src/components/vibe-code/VibeCodeAgentChat.tsx` |
+| Testes | `src/lib/socialPosts/browserMode.test.ts`, `vibeCommand.test.ts` |
+
+Sem migração nova (`delivery` fica em `social_post_series.spec`, o link do post em `social_posts.external_id`) e sem
+edge function nova.
+
+### Variáveis
+
+| Onde | Variável | Padrão | Efeito |
+|---|---|---|---|
+| Worker (Cloudflare) | `NAVIGATOR_SOCIAL` | desligada | `on` liga `POST /api/navigator/internal/social`. Fora disso: 404. |
+| Worker + Supabase | `NAVIGATOR_INTERNAL_TOKEN` | já existe | O `creative-router` manda no cabeçalho `x-navigator-token` (o mesmo token do kubo-secrets). |
+| Segredo Supabase (edge) | `NAVIGATOR_WORKER_URL` | `https://vertal.dev` | Onde o `creative-router` chama o Worker. |
+| Segredo Supabase (edge) | `SOCIAL_POSTS_CREDITS_BROWSER` | 3 (proposta) | Créditos por post pelo navegador. |
+| `VERTAL_GPU_CONFIG` / segredo | `VERTAL_KYC_HANDOFF_ENABLED` + `_USER_IDS` | conta do Laércio | Quem pode usar o modo via navegador (mesma flag do Navigator/KYC). |
+
+### Créditos (PROPOSTA — decisão do Laércio)
+
+- **3 créditos por post pelo navegador**, devolvidos se falhar (`SOCIAL_POSTS_CREDITS_BROWSER`). Conta: um post leva
+  ~1–3 min de Navigator (1 crédito/min no uso normal) + VM; a rota interna **não** cobra minutos à parte.
+- Sem custo de API do X (US$ 0,015/US$ 0,20 por post) — por isso não há a taxa extra de "X com link".
+- `browser_check` e `browser_login` são grátis na ferramenta (o login no Navigator cobra os minutos normais da sessão).
+
+### Riscos
+
+- **Termos das redes (o maior risco):** X, Meta (Facebook/Instagram/Threads) e LinkedIn proíbem ou limitam acesso e
+  ações automatizadas fora das APIs oficiais nos termos de uso/regras de automação (ex.: X "automation rules" e
+  termos sobre acesso por meios não publicados; Meta: sem coleta/ações automatizadas sem permissão; LinkedIn User
+  Agreement: sem bots/métodos automatizados). Postar pelo navegador com a conta do próprio usuário, no ritmo humano,
+  com aprovação e limites baixos reduz o risco, mas **a rede pode limitar, pedir verificação ou suspender a conta**.
+  O cliente precisa aceitar isso (texto no `/docs` e no cartão). Recomendação: manter como opção pedida pelo usuário,
+  nunca padrão; avaliar com jurídico antes de abrir para todos.
+- **IP de datacenter:** o navegador roda na VM da Oracle (vertalrun.com). Redes desconfiam de login vindo de nuvem:
+  é provável pedir captcha/código com mais frequência (aí a série pausa e pede login).
+- **Seletores mudam:** um passo que some quebra o fluxo (falha sem publicar). Testado só em página simulada.
+- **Post duplicado:** se a rede publicar e não mostrar confirmação, o servidor não repete (evita duplicar), mas o
+  post fica como falha até o usuário conferir.
+- **Capacidade:** a VM tem poucas vagas de navegador (`NAVIGATOR_MAX_SESSIONS`); séries concorrem com o uso do chat.
+  Rodada limita 2 séries pelo navegador; sem vaga = tentativa passageira.
+- **Cloudflare Bot Fight Mode** no vertal.dev pode desafiar a chamada `creative-router → vertal.dev/api/...`
+  (Supabase sai de IP de nuvem). Conferir no 1º teste; se bloquear, liberar o caminho `/api/navigator/internal/*`
+  numa regra do WAF (ou chamar o `*.workers.dev`).
+
+### Para testar na conta do Laércio (depois do merge)
+
+1. Rebuild do template `vertal-browser` (leva `navd.py` + `navd_social.py`) — ver docs/VERTAL_NAVIGATOR.md.
+2. Deploy do Worker (merge → Workers Builds) e do `creative-router` (CI no merge).
+3. Worker: `NAVIGATOR_SOCIAL=on`. Supabase: `SOCIAL_POSTS_ENABLED=true`, `SOCIAL_POSTS_USER_IDS=<seu id>`,
+   (opcional) `SOCIAL_POSTS_CREDITS_BROWSER`. A flag do KYC já está na sua conta. Para séries: cron do "Ligar" acima.
+4. No Vertal Chat: "entrar no X pelo navegador" → entre no cartão. Depois: "posta pelo navegador no X: <texto>" →
+   aprove o cartão. Para testar sem publicar, use o navd com `dryRun` (ou "confere se estou logado no X").
+5. Vibe Code: `/postar entrar x`, depois `/postar x navegador <texto>`.
