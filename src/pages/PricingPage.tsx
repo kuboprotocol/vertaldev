@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { useAuth } from '@/hooks/useAuth'
 import { useSubscription } from '@/hooks/useSubscription'
-import { getPlanConfig, PLAN_CONFIG } from '@/lib/planConfig'
+import { getPlanConfig } from '@/lib/planConfig'
 import {
   Accordion,
   AccordionContent,
@@ -495,8 +495,6 @@ export default function PricingPage() {
             </button>
             .
           </p>
-          {/* Sanity check: ensure PLAN_CONFIG keys used above still exist */}
-          <span className="sr-only">{Object.keys(PLAN_CONFIG).join(',')}</span>
         </div>
       </section>
 
