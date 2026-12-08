@@ -78,7 +78,7 @@ export function usesTailwind(files: PreviewFile[]): boolean {
 
 const loaderFor = (p: string) => {
   const ext = p.slice(p.lastIndexOf(".") + 1).toLowerCase();
-  return ({ ts: "ts", tsx: "tsx", jsx: "jsx", js: "js", mjs: "js", cjs: "js", json: "json", css: "css" } as Record<string, string>)[ext] ?? "text";
+  return ({ ts: "ts", tsx: "tsx", jsx: "jsx", js: "jsx" /* VIBE_PREVIEW_ENV: CRA escreve JSX em .js */, mjs: "js", cjs: "js", json: "json", css: "css" } as Record<string, string>)[ext] ?? "text";
 };
 
 export interface BundleResult {

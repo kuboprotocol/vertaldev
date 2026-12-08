@@ -112,12 +112,16 @@ export function detectBackends(files: PreviewFile[]): PreviewBackend[] {
   return [...out];
 }
 
-/** Valor substituto plausível para uma variável pública que falta (só no Preview). */
-export function stubValueFor(name: string): string {
+/**
+ * Valor substituto plausível para uma variável pública de CONFIGURAÇÃO que falta (só no Preview). Variável de texto
+ * (título, slogan) fica sem valor: o app usa o próprio padrão (`?? "Loja"`) em vez de mostrar "preview-sem-backend".
+ */
+export function stubValueFor(name: string): string | null {
   if (/AUTH_DOMAIN$/.test(name)) return "preview-sem-backend.vertal.invalid";
   if (/(_URL|_URI|_ENDPOINT|_HOST|_ORIGIN|_BASE|_API|_SERVER)$/.test(name)) return PREVIEW_STUB_URL;
   if (/MEASUREMENT_ID$/.test(name)) return "G-PREVIEW";
-  return PREVIEW_STUB_VALUE;
+  if (/(KEY|TOKEN|SECRET|_ID|PROJECT|BUCKET|SENDER|DSN|REGION|CLIENT|APP_ID|TENANT|DATABASE|SITE_ID)/.test(name)) return PREVIEW_STUB_VALUE;
+  return null;
 }
 
 export interface PreviewEnvPlan {
@@ -144,7 +148,9 @@ export function planPreviewEnv(files: PreviewFile[], provided: Record<string, st
   if (opts.stubs !== false) {
     for (const name of referencedPublicEnv(files)) {
       if (env[name] !== undefined) continue;
-      env[name] = stubValueFor(name);
+      const v = stubValueFor(name);
+      if (v === null) continue;
+      env[name] = v;
       stubbed.push(name);
     }
   }
