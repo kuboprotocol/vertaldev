@@ -11,13 +11,14 @@ vi.mock('@/lib/navigator/navLang', () => ({ navUiLang: () => 'pt' }));
 
 import {
   HALLMARK_BANNED, MARKETING_SQUAD_DEFAULT_USER_IDS, SQUAD_AGENTS, SQUAD_LIMITS, buildAgentMessages, ensureMarketingSquadAction,
-  explicitSquadRequest, formatResearch, hallmarkLint, marketingSquadAllowed, marketingSquadCredits, marketingSquadEnvFrom,
+  explicitSquadRequest, formatResearch, hallmarkLint, marketingSquadAgentCredits, marketingSquadAllowed, marketingSquadCredits,
+  marketingSquadCreditsMap, marketingSquadEnvFrom, marketingSquadHeavyCredits, marketingSquadQuote,
   parseAgentOutput, parseMarketingSquadAction, planSquad, researchPlan, resolveSquadAgents, sanitizeHandoffs, squadAgent,
   squadCatalog, wantsMarketingSquad, withSources,
 } from '../../supabase/functions/_shared/marketingSquad/core';
 import { marketingSquadEdge, type MarketingSquadDeps } from '../../supabase/functions/_shared/marketingSquad/edge';
 import { TOOL_COSTS, buildAgentSystemPrompt, parseAgentAction } from '../../supabase/functions/_shared/chatAgent';
-import { runMarketingSquad, squadAgentFill, squadSummary } from '@/lib/marketingSquad/runSquad';
+import { menuBlocks, runMarketingSquad, squadAgentFill, squadApprovalReason, squadSummary } from '@/lib/marketingSquad/runSquad';
 
 const LAERCIO = '5441b397-7be8-44fc-87e8-8057fdb79a0e';
 const OTHER = '00000000-0000-0000-0000-000000000000';
@@ -39,7 +40,7 @@ describe('MARKETING_SQUAD · flag', () => {
     expect(env.OTHER).toBeUndefined();
     const own = marketingSquadEnvFrom({ VERTAL_MARKETING_SQUAD_CREDITS: '0', VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_MARKETING_SQUAD_CREDITS: 5 }) });
     expect(marketingSquadCredits(own)).toBe(0);
-    expect(marketingSquadCredits({})).toBe(1); // preço do "documento" (preço existente)
+    expect(marketingSquadCredits({})).toBe(6); // preço base (decisão do Laércio 08/12/2026)
   });
 });
 
@@ -107,7 +108,8 @@ describe('MARKETING_SQUAD · ferramenta do chat', () => {
       .toEqual({ tool: 'squad', op: 'run', brief: 'loja de roupas em Recife', agents: ['designer'] });
     expect(parseMarketingSquadAction({ op: 'run', brief: '' })).toBeNull();
     expect(parseMarketingSquadAction({ op: 'delete' })).toBeNull();
-    expect(TOOL_COSTS.squad).toMatch(/1 crédito por agente/);
+    expect(TOOL_COSTS.squad).toMatch(/6 créditos por agente/);
+    expect(TOOL_COSTS.squad).toMatch(/12 nos agentes de imagem\/vídeo/);
   });
   it('sem a flag o prompt é igual ao de antes; com a flag entra a ferramenta e as regras', () => {
     const off = buildAgentSystemPrompt({ secretNames: [] });
@@ -200,22 +202,24 @@ describe('MARKETING_SQUAD · rota do servidor', () => {
     const a = await body(await marketingSquadEdge({ id: LAERCIO }, { op: 'access', lang: 'es' }, d));
     expect(a.status).toBe(200);
     expect((a.json.agents as unknown[]).length).toBe(15);
-    expect(a.json.credits_per_agent).toBe(1);
+    expect(a.json.credits_per_agent).toBe(6);
+    expect(a.json.credits_heavy).toBe(12);
+    expect((a.json.agents as Array<{ id: string; credits: number }>).find((x) => x.id === 'designer')?.credits).toBe(12);
     const p = await body(await marketingSquadEdge({ id: LAERCIO }, { op: 'plan', brief: 'roteiros de reels', agents: [] }, d));
     expect(p.json.agents).toEqual(['roteirista']);
     expect(calls.deduct).toHaveLength(0);
   });
-  it('espião: cobra 1 crédito, pesquisa só na web pública (busca + página citada) e devolve as fontes', async () => {
+  it('espião: cobra 6 créditos, pesquisa só na web pública (busca + página citada) e devolve as fontes', async () => {
     const { d, calls } = deps();
     const r = await body(await marketingSquadEdge({ id: LAERCIO }, { op: 'agent', agent: 'espiao', brief: 'barbearia em Curitiba https://rival.com.br', lang: 'pt' }, d, 'k1'));
     expect(r.status).toBe(200);
-    expect(calls.deduct).toEqual([{ amount: 1, meta: { agent: 'espiao' }, key: 'k1', admins: false }]);
+    expect(calls.deduct).toEqual([{ amount: 6, meta: { agent: 'espiao', credits: 6 }, key: 'k1', admins: false }]);
     expect(calls.web.map((w) => w.op).sort()).toEqual(['web_read', 'web_search', 'web_search']);
     expect(calls.web.every((w) => w.op === 'web_search' || w.op === 'web_read')).toBe(true);
     expect(r.json.sources).toEqual([{ title: 'Concorrente A', url: 'https://a.com.br' }, { title: 'Loja', url: 'https://rival.com.br' }]);
     expect(r.json.research).toBe('ok');
     expect(JSON.stringify(r.json.blocks)).toContain('https://a.com.br');
-    expect(r.json.credits).toBe(1);
+    expect(r.json.credits).toBe(6);
   });
   it('pesquisa falhou: o agente diz isso (não inventa) e marca research failed', async () => {
     let seen = '';
@@ -309,6 +313,107 @@ describe('MARKETING_SQUAD · executor do chat', () => {
       handoffs: [{ tool: 'design' as const, why: 'w', args: { prompt: 'y'.repeat(1500) } }], assumptions: [], sources: [], credits: 1,
     }));
     expect(squadSummary(big, [], 'Doc', 15).length).toBeLessThanOrEqual(5_500);
+  });
+});
+
+describe('MARKETING_SQUAD · preço (decisão do Laércio 08/12/2026: 6 por agente, 12 nos pesados)', () => {
+  it('padrão: texto 6, designer e editor de vídeo 12', () => {
+    expect(marketingSquadCredits({})).toBe(6);
+    expect(marketingSquadHeavyCredits({})).toBe(12);
+    for (const a of SQUAD_AGENTS) {
+      expect(marketingSquadAgentCredits({}, a.id)).toBe(a.id === 'designer' || a.id === 'editor_video' ? 12 : 6);
+    }
+    expect(marketingSquadQuote({}, ['roteirista', 'designer', 'revisor'])).toEqual({ costs: { roteirista: 6, designer: 12, revisor: 6 }, total: 24 });
+  });
+  it('config sem deploy: CREDITS, CREDITS_HEAVY e CREDITS_MAP (texto ou objeto no VERTAL_GPU_CONFIG)', () => {
+    const env = marketingSquadEnvFrom({ VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_MARKETING_SQUAD_CREDITS: '5', VERTAL_MARKETING_SQUAD_CREDITS_HEAVY: '10', VERTAL_MARKETING_SQUAD_CREDITS_MAP: { espiao: 8, zzz: 3 } }) });
+    expect(marketingSquadAgentCredits(env, 'roteirista')).toBe(5);
+    expect(marketingSquadAgentCredits(env, 'designer')).toBe(10);
+    expect(marketingSquadAgentCredits(env, 'espiao')).toBe(8);
+    expect(marketingSquadCreditsMap({ VERTAL_MARKETING_SQUAD_CREDITS_MAP: 'designer:11, editor_video=9;bogus:4,revisor:abc' })).toEqual({ designer: 11, editor_video: 9 });
+    expect(marketingSquadCreditsMap({ VERTAL_MARKETING_SQUAD_CREDITS_MAP: '{quebrado' })).toEqual({});
+    expect(marketingSquadAgentCredits({ VERTAL_MARKETING_SQUAD_CREDITS: '999', VERTAL_MARKETING_SQUAD_CREDITS_MAP: 'designer:-3' }, 'roteirista')).toBe(50);
+    expect(marketingSquadAgentCredits({ VERTAL_MARKETING_SQUAD_CREDITS_MAP: 'designer:-3' }, 'designer')).toBe(0);
+  });
+  it('rollback: CREDITS "0" sem HEAVY deixa tudo grátis; HEAVY explícito ainda vale', () => {
+    for (const a of SQUAD_AGENTS) expect(marketingSquadAgentCredits({ VERTAL_MARKETING_SQUAD_CREDITS: '0' }, a.id)).toBe(0);
+    expect(marketingSquadAgentCredits({ VERTAL_MARKETING_SQUAD_CREDITS: '0', VERTAL_MARKETING_SQUAD_CREDITS_HEAVY: '12' }, 'designer')).toBe(12);
+  });
+  it('rota: designer cobra 12; plano traz preço por agente, total e saldo; saldo curto → enough false sem cobrar', async () => {
+    const { d, calls } = deps({ balance: async () => 20 });
+    const r = await body(await marketingSquadEdge({ id: LAERCIO }, { op: 'agent', agent: 'designer', brief: 'padaria' }, d, 'k9'));
+    expect(r.status).toBe(200);
+    expect(calls.deduct).toEqual([{ amount: 12, meta: { agent: 'designer', credits: 12 }, key: 'k9', admins: false }]);
+    expect(r.json.credits).toBe(12);
+    const p = await body(await marketingSquadEdge({ id: LAERCIO }, { op: 'plan', brief: 'x', agents: ['roteirista', 'designer'] }, d));
+    expect(p.json.agents).toEqual(['roteirista', 'designer', 'revisor']);
+    expect(p.json.costs).toEqual({ roteirista: 6, designer: 12, revisor: 6 });
+    expect(p.json.credits_estimate).toBe(24);
+    expect(p.json.credits_available).toBe(20);
+    expect(p.json.enough).toBe(false);
+    expect(calls.deduct).toHaveLength(1);
+    const free = deps({ env: { VERTAL_MARKETING_SQUAD_CREDITS: '0' }, balance: async () => { throw new Error('não deve ler saldo'); } });
+    const pf = await body(await marketingSquadEdge({ id: LAERCIO }, { op: 'plan', brief: 'x', agents: ['designer'] }, free.d));
+    expect(pf.json.credits_estimate).toBe(0);
+    expect(pf.json.enough).toBe(true);
+  });
+  it('admin sem cobrança: saldo null → enough true', async () => {
+    const { d } = deps({ balance: async () => null });
+    const p = await body(await marketingSquadEdge({ id: LAERCIO }, { op: 'plan', brief: 'x', agents: ['designer'] }, d));
+    expect(p.json.enough).toBe(true);
+    expect(p.json.credits_available).toBeUndefined();
+  });
+  it('menu mostra o preço de cada agente', () => {
+    const blocks = menuBlocks(squadCatalog('pt', {}) as never, 'pt');
+    expect(blocks.filter((b) => b.text === 'Preço: 12 créditos')).toHaveLength(2);
+    expect(blocks.filter((b) => b.text === 'Preço: 6 créditos')).toHaveLength(13);
+  });
+
+  const planned = (over: Record<string, unknown> = {}) => {
+    const sent: Array<Record<string, unknown>> = [];
+    const invoke = async (b: Record<string, unknown>) => {
+      sent.push(b);
+      if (b.op === 'plan') return { data: { agents: ['roteirista', 'designer', 'revisor'], costs: { roteirista: 6, designer: 12, revisor: 6 }, credits_estimate: 24, enough: true, ...over }, error: null };
+      const agent = b.agent as string;
+      return { data: { ok: true, agent, name: squadAgent(agent)!.name.pt, title: `T ${agent}`, credits: agent === 'designer' ? 12 : 6, blocks: [{ type: 'paragraph', text: 'ok' }], handoffs: [], assumptions: [] }, error: null };
+    };
+    return { sent, invoke };
+  };
+  it('chat: cartão com preço de cada agente e total ANTES de rodar; recusou → nada roda nem é cobrado', async () => {
+    const { sent, invoke } = planned();
+    const cards: Array<{ reason: string; url: string }> = [];
+    const out = await runMarketingSquad({ tool: 'squad', op: 'run', brief: 'padaria' }, { userId: LAERCIO, newId: () => 'a1', invoke, save: async () => undefined, approveApi: async (c) => { cards.push(c); return false; } });
+    expect(cards).toHaveLength(1);
+    expect(cards[0].reason).toContain('Designer de criativos e capas: 12 créditos');
+    expect(cards[0].reason).toContain('Copywriter de roteiros: 6 créditos');
+    expect(cards[0].reason).toContain('Total: 24 créditos');
+    expect(cards[0].url).toContain('24 créditos');
+    expect(sent.map((s) => s.op)).toEqual(['plan']);
+    expect(out.result.ok).toBe(false);
+    expect(out.error).toBe('Esquadrão de Marketing cancelado. Nada foi cobrado.');
+  });
+  it('chat: aprovou → roda e o resumo soma o cobrado', async () => {
+    const { sent, invoke } = planned();
+    const out = await runMarketingSquad({ tool: 'squad', op: 'run', brief: 'padaria' }, { userId: LAERCIO, newId: () => 'a1', invoke, save: async () => undefined, approveApi: async () => true });
+    expect(sent.map((s) => s.agent ?? s.op)).toEqual(['plan', 'roteirista', 'designer', 'revisor']);
+    expect(out.result.summary).toContain('24 crédito(s) cobrado(s)');
+  });
+  it('chat: saldo curto → mensagem clara, sem cartão e sem rodar', async () => {
+    const { sent, invoke } = planned({ enough: false, credits_available: 10 });
+    let asked = 0;
+    const out = await runMarketingSquad({ tool: 'squad', op: 'run', brief: 'padaria' }, { userId: LAERCIO, newId: () => 'a1', invoke, approveApi: async () => { asked += 1; return true; } });
+    expect(asked).toBe(0);
+    expect(sent.map((s) => s.op)).toEqual(['plan']);
+    expect(out.error).toBe('Créditos insuficientes para o Esquadrão de Marketing: este pedido custa 24 créditos e você tem 10. Nada foi cobrado.');
+  });
+  it('chat: sem cartão disponível, run pago não roda', async () => {
+    const { sent, invoke } = planned();
+    const out = await runMarketingSquad({ tool: 'squad', op: 'run', brief: 'padaria' }, { userId: LAERCIO, newId: () => 'a1', invoke });
+    expect(sent.map((s) => s.op)).toEqual(['plan']);
+    expect(out.result.ok).toBe(false);
+  });
+  it('texto do cartão em inglês', () => {
+    expect(squadApprovalReason(['designer'], { designer: 12 }, 12, 'en')).toContain('Total: 12 credits');
   });
 });
 

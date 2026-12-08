@@ -1,8 +1,9 @@
 // MARKETING_SQUAD: seção "Esquadrão de Marketing" no menu "+" do compositor do Vertal Chat.
 // Só aparece para a conta liberada (o servidor responde 404 para as outras, e aí nada é mostrado).
 // Tocar num item só PREENCHE a caixa de mensagem (o usuário completa e envia); nada roda sozinho.
+// Cada agente mostra o preço (créditos, da config do servidor); o total aparece no cartão de aprovação antes de rodar.
 import { useEffect, useState } from 'react';
-import { loadSquadAccess, squadAgentFill, squadUiLang, type SquadCatalogItem } from '@/lib/marketingSquad/runSquad';
+import { creditsText, loadSquadAccess, squadAgentFill, squadUiLang, type SquadCatalogItem } from '@/lib/marketingSquad/runSquad';
 import { SQUAD_NAME, type SquadLang } from '../../../supabase/functions/_shared/marketingSquad/core';
 
 const TEXT: Record<SquadLang, { full: string; fullFill: string; menu: string; menuFill: string; agents: string; limited: string }> = {
@@ -50,6 +51,7 @@ export function MarketingSquadMenuItems({ onPick }: { onPick: (text: string) => 
             >
               {a.name}
               {a.status === 'partial' && <span className="ml-1.5 text-[11px] text-muted-foreground">· {t.limited}</span>}
+              {typeof a.credits === 'number' && <span className="ml-1.5 text-[11px] text-muted-foreground" data-testid="squad-agent-price">· {creditsText(a.credits, lang)}</span>}
             </button>
           </li>
         ))}

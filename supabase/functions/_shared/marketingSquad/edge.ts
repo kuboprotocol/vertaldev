@@ -2,13 +2,15 @@
 // para o Vitest rodar o fluxo inteiro com dublês. Fora da flag/allowlist responde 404 (como cameras/dns/social).
 //
 // ops:
-//   access → { enabled, agents (catálogo sem prompts), credits_per_agent }      grátis
-//   plan   → { agents: ids na ordem do orquestrador, credits_estimate }          grátis
+//   access → { enabled, agents (catálogo com o preço de cada um), credits_per_agent, credits_heavy }   grátis
+//   plan   → { agents, costs {agente: créditos}, credits_estimate, credits_available?, enough }       grátis
+//            (o chat mostra o total num cartão e só roda com "Aprovar"; saldo curto → nada roda)
 //   agent  → um agente trabalha: pesquisa pública (se o papel pede) + modelo → { title, blocks, handoffs, sources, credits }
-//            cobra créditos por agente (preço do "documento"); resposta não-2xx = devolvido pelo withRefundOnFailure.
+//            cobra o preço do agente (6 texto / 12 imagem-vídeo, por config); resposta não-2xx = devolvido pelo withRefundOnFailure.
 import {
   SQUAD_LIMITS, buildAgentMessages, clipPrevious, formatResearch, lintForReviewer, marketingSquadAllowed,
-  marketingSquadChargeAdmins, marketingSquadCredits, marketingSquadEnvFrom, marketingSquadMaxPerHour, parseAgentOutput,
+  marketingSquadAgentCredits, marketingSquadChargeAdmins, marketingSquadCredits, marketingSquadEnvFrom,
+  marketingSquadHeavyCredits, marketingSquadQuote, marketingSquadMaxPerHour, parseAgentOutput,
   planSquad, researchPlan, squadAgent, squadCatalog, squadLang, withSources, SquadOutputError,
   type SquadSource,
 } from "./core.ts";
@@ -29,6 +31,8 @@ export interface MarketingSquadDeps {
   now?: () => Date;
   /** WEB_GROWTH: DADOS do Crescer na internet para este agente ("" = sem flag/sem dados; o Esquadrão segue igual). */
   growthContext?: (agentId: string) => Promise<string>;
+  /** Saldo de créditos para o plano avisar antes ("null" = não se aplica, ex. admin sem cobrança). */
+  balance?: (chargeAdmins: boolean) => Promise<number | null>;
 }
 
 export async function marketingSquadEdge(
@@ -43,13 +47,21 @@ export async function marketingSquadEdge(
   const op = String(input.op ?? "");
   const brief = String(input.brief ?? "").slice(0, SQUAD_LIMITS.maxBriefChars);
   const lang = squadLang(input.lang, brief);
-  const credits = marketingSquadCredits(env);
+  const baseCredits = marketingSquadCredits(env);
+  const heavyCredits = marketingSquadHeavyCredits(env);
 
-  if (op === "access") return deps.json(200, { enabled: true, agents: squadCatalog(lang), credits_per_agent: credits });
+  if (op === "access") return deps.json(200, { enabled: true, agents: squadCatalog(lang, env), credits_per_agent: baseCredits, credits_heavy: heavyCredits });
 
   if (op === "plan") {
     const agents = planSquad({ brief, agents: input.agents });
-    return deps.json(200, { agents, credits_estimate: agents.length * credits, credits_per_agent: credits });
+    const quote = marketingSquadQuote(env, agents);
+    let available: number | null = null;
+    if (quote.total > 0 && deps.balance) available = await deps.balance(marketingSquadChargeAdmins(env)).catch(() => null);
+    return deps.json(200, {
+      agents, costs: quote.costs, credits_estimate: quote.total, credits_per_agent: baseCredits, credits_heavy: heavyCredits,
+      ...(available !== null ? { credits_available: available } : {}),
+      enough: available === null || available >= quote.total,
+    });
   }
 
   if (op !== "agent") return deps.json(400, { error: "invalid_input" });
@@ -59,7 +71,8 @@ export async function marketingSquadEdge(
   const rl = await deps.rateLimit(user.id, "marketing_squad", { max: marketingSquadMaxPerHour(env), windowSeconds: 3600, userEmail: user.email ?? null });
   if (!rl.ok) return deps.json(429, { error: "squad_rate_limited" });
 
-  const charge = await deps.deduct(credits, { agent: agent.id }, idempotencyKey ?? null, marketingSquadChargeAdmins(env));
+  const credits = marketingSquadAgentCredits(env, agent.id);
+  const charge = await deps.deduct(credits, { agent: agent.id, credits }, idempotencyKey ?? null, marketingSquadChargeAdmins(env));
   if (charge.ok === false) {
     const failed = charge as { ok: false; error: string; status?: number };
     const status = failed.status ?? 402;
