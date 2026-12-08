@@ -359,7 +359,7 @@ export function formatVertalAiForPrompt(state: Extract<VertalAiState, { mode: "a
     "- `chat(messages, opts?)` → texto (Promise<string>); `chatStream` não existe, use `chat`.",
     "- `generateVideo({ prompt, durationSeconds? })` → Promise<{ id, videoUrl }> (cria o job em /v1/videos/generations e espera ficar pronto); `startVideo` e `getVideo` para controlar o progresso na tela.",
     "- `speak({ voiceId, input, language? })` → Promise<{ id, audioUrl }> (voz; só funciona se a voz estiver liberada para a conta).",
-    "- `sing({ lyrics, image?, character?, style?, language?, durationSeconds?, onProgress? })` → Promise<{ id, videoUrl }>: desenho ou foto CANTANDO de verdade (música com voz cantada + boca sincronizada, MP4 com áudio, 10–30 s, leva 1–6 min). `image` = File/Blob da foto do usuário ou link https; sem foto, o Vertal desenha o personagem descrito em `character`. Sem letra do usuário, escreva uma curta com `chat` antes. `startSing`/`getSing` para barra de progresso (job.message diz a etapa).",
+    "- `sing({ lyrics, image?, character?, style?, language?, durationSeconds?, onProgress? })` → Promise<{ id, videoUrl }>: desenho ou foto CANTANDO de verdade (música com voz cantada + boca sincronizada, MP4 com áudio, 10–30 s, leva cerca de 2–3 min). `image` = File/Blob da foto do usuário ou link https; sem foto, o Vertal desenha o personagem descrito em `character`. Sem letra do usuário, escreva uma curta com `chat` antes. `startSing`/`getSing` para barra de progresso (job.message diz a etapa).",
     "- `VertalAiError` com `status` (402 = sem créditos: mostre \"Créditos de IA esgotados\" de forma amigável; 429 = muitas requisições, tente de novo).",
     "Regras: nunca use fetch direto para outros provedores de IA, nunca leia OPENAI_API_KEY ou similares, nunca escreva chaves no código, nunca peça variáveis de ambiente. " +
       "Não liste APIs de IA em \"requirements\" (a Vertal AI já está conectada). Mostre estados de carregando/erro e desabilite o botão enquanto gera. " +
@@ -586,7 +586,7 @@ export async function getSing(id: string, signal?: AbortSignal): Promise<SingJob
   return call<SingJob>(\`/v1/sing/\${encodeURIComponent(id)}\`, { method: "GET", signal });
 }
 
-/** Desenho (ou foto) CANTANDO de verdade: música com voz cantada + boca sincronizada → MP4 (1 a 6 min). */
+/** Desenho (ou foto) CANTANDO de verdade: música com voz cantada + boca sincronizada → MP4 (cerca de 2 a 3 min). */
 export async function sing(input: SingInput & { onProgress?: (job: SingJob) => void }): Promise<{ id: string; videoUrl: string }> {
   let job = await startSing(input);
   for (let i = 0; i < 100 && job.status === "processing"; i++) {

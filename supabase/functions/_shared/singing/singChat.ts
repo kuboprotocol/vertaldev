@@ -36,7 +36,7 @@ export function parseVertalSingAction(a: Record<string, unknown>): VertalSingAct
 export function vertalSingToolPrompt(): string {
   return [
     `- {"tool":"sing","character":"personagem do desenho (aparência, estilo)","lyrics":"letra curta, 4 a 8 versos, com [verse]/[chorus], no idioma do usuário","style":"ritmo e voz em inglês (ex.: cheerful kids pop, female vocal)","seconds":15,"use_photo":false}`,
-    `→ DESENHO/FOTO CANTANDO de verdade: vídeo MP4 com a música cantada e a boca sincronizada (${VERTAL_SING_PRICE_LABEL}; leva de 1 a 6 min).`,
+    `→ DESENHO/FOTO CANTANDO de verdade: vídeo MP4 com a música cantada e a boca sincronizada (${VERTAL_SING_PRICE_LABEL}; leva cerca de 2 a 3 min).`,
     `"desenho cantando", "personagem/boneco/avatar cantando", "faz esta foto cantar" é SEMPRE sing (nunca image, nunca open_panel avatar). "use_photo":true quando o usuário mandou ou cita uma foto para cantar.`,
     `Sem letra do usuário, você escreve uma letra curta sobre o tema. "seconds" de ${VERTAL_SING_LIMITS.minSeconds} a ${VERTAL_SING_LIMITS.maxSeconds}.`,
   ].join(" ");
@@ -68,5 +68,5 @@ export function ensureVertalSingAction<T extends AnyAction>(i: { enabled: boolea
 
 /** Assunto do pedido para a tela "Cantando…" do chat. */
 export function vertalSingActionLabel(lang: "pt" | "en" | "es" = "pt"): string {
-  return lang === "en" ? "Making the cartoon sing (1 to 6 min)" : lang === "es" ? "Haciendo cantar el dibujo (1 a 6 min)" : "Fazendo o desenho cantar (1 a 6 min)";
+  return lang === "en" ? "Making the cartoon sing (about 2–3 min)" : lang === "es" ? "Haciendo cantar el dibujo (unos 2–3 min)" : "Fazendo o desenho cantar (cerca de 2 a 3 min)";
 }
