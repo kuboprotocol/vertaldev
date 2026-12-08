@@ -19,6 +19,7 @@ const env = (extra: Record<string, string> = {}) => expandVcaEnv({
 });
 const msgs: VcaChatMessage[] = [{ role: 'user', content: 'x'.repeat(2_000) }];
 const OWN = ['llm.vertalrun.com', 'gpu.modal.run'];
+const TURN = '{"summary":"ok","actions":[],"final":true}';
 const isOwn = (u: string) => OWN.some((h) => u.includes(h));
 
 /** Própria (streaming) responde em ownMs, Ollama Cloud em cloudMs, resto na hora. */
@@ -30,14 +31,23 @@ function fakeFetch(ownMs: number, cloudMs: number) {
     calls.push({ url, ping });
     const ms = ping ? 0 : isOwn(url) ? ownMs : url.includes('ollama.com') ? cloudMs : 0;
     const res = () => stream
-      ? new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: '{"reply":"ok"}' } }] })}\n\ndata: [DONE]\n\n`, { status: 200 })
-      : new Response(JSON.stringify({ choices: [{ message: { content: '{"reply":"ok"}' } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }), { status: 200 });
+      ? new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: TURN } }] })}\n\ndata: [DONE]\n\n`, { status: 200 })
+      : new Response(JSON.stringify({ choices: [{ message: { content: TURN } }], usage: { prompt_tokens: 10, completion_tokens: 5 } }), { status: 200 });
+    if (ms === 0) return Promise.resolve(res());
     return new Promise<Response>((ok, rej) => {
       const t = setTimeout(() => ok(res()), ms);
       init.signal?.addEventListener('abort', () => { clearTimeout(t); rej(new DOMException('timeout', 'TimeoutError')); });
     });
   };
   return { fn, calls };
+}
+
+/** Avança o relógio falso de 250 ms em 250 ms até a promessa terminar (no máximo 120 s). */
+async function settle<T>(p: Promise<T>): Promise<T> {
+  let done = false;
+  p.then(() => { done = true; }, () => { done = true; });
+  for (let i = 0; i < 480 && !done; i++) await vi.advanceTimersByTimeAsync(250);
+  return p;
 }
 
 describe('VERTAL Code AI · ordem pela latência (p50)', () => {
@@ -102,8 +112,7 @@ describe('VERTAL Code AI · ordem pela latência (p50)', () => {
     const call = async () => {
       const t0 = Date.now();
       const p = runChain(chain, msgs, { json: true, maxTokens: 3_000, effort: 'auto', deadline: Date.now() + 140_000 }, { fetch: ff.fn, env: e, cooldown: new Map(), health, latency, defer: (x) => pend.push(x) });
-      await vi.advanceTimersByTimeAsync(12_000);
-      await p;
+      await settle(p);
       return Date.now() - t0;
     };
     // Cada própria precisa de 2 respostas (≈7 s) para ter p50; depois disso vai para trás da Nuvem.
@@ -117,7 +126,7 @@ describe('VERTAL Code AI · ordem pela latência (p50)', () => {
     expect(ms).toBeLessThan(5_000);
     // as próprias continuam quentes (ping de 1 token) como reserva
     expect(ff.calls.filter((c) => c.ping && isOwn(c.url)).length).toBeGreaterThan(0);
-    await Promise.all(pend);
+    await settle(Promise.all(pend));
   });
 
   it('desligado ("false") ou sem `latency` (chamadores antigos): própria quente continua primeiro', async () => {
@@ -127,7 +136,7 @@ describe('VERTAL Code AI · ordem pela latência (p50)', () => {
       for (const m of chain.filter((x) => x.budget)) { recordLatency(latency, m.id, 10_000); recordLatency(latency, m.id, 10_000); }
       const health = new Map(chain.filter((m) => m.budget).map((m) => [m.id, Date.now()] as [string, number]));
       const ff = fakeFetch(0, 0);
-      await runChain(chain, msgs, { json: true, maxTokens: 3_000, effort: 'auto', deadline: Date.now() + 140_000 }, { fetch: ff.fn, env: e, cooldown: new Map(), health, ...(withLatency ? { latency } : {}), defer: () => {} });
+      await settle(runChain(chain, msgs, { json: true, maxTokens: 3_000, effort: 'auto', deadline: Date.now() + 140_000 }, { fetch: ff.fn, env: e, cooldown: new Map(), health, ...(withLatency ? { latency } : {}), defer: () => {} }));
       expect(isOwn(ff.calls[0].url)).toBe(true);
     }
   });
