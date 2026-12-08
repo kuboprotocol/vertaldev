@@ -189,19 +189,30 @@ export function latencyP50(book: LatencyBook, id: string, now = Date.now()): num
   return xs.length % 2 ? xs[h] : Math.round((xs[h - 1] + xs[h]) / 2);
 }
 
-/** Própria mais lenta que o Ollama Cloud (p50 + margem) vai para logo depois do último Ollama Cloud. */
+/**
+ * Provedor de referência da cadeia: Ollama Cloud; sem ele (opção Livre), o Cerebras grátis ("Vertal Livre · Veloz"),
+ * que respondia em ~1,5 s enquanto a própria quente levava ~17 s no Livre (medido 08/12).
+ */
+export function latencyRefProvider(chain: VcaModel[]): VcaModel["provider"] | null {
+  if (chain.some((m) => m.provider === "ollama_cloud")) return "ollama_cloud";
+  if (chain.some((m) => m.provider === "cerebras")) return "cerebras";
+  return null;
+}
+
+/** Própria mais lenta que a referência (p50 + margem) vai para logo depois da última da referência. */
 export function orderByLatency(
   chain: VcaModel[],
   book: LatencyBook,
   now: number,
   cloudPriorMs = LATENCY_CLOUD_PRIOR_MS,
 ): { chain: VcaModel[]; slow: Array<{ m: VcaModel; p50: number; cloud: number }> } {
-  const clouds = chain.filter((m) => m.provider === "ollama_cloud");
-  if (!clouds.length) return { chain, slow: [] };
+  const ref = latencyRefProvider(chain);
+  const clouds = chain.filter((m) => m.provider === ref);
+  if (!ref || !clouds.length) return { chain, slow: [] };
   const scores = clouds.map((m) => latencyP50(book, m.id, now) ?? (cloudPriorMs > 0 ? cloudPriorMs : null)).filter((x): x is number => x !== null);
   if (!scores.length) return { chain, slow: [] };
   const cloud = Math.min(...scores);
-  const lastCloud = chain.map((m) => m.provider).lastIndexOf("ollama_cloud");
+  const lastCloud = chain.map((m) => m.provider).lastIndexOf(ref);
   const slow: Array<{ m: VcaModel; p50: number; cloud: number }> = [];
   chain.forEach((m, i) => {
     if (!m.budget || i > lastCloud) return;
@@ -211,7 +222,7 @@ export function orderByLatency(
   if (!slow.length) return { chain, slow };
   const moved = slow.map((x) => x.m);
   const rest = chain.filter((m) => !moved.includes(m));
-  const at = rest.map((m) => m.provider).lastIndexOf("ollama_cloud") + 1;
+  const at = rest.map((m) => m.provider).lastIndexOf(ref) + 1;
   return { chain: [...rest.slice(0, at), ...moved, ...rest.slice(at)], slow };
 }
 
@@ -437,7 +448,7 @@ export async function runChain(
           (failures.length ? ` after=${failures.join(",")}` : ""),
       );
       if (budget) health.set(m.id, Date.now());
-      if (deps.latency && (budget || m.provider === "ollama_cloud")) recordLatency(deps.latency, m.id, Date.now() - sentAt);
+      if (deps.latency && (budget || m.provider === "ollama_cloud" || m.provider === "cerebras")) recordLatency(deps.latency, m.id, Date.now() - sentAt);
       const info = publicModelInfo(m);
       return {
         content,
