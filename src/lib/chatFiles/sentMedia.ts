@@ -38,7 +38,7 @@ export async function chatImageAsFile(ref: ChatFileRef, fetcher: typeof fetch = 
     const res = await fetcher(url);
     if (!res.ok) return null;
     const blob = await res.blob();
-    const type = blob.type && blob.type !== 'application/octet-stream' ? blob.type : ref.mime || 'image/jpeg';
+    const type = /^image\//i.test(blob.type) ? blob.type : /^image\//i.test(ref.mime ?? '') ? ref.mime : 'image/jpeg';
     return new File([blob], ref.name || 'foto.jpg', { type });
   } catch {
     return null;

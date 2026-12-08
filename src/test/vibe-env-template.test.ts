@@ -1,3 +1,4 @@
+// @vitest-environment node
 // VIBE_ENV_TEMPLATE + IA do app no Preview (07/12/2026, Laércio: "Está dando erro ao pedir para criar um desenho cantando").
 // Caso real (SunkAI, conversa ee4e41c9, 23:03–23:07 BRT): cada volta do Vibe Code terminava em
 // "arquivo_recusado:.env.example: caminho não permitido" (o próprio agente entregava .env.example, PR #496),
