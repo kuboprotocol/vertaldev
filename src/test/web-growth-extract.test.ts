@@ -6,7 +6,6 @@ import { readFileSync } from 'node:fs';
 const SCRIPT = readFileSync('infra/vertal-browser/navd_growth_extract.js', 'utf8');
 
 function run(): { state: string; items: Array<Record<string, unknown> & { metrics: Record<string, number> }>; profile: { followers: number } | null } {
-  // eslint-disable-next-line no-eval
   return JSON.parse((0, eval)(SCRIPT));
 }
 

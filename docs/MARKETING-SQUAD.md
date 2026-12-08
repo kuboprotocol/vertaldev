@@ -113,3 +113,10 @@ Rollback: `VERTAL_MARKETING_SQUAD_ENABLED="false"` (sem deploy) ou reverter o sq
 - Teste ao vivo na conta do Laércio (precisa do merge e do deploy das edge functions).
 - Qualidade real dos textos com o motor de produção (os testes usam dublês).
 - Tempo de uma campanha completa (estimado ~8 chamadas de 5–30 s cada; os de pesquisa levam mais).
+
+## Crescer na internet (WEB_GROWTH, PR empilhado neste)
+
+Com a flag `VERTAL_WEB_GROWTH_*` ligada para a conta, o Esquadrão recebe dados reais do radar (ver
+docs/VERTAL-WEB-GROWTH.md): espião e tendências usam as conversas que o radar achou (com fontes), atendimento usa as
+respostas aprovadas, analista usa o relatório e o aprendizado, publicador usa os tetos e o caminho de publicação com
+cartão. Esses agentes podem sugerir o handoff `web_growth` (só ler/rascunhar). Sem a flag nada muda.

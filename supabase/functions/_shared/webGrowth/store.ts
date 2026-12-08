@@ -57,6 +57,7 @@ export function capStateFrom(rows: OppRow[], dayStartIso: string): CapState {
 }
 
 // deno-lint-ignore no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Sb = any;
 
 /** Implementação com o supabase-js do servidor (supaAdmin()). */

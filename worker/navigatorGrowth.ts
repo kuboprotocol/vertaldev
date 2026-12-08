@@ -38,6 +38,7 @@ export function parseGrowthInternalBody(body: Record<string, unknown> | null): {
 }
 
 // deno-lint-ignore no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = any;
 
 /** Funções privadas do navigatorRoutes.ts, passadas aqui para não duplicar a gestão de sessões. */

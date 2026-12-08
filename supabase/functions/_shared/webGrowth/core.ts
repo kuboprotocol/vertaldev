@@ -152,6 +152,7 @@ export class GrowthInputError extends Error {
   constructor(public code: string, public detail?: string) { super(code); }
 }
 
+// eslint-disable-next-line no-control-regex
 const clean = (v: unknown, max: number) => String(v ?? "").replace(/[\u0000-\u001f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 function cleanHandle(v: unknown): string {
@@ -189,7 +190,7 @@ export function parseProfile(raw: unknown, base?: Partial<GrowthProfile>): Growt
     for (const [k, v] of Object.entries(watchRaw)) {
       const c = normalizeChannel(k);
       if (!c) continue;
-      const list = (Array.isArray(v) ? v : String(v ?? "").split(/[,;\s]+/)).map(cleanHandle).filter((h) => /^[\w.\-]{1,60}$/.test(h));
+      const list = (Array.isArray(v) ? v : String(v ?? "").split(/[,;\s]+/)).map(cleanHandle).filter((h) => /^[\w.-]{1,60}$/.test(h));
       if (list.length) watch[c] = [...new Set(list)].slice(0, GROWTH_LIMITS.maxWatch);
     }
   }
@@ -199,7 +200,7 @@ export function parseProfile(raw: unknown, base?: Partial<GrowthProfile>): Growt
     for (const [k, v] of Object.entries(handlesRaw)) {
       const c = normalizeChannel(k);
       const h = cleanHandle(v);
-      if (c && /^[\w.\-]{1,60}$/.test(h)) handles[c] = h;
+      if (c && /^[\w.-]{1,60}$/.test(h)) handles[c] = h;
     }
   }
   const g = (pick("goals", {}) ?? {}) as Record<string, unknown>;
