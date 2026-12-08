@@ -24,6 +24,7 @@ describe("auto-revisão: IA por rota de servidor própria", () => {
   });
   it("não mexe em rota que não é de IA, no helper, no servidor nem com o conector desligado/oferta", () => {
     expect(vertalAiRouteProblems(active, files({ "src/lib/orders.ts": "supabase.functions.invoke('create-order')" }))).toEqual({});
+    expect(vertalAiRouteProblems(active, files({ "src/lib/mail.ts": "supabase.functions.invoke('send-email'); supabase.functions.invoke('generate-invoice')" }))).toEqual({});
     expect(vertalAiRouteProblems(active, files({ "src/lib/vertalAi.ts": "functions.invoke('generate-video')", "supabase/functions/generate-video/index.ts": SUNKAI_FN }))).toEqual({});
     expect(vertalAiRouteProblems({ mode: "off" }, files({ "src/lib/api.ts": SUNKAI_API }))).toEqual({});
     expect(vertalAiRouteProblems({ mode: "offer", needs: active.needs }, files({ "src/lib/api.ts": SUNKAI_API }))).toEqual({});
