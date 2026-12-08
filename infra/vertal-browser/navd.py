@@ -89,6 +89,11 @@ try:
     import navd_growth as GROWTHM  # type: ignore
 except Exception:  # pragma: no cover
     GROWTHM = None
+# Caixinha "Não sou um robô" (navd_humancheck.py). Só age com humanCheck:true do Worker (flag VERTAL_NAV_HUMAN_CHECK_*).
+try:
+    import navd_humancheck as HCM  # type: ignore
+except Exception:  # pragma: no cover
+    HCM = None
 
 PORT = int(os.environ.get("NAVD_PORT", "8787"))
 CDP_PORT = 9222
@@ -624,6 +629,8 @@ class State:
         # Leitura de página v2 (título/H1 do conteúdo da aba ativa; ação com parâmetro obrigatório vazio não gasta passo).
         # Só com pageRead:true do Worker (flag do KYC no celular, hoje só a conta do Laércio). False = como sempre.
         self.page_read = False
+        # Caixinha de verificação humana (1 clique). Só com humanCheck:true do Worker; False = regra antiga (não mexe em captcha).
+        self.human_check = False
         # Pagamentos: tentativas de cartão por tarefa e o cartão preenchido (só o final, para o cartão de aprovação).
         self.card_attempts = 0
         self.card_filled: dict[str, str] | None = None
@@ -642,6 +649,65 @@ class State:
 S = State()
 # Só vale depois de POST /kyc/arm {enabled:true} (flag VERTAL_KYC_HANDOFF no Worker). Desarmado = nada muda.
 KYC = KYCM.KycState() if KYCM else None
+HC = HCM.HumanCheckState() if HCM else None
+
+
+def human_check_on() -> bool:
+    return bool(S.human_check and HC is not None)
+
+
+async def hc_page_ws(url: str | None = None) -> str | None:
+    try:
+        t = pick_page_target(await cdp_json("/json/list"), url)
+        return t.get("webSocketDebuggerUrl") if t else None
+    except Exception:
+        return None
+
+
+def hc_stop_now(reason: str) -> None:
+    """Site pede passo humano (quebra-cabeça ou não liberou após 3 cliques): para o agente com a frase do motivo."""
+    HC.stop_reason = reason
+    S.emit("human_check_stopped", result=reason)
+    if S.agent is not None:
+        S.agent.stop()
+
+
+async def hc_attempt(url: str | None) -> dict:
+    """Uma tentativa na caixinha da aba atual (no máximo 3 por página na tarefa). Nunca lança."""
+    if not human_check_on() or HC.busy:
+        return {"status": "none"}
+    HC.busy = True
+    try:
+        res = await HCM.attempt(HC, lambda: hc_page_ws(url), lambda: cdp_json("/json/list"), emit=S.emit)
+    except Exception as e:
+        S.emit("log", message=f"human_check_error: {type(e).__name__}")
+        res = {"status": "error"}
+    finally:
+        HC.busy = False
+    if res.get("status") in ("puzzle", "exhausted"):
+        shot = await capture_screenshot()
+        if shot:
+            S.last_screenshot = shot
+    return res
+
+
+def hc_result_text(res: dict) -> str:
+    st = res.get("status")
+    if st == "solved":
+        return ("Verificação humana liberada (cliquei na caixinha). Observe a página de novo e continue a tarefa; "
+                "se o formulário ainda estiver na tela, clique de novo no botão de entrar/continuar.")
+    if st == "not_cleared":
+        return ("Cliquei na caixinha de verificação, mas o site ainda não liberou. Observe a página; se a caixinha continuar lá, "
+                "use click_human_check mais uma vez (o sistema limita as tentativas).")
+    if st == "no_checkbox":
+        return ("A página fala em verificação, mas não há caixinha visível agora. Espere 2-3 s e observe de novo; "
+                "se for preciso enviar o formulário para a caixinha aparecer, faça isso.")
+    if st == "none":
+        return "Não há caixinha de verificação humana nesta página agora. Continue a tarefa normalmente."
+    return "Não consegui interagir com a verificação agora. Observe a página de novo."
+
+
+_CAPTCHA_ASK_RE = re.compile(r"captcha|robo|robot|humano|human|verifica", re.I)
 
 
 # ── CDP mínimo (cookies, screenshot, navegação) ──────────────────────────────
@@ -1099,6 +1165,19 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
             data = action.model_dump(exclude_unset=True)
             name = next(iter(data.keys()), "")
             params = data.get(name) or {}
+            if human_check_on() and name == "ask_user" and isinstance(params, dict) and _CAPTCHA_ASK_RE.search(str(params.get("question", ""))):
+                # Em vez de pedir ao usuário para resolver a caixinha, tenta o clique (caso Substack 08/12: 5× ask_user e desistiu).
+                cur = ""
+                try:
+                    cur = await browser_session.get_current_page_url()
+                except Exception:
+                    pass
+                res = await hc_attempt(cur)
+                if res.get("status") in ("puzzle", "exhausted"):
+                    hc_stop_now(res.get("reason") or "not_cleared")
+                    return ActionResult(error=HCM.stop_text(HC.stop_reason or "not_cleared", S.lang))
+                if res.get("status") != "error":
+                    return ActionResult(extracted_content=hc_result_text(res))
             if KYC is not None and KYC.armed and KYC.skip_actions:
                 # Etapa de verificação de identidade pausada para o celular: nenhuma ação nesta página agora.
                 return ActionResult(error="Etapa de verificação de identidade: o usuário está concluindo no próprio celular. "
@@ -1429,6 +1508,23 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
                                                   "Quando continuar, observe a página de novo antes de agir.",
                                 long_term_memory="Verificação de identidade passada para o celular do usuário.")
 
+    if human_check_on():
+        @tools.action("A página mostra a caixinha de verificação humana (\"Não sou um robô\" / \"I'm not a robot\" / \"Verify you are human\": "
+                      "reCAPTCHA, hCaptcha ou Cloudflare Turnstile) ou diz \"Please complete the captcha\". Clica na caixinha uma vez como uma pessoa "
+                      "e espera liberar. Use isto em vez de desistir ou pedir ao usuário. Nunca resolve quebra-cabeça de imagens/áudio.")
+        async def click_human_check(browser_session: BrowserSession):
+            cur = ""
+            try:
+                cur = await browser_session.get_current_page_url()
+            except Exception:
+                pass
+            res = await hc_attempt(cur)
+            if res.get("status") in ("puzzle", "exhausted"):
+                hc_stop_now(res.get("reason") or "not_cleared")
+                return ActionResult(error=HCM.stop_text(HC.stop_reason or "not_cleared", S.lang))
+            return ActionResult(extracted_content=hc_result_text(res),
+                                long_term_memory=f"click_human_check: {res.get('status')} ({res.get('vendor') or '-'}).")
+
     secrets_hint = ", ".join(f"{n} (vinculado a {b})" for n, b in S.allowed_secrets.items()) or "nenhum"
     totp_hint = ", ".join(str(b) for b in S.totp_secrets.values() if b)
     extend = (
@@ -1439,7 +1535,7 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
         "Se o site pedir código de verificação, use request_user_code"
         + (f" (para {totp_hint} o código do autenticador é gerado sozinho). " if totp_hint else ". ") +
         "Cliques de pagar/comprar/confirmar pedido exigem aprovação do usuário (o sistema pede); se negado, pare. "
-        "Não resolva captcha: peça ao usuário para assumir o controle com ask_user. "
+        + ("" if human_check_on() else "Não resolva captcha: peça ao usuário para assumir o controle com ask_user. ") +
         "Planeje antes de agir (plano curto no 1º next_goal, só com o que a tarefa pede). Para ler respostas use read_page_text. "
         "Pode abrir nova aba e trocar de aba quando a tarefa pedir para comparar páginas. "
         + SCOPE_RULES + " "
@@ -1450,6 +1546,8 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
         extend += " " + KYCM.KYC_RULE
     if S.page_read:
         extend += " " + PAGE_READ_RULE
+    if human_check_on():
+        extend += " " + HCM.HUMAN_CHECK_RULE
     if provider == "deepseek":
         # Alternativa sem visão (DeepSeek não lê imagens): o agente usa só o DOM.
         from browser_use.llm.deepseek.chat import ChatDeepSeek
@@ -1487,6 +1585,7 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
         except Exception as e:  # nunca derruba o agente por causa do log
             S.emit("log", message=f"step_log_error: {type(e).__name__}")
         await kyc_on_step()
+        await hc_on_step(str(getattr(state, "url", "") or ""))
 
     agent = Agent(task=task, llm=llm, browser_session=session, tools=tools, use_judge=False, use_vision=use_vision,
                   extend_system_message=extend, register_new_step_callback=on_step, max_actions_per_step=4,
@@ -1506,6 +1605,8 @@ async def run_agent(task: str, model: str, api_key: str, max_steps: int, provide
         history = await agent.run(max_steps=steps)
         final = history.final_result() if history else None
         ok = bool(history and history.is_done() and history.is_successful() is not False)
+        if not final and human_check_on() and HC.stop_reason:
+            final = HCM.stop_text(HC.stop_reason, S.lang)
         if not final and KYC is not None and KYC.stop_reason:
             final = kyc_stop_text(KYC.stop_reason)
         if not final and history:
@@ -1611,6 +1712,9 @@ async def task(request: web.Request) -> web.Response:
     S.page_read = body.get("pageRead") is True  # só o Worker com a flag manda; ausente = como sempre
     if KYC is not None:
         KYC.reset_run(text)
+    S.human_check = body.get("humanCheck") is True  # só o Worker com a flag manda; ausente = como sempre
+    if HC is not None:
+        HC.reset_run()
     S.run_id = uuid.uuid4().hex[:12]
     S.agent_task = asyncio.create_task(run_agent(text, model, api_key, max_steps, provider))
     return j({"ok": True, "runId": S.run_id})
@@ -2068,6 +2172,34 @@ async def kyc_on_step() -> None:
             kyc_open_request(det, probe, "auto")
     except Exception as e:
         S.emit("log", message=f"kyc_probe_error: {type(e).__name__}")
+
+
+async def hc_on_step(url: str) -> None:
+    """Depois de cada resposta do modelo: caixinha "Não sou um robô" visível nesta página → 1º clique automático.
+
+    Só o 1º clique é automático (o modelo antigo desistia antes de chamar a ferramenta); as novas tentativas
+    (no máximo 2) vêm do click_human_check. Quebra-cabeça ou 3 cliques sem liberar → para com o motivo.
+    """
+    if not human_check_on() or HC.busy or HC.stop_reason:
+        return
+    try:
+        key = HCM.page_key(url)
+        if HC.clicks.get(key, 0) > 0:
+            return
+        ws = await hc_page_ws(url or None)
+        if not ws:
+            return
+        d = HCM.summarize(await HCM.probe(ws, lambda: cdp_json("/json/list")))
+        if d["puzzle"]:
+            hc_stop_now("puzzle")
+            return
+        if not d["checkbox"] or d["solved"]:
+            return
+        res = await hc_attempt(url or None)
+        if res.get("status") in ("puzzle", "exhausted"):
+            hc_stop_now(res.get("reason") or "not_cleared")
+    except Exception as e:
+        S.emit("log", message=f"human_check_step_error: {type(e).__name__}")
 
 
 async def kyc_arm(request: web.Request) -> web.Response:

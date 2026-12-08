@@ -90,24 +90,30 @@ describe("chat → Vibe Code: continua na conversa que o mesmo chat já abriu", 
     expect(pickHandoffConversation(rows, { ...base, now: now + 13 * 3600_000, prompt: "continue" })).toBeNull();
   });
   it("handoffReuseFor: manda o evento 'conversation' (o chat lê o id dali) e respeita conversa/projeto explícitos", async () => {
-    const q: Record<string, unknown> = {};
-    const chain = (data: unknown) => {
-      const c: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "order", "in"]) c[m] = (...a: unknown[]) => ((q[m] = a), c);
-      c.limit = async () => ({ data });
-      c.then = (r: (v: unknown) => unknown) => r({ data });
-      return c;
-    };
-    const admin = { from: (t: string) => (t === "vibe_conversations" ? chain(rows) : chain([{ id: rows[0].project_id, title: "SunkAI" }])) };
-    const send = vi.fn();
-    const ctx = { env: {}, admin, userId: "u", origin: "vertal_chat", prompt: "Você já concluiu a tarefa? Se não implante", chatConversationId: CHAT, projectId: null, send };
-    const r = await handoffReuseFor(ctx);
-    expect(r).toEqual({ conversationId: rows[0].id, projectId: rows[0].project_id });
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ kind: "conversation", conversationId: rows[0].id, isNew: false }));
-    expect(await handoffReuseFor({ ...ctx, conversationId: rows[0].id })).toBeNull();
-    expect(await handoffReuseFor({ ...ctx, projectId: "99999999-2222-4333-8444-555555555555" })).toBeNull();
-    expect(await handoffReuseFor({ ...ctx, origin: "vibe_code" })).toBeNull();
-    expect(await handoffReuseFor({ ...ctx, env: { VERTAL_CHAT_HANDOFF_REUSE: "false" } })).toBeNull();
+    // Relógio fixo: as conversas de exemplo são de 07/12 21:43; com o relógio real o teste quebrava 12 h depois.
+    vi.setSystemTime(now + 60_000);
+    try {
+      const q: Record<string, unknown> = {};
+      const chain = (data: unknown) => {
+        const c: Record<string, unknown> = {};
+        for (const m of ["select", "eq", "order", "in"]) c[m] = (...a: unknown[]) => ((q[m] = a), c);
+        c.limit = async () => ({ data });
+        c.then = (r: (v: unknown) => unknown) => r({ data });
+        return c;
+      };
+      const admin = { from: (t: string) => (t === "vibe_conversations" ? chain(rows) : chain([{ id: rows[0].project_id, title: "SunkAI" }])) };
+      const send = vi.fn();
+      const ctx = { env: {}, admin, userId: "u", origin: "vertal_chat", prompt: "Você já concluiu a tarefa? Se não implante", chatConversationId: CHAT, projectId: null, send };
+      const r = await handoffReuseFor(ctx);
+      expect(r).toEqual({ conversationId: rows[0].id, projectId: rows[0].project_id });
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({ kind: "conversation", conversationId: rows[0].id, isNew: false }));
+      expect(await handoffReuseFor({ ...ctx, conversationId: rows[0].id })).toBeNull();
+      expect(await handoffReuseFor({ ...ctx, projectId: "99999999-2222-4333-8444-555555555555" })).toBeNull();
+      expect(await handoffReuseFor({ ...ctx, origin: "vibe_code" })).toBeNull();
+      expect(await handoffReuseFor({ ...ctx, env: { VERTAL_CHAT_HANDOFF_REUSE: "false" } })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

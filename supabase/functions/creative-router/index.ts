@@ -126,6 +126,7 @@ import { DONA_MARIA_PAYMENT_PROVIDERS, DONA_MARIA_PERSONA, DONA_MARIA_PUBLISH_TA
 import { sniperpayChatBlockFor } from "../_shared/sniperpayStore.ts"; // SNIPERPAY: app brasileiro com pagamento → conector nativo (flag VERTAL_SNIPERPAY_ENABLED)
 import { chatFilesAllowedFor, handleChatFilesRequest } from "../_shared/chatFiles/server.ts"; // CHAT_FILES: arquivos do Vertal Chat (flag VERTAL_CHAT_FILES_*)
 import { wantsChatFiles } from "../_shared/chatFiles/prompt.ts"; // CHAT_FILES
+import { navHumanCheckAccessResponse } from "../_shared/navHumanCheck.ts"; // NAV_HUMAN_CHECK: caixinha "Não sou um robô" no Navigator (flag VERTAL_NAV_HUMAN_CHECK_*)
 import { KYC_CHAT_RULE, kycAccessResponse, kycAllowed, loadKycConfig, wantsKycHelp } from "../_shared/kycHandoff.ts"; // KYC_HANDOFF: "Continuar no celular" (flag VERTAL_KYC_HANDOFF_*)
 import { dnsToolsAllowed, loadDnsToolsConfig, wantsDns } from "../_shared/vertalDns/core.ts"; // DNS_TOOLS: DNS do cliente (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
 import { dnsToolsEdge } from "../_shared/vertalDns/edge.ts"; // DNS_TOOLS: chave vt_ só no Cofre, lida no servidor
@@ -220,6 +221,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     if (body?.tool === "memory_import") return await memoryImportEdge(user, body?.memory_import ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, warn: (m) => console.warn(m) }); // MEMORY_IMPORT: tela Configurações → Memória, grátis; fora da allowlist → 404
     if (body?.tool === "chat_files") return jsonResponse(...(await handleChatFilesRequest(user, body?.files ?? {}))); // CHAT_FILES: grátis, limite por usuário; fora da allowlist responde 404
     if (body?.tool === "kyc_access") return jsonResponse(...kycAccessResponse(user?.id, Deno.env.toObject())); // KYC_HANDOFF: só lê a flag; fora da allowlist responde 404
+    if (body?.tool === "nav_human_check_access") return jsonResponse(...navHumanCheckAccessResponse(user?.id, Deno.env.toObject())); // NAV_HUMAN_CHECK: só lê a flag; fora da allowlist responde 404
     // Vertal Fluxos: conectar apps do catálogo por usuário e rodar ações/buscas (chat cobra por ação).
     if (body?.tool === "fluxos_apps") return await handleFluxosApps(user, body?.fluxos ?? {});
     if (body?.tool === "social_posts") return await socialPostsEdge(user, body?.social ?? {}); // SOCIAL_POSTS: fora da flag/allowlist → 404
@@ -641,7 +643,8 @@ async function handleOfficeEmail(user: { id: string; email?: string | null }, ra
 
 // ─── Modo de conversa (resposta JSON, sem streaming) ─────────────────────
 
-const CHAT_JSON_MODEL = "openai/gpt-3.5-turbo";
+// openai/gpt-3.5-turbo saiu da OpenRouter (404 em todo pedido, 2026-12-08); gpt-4o-mini é o substituto mais barato.
+const CHAT_JSON_MODEL = "openai/gpt-4o-mini";
 const CHAT_FREE_PER_DAY = 5;
 const CHAT_JSON_MAX_MESSAGES = 40;
 const CHAT_JSON_MAX_CHARS = 8_000;

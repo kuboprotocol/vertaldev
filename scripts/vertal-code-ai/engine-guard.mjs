@@ -157,6 +157,7 @@ export function checkEngine(base = 'origin/main') {
   vertalSingAllow(violations, mergeBase); // VERTAL_SING: desenho/foto cantando (ferramenta sing + artefato de vídeo), só as próprias linhas novas (ver abaixo)
   marketingSquadAllow(violations, mergeBase); // MARKETING_SQUAD: Esquadrão de Marketing (ferramenta squad + menu "+"), só as próprias linhas novas (ver abaixo)
   webGrowthAllow(violations, mergeBase); // WEB_GROWTH: Crescer na internet (ferramenta web_growth + menu "+" + rota /crescer), só as próprias linhas novas (ver abaixo)
+  navHumanCheckAllow(violations, mergeBase); // NAV_HUMAN_CHECK: caixinha "Não sou um robô" no Navigator, só a rota da flag (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -732,6 +733,46 @@ export function webGrowthAllow(violations, mergeBase) {
         if (l.startsWith('+++') || l.startsWith('---')) continue;
         if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
         else if (l.startsWith('+') && l.slice(1).trim() && !WEB_GROWTH_LINE.test(l)) out.push(`${f}: linha nova fora do Crescer na internet: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...out);
+      continue;
+    }
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * NAV_HUMAN_CHECK (08/12/2026, pedido do Laércio): no Vertal Navigator, a caixinha "Não sou um robô" / "Verify you are
+ * human" (Turnstile, reCAPTCHA v2, hCaptcha) recebe 1 clique humano (máx. 3 por página); quebra-cabeça = devolve ao usuário.
+ * A lógica fica em infra/vertal-browser/navd_humancheck.py, _shared/navHumanCheck.ts e worker/navHumanCheck.ts; no motor
+ * entram só 2 linhas no creative-router (import + rota "nav_human_check_access" que só lê a flag). Nenhuma linha existente
+ * sai ou muda. Coberta por src/test/nav-human-check.test.ts ("engine guard").
+ */
+export const NAV_HUMAN_CHECK_FLAGGED = ['supabase/functions/creative-router/index.ts'];
+export const NAV_HUMAN_CHECK_LINE = /NAV_HUMAN_CHECK|navHumanCheck|nav_human_check/;
+export function navHumanCheckAllow(violations, mergeBase) {
+  if (!mergeBase) return violations;
+  const own = new Map();
+  for (const f of NAV_HUMAN_CHECK_FLAGGED) {
+    const set = new Set();
+    let diff = '';
+    try { diff = git(['diff', '-U0', mergeBase, '--', f]); } catch { diff = ''; }
+    for (const l of diff.split('\n')) {
+      if (l.startsWith('+') && !l.startsWith('+++') && NAV_HUMAN_CHECK_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+    }
+    own.set(f, set);
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && NAV_HUMAN_CHECK_FLAGGED.includes(whole[1])) {
+      const f = whole[1];
+      const out = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !NAV_HUMAN_CHECK_LINE.test(l)) out.push(`${f}: linha nova fora da verificação humana: ${l.slice(1).trim().slice(0, 120)}`);
       }
       violations.splice(i, 1, ...out);
       continue;

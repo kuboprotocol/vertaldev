@@ -32,7 +32,7 @@ import { VertalAiOfferCard } from '@/components/vertal-ai/VertalAiOfferCard'; //
 import { ThinkingLabel } from './ThinkingLabel'; // CHAT_LANG: "Pensando…" no idioma da conversa
 import { useNavLang } from '@/lib/navigator/navLang'; // CHAT_CHROME_LANG: cabeçalho do painel e aviso no idioma da conversa
 import { kindLabel } from '@/lib/chatAgent/chatCardLang'; // CHAT_CHROME_LANG
-import { chatDisclaimerText } from './chatChromeLang'; // CHAT_CHROME_LANG
+import { chatDisclaimerText, chatLiveHeader } from './chatChromeLang'; // CHAT_CHROME_LANG
 import { toast } from 'sonner';
 import { DICTATION_ERROR_TEXT, useDictation } from '@/lib/voice/useDictation';
 import { VertalCodeAiEntryButton } from '@/components/vertal-code-ai/VertalCodeAiEntryButton';
@@ -407,7 +407,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
           sideOpen && (focus ? 'hidden' : side?.type === 'panel' ? 'hidden xl:flex xl:w-[420px] xl:shrink-0' : 'hidden lg:flex lg:flex-1'),
         )}
       >
-        <header className="flex h-14 shrink-0 items-center gap-2 px-3 sm:px-4">
+        <header data-testid="vertal-chat-header" className="flex h-14 shrink-0 items-center gap-2 overflow-x-auto overscroll-x-contain px-3 [scrollbar-width:none] sm:px-4 [&::-webkit-scrollbar]:hidden">{/* CHAT_MOBILE_HEADER: no celular a barra rola (antes "Só no chat" e créditos ficavam fora da tela) */}
           <button
             type="button"
             onClick={() => navigate('/creative')}
@@ -451,7 +451,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
             aria-pressed={chatOnly}
             title={chatOnly ? 'Tudo fica na conversa. Clique para voltar a abrir ao lado.' : 'Manter tudo só na tela do chat'}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition',
+              'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition',
               chatOnly ? 'border-primary/60 bg-primary/15 text-primary' : 'border-border/60 text-foreground/80 hover:border-primary/50',
             )}
           >
@@ -461,7 +461,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
           <button
             type="button"
             onClick={() => navigate('/pricing')}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border/60 px-3 py-1.5 text-xs font-medium text-foreground/80 hover:border-primary/50"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border/60 px-3 py-1.5 text-xs font-medium text-foreground/80 hover:border-primary/50"
             aria-label={`${chat.credits} créditos. Ver planos`}
           >
             <Coins className="h-3.5 w-3.5 text-primary" aria-hidden />
@@ -568,10 +568,10 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
             </button>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">
-                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.label ?? '' : side?.type === 'live' ? 'Construindo aplicativo…' : openArtifact?.title ?? 'Artefato'}
+                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.label ?? '' : side?.type === 'live' ? chatLiveHeader(chromeLang).title : openArtifact?.title ?? chatLiveHeader(chromeLang).artifact}
               </p>
               <p className="truncate text-[11px] text-muted-foreground">
-                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.hint ?? '' : side?.type === 'live' ? 'Prévia ao vivo' : openArtifact ? kindLabel(openArtifact.kind, KIND_LABEL[openArtifact.kind], chromeLang) : ''}
+                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.hint ?? '' : side?.type === 'live' ? chatLiveHeader(chromeLang).hint : openArtifact ? kindLabel(openArtifact.kind, KIND_LABEL[openArtifact.kind], chromeLang) : ''}
               </p>
             </div>
             <button

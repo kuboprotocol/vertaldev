@@ -153,6 +153,85 @@ export function pingOwn(m: VcaModel, deps: Pick<ChainRunnerDeps, "fetch" | "env"
   return true;
 }
 
+// Ordem pela latência (08/12/2026, aprovação dele "arrume todas as pendências" 09:59): com VM/GPU já quentes, a própria
+// levava ~8–11 s por chamada e o Ollama Cloud ~5 s, então Auto/Code/Turbo/Pro (2 chamadas no modo plano) ficavam em 15–26 s.
+// Agora cada isolate guarda as últimas respostas boas (ms do envio até o fim) de cada própria e de cada Ollama Cloud; se a
+// mediana (p50) da própria passa a do Ollama Cloud em mais de LATENCY_MARGIN_MS, ela vai para logo depois do último Ollama
+// Cloud (continua reserva) e recebe o ping de aquecimento (mantida quente). Ollama Cloud sem medidas usa uma estimativa
+// (LATENCY_CLOUD_PRIOR_MS, medido ~5 s) para ser experimentado; medidas antigas (> LATENCY_TTL_MS) saem, então a própria
+// volta a ser testada de tempos em tempos. Provedores, classes de custo e cobrança não mudam.
+// Desligar sem deploy: VERTAL_CODE_AI_LATENCY_ORDER="false" (segredo ou VERTAL_GPU_CONFIG).
+export const LATENCY_SAMPLES = 8;
+export const LATENCY_MIN_SAMPLES = 2;
+export const LATENCY_MARGIN_MS = 1_000;
+export const LATENCY_CLOUD_PRIOR_MS = 5_000;
+export const LATENCY_TTL_MS = 15 * 60_000;
+
+export type LatencyBook = Map<string, Array<{ at: number; ms: number }>>;
+/** Latências recentes por modelo (id → amostras), por isolate. */
+export const modelLatency: LatencyBook = new Map();
+
+export function latencyOrderOn(env: VcaEnv): boolean {
+  return !OFF.test(cfgFlag(env, "VERTAL_CODE_AI_LATENCY_ORDER"));
+}
+
+export function recordLatency(book: LatencyBook, id: string, ms: number, now = Date.now()): void {
+  const xs = (book.get(id) ?? []).filter((x) => x.at > now - LATENCY_TTL_MS);
+  xs.push({ at: now, ms });
+  book.set(id, xs.slice(-LATENCY_SAMPLES));
+}
+
+/** Mediana das amostras recentes (null se poucas). */
+export function latencyP50(book: LatencyBook, id: string, now = Date.now()): number | null {
+  const xs = (book.get(id) ?? []).filter((x) => x.at > now - LATENCY_TTL_MS).map((x) => x.ms).sort((a, b) => a - b);
+  if (xs.length < LATENCY_MIN_SAMPLES) return null;
+  const h = Math.floor(xs.length / 2);
+  return xs.length % 2 ? xs[h] : Math.round((xs[h - 1] + xs[h]) / 2);
+}
+
+/**
+ * Provedor de referência da cadeia: Ollama Cloud; sem ele (opção Livre), o Cerebras grátis ("Vertal Livre · Veloz"),
+ * que respondia em ~1,5 s enquanto a própria quente levava ~17 s no Livre (medido 08/12).
+ */
+export function latencyRefProvider(chain: VcaModel[]): VcaModel["provider"] | null {
+  if (chain.some((m) => m.provider === "ollama_cloud")) return "ollama_cloud";
+  if (chain.some((m) => m.provider === "cerebras")) return "cerebras";
+  return null;
+}
+
+/** Própria mais lenta que a referência (p50 + margem) vai para logo depois da última da referência. */
+export function orderByLatency(
+  chain: VcaModel[],
+  book: LatencyBook,
+  now: number,
+  cloudPriorMs = LATENCY_CLOUD_PRIOR_MS,
+): { chain: VcaModel[]; slow: Array<{ m: VcaModel; p50: number; cloud: number }> } {
+  const ref = latencyRefProvider(chain);
+  const clouds = chain.filter((m) => m.provider === ref);
+  if (!ref || !clouds.length) return { chain, slow: [] };
+  const scores = clouds.map((m) => latencyP50(book, m.id, now) ?? (cloudPriorMs > 0 ? cloudPriorMs : null)).filter((x): x is number => x !== null);
+  if (!scores.length) return { chain, slow: [] };
+  const cloud = Math.min(...scores);
+  const lastCloud = chain.map((m) => m.provider).lastIndexOf(ref);
+  const slow: Array<{ m: VcaModel; p50: number; cloud: number }> = [];
+  chain.forEach((m, i) => {
+    if (!m.budget || i > lastCloud) return;
+    const p50 = latencyP50(book, m.id, now);
+    if (p50 !== null && p50 > cloud + LATENCY_MARGIN_MS) slow.push({ m, p50, cloud });
+  });
+  if (!slow.length) return { chain, slow };
+  const moved = slow.map((x) => x.m);
+  const rest = chain.filter((m) => !moved.includes(m));
+  const at = rest.map((m) => m.provider).lastIndexOf(ref) + 1;
+  return { chain: [...rest.slice(0, at), ...moved, ...rest.slice(at)], slow };
+}
+
+function cloudPriorMs(env: VcaEnv): number {
+  const v = cfgFlag(env, "VERTAL_CODE_AI_LATENCY_CLOUD_PRIOR_MS");
+  const n = Number(v);
+  return v !== "" && Number.isFinite(n) && n >= 0 ? n : LATENCY_CLOUD_PRIOR_MS;
+}
+
 /** LLM própria que falhou por erro/tempo fica de fora por este tempo (por isolate). */
 export const SELF_HOSTED_COOLDOWN_MS = 60_000;
 /** Tempo que sempre sobra para a reserva (grátis/paga) depois de tentar a LLM própria. */
@@ -185,6 +264,8 @@ export interface ChainRunnerDeps {
   health?: Map<string, number>;
   /** Mantém vivo o ping em segundo plano (EdgeRuntime.waitUntil). Sem ele, tenta EdgeRuntime direto. */
   defer?: (p: Promise<unknown>) => void;
+  /** Latências recentes (a edge function passa modelLatency). Sem ele, nada muda (ordem de antes). */
+  latency?: LatencyBook;
 }
 
 /** Lê o streaming OpenAI-compatível; `onFirst` é chamado no 1º pedaço com texto. */
@@ -245,6 +326,15 @@ export async function runChain(
       failures.push(...o.cold.map((m) => `${m.id}:skip(cold→reserva)`));
     }
   }
+  if (deps.latency && latencyOrderOn(e)) {
+    const o = orderByLatency(chain, deps.latency, Date.now(), cloudPriorMs(e));
+    if (o.slow.length) {
+      chain = o.chain;
+      // Continua quente como reserva (ping de 1 token, no máximo 1 por minuto por modelo).
+      for (const x of o.slow) pingOwn(x.m, { ...deps, health });
+      failures.push(...o.slow.map((x) => `${x.m.id}:skip(slow p50 ${x.p50}ms>${x.cloud}ms→reserva)`));
+    }
+  }
   for (let i = 0; i < chain.length; i++) {
     const m = fast ? fastOwnModel(chain[i]) : chain[i];
     let gotFirstToken = false;
@@ -290,6 +380,7 @@ export async function runChain(
     };
     // GPU serverless: o relógio do 1º token começa no envio (a máquina pode estar subindo a frio).
     if (budget?.firstTokenFromStart) armFirst(Math.min(budget.firstTokenMs, timeout));
+    const sentAt = Date.now();
     try {
       const reqBody = requestBody(m, messages, { effort: opts.effort, json: opts.json, maxTokens });
       const r = await deps.fetch(m.url, {
@@ -357,6 +448,7 @@ export async function runChain(
           (failures.length ? ` after=${failures.join(",")}` : ""),
       );
       if (budget) health.set(m.id, Date.now());
+      if (deps.latency && (budget || m.provider === "ollama_cloud" || m.provider === "cerebras")) recordLatency(deps.latency, m.id, Date.now() - sentAt);
       const info = publicModelInfo(m);
       return {
         content,
