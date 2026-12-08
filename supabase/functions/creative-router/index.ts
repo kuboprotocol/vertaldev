@@ -620,7 +620,8 @@ async function handleOfficeEmail(user: { id: string; email?: string | null }, ra
 
 // ─── Modo de conversa (resposta JSON, sem streaming) ─────────────────────
 
-const CHAT_JSON_MODEL = "openai/gpt-3.5-turbo";
+// openai/gpt-3.5-turbo saiu da OpenRouter (404 em todo pedido, 2026-12-08); gpt-4o-mini é o substituto mais barato.
+const CHAT_JSON_MODEL = "openai/gpt-4o-mini";
 const CHAT_FREE_PER_DAY = 5;
 const CHAT_JSON_MAX_MESSAGES = 40;
 const CHAT_JSON_MAX_CHARS = 8_000;

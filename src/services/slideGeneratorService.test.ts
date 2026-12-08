@@ -177,7 +177,7 @@ Key point 2`,
         },
       };
 
-      vi.mocked(openRouterService.chat).mockResolvedValue(mockResponse);
+      vi.mocked(openRouterService.chatViaServer).mockResolvedValue(mockResponse);
 
       const result = await service.generatePresentation({
         topic: 'Test Topic',
@@ -193,7 +193,7 @@ Key point 2`,
     });
 
     it('should throw error when API key not configured', async () => {
-      vi.mocked(openRouterService.chat).mockRejectedValue(
+      vi.mocked(openRouterService.chatViaServer).mockRejectedValue(
         new Error('OpenRouter API key not configured')
       );
 
@@ -230,7 +230,7 @@ Key point 2`,
         },
       };
 
-      vi.mocked(openRouterService.chat).mockResolvedValue(mockResponse);
+      vi.mocked(openRouterService.chatViaServer).mockResolvedValue(mockResponse);
 
       const outline = await service.generateSlideOutline('AI', 3);
 
@@ -261,7 +261,7 @@ Key point 2`,
         },
       };
 
-      vi.mocked(openRouterService.chat).mockResolvedValue(mockResponse);
+      vi.mocked(openRouterService.chatViaServer).mockResolvedValue(mockResponse);
 
       const enhanced = await service.enhanceSlideContent('Basic content');
 
