@@ -405,7 +405,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
           sideOpen && (focus ? 'hidden' : side?.type === 'panel' ? 'hidden xl:flex xl:w-[420px] xl:shrink-0' : 'hidden lg:flex lg:flex-1'),
         )}
       >
-        <header className="flex h-14 shrink-0 items-center gap-2 px-3 sm:px-4">
+        <header data-testid="vertal-chat-header" className="flex h-14 shrink-0 items-center gap-2 overflow-x-auto overscroll-x-contain px-3 [scrollbar-width:none] sm:px-4 [&::-webkit-scrollbar]:hidden">{/* CHAT_MOBILE_HEADER: no celular a barra rola (antes "Só no chat" e créditos ficavam fora da tela) */}
           <button
             type="button"
             onClick={() => navigate('/creative')}
@@ -449,7 +449,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
             aria-pressed={chatOnly}
             title={chatOnly ? 'Tudo fica na conversa. Clique para voltar a abrir ao lado.' : 'Manter tudo só na tela do chat'}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition',
+              'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition',
               chatOnly ? 'border-primary/60 bg-primary/15 text-primary' : 'border-border/60 text-foreground/80 hover:border-primary/50',
             )}
           >
@@ -459,7 +459,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
           <button
             type="button"
             onClick={() => navigate('/pricing')}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border/60 px-3 py-1.5 text-xs font-medium text-foreground/80 hover:border-primary/50"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border/60 px-3 py-1.5 text-xs font-medium text-foreground/80 hover:border-primary/50"
             aria-label={`${chat.credits} créditos. Ver planos`}
           >
             <Coins className="h-3.5 w-3.5 text-primary" aria-hidden />
