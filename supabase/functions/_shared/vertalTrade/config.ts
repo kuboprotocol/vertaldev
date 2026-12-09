@@ -1,0 +1,115 @@
+// Vertal Trade AI · configuração (lógica pura: sem Deno, sem rede). Aditivo e DESLIGADO por padrão.
+//
+// O projeto Supabase está no limite de segredos (100), então tudo vem de chaves VERTAL_TRADE_* dentro do JSON que
+// já existe (VERTAL_GPU_CONFIG). Um segredo avulso com o mesmo nome vence. Nada aqui assina ou guarda chave.
+//
+//   VERTAL_TRADE_ENABLED        "true" liga o módulo no servidor (padrão: desligado)
+//   VERTAL_TRADE_USER_IDS       lista de ids (texto, separados por vírgula). Vazia = NINGUÉM. Nunca "*" nesta fase.
+//   VERTAL_TRADE_KILL_SWITCH    "true" = pânico: nenhuma proposta nova, nenhuma aprovação, nenhuma transmissão
+//   VERTAL_TRADE_MAINNET        fica DESLIGADO. Mesmo ligado, a Fase 1 recusa mainnet (precisa de validação jurídica)
+//   VERTAL_TRADE_MAX_TRADE_USD  teto por operação (padrão 100)
+//   VERTAL_TRADE_DAILY_USD      teto diário por usuário (padrão 300)
+//   VERTAL_TRADE_DAILY_COUNT    máximo de operações por dia (padrão 20)
+//   VERTAL_TRADE_MAX_SLIPPAGE_BPS  deslizamento máximo aceito (padrão 100 = 1%)
+//   VERTAL_TRADE_FEE_BPS        taxa da plataforma em bps (padrão 10 = 0,10%) — só calculada e registrada na Fase 1
+//   VERTAL_TRADE_COINGECKO_KEY  chave CoinGecko (se COINGECKO_API_KEY não existir como segredo)
+//   VERTAL_TRADE_CMC_KEY        chave CoinMarketCap (se COINMARKETCAP_API_KEY / CMC_API_KEY não existirem)
+//   VERTAL_TRADE_RPC_<chave>    RPC próprio por rede (ex.: VERTAL_TRADE_RPC_SOLANA_DEVNET)
+
+export type TradeEnv = Record<string, string | undefined>;
+
+const TRADE_KEY = /^VERTAL_TRADE_[A-Z0-9_]+$/;
+export const truthy = (v: string | undefined) => /^(1|true|yes|on|sim)$/i.test((v ?? "").trim());
+
+/** Expande só as chaves VERTAL_TRADE_* de dentro do VERTAL_GPU_CONFIG (o resto do ambiente fica igual). */
+export function expandTradeEnv(env: TradeEnv): TradeEnv {
+  const raw = (env.VERTAL_GPU_CONFIG ?? "").trim();
+  if (!raw) return env;
+  let cfg: unknown;
+  try {
+    cfg = JSON.parse(raw);
+  } catch {
+    return env;
+  }
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return env;
+  const out: TradeEnv = { ...env };
+  for (const [k, v] of Object.entries(cfg as Record<string, unknown>)) {
+    if (!TRADE_KEY.test(k) || (out[k] ?? "").trim()) continue;
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") out[k] = String(v);
+  }
+  return out;
+}
+
+const idList = (v: string | undefined) => (v ?? "").split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+
+/** Liberado para este usuário? Exige VERTAL_TRADE_ENABLED + id na lista. "*" é IGNORADO nesta fase (falha fechada). */
+export function isTradeEnabled(env: TradeEnv, userId: string | null | undefined): boolean {
+  if (!truthy(env.VERTAL_TRADE_ENABLED) || !userId) return false;
+  const ids = idList(env.VERTAL_TRADE_USER_IDS).filter((x) => x !== "*");
+  return ids.includes(userId.trim().toLowerCase());
+}
+
+export function isKillSwitchOn(env: TradeEnv): boolean {
+  return truthy(env.VERTAL_TRADE_KILL_SWITCH);
+}
+
+/** Flag de mainnet (fica desligado). A Fase 1 recusa mainnet mesmo com o flag ligado. */
+export function isMainnetFlagOn(env: TradeEnv): boolean {
+  return truthy(env.VERTAL_TRADE_MAINNET);
+}
+
+const num = (v: string | undefined, dflt: number, min: number, max: number) => {
+  const n = Number((v ?? "").trim());
+  return Number.isFinite(n) && n >= min && n <= max && (v ?? "").trim() !== "" ? n : dflt;
+};
+
+export interface TradeLimits {
+  maxTradeUsd: number;
+  dailyUsd: number;
+  dailyCount: number;
+  maxSlippageBps: number;
+  feeBps: number;
+  /** Divergência máxima entre fontes de preço (bps) antes do veto. */
+  maxSourceDivergenceBps: number;
+  /** Spread máximo do livro (bps) antes do veto. */
+  maxSpreadBps: number;
+  /** Profundidade mínima (USD) a ±1% do meio do livro. */
+  minDepthUsd: number;
+  /** Teto por operação como fração da banca (Kelly fracionado nunca passa disto). */
+  maxBankrollFraction: number;
+}
+
+export function tradeLimits(env: TradeEnv): TradeLimits {
+  return {
+    maxTradeUsd: num(env.VERTAL_TRADE_MAX_TRADE_USD, 100, 1, 1_000_000),
+    dailyUsd: num(env.VERTAL_TRADE_DAILY_USD, 300, 1, 10_000_000),
+    dailyCount: num(env.VERTAL_TRADE_DAILY_COUNT, 20, 1, 1000),
+    maxSlippageBps: num(env.VERTAL_TRADE_MAX_SLIPPAGE_BPS, 100, 1, 500),
+    feeBps: num(env.VERTAL_TRADE_FEE_BPS, 10, 0, 100),
+    maxSourceDivergenceBps: num(env.VERTAL_TRADE_MAX_DIVERGENCE_BPS, 150, 1, 5000),
+    maxSpreadBps: num(env.VERTAL_TRADE_MAX_SPREAD_BPS, 50, 1, 5000),
+    minDepthUsd: num(env.VERTAL_TRADE_MIN_DEPTH_USD, 50_000, 0, 1e12),
+    maxBankrollFraction: Math.min(num(env.VERTAL_TRADE_MAX_BANKROLL_FRACTION, 0.02, 0.0001, 0.02), 0.02),
+  };
+}
+
+/** Chaves de dados de mercado: segredo avulso vence; senão VERTAL_TRADE_* do VERTAL_GPU_CONFIG. */
+export function coingeckoKey(env: TradeEnv): string | null {
+  const v = (env.COINGECKO_API_KEY ?? env.VERTAL_TRADE_COINGECKO_KEY ?? "").trim();
+  return v ? v : null;
+}
+export function coinmarketcapKey(env: TradeEnv): string | null {
+  const v = (env.COINMARKETCAP_API_KEY ?? env.CMC_API_KEY ?? env.VERTAL_TRADE_CMC_KEY ?? "").trim();
+  return v ? v : null;
+}
+
+export const DISCLAIMER = "not_investment_advice";
+
+/**
+ * Polymarket: SÓ LEITURA de dados públicos de mercado (ex.: odds BTC/ETH sobe/desce) como sinal do Sentimento/
+ * Estratégia. Flag próprio, desligado. NUNCA ordem: o Polymarket bloqueia o Brasil (close-only, inclusive via API)
+ * e a Res. CMN 5.298/2026 proíbe. Nada aqui contorna bloqueio geográfico.
+ */
+export function isPolymarketDataEnabled(env: TradeEnv): boolean {
+  return truthy(env.VERTAL_TRADE_POLYMARKET_DATA);
+}

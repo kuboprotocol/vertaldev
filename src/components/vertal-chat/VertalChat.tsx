@@ -49,6 +49,7 @@ import { VertalCrmEntryButton } from '@/components/vertal-crm/VertalCrmEntryButt
 import { useVertalCrmAccess, VERTAL_CRM_ROUTE } from '@/lib/vertalCrm/client';
 // VertalWallet (MetaMask; servidor = ação "wallet" do VERTAL Code AI): botão "Trader" e comando "compre 0.01 ETH de UNI quando cair 5%" (não renderiza/age com VITE_VERTAL_METAMASK desligado).
 import { VertalWalletEntryButton } from '@/components/vertal-wallet/VertalWalletEntryButton'; // VERTAL Code AI · ação wallet
+import { VertalTradeEntryButton } from '@/components/vertal-trade/VertalTradeEntryButton'; // VERTAL Code AI · ação trade_ai (Vertal Trade AI)
 // Preset do chat (marca, textos e contexto do agente): a mesma tela vira outro produto sem duplicar código (ex.: Dona Maria Pix).
 import type { VertalChatPreset } from './chatPreset';
 import { isVertalTraderCommand as isVertalWalletTraderCommand, useVertalWalletAccess, vertalTraderHrefFromChat as vertalWalletTraderHref } from '@/lib/vertalWallet/client'; // VERTAL Code AI · ação wallet
@@ -445,6 +446,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
           <VertalGrowthEntryButton from="chat" />
           <VertalCrmEntryButton />
           <VertalWalletEntryButton />{/* VERTAL Code AI · ação wallet: não renderiza nada com VITE_VERTAL_METAMASK desligado */}
+          <VertalTradeEntryButton />{/* VERTAL Code AI · ação trade_ai: não renderiza nada com VITE_VERTAL_TRADE desligado */}
           <button
             type="button"
             onClick={() => setChatOnly(!chatOnly)}

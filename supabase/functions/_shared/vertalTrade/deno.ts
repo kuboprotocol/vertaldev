@@ -1,0 +1,106 @@
+// Vertal Trade AI · peças que só rodam no Deno (edge function): ed25519 (@noble/curves, auditada) e banco.
+// Fora dos testes do Vitest (imports por URL). A lógica testável está em handler.ts e nos módulos puros.
+
+import { ed25519 } from "https://esm.sh/@noble/curves@1.6.0/ed25519";
+import type { EventRow, FeeRow, ProposalRow, TradeStore } from "./store.ts";
+import type { SecurityEvent } from "./security.ts";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Loose = any;
+
+export async function verifyEd25519(message: Uint8Array, signature: Uint8Array, publicKey: Uint8Array): Promise<boolean> {
+  try {
+    return ed25519.verify(signature, message, publicKey);
+  } catch {
+    return false;
+  }
+}
+
+const missing = (e: Loose) => e?.code === "42P01" || e?.code === "PGRST205" || /does not exist|schema cache/i.test(e?.message ?? "");
+
+/** Tabelas trade_* propostas em supabase/manual/20261209_vertal_trade_ai.sql. Sem tabela: "missing_table". */
+export function supabaseTradeStore(admin: Loose): TradeStore {
+  return {
+    async getProposal(u, id) {
+      const { data, error } = await admin.from("trade_proposals").select("*").eq("user_id", u).eq("id", id).maybeSingle();
+      if (error) return missing(error) ? "missing_table" : null;
+      return (data as ProposalRow | null) ?? null;
+    },
+    async getProposalByKey(u, k) {
+      const { data, error } = await admin.from("trade_proposals").select("*").eq("user_id", u).eq("idempotency_key", k).maybeSingle();
+      if (error) return missing(error) ? "missing_table" : null;
+      return (data as ProposalRow | null) ?? null;
+    },
+    async insertProposal(row) {
+      const { error } = await admin.from("trade_proposals").insert(row);
+      if (!error) return true;
+      if (missing(error)) return "missing_table";
+      return error.code === "23505" ? "duplicate" : "error";
+    },
+    async transition(u, id, from, patch) {
+      const { data, error } = await admin.from("trade_proposals").update({ ...patch, updated_at: new Date().toISOString() })
+        .eq("user_id", u).eq("id", id).eq("state", from).select("id");
+      if (error) return missing(error) ? "missing_table" : false;
+      return Array.isArray(data) && data.length === 1;
+    },
+    async listProposals(u, limit) {
+      const { data, error } = await admin.from("trade_proposals").select("*").eq("user_id", u).order("created_at", { ascending: false }).limit(limit);
+      if (error) return missing(error) ? "missing_table" : [];
+      return (data ?? []) as ProposalRow[];
+    },
+    async usageToday(u, day) {
+      const { data, error } = await admin.from("trade_proposals").select("trade_value_usd")
+        .eq("user_id", u).gte("created_at", `${day}T00:00:00Z`).in("state", ["approved", "submitted", "confirmed"]);
+      if (error) return missing(error) ? "missing_table" : { usd: Infinity, count: Infinity }; // falha fechada
+      const rows = (data ?? []) as Array<{ trade_value_usd: number }>;
+      return { usd: rows.reduce((a, r) => a + Number(r.trade_value_usd || 0), 0), count: rows.length };
+    },
+    async txHashUsed(h) {
+      const { data, error } = await admin.from("trade_transactions").select("tx_hash").eq("tx_hash", h).maybeSingle();
+      if (error) return missing(error) ? "missing_table" : true; // falha fechada
+      if (data) return true;
+      const p = await admin.from("trade_proposals").select("id").eq("tx_hash", h).maybeSingle();
+      return !!p.data;
+    },
+    async addEvent(e: EventRow) {
+      await admin.from("trade_events").insert(e);
+      if (e.proposal_id && e.step === "approved") {
+        await admin.from("trade_approvals").insert({ proposal_id: e.proposal_id, user_id: e.user_id, ack_trade_value_usd: (e.data as Loose).ackTradeValueUsd, ack_total_cost_usd: (e.data as Loose).ackTotalCostUsd });
+      }
+      if (e.proposal_id && /^(submitted|confirmed|failed)$/.test(e.step) && Array.isArray((e.data as Loose).txHashes)) {
+        for (const h of (e.data as Loose).txHashes) await admin.from("trade_transactions").insert({ proposal_id: e.proposal_id, user_id: e.user_id, tx_hash: h, status: e.step });
+      }
+    },
+    async listEvents(u, limit) {
+      const { data, error } = await admin.from("trade_events").select("*").eq("user_id", u).order("created_at", { ascending: false }).limit(limit);
+      if (error) return missing(error) ? "missing_table" : [];
+      return (data ?? []) as EventRow[];
+    },
+    async addFee(f: FeeRow) {
+      await admin.from("trade_fees").insert(f);
+    },
+    async listFees(u, limit) {
+      const { data, error } = await admin.from("trade_fees").select("*").eq("user_id", u).order("created_at", { ascending: false }).limit(limit);
+      if (error) return missing(error) ? "missing_table" : [];
+      return (data ?? []) as FeeRow[];
+    },
+    async addSecurityEvent(userId: string, e: SecurityEvent) {
+      await admin.from("security_events").insert({ user_id: userId, kind: e.kind, severity: e.severity, detail: e.detail }).then(() => {}, () => {});
+    },
+    async getSolanaWallet(u) {
+      const { data, error } = await admin.from("trade_wallet_links").select("address, wallet, connected_at").eq("user_id", u).eq("family", "solana").maybeSingle();
+      if (error) return missing(error) ? "missing_table" : null;
+      return data ?? null;
+    },
+    async upsertSolanaWallet(u, w) {
+      const { error } = await admin.from("trade_wallet_links").upsert({ user_id: u, family: "solana", ...w }, { onConflict: "user_id,family" });
+      if (error) return missing(error) ? "missing_table" : "error";
+      return true;
+    },
+    async removeSolanaWallet(u) {
+      const { error } = await admin.from("trade_wallet_links").delete().eq("user_id", u).eq("family", "solana");
+      if (error) return missing(error) ? "missing_table" : "error";
+      return true;
+    },
+  };
+}

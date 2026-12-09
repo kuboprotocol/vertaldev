@@ -90,6 +90,10 @@ import { handleWallet } from "../_shared/vertalWallet/handler.ts";
 import { withWeb3Hint } from "../_shared/vertalWallet/web3Template.ts";
 import { handleWalletFluxos } from "../_shared/vertalWallet/fluxos.ts";
 import { recoverPersonalSign, supabaseWalletStore } from "../_shared/vertalWallet/deno.ts";
+// Vertal Trade AI (aditivo, desligado: VERTAL_TRADE_* no VERTAL_GPU_CONFIG). Ação "trade_ai". Nunca assina nada.
+import { expandTradeEnv } from "../_shared/vertalTrade/config.ts";
+import { handleTradeAi } from "../_shared/vertalTrade/handler.ts";
+import { supabaseTradeStore, verifyEd25519 } from "../_shared/vertalTrade/deno.ts";
 // Vertal Prospector (aditivo, desligado por padrão: VERTAL_PROSPECTOR_ENABLED + VERTAL_PROSPECTOR_USER_IDS).
 import { isProspectorEnabled } from "../_shared/vertalProspector/core.ts";
 import { handleProspector } from "../_shared/vertalProspector/handler.ts";
@@ -725,6 +729,25 @@ Deno.serve(async (req) => {
     } catch (e) {
       console.error("[vertal-wallet] falhou:", e instanceof Error ? e.message : e);
       return json(500, { error: "wallet_failed" });
+    }
+  }
+  // Vertal Trade AI: 404 se VERTAL_TRADE_ENABLED/lista não liberar este usuário. Não muda nada do resto.
+  if (action === "trade_ai") {
+    try {
+      const r = await handleTradeAi(body, {
+        env: expandTradeEnv(expandWalletEnv(env())),
+        userId,
+        store: supabaseTradeStore(admin),
+        evmWallet: supabaseWalletStore(admin),
+        fetch,
+        hmac: hmacHex,
+        verifyEd25519,
+        origin: req.headers.get("Origin"),
+      });
+      return json(r.status, r.body);
+    } catch (e) {
+      console.error("[vertal-trade-ai] falhou:", e instanceof Error ? e.message : e);
+      return json(500, { error: "trade_ai_failed" });
     }
   }
   const origin = ORIGINS.includes(body.origin) ? body.origin : "vertal_code_ai";
