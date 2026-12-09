@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Vertal Trade AI · Fase 2: Stellar, Boba, Nervos e Shibarium (adaptadores independentes, cada um com o seu flag),
 // analista com IA (reserva determinística) e sinais públicos. Tudo com fetch falso — nenhuma rede real nos testes.
 import { describe, expect, it } from 'vitest'
