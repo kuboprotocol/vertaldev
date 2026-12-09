@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { VibeCreditMeter } from "./VibeCreditMeter";
 import { VertalCodeAiEntryButton } from "@/components/vertal-code-ai/VertalCodeAiEntryButton";
+import { AgentKitSlot } from "@/components/agent-kit/AgentKitSlot"; // VERTAL Code AI · Agent Kit (desligado sem VITE_VERTAL_AGENT_KIT)
 
 export function VibeTopBar() {
   const handleDownload = () => {
@@ -33,6 +34,7 @@ export function VibeTopBar() {
       <div className="flex shrink-0 items-center gap-2 sm:gap-3">
         {/* VERTAL Code AI: não renderiza nada com VITE_VERTAL_CODE_AI desligado (padrão). */}
         <VertalCodeAiEntryButton from="vibe" />
+        <AgentKitSlot from="vibe" />{/* VERTAL Code AI · Agent Kit: botão Criar agente no Vibe Code; não renderiza nada desligado */}
         <VibeCreditMeter />
 
         <div className="hidden items-center gap-1 rounded-full border border-border/60 bg-background/40 p-1 md:flex">

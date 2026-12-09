@@ -97,6 +97,9 @@ import { supabaseTradeStore, verifyEd25519 } from "../_shared/vertalTrade/deno.t
 // Picucho (aditivo, desligado: VERTAL_PICUCHO_* no VERTAL_GPU_CONFIG). Ação "picucho". Não cobra, não envia, não compra.
 import { expandPicuchoEnv } from "../_shared/picucho/config.ts";
 import { handlePicucho, type PicuchoTier } from "../_shared/picucho/handler.ts";
+// Vertal Agent Kit (aditivo, desligado: VERTAL_AGENT_KIT_* no VERTAL_GPU_CONFIG). Ação "agent_kit". Não cobra, não envia, não compra.
+import { expandAgentKitEnv } from "../_shared/agentKit/core.ts";
+import { handleAgentKit, type AgentKitStore } from "../_shared/agentKit/handler.ts";
 // Vertal Prospector (aditivo, desligado por padrão: VERTAL_PROSPECTOR_ENABLED + VERTAL_PROSPECTOR_USER_IDS).
 import { isProspectorEnabled } from "../_shared/vertalProspector/core.ts";
 import { handleProspector } from "../_shared/vertalProspector/handler.ts";
@@ -790,6 +793,68 @@ Deno.serve(async (req) => {
     } catch (e) {
       console.error("[picucho] falhou:", e instanceof Error ? e.message : e);
       return json(502, { error: "picucho_failed" });
+    }
+  }
+  // Vertal Agent Kit: 404 se VERTAL_AGENT_KIT_ENABLED/lista não liberar este usuário. Projeto novo pela sessão do usuário (RLS),
+  // GitMoon pelo gitmoon-sync com a sessão do dono, Vertal.app Pages pela chave vt_ do config. Cadeias de modelo só lidas.
+  if (action === "agent_kit") {
+    try {
+      const store: AgentKitStore = {
+        insertProject: async (row) => {
+          const { data, error } = await userClient.from("projects").insert({ ...row, user_id: userId }).select("id").maybeSingle();
+          if (error) console.error("[agent-kit] projeto:", error.message);
+          return data ?? null;
+        },
+        addFiles: async (projectId, files) => {
+          await admin.from("vibe_project_files").insert(files.map((f) => ({ user_id: userId, project_id: projectId, path: f.path, content: f.content, version: 1, source: "agent_kit" })));
+        },
+        markPublished: async (projectId, url) => {
+          await userClient.from("projects").update({ is_published: true, published_url: url, published_at: new Date().toISOString() }).eq("id", projectId);
+        },
+        listAgentProjects: async () => {
+          const { data } = await userClient.from("projects").select("id, title, generated_code, updated_at, published_url")
+            .eq("user_id", userId).like("title", "Agente · %").like("generated_code", '%id="vertal-agent"%')
+            .order("created_at", { ascending: true }).limit(200);
+          return data ?? [];
+        },
+        gitmoonState: async (projectId) => {
+          const { data } = await admin.from("gitmoon_sync").select("repository_id, repository_full_name, head_sha").eq("project_id", projectId).maybeSingle();
+          return data ?? null;
+        },
+      };
+      const r = await handleAgentKit(body, {
+        env: expandAgentKitEnv(env()),
+        userId,
+        store,
+        fetch,
+        newId: () => crypto.randomUUID(),
+        origin: "https://vertal.dev",
+        gitmoonSync: async (projectId) => {
+          const resp = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/gitmoon-sync`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}`, apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? "", "Content-Type": "application/json" },
+            body: JSON.stringify({ project_id: projectId }),
+          });
+          const b = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+          return { ok: resp.ok && !b.error, status: resp.status, body: b };
+        },
+        llm: async (messages, o) => {
+          const promptTokens = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 4) + o.maxTokens;
+          const live = await liveFreeIds();
+          const opt = { promptTokens, liveFreeIds: live };
+          const seenIds = new Set<string>();
+          const chain = [...buildOptionChain(env(), { ...opt, option: "code", effort: "low" }), ...buildOptionChain(env(), { ...opt, option: "livre", effort: "low" })]
+            .filter((m) => m.id !== "vca-self-hosted")
+            .filter((m) => (seenIds.has(m.id) ? false : (seenIds.add(m.id), true)));
+          if (!chain.length) throw new Error("no_model");
+          const reply = await callChain(chain, messages as VcaChatMessage[], { json: o.json, maxTokens: o.maxTokens, effort: "low", deadline: Date.now() + o.timeoutMs });
+          return { content: reply.content, label: reply.label };
+        },
+      });
+      return json(r.status, r.body);
+    } catch (e) {
+      console.error("[agent-kit] falhou:", e instanceof Error ? e.message : e);
+      return json(502, { error: "agent_kit_failed" });
     }
   }
   const origin = ORIGINS.includes(body.origin) ? body.origin : "vertal_code_ai";

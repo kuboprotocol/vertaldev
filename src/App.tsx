@@ -67,6 +67,8 @@ const VertalTradePage = lazy(() => import("./pages/VertalTradePage")); // VERTAL
 import { isVertalTradeEnabled } from "@/lib/vertalTrade/config"; // VERTAL Code AI · ação trade_ai
 const PicuchoPage = lazy(() => import("./pages/PicuchoPage")); // VERTAL Code AI · ação picucho (Picucho, VITE_VERTAL_PICUCHO desligado)
 import { isPicuchoEnabled, PICUCHO_CODE_ROUTE, PICUCHO_ROUTE } from "@/lib/picucho/config"; // VERTAL Code AI · ação picucho
+const AgentKitPage = lazy(() => import("./pages/AgentKitPage")); // VERTAL Code AI · Agent Kit (VITE_VERTAL_AGENT_KIT desligado = sem rota)
+import { AGENT_KIT_ROUTE, isAgentKitBuildEnabled } from "@/lib/agentKit/client"; // VERTAL Code AI · Agent Kit
 const FluxosOAuthCallbackPage = lazy(() => import("./pages/FluxosOAuthCallbackPage"));
 const ConnectorWeb3Page = lazy(() => import("./pages/ConnectorWeb3Page"));
 const ConnectorWeb3HubPage = lazy(() => import("./pages/ConnectorWeb3HubPage"));
@@ -322,6 +324,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 {isVertalTradeEnabled() && <Route path="/trade" element={<ProtectedRoute><ErrorBoundary resourceName="VertalTrade"><VertalTradePage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação trade_ai: rota só com o flag; a tela ainda pede liberação do servidor */}
                 {isPicuchoEnabled() && <Route path={PICUCHO_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="Picucho"><PicuchoPage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação picucho: rota só com o flag; a tela ainda pede liberação do servidor */}
                 {isPicuchoEnabled() && <Route path={PICUCHO_CODE_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="Picucho"><PicuchoPage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação picucho: entrada dentro do Vertal Code */}
+                {isAgentKitBuildEnabled() && <Route path={AGENT_KIT_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="Agentes"><AgentKitPage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · Agent Kit: rota só com o flag; a tela ainda pede liberação do servidor */}
                 <Route path="/fluxos/oauth/:app" element={<ProtectedRoute><FluxosOAuthCallbackPage /></ProtectedRoute>} />
                 <Route path="/connectors/:slug/about" element={<ProtectedRoute><ConnectorAboutPage /></ProtectedRoute>} />
                 <Route path="/connectors/:slug" element={<ProtectedRoute><ConnectorDetailPage /></ProtectedRoute>} />
