@@ -142,7 +142,17 @@ export function unsignedTx(message: Uint8Array): Uint8Array {
 
 export interface BuiltSwap { txBase64: string; messageBase64: string; accounts: { wsolAta: string; outAta: string; tickArrays: string[]; oracle: string }; quote: SwapQuote }
 
-export async function buildSwapTx(owner: string, pool: PoolState, amountIn: bigint, slippageBps: number, recentBlockhash: string): Promise<BuiltSwap> {
+/** Transferência de SOL (SystemProgram::Transfer) — usada pela perna da taxa Vertal na MESMA transação. */
+export function systemTransferIx(from: string, to: string, lamports: bigint): Ix {
+  if (lamports <= 0n) throw new Error("invalid_amount");
+  return { program: SYSTEM_PROGRAM, keys: [{ pubkey: from, signer: true, writable: true }, { pubkey: to, signer: false, writable: true }], data: [2, 0, 0, 0, ...u64le(lamports)] };
+}
+
+export async function buildSwapTx(
+  owner: string, pool: PoolState, amountIn: bigint, slippageBps: number, recentBlockhash: string,
+  /** Taxa Vertal (lamports) para o destinatário, dentro desta transação: se a troca falhar, a taxa não sai. */
+  vertalFee?: { recipient: string; lamports: bigint } | null,
+): Promise<BuiltSwap> {
   if (pool.mintA !== WSOL_MINT) throw new Error("pool_not_sol_a");
   if (amountIn <= 0n || amountIn > MAX_DEVNET_SWAP_LAMPORTS) throw new Error("amount_out_of_range");
   const q = quoteAtoB(pool, amountIn, slippageBps);
@@ -170,6 +180,10 @@ export async function buildSwapTx(owner: string, pool: PoolState, amountIn: bigi
     },
     { program: TOKEN_PROGRAM, keys: [{ pubkey: wsolAta, signer: false, writable: true }, { pubkey: owner, signer: false, writable: true }, { pubkey: owner, signer: true, writable: false }], data: [9] }, // CloseAccount
   ];
+  if (vertalFee && vertalFee.lamports > 0n) {
+    if (vertalFee.recipient === owner) throw new Error("invalid_fee_recipient");
+    ixs.push(systemTransferIx(owner, vertalFee.recipient, vertalFee.lamports));
+  }
   const msg = compileLegacyMessage(owner, ixs, recentBlockhash);
   return { txBase64: toBase64(unsignedTx(msg)), messageBase64: toBase64(msg), accounts: { wsolAta, outAta, tickArrays: ticks, oracle }, quote: q };
 }
@@ -196,12 +210,12 @@ export async function simulateUnsigned(rpc: string, f: FetchLike, txBase64: stri
 }
 
 /** Confere na devnet que a assinatura informada é uma troca neste pool, assinada pelo dono, e sem erro. */
-export async function verifySwapSignature(rpc: string, f: FetchLike, signature: string, owner: string): Promise<{ ok: boolean; reason: string | null; slot: number | null }> {
+export async function verifySwapSignature(rpc: string, f: FetchLike, signature: string, owner: string): Promise<{ ok: boolean; reason: string | null; slot: number | null; accountKeys?: string[] }> {
   const tx = await rpcCall<{ slot: number; meta: { err: unknown } | null; transaction: { message: { accountKeys: Array<string | { pubkey: string; signer?: boolean }> } } } | null>(rpc, f, "getTransaction", [signature, { encoding: "json", maxSupportedTransactionVersion: 0, commitment: "confirmed" }]);
   if (!tx) return { ok: false, reason: "not_found_yet", slot: null };
   const keys = tx.transaction.message.accountKeys.map((k) => (typeof k === "string" ? k : k.pubkey));
   if (keys[0] !== owner) return { ok: false, reason: "not_signed_by_owner", slot: tx.slot };
   if (!keys.includes(WHIRLPOOL_PROGRAM) || !keys.includes(DEVNET_SOL_DEVUSDC_POOL)) return { ok: false, reason: "not_a_pool_swap", slot: tx.slot };
   if (tx.meta?.err) return { ok: false, reason: "failed_on_chain", slot: tx.slot };
-  return { ok: true, reason: null, slot: tx.slot };
+  return { ok: true, reason: null, slot: tx.slot, accountKeys: keys };
 }

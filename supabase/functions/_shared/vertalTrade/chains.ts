@@ -128,7 +128,14 @@ export interface AdapterUnsignedTx {
   description: string;
   /** Hash/fingerprint do conteúdo validado — a transmissão confere se a carteira assinou exatamente isto. */
   fingerprint: string;
+  /** Perna da taxa Vertal DENTRO desta transação (destinatário, valor, ativo). Ausente = esta tx não cobra taxa. */
+  feeLeg?: import("./feeRecipients.ts").FeeLeg | null;
+  /** Por que a perna pedida NÃO entrou (ex.: destinatário sem conta/trustline na rede). Nunca manda para outro lugar. */
+  feeLegSkipped?: string | null;
 }
+
+/** Pedido de perna de taxa (o handler decide; o adaptador só monta, ou recusa com motivo). */
+export interface FeeLegRequest { recipient: string; amountBase: bigint; bps: number }
 
 export interface SimulationResult {
   ok: boolean;
@@ -144,7 +151,7 @@ export interface ChainAdapter {
   readonly info: ChainInfo;
   validateAddress(address: string): boolean;
   quote(req: AdapterQuoteRequest): Promise<AdapterQuote>;
-  buildUnsignedTxs(quote: AdapterQuote, owner: string, proposalId: string): Promise<AdapterUnsignedTx[]>;
+  buildUnsignedTxs(quote: AdapterQuote, owner: string, proposalId: string, feeLeg?: FeeLegRequest | null): Promise<AdapterUnsignedTx[]>;
   simulate(tx: AdapterUnsignedTx, owner: string): Promise<SimulationResult>;
   /** Confere na rede se a transação enviada pela carteira corresponde à validada (anti-troca). "pending" = ainda não visível. */
   verifySignedMatches(tx: AdapterUnsignedTx, txHashOrSignature: string): Promise<boolean | "pending">;

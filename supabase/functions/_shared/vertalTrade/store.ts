@@ -39,7 +39,7 @@ export interface ProposalRow {
 }
 
 export interface EventRow { proposal_id: string | null; user_id: string; step: string; data: Record<string, unknown>; created_at: string }
-export interface FeeRow { proposal_id: string; user_id: string; chain: ChainKey; asset: string; traded_base: string; fee_base: string; fee_bps: number; fee_usd: number; status: "recorded_not_collected" | "waived_failed" }
+export interface FeeRow { proposal_id: string; user_id: string; chain: ChainKey; asset: string; traded_base: string; fee_base: string; fee_bps: number; fee_usd: number; status: "recorded_not_collected" | "waived_failed" | "collected" }
 
 export type Missing = "missing_table";
 

@@ -5,7 +5,8 @@
 
 import { buildOrderTxs, decodeQuote, decodeUint, encodeAllowance, encodeQuote, type TokenInfo } from "../../vertalWallet/trade.ts";
 import { normAddress } from "../../vertalWallet/core.ts";
-import { type AdapterQuote, type AdapterQuoteRequest, type AdapterUnsignedTx, CHAINS, type ChainAdapter, type SimulationResult } from "../chains.ts";
+import { type AdapterQuote, type AdapterQuoteRequest, type AdapterUnsignedTx, CHAINS, type ChainAdapter, type FeeLegRequest, type SimulationResult } from "../chains.ts";
+import { isValidEvmAddress } from "../feeRecipients.ts";
 import { toBase } from "./solana.ts";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -71,11 +72,13 @@ export function baseSepoliaAdapter(deps: { rpc: string; fetch: FetchLike; now?: 
         referenceOnly: false, routes: routes.map((r) => ({ venue: r.venue, outputBaseUnits: r.outputBaseUnits })),
       };
     },
-    async buildUnsignedTxs(q, owner, _proposalId): Promise<AdapterUnsignedTx[]> {
+    async buildUnsignedTxs(q, owner, _proposalId, feeReq?: FeeLegRequest | null): Promise<AdapterUnsignedTx[]> {
       const from = normAddress(owner);
       if (!from) throw new Error("invalid_address");
       const side = q.inputSymbol === "ETH" ? "buy" : "sell";
       const token = BASE_SEPOLIA_TOKENS[side === "buy" ? q.outputSymbol : q.inputSymbol];
+      // Perna da taxa: só com destinatário EVM válido e valor > 0 (senão, nenhuma perna — nunca um endereço errado)
+      const vfee = feeReq && feeReq.amountBase > 0n && isValidEvmAddress(feeReq.recipient) ? feeReq : null;
       let allowance: bigint | null = null;
       if (side === "sell") {
         try { allowance = decodeUint(await ethCall(token.address, encodeAllowance(from, BASE_SEPOLIA_DEX.swapRouter02))); } catch { allowance = 0n; }
@@ -85,13 +88,22 @@ export function baseSepoliaAdapter(deps: { rpc: string; fetch: FetchLike; now?: 
         side, token, recipient: from, amountIn: BigInt(q.inputBaseUnits), amountOut: BigInt(q.outputBaseUnits), fee,
         slippageBps: Number(((BigInt(q.outputBaseUnits) - BigInt(q.minOutputBaseUnits)) * 10_000n) / (BigInt(q.outputBaseUnits) || 1n)) || 100,
         deadline: Math.floor(now() / 1000) + 20 * 60, allowance, dex: BASE_SEPOLIA_DEX,
+        vertalFee: vfee ? { recipient: vfee.recipient, amount: vfee.amountBase } : null,
       });
-      return txs.map((t) => ({
-        chain: "base-sepolia",
-        payload: { kind: "evm_tx", chainId: BASE_SEPOLIA_DEX.chainId, from, to: t.to, data: t.data, value: t.value },
-        description: t.description,
-        fingerprint: evmFingerprint(BASE_SEPOLIA_DEX.chainId, from, t),
-      }));
+      const leg = vfee
+        ? { recipient: vfee.recipient, amountBase: vfee.amountBase.toString(), asset: side === "buy" ? "ETH" : token.symbol, decimals: side === "buy" ? 18 : token.decimals, bps: vfee.bps, basis: "exact_input" as const, mode: "same_transaction" as const }
+        : null;
+      return txs.map((t) => {
+        const isSwap = t.to.toLowerCase() === BASE_SEPOLIA_DEX.swapRouter02.toLowerCase();
+        return {
+          chain: "base-sepolia" as const,
+          payload: { kind: "evm_tx", chainId: BASE_SEPOLIA_DEX.chainId, from, to: t.to, data: t.data, value: t.value, ...(isSwap && leg ? { vertalFee: leg } : {}) },
+          description: t.description,
+          fingerprint: evmFingerprint(BASE_SEPOLIA_DEX.chainId, from, t),
+          feeLeg: isSwap ? leg : null,
+          feeLegSkipped: feeReq && !vfee && isSwap ? (feeReq.amountBase <= 0n ? "fee_rounds_to_zero" : "invalid_recipient") : null,
+        };
+      });
     },
     async simulate(tx): Promise<SimulationResult> {
       const p = tx.payload as { from: string; to: string; data: string; value: string };

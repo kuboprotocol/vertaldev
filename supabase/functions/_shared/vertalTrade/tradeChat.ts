@@ -74,7 +74,7 @@ export function parseIntentRules(text: string): TradeIntent | null {
   // rede escolhida: a citada que aceita o ativo; senão a única rede que tem o ativo; senão Solana Devnet para USDC/JUP/BONK
   let chain: ChainKey | null = named.find((c) => pick(c)) ?? null;
   if (!chain && tokens.length) {
-    const has = (Object.keys(CHAT_CHAINS) as ChainKey[]).filter((c) => CHAT_CHAINS[c].assets.includes(tokens[0]));
+    const has = (Object.keys(CHAT_CHAINS) as ChainKey[]).filter((c) => CHAT_CHAINS[c].assets.includes(tokens[0] ?? ""));
     chain = has.length === 1 ? has[0] : has.includes("solana-devnet") ? "solana-devnet" : null;
   }
   if (!chain) return null;

@@ -17,6 +17,8 @@ import { rpcFor } from "./chains.ts";
 import { isPublicSignalsEnabled, type Phase6Flags, phase6Flags, type TradeEnv, type TradeLimits } from "./config.ts";
 import { candlesWithFallback, probeSources, type SourceHealth } from "./dataSources.ts";
 import { buildLeaderboard } from "./leaderboard.ts";
+import { feeBaseUnits } from "./fee.ts";
+import { feePolicy, type FeeLeg } from "./feeRecipients.ts";
 import { labCandles } from "./backtestLab.ts";
 import { V2_ASSETS, V2_INTERVALS, v2Cell, type V2Cell, type V2StrategyId } from "./labV2.ts";
 import { livePrices } from "./livePrices.ts";
@@ -29,6 +31,9 @@ import type { Phase4Store } from "./trackRecord.ts";
 import {
   buildSwapTx, DEVNET_SOL_DEVUSDC_POOL, MAX_DEVNET_SWAP_LAMPORTS, poolPrice, quoteAtoB, readPool, rpcCall, simulateUnsigned, verifySwapSignature,
 } from "./adapters/solanaDevnetSwap.ts";
+
+/** Mínimo de aluguel de uma conta de sistema vazia na Solana (0 bytes de dados). */
+export const SOLANA_RENT_EXEMPT_MIN_LAMPORTS = 890_880n;
 
 export interface Phase6Ctx {
   env: TradeEnv; userId: string; store: TradeStore; p3?: Phase3Store; p4?: Phase4Store; fetch: FetchLike; now: () => number;
@@ -135,8 +140,11 @@ export async function handlePhase6(op: string, body: Record<string, unknown>, c:
       if (!sigRe.test(sig) || b58decode(sig)?.length !== 64) return err(400, "invalid_signature");
       const w = await c.store.getSolanaWallet(c.userId);
       if (!w || w === "missing_table") return err(400, "wallet_not_linked");
-      const v = await verifySwapSignature(rpc, c.fetch, sig, w.address).catch((e) => ({ ok: false, reason: e instanceof Error ? e.message.slice(0, 60) : "rpc_error", slot: null }));
-      await audit("devnet_swap_report", { signature: sig, ok: v.ok, reason: v.reason, slot: v.slot, pool: DEVNET_SOL_DEVUSDC_POOL, testnet: true, feeCollected: false });
+      const v = await verifySwapSignature(rpc, c.fetch, sig, w.address).catch((e) => ({ ok: false, reason: e instanceof Error ? e.message.slice(0, 60) : "rpc_error", slot: null, accountKeys: [] as string[] }));
+      const pol = feePolicy(c.env, c.userId, "solana-devnet", true);
+      // taxa "cobrada" só se a troca confirmou E a transação assinada levou a perna para o destinatário configurado
+      const feeCollected = v.ok && pol.collect && !!pol.recipient && (v.accountKeys ?? []).includes(pol.recipient);
+      await audit("devnet_swap_report", { signature: sig, ok: v.ok, reason: v.reason, slot: v.slot, pool: DEVNET_SOL_DEVUSDC_POOL, testnet: true, feeCollected, feeRecipient: feeCollected ? pol.recipient : null });
       return v.ok ? ok({ verified: true, slot: v.slot, explorer: `https://explorer.solana.com/tx/${sig}?cluster=devnet` }) : err(409, "not_verified", { reason: v.reason });
     }
     if (c.kill) return err(423, "kill_switch_on");
@@ -148,15 +156,37 @@ export async function handlePhase6(op: string, body: Record<string, unknown>, c:
     const q = quoteAtoB(pool, lamports, slippageBps);
     const poolInfo = { address: pool.address, priceDevUsdcPerSol: poolPrice(pool), feeRatePpm: pool.feeRate, tick: pool.tick, liquidity: pool.liquidity.toString(), venue: "orca_whirlpool_devnet" };
     const quote = { amountInLamports: q.amountIn.toString(), feeLamports: q.feeAmount.toString(), estimatedOutDevUsdc: q.estimatedOut.toString(), minOutDevUsdc: q.minOut.toString(), priceImpactBps: q.priceImpactBps, withinTick: q.withinTick, slippageBps };
-    if (op === "devnet_swap_quote") return ok({ pool: poolInfo, quote, testnet: true, tokensHaveNoValue: true });
+    // Taxa Vertal 0,10% sobre os lamports de entrada (exatos), como perna na MESMA transação — só com a cobrança de
+    // testnet ligada para esta conta e destinatário válido. Destinatário sem conta na devnet e taxa abaixo do mínimo de
+    // aluguel = perna fora (a transação falharia), com o motivo na tela.
+    const pol = feePolicy(c.env, c.userId, "solana-devnet", true);
+    const feeLamports = feeBaseUnits(lamports, c.lim.feeBps);
+    let feeLeg: FeeLeg | null = null;
+    let feeLegSkipped: string | null = pol.collect ? null : pol.reason;
+    if (pol.collect && pol.recipient) {
+      if (feeLamports <= 0n) feeLegSkipped = "fee_rounds_to_zero";
+      else {
+        const bal = await rpcCall<{ value: number }>(rpc, c.fetch, "getBalance", [pol.recipient, { commitment: "confirmed" }]).then((r) => BigInt(r.value)).catch(() => null);
+        if (bal === null) feeLegSkipped = "recipient_check_failed";
+        else if (bal === 0n && feeLamports < SOLANA_RENT_EXEMPT_MIN_LAMPORTS) feeLegSkipped = "recipient_not_activated";
+        else feeLeg = { recipient: pol.recipient, amountBase: feeLamports.toString(), asset: "SOL", decimals: 9, bps: c.lim.feeBps, basis: "exact_input", mode: "same_transaction" };
+      }
+    }
+    const vertalFee = { bps: c.lim.feeBps, amountLamports: feeLamports.toString(), collected: !!feeLeg, leg: feeLeg, skipped: feeLegSkipped };
+    if (op === "devnet_swap_quote") return ok({ pool: poolInfo, quote, vertalFee, testnet: true, tokensHaveNoValue: true });
     const w = await c.store.getSolanaWallet(c.userId);
     if (!w || w === "missing_table") return err(400, "wallet_not_linked");
+    if (feeLeg && feeLeg.recipient === w.address) {
+      feeLeg = null;
+      feeLegSkipped = "recipient_is_owner";
+      Object.assign(vertalFee, { collected: false, leg: null, skipped: feeLegSkipped });
+    }
     try {
       const bh = await rpcCall<{ value: { blockhash: string } }>(rpc, c.fetch, "getLatestBlockhash", [{ commitment: "finalized" }]);
-      const built = await buildSwapTx(w.address, pool, lamports, slippageBps, bh.value.blockhash);
+      const built = await buildSwapTx(w.address, pool, lamports, slippageBps, bh.value.blockhash, feeLeg ? { recipient: feeLeg.recipient, lamports: feeLamports } : null);
       const sim = await simulateUnsigned(rpc, c.fetch, built.txBase64).catch((e) => ({ ok: false, err: e instanceof Error ? e.message.slice(0, 80) : "rpc_error", logs: [], unitsConsumed: null }));
-      await audit("devnet_swap_build", { lamports: lamports.toString(), slippageBps, minOut: quote.minOutDevUsdc, simulationOk: sim.ok, testnet: true });
-      return ok({ pool: poolInfo, quote, txBase64: built.txBase64, accounts: built.accounts, simulation: sim, owner: w.address, testnet: true, tokensHaveNoValue: true, signWith: "user_wallet" });
+      await audit("devnet_swap_build", { lamports: lamports.toString(), slippageBps, minOut: quote.minOutDevUsdc, simulationOk: sim.ok, testnet: true, vertalFee: { lamports: feeLamports.toString(), collected: !!feeLeg, recipient: feeLeg?.recipient ?? null, skipped: feeLegSkipped } });
+      return ok({ pool: poolInfo, quote, vertalFee, txBase64: built.txBase64, accounts: built.accounts, simulation: sim, owner: w.address, testnet: true, tokensHaveNoValue: true, signWith: "user_wallet" });
     } catch (e) {
       return err(400, e instanceof Error ? e.message.slice(0, 60) : "build_failed");
     }
