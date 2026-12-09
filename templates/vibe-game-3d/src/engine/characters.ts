@@ -100,6 +100,8 @@ export interface Rig {
   mouth: THREE.Mesh;
   sack?: THREE.Object3D;
   cane?: THREE.Object3D;
+  /** v3.3: carried props (sack, cane) — kept even after the cinematic body moves them onto its bones, so the dialogue camera can keep them out of the face. */
+  props: THREE.Object3D[];
   height: number;
   phase: number;
   hunch: number;
@@ -326,7 +328,7 @@ export function buildCharacter(def: CharacterDef): Rig {
     root, body, hips, torso, head, neck,
     armL: AL.g, armR: AR.g, foreL: AL.elbow, foreR: AR.elbow,
     legL: LL.g, legR: LR.g, shinL: LL.knee, shinR: LR.knee, footL: LL.ankle, footR: LR.ankle,
-    eyes, mouth, sack, cane, height: H, phase: Math.random() * 6, hunch, kid, blinkT: 1 + Math.random() * 3, talking: false, breath: Math.random() * 6,
+    eyes, mouth, sack, cane, props: [sack, cane].filter((o): o is THREE.Object3D => !!o), height: H, phase: Math.random() * 6, hunch, kid, blinkT: 1 + Math.random() * 3, talking: false, breath: Math.random() * 6,
     brows, smile, mood: "calm", face: { up: 0, tilt: 0, smile: 0.3, open: 0, wide: 1 }, idleT: Math.random() * 10, look: 0,
     dims: { hipY, thigh, shin, upper, fore, T },
   };

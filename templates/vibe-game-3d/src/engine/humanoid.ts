@@ -112,10 +112,12 @@ function buildShell(geo: THREE.BufferGeometry): THREE.BufferGeometry | null {
 const SKIN_REF = new THREE.Color().setRGB(156 / 255, 110 / 255, 78 / 255, THREE.SRGBColorSpace);
 type Wear = [string | null, string | null, string | null, string | null, string | null];
 /** Body material: skin texture tinted to the character's skin, clothes painted over it (fabric keeps the body's folds). */
-function dressMaterial(src: THREE.MeshStandardMaterial, skin: string, wear: Wear, shell = false): THREE.MeshStandardMaterial {
+function dressMaterial(src: THREE.MeshStandardMaterial, skin: string, wear: Wear, shell = false, stylized = false): THREE.MeshStandardMaterial {
   const m = src.clone();
+  // v3.3 stylized: soft painted skin (no pores/muscle relief), a touch of sheen
+  if (stylized && !shell) { m.map = null; m.color = SKIN_REF.clone(); m.roughnessMap = null; m.roughness = 0.62; }
   if (shell) { const f = pbr("fabric", "#ffffff", { repeat: 10, normal: 0.9 }); m.map = null; m.normalMap = f.normalMap; m.roughnessMap = null; m.roughness = 0.92; m.side = THREE.FrontSide; }
-  m.metalness = 0; m.metalnessMap = null; m.normalScale.setScalar(0.7);
+  m.metalness = 0; m.metalnessMap = null; m.normalScale.setScalar(stylized ? 0.15 : 0.7);
   const tint = new THREE.Color(skin); tint.r /= SKIN_REF.r; tint.g /= SKIN_REF.g; tint.b /= SKIN_REF.b;
   const cols = wear.map((c) => (c ? new THREE.Vector4(...new THREE.Color(c).toArray(), 1) : new THREE.Vector4(0, 0, 0, 0)));
   m.onBeforeCompile = (sh) => {
@@ -136,7 +138,7 @@ function dressMaterial(src: THREE.MeshStandardMaterial, skin: string, wear: Wear
       // cloth hides the body's muscle relief: flatten the normal map where clothes cover
       .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, vgkCover * 0.8));");
   };
-  m.customProgramCacheKey = () => `vgk-dress-${shell ? "s" : "b"}`;
+  m.customProgramCacheKey = () => `vgk-dress-${shell ? "s" : "b"}${stylized ? "y" : ""}`;
   return m;
 }
 function hairMaterial(src: THREE.MeshStandardMaterial, color: string) {
@@ -165,7 +167,8 @@ function bindToSkeleton(mesh: THREE.SkinnedMesh, bones: Map<string, THREE.Bone>)
 }
 
 /** Builds the dressed, animated body for a character and puts it on its rig. Returns null if the library is not loaded. */
-export function dressRig(rig: Rig, def: CharacterDef): Skinned | null {
+export function dressRig(rig: Rig, def: CharacterDef, opts: { stylized?: boolean } = {}): Skinned | null {
+  const sty = !!opts.stylized;
   if (!lib) return null;
   const L = def.look; const H = L.height ?? 1.7; const kid = H < 1.55;
   const female = !kid && (!!L.dress || L.hairStyle === "bun" || L.hairStyle === "long" || (L.hairStyle === "curly" && !L.beard));
@@ -183,9 +186,9 @@ export function dressRig(rig: Rig, def: CharacterDef): Skinned | null {
     m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false;
     const sm = m.material as THREE.MeshStandardMaterial;
     if (/Superhero/i.test(sm.name)) {
-      m.material = dressMaterial(sm, L.skin, wear);
+      m.material = dressMaterial(sm, L.skin, wear, false, sty);
       const sg = (m.geometry as THREE.BufferGeometry).userData.shell as THREE.BufferGeometry | null;
-      if (sg) shells.push([m as THREE.SkinnedMesh, new THREE.SkinnedMesh(sg, dressMaterial(sm, L.skin, wear, true))]);
+      if (sg) shells.push([m as THREE.SkinnedMesh, new THREE.SkinnedMesh(sg, dressMaterial(sm, L.skin, wear, true, sty))]);
     }
     else if (/Hair/i.test(sm.name)) m.material = hairMaterial(sm, browC);
     else { const c = sm.clone(); c.metalness = 0; c.metalnessMap = null; m.material = c; }
@@ -220,6 +223,8 @@ export function dressRig(rig: Rig, def: CharacterDef): Skinned | null {
     bones.get("Head")?.scale.setScalar(1.18);
     for (const n of ["clavicle_l", "clavicle_r"]) bones.get(n)?.scale.setScalar(0.94 / 0.88);
   }
+  // v3.3 stylized: child-friendly storybook proportions for everyone (bigger head, a little shorter neck)
+  if (sty) { const hd = bones.get("Head"); if (hd) hd.scale.multiplyScalar(kid ? 1.12 : 1.22); }
   else if (L.build === "sturdy") for (const n of ["spine_02", "spine_03"]) bones.get(n)?.scale.set(1.06, 1, 1.06);
   else if (L.build === "slim") for (const n of ["spine_02", "spine_03"]) bones.get(n)?.scale.set(0.95, 1, 0.95);
   // pose the body in its idle stance first (the bind pose is a T-pose), so things held or worn sit right while animating

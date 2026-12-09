@@ -1,4 +1,4 @@
-# Vertal Game Kit 3D · v3 (2026-12-09)
+# Vertal Game Kit 3D · v3.3 (2026-12-09)
 
 Laércio's ask (2026-12-09): make "The Old Man with the Big Sack" look much more realistic, and make game creation in
 Vertal Chat and Vibe Code significantly better. Everything here is behind the existing kit flag
@@ -65,6 +65,16 @@ Rollback: flag off (nothing is recorded; games keep the voices they have) or rem
 | Agent | The Vibe Code prompt asks for `config.lang` and 5–10 gentle achievements tied to the story. `config.online.project` is filled by Vertal (opt-in per game for now). |
 
 Rollback: flag off (`VERTAL_VGK_ONLINE_ENABLED=false` → 404 and games play offline); remove `online`/`achievements` from a game's config.
+
+## Engine v3.3 · dialogue camera + stylized library characters (2026-12-09, phase 3 · PR 1)
+
+| Area | What changed |
+| --- | --- |
+| Dialogue camera | Starts from the speaker's **front 3/4** (≈35° off their nose, on the listener's side), scores every candidate on how frontal it is, and rejects any angle where a **carried prop** (sack, cane — `Rig.props`, kept even after the cinematic body moves them onto bones) or **another person** sits between the lens and the speaker's face. Re-frames when the speaker changes. Checked on "The Old Man with the Big Sack" ch4 (Seu Bento on the bakery wall): face in view, sack behind him. |
+| Characters (stylized tier) | Stylized games now also use the CC0 rigged bodies (Quaternius Universal Base Characters + Universal Animation Library, same library and licence lines as the cinematic tier) dressed from `CharacterLook`, with **storybook proportions** (head ×1.22 adults / ×1.12 extra on kids, who already have child proportions) and **soft painted skin** (no pore/muscle maps). Real walk/idle/talk/sit clips instead of the puppet rig. `config.characterModels = "storybook"` keeps the procedural rig; the low preset, offline-without-library and sleeping poses still use it as the fallback. `?chars=storybook|library` compares both. |
+| Test API | `__game.speaker`, `__game.actors`; `toObjective()` no longer drops the player onto someone sitting on the goal spot. |
+
+Rollback: `characterModels: "storybook"` in a game's config, or revert the template + `node scripts/game-kit/build-template.mjs`.
 
 ## Creation system
 
