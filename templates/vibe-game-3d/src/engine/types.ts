@@ -31,7 +31,21 @@ export interface GameConfig {
   realism?: "stylized" | "cinematic";
   /** Genre, e.g. "story adventure", "mystery", "exploration", "cozy life sim" (used by Vertal for art and music). */
   genre?: string;
+  /** v3.2: interface language — the language the story is written in ("en" | "pt" | "es"; default "en"). */
+  lang?: "en" | "pt" | "es";
+  /** v3.2: achievements, unlocked by story events; shown in the menu, mapped to Steam achievements in PC/Steam zips. */
+  achievements?: AchievementDef[];
+  /**
+   * v3.2: Vertal online services for the published game (cloud save, achievements sync, leaderboard, anonymous
+   * play stats after the player says yes). `project` = the Vertal project id (Vertal fills it).
+   */
+  online?: { project: string; leaderboard?: LeaderboardDef; analytics?: boolean };
 }
+
+/** "chapter:<id>" (chapter finished) · "ending" · "flag:<name>" (a choice set this flag) · "minigame:<chapterId>" (well done). */
+export interface AchievementDef { id: string; title: string; description: string; on: string; hidden?: boolean }
+/** One leaderboard per game: "time" = minutes to finish (fewer is better) · "choices" = kind choices made (more is better). */
+export interface LeaderboardDef { title: string; score: "time" | "choices" }
 
 /** Art and music Vertal generated for the game (src/game/assets.ts, written by Vertal). config.art always wins. */
 export interface GameAssets {

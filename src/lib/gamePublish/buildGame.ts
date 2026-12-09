@@ -59,6 +59,7 @@ export async function buildGamePackage(projectId: string, deps: { load?: typeof 
     const f: typeof fetch = deps.fetch ?? ((u, i) => globalThis.fetch(u, i))
     pkg.html = await inlineFonts(pkg.html, f).catch(() => pkg.html)
     if (deps.offline === 'zip') { const r = await localizeMedia(pkg.html, f).catch(() => null); if (r) { pkg.html = r.html; pkg.binary = r.files } }
+    if (deps.offline === 'zip') { const steam = steamAchievementFiles(snap.files.find((x) => x.path === 'src/game/config.ts')?.content ?? ''); if (steam.length) pkg.binary = [...(pkg.binary ?? []), ...steam] } // VGK v3.2: Steam achievements mapping
     pkg.offline = (plan.kind === 'html' || inlined) && !/["'`]https:\/\/esm\.sh\//.test(pkg.html)
   }
   return pkg
@@ -177,4 +178,30 @@ export async function zipGamePackage(pkg: GamePackage): Promise<Blob> {
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string)
+}
+
+/**
+ * VGK v3.2 · Steam: config.achievements → steam/achievements.json (+ .csv) in PC/Steam zips. API names follow the engine's
+ * steamAchievementName() ("ACH_<ID>"); create them with the same names in Steamworks → Stats & Achievements. The engine
+ * fires window "vgk:achievement" {id, steam} so a desktop wrapper can call SetAchievement.
+ */
+export function steamAchievementFiles(configSrc: string): Array<{ path: string; data: Uint8Array }> {
+  const at = configSrc.search(/achievements\s*:\s*\[/)
+  if (at < 0) return []
+  const list: Array<{ apiName: string; id: string; displayName: string; description: string; hidden: boolean }> = []
+  const re = /\{\s*id\s*:\s*["'`]([\w:.-]+)["'`]([^{}]*)\}/g
+  re.lastIndex = at
+  const str = (src: string, k: string) => (src.match(new RegExp(`\\b${k}\\s*:\\s*(["'\`])((?:\\\\.|(?!\\1)[^\\\\])*)\\1`))?.[2] ?? '').replace(/\\(.)/g, '$1')
+  for (let m = re.exec(configSrc); m && list.length < 100; m = re.exec(configSrc)) {
+    const rest = m[2]
+    if (!/\btitle\s*:/.test(rest) || !/\bon\s*:/.test(rest)) continue
+    list.push({ apiName: `ACH_${m[1].toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60)}`, id: m[1], displayName: str(rest, 'title'), description: str(rest, 'description'), hidden: /\bhidden\s*:\s*true/.test(rest) })
+  }
+  if (!list.length) return []
+  const enc = new TextEncoder()
+  const csv = ['api_name,display_name,description,hidden', ...list.map((a) => [a.apiName, a.displayName, a.description, a.hidden ? '1' : '0'].map((v) => `"${v.replace(/"/g, '""')}"`).join(','))].join('\n')
+  return [
+    { path: 'steam/achievements.json', data: enc.encode(JSON.stringify({ note: 'Create these in Steamworks > Stats & Achievements with the same API names. The game fires window event "vgk:achievement" {id, steam}.', achievements: list }, null, 2)) },
+    { path: 'steam/achievements.csv', data: enc.encode(csv) },
+  ]
 }

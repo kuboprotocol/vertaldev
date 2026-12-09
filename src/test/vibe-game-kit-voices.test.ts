@@ -76,7 +76,7 @@ describe('Vertal Game Kit 3D v3.1 · voiced dialogue (Asset Studio)', () => {
     expect(a).toMatch(/private duck\(/);
     expect(t).toMatch(/voices\?: Record<string, string>/);
     expect(t).toMatch(/voice\?: "female" \| "male"/);
-    expect(file('src/engine/version.ts')).toContain('"3.1.0"');
+    expect(file('src/engine/version.ts')).toMatch(/"3\.[1-9][0-9]*\.[0-9]+"/);
   });
 
   it('Asset Studio plans surface textures only for cinematic games', () => {

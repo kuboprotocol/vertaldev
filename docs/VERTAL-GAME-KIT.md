@@ -53,6 +53,19 @@ Rollback: remove `realism` from a game's config (or pick High in Settings); engi
 Flags: `VERTAL_VIBE_GAME_VOICES_ENABLED` / `VERTAL_VIBE_GAME_VOICES_USER_IDS` (empty = only Laércio; `false` = off). Textures/theme ride on `VERTAL_VIBE_GAME_ASSETS_*`.
 Rollback: flag off (nothing is recorded; games keep the voices they have) or remove `voices` from `src/game/assets.ts`.
 
+## Engine v3.2 · online services, interface languages, Steam achievements (2026-12-09, phase 2 · PR 3)
+
+| Area | What changed |
+| --- | --- |
+| Languages | `engine/i18n.ts`: every menu, prompt, toast and minigame string in English, Portuguese (BR) and Spanish; `config.lang` (the story's language) picks it. |
+| Achievements | `config.achievements` ([{ id, title, description, on, hidden? }], `on` = `chapter:<id>` · `ending` · `flag:<name>` · `minigame:<chapterId>`): toast + 🏆 list in the title menu, kept on the device, synced when online; window event `vgk:achievement` {id, steam} for desktop/Steam wrappers. |
+| Online (published games) | `config.online = { project, leaderboard?: { title, score: "time" \| "choices" }, analytics? }` → `engine/online.ts` talks to `get-games?vgk=1`: cloud save (per device key, restores Continue when local storage was cleared), unlock sync, one leaderboard (best score per player, top 10) with generated names only ("Kind Otter 42" — no typed names, kids safe), anonymous play stats **only after the player says yes** (asked once; Settings toggle). Quiet in `?test=1` / self-test; offline → nothing breaks. |
+| Server | `get-games` answers `POST ?vgk=1` before its login check (`_shared/vibeGameKit/online.ts`; `verify_jwt = false` for get-games in config.toml — the user path still checks the token itself). Tables `vgk_saves`, `vgk_unlocks`, `vgk_scores`, `vgk_events` (migration `20261209170000_vgk_online.sql`, additive, RLS on, no policies → service role only). Flag `VERTAL_VGK_ONLINE_ENABLED` / `_USER_IDS`: the project's owner must be listed (empty = only Laércio). |
+| Steam | PC/Steam zips carry `steam/achievements.json` + `.csv` (API names `ACH_<ID>`) to create the same achievements in Steamworks. |
+| Agent | The Vibe Code prompt asks for `config.lang` and 5–10 gentle achievements tied to the story. `config.online.project` is filled by Vertal (opt-in per game for now). |
+
+Rollback: flag off (`VERTAL_VGK_ONLINE_ENABLED=false` → 404 and games play offline); remove `online`/`achievements` from a game's config.
+
 ## Creation system
 
 - **Vertal Chat · brief + GAME SPEC** (`GAME_KIT_CHAT_RULES` v2, `gameBriefBlock`): the chat reads what the conversation
