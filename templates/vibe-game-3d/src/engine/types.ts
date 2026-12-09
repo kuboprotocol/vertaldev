@@ -124,8 +124,8 @@ export interface Choice {
   text: string;
   /** Flags set when picked. */
   set?: Record<string, boolean | number>;
-  /** Lines said right after picking. */
-  then?: Line[];
+  /** Lines said right after picking, or the id of another dialogue to continue with (branching). */
+  then?: Line[] | string;
   /** Short note shown as a gentle consequence ("Pedrinho frowns, but Lia smiles."). */
   note?: string;
 }

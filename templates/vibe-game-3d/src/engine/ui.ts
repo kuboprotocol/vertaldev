@@ -129,7 +129,7 @@ export class UI {
     this.typing = { full: line.text, shown: 0, done: false };
     this.audio.page();
   }
-  finishTyping() { this.typing.shown = this.typing.full.length; }
+  finishTyping() { this.typing.shown = (this.typing.full ?? "").length; }
   showChoices(prompt: string, options: Choice[], onPick: (i: number) => void) {
     this.dialog.classList.add("narrator"); this.dialog.style.display = "block";
     (this.dialog.querySelector(".who") as HTMLElement).textContent = "Your choice";

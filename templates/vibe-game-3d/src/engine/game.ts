@@ -288,11 +288,12 @@ export class Game {
     const d = this.data.story.dialogues[id];
     if (!d) { console.warn(`[game] missing dialogue "${id}"`); after(); return; }
     this.state = "dialogue"; this.input.setTouchVisible(false); this.ui.setPrompt(null);
-    this.lineQueue = [...d.lines]; this.pendingChoice = d.choice ?? null; this.afterDialogue = after;
+    this.lineQueue = [...(d.lines ?? [])]; this.pendingChoice = d.choice ?? null; this.afterDialogue = after;
     this.nextLine();
   }
   private nextLine() {
-    const line = this.lineQueue.shift();
+    let line = this.lineQueue.shift();
+    while (line && typeof line.text !== "string") { console.error(`[game data] dialogue line without text: ${JSON.stringify(line).slice(0, 80)}`); line = this.lineQueue.shift(); }
     if (line) {
       const who = line.who === "narrator" ? null : this.actors.get(line.who === "player" ? this.playerId : line.who)?.def ?? null;
       this.ui.showLine(line, who);
@@ -306,7 +307,9 @@ export class Game {
         const o = c.options[i];
         Object.assign(this.flags, o.set ?? {});
         if (o.note) this.ui.toast(o.note, 4200);
-        this.lineQueue = [...(o.then ?? [])];
+        const next = typeof o.then === "string" ? this.data.story.dialogues[o.then] : null; // then = id of another dialogue (branch)
+        this.lineQueue = next ? [...(next.lines ?? [])] : Array.isArray(o.then) ? [...o.then] : [];
+        if (next?.choice) this.pendingChoice = next.choice;
         this.persist();
         this.nextLine();
       });
@@ -639,7 +642,8 @@ export function boot(data: GameData) {
   const problems = validate(data);
   for (const p of problems) console.error(`[game data] ${p}`);
   try { return new Game(app, data); } catch (e) {
-    app.innerHTML = `<div class="vgk-loading">This game needs WebGL. ${e instanceof Error ? e.message : ""}</div>`; throw e;
+    const webgl = !!document.createElement("canvas").getContext("webgl2");
+    app.innerHTML = `<div class="vgk-loading">${webgl ? "The game data has a problem" : "This game needs WebGL"}. ${e instanceof Error ? e.message : ""}</div>`; throw e;
   }
 }
 export { DEFAULT_SETTINGS };

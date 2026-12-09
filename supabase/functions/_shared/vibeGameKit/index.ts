@@ -107,7 +107,7 @@ export function gameKitProblems(files: Map<string, { content: string }>): Record
   for (const [p, re, msg] of need) { const f = files.get(p); if (f && !re.test(f.content)) add(p, msg); }
   for (const [p, f] of files) {
     if (!p.startsWith("src/game/")) continue;
-    if (/\bdocument\.|\bwindow\.|addEventListener|new THREE\.|from\s+["']three["']/.test(f.content)) add(p, "arquivo de dados não pode ter lógica/DOM/three: só objetos com os tipos do kit");
+    if (/\b(document|window)\.[A-Za-z_$]|addEventListener|new THREE\.|from\s+["']three["']/.test(f.content)) add(p, "arquivo de dados não pode ter lógica/DOM/three: só objetos com os tipos do kit");
     if (/https?:\/\/(?!\S*(supabase\.co|vertal\.(dev|app)|githubusercontent|m\.media-amazon\.com))[^\s"'`]+\.(png|jpe?g|webp|gif)/i.test(f.content)) add(p, "imagem com URL que o usuário não forneceu: use só URLs dadas por ele");
     // 2026-12-09: o Vibe rápido escreveu tipos próprios (World/Spot/Beat…) e o motor não abriu ("world must have props[]").
     if (/^\s*(export\s+)?(interface|type)\s+[A-Z]\w*/m.test(f.content)) add(p, "não declare type/interface próprios: use só os tipos de src/engine/types.ts (import type { … } from \"../engine/types\")");

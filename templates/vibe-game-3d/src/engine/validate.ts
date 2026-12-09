@@ -14,8 +14,15 @@ export function validate(d: GameData): string[] {
   const spot = (n: string) => n in w.spots || props.has(n) || chars.has(n);
   if (!chars.has(s.player)) out.push(`story.player "${s.player}" is not a character in world.characters`);
   for (const [id, dl] of Object.entries(s.dialogues)) {
-    for (const l of dl.lines ?? []) if (l.who !== "narrator" && l.who !== "player" && !chars.has(l.who)) out.push(`dialogue "${id}": unknown speaker "${l.who}"`);
-    for (const o of dl.choice?.options ?? []) for (const l of o.then ?? []) if (l.who !== "narrator" && l.who !== "player" && !chars.has(l.who)) out.push(`dialogue "${id}": unknown speaker "${l.who}" in a choice`);
+    if (!Array.isArray(dl.lines)) out.push(`dialogue "${id}": lines must be an array`);
+    for (const l of dl.lines ?? []) {
+      if (typeof l?.text !== "string") out.push(`dialogue "${id}": a line has no text`);
+      if (l.who !== "narrator" && l.who !== "player" && !chars.has(l.who)) out.push(`dialogue "${id}": unknown speaker "${l.who}"`);
+    }
+    for (const o of dl.choice?.options ?? []) {
+      if (typeof o.then === "string") { if (!s.dialogues[o.then]) out.push(`dialogue "${id}": choice continues with missing dialogue "${o.then}"`); continue; }
+      for (const l of o.then ?? []) if (l.who !== "narrator" && l.who !== "player" && !chars.has(l.who)) out.push(`dialogue "${id}": unknown speaker "${l.who}" in a choice`);
+    }
   }
   const checkSteps = (ch: string, steps: Step[]) => {
     for (const st of steps) {
