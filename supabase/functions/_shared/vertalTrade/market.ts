@@ -26,6 +26,12 @@ export const ASSETS: Record<string, AssetDef> = {
   BONK: { symbol: "BONK", coingeckoId: "bonk", cmcSymbol: "BONK", krakenPair: "BONKUSD", name: "Bonk" },
   LINK: { symbol: "LINK", coingeckoId: "chainlink", cmcSymbol: "LINK", krakenPair: "LINKUSD", name: "Chainlink" },
   DOGE: { symbol: "DOGE", coingeckoId: "dogecoin", cmcSymbol: "DOGE", krakenPair: "XDGUSD", name: "Dogecoin" },
+  // Fase 2 (moedas e ativos das redes Stellar, Boba, Nervos e Shibarium). Sem par na Kraken = sem livro (aviso no Risco).
+  XLM: { symbol: "XLM", coingeckoId: "stellar", cmcSymbol: "XLM", krakenPair: "XLMUSD", name: "Stellar" },
+  BOBA: { symbol: "BOBA", coingeckoId: "boba-network", cmcSymbol: "BOBA", krakenPair: null, name: "Boba Network" },
+  CKB: { symbol: "CKB", coingeckoId: "nervos-network", cmcSymbol: "CKB", krakenPair: null, name: "Nervos Network" },
+  BONE: { symbol: "BONE", coingeckoId: "bone-shibaswap", cmcSymbol: "BONE", krakenPair: null, name: "Bone ShibaSwap" },
+  SHIB: { symbol: "SHIB", coingeckoId: "shiba-inu", cmcSymbol: "SHIB", krakenPair: "SHIBUSD", name: "Shiba Inu" },
 };
 
 export function assetDef(sym: unknown): AssetDef | null {

@@ -7,6 +7,7 @@ import { detectRegime, type Candle, type RegimeReading } from "./quant.ts";
 import { bookStats, type BookStats, type OrderBook, simulateFill } from "./risk.ts";
 import type { MergedQuote } from "./market.ts";
 import type { PmOdds } from "./polymarket.ts";
+import type { PublicSignals } from "./signals.ts";
 
 export type AgentId = "mercado" | "sentimento" | "onchain" | "estrategia" | "backtest" | "risco" | "execucao" | "auditoria";
 
@@ -33,6 +34,8 @@ export interface AgentInputs {
   onchain: { whaleFlows: unknown[] | null; dexPools: Array<{ venue: string; priceUsd: number; liquidityUsd: number }> | null };
   periodsPerYear: number;
   now?: number;
+  /** Fase 2 (VERTAL_TRADE_PUBLIC_SIGNALS): Fear & Greed, volume de DEX e métricas on-chain públicas. Ausente = indisponível. */
+  publicSignals?: PublicSignals | null;
 }
 
 export interface Signal {
@@ -52,8 +55,8 @@ export interface Signal {
 export interface OrchestratorResult {
   asset: string;
   market: { quote: MergedQuote | null; book: BookStats | null; status: "ok" | "partial" | "unavailable" };
-  sentiment: { status: "ok" | "unavailable"; sources: string[]; polymarket: PmOdds[] | null };
-  onchain: { status: "ok" | "unavailable"; dexPools: AgentInputs["onchain"]["dexPools"] };
+  sentiment: { status: "ok" | "unavailable"; sources: string[]; polymarket: PmOdds[] | null; fearGreed?: PublicSignals["fearGreed"] };
+  onchain: { status: "ok" | "unavailable"; dexPools: AgentInputs["onchain"]["dexPools"]; dexVolume?: PublicSignals["dexVolume"]; metrics?: PublicSignals["onchain"] };
   regime: RegimeReading;
   backtests: BacktestReport[];
   ladder: LadderRow[];
@@ -78,12 +81,15 @@ export function runAgents(i: AgentInputs): OrchestratorResult {
   });
 
   // Sentimento: só fontes reais configuradas (nesta fase nenhuma rede social tem integração → unavailable)
-  const sources = [i.sentimentSources.x && "x", i.sentimentSources.reddit && "reddit", i.sentimentSources.telegram && "telegram", i.polymarket && i.polymarket.length ? "polymarket" : null].filter(Boolean) as string[];
-  L("sentimento", sources.length ? "info" : "warn", sources.length ? `sources=${sources.join(",")}` : "unavailable_no_real_source");
+  const ps = i.publicSignals ?? null;
+  const sources = [i.sentimentSources.x && "x", i.sentimentSources.reddit && "reddit", i.sentimentSources.telegram && "telegram", i.polymarket && i.polymarket.length ? "polymarket" : null, ps?.fearGreed ? "fear_greed" : null].filter(Boolean) as string[];
+  L("sentimento", sources.length ? "info" : "warn", sources.length ? `sources=${sources.join(",")}${ps?.fearGreed ? ` fear_greed=${ps.fearGreed.value}(${ps.fearGreed.classification})` : ""}` : "unavailable_no_real_source");
 
   // On-chain
-  const ocOk = !!(i.onchain.dexPools && i.onchain.dexPools.length);
-  L("onchain", ocOk ? "info" : "warn", ocOk ? `dex_pools=${i.onchain.dexPools!.length}` : "unavailable");
+  const ocOk = !!(i.onchain.dexPools && i.onchain.dexPools.length) || !!ps?.dexVolume || !!ps?.onchain.length;
+  L("onchain", ocOk ? "info" : "warn", ocOk
+    ? [i.onchain.dexPools?.length ? `dex_pools=${i.onchain.dexPools.length}` : null, ps?.dexVolume ? `dex_volume_24h_usd=${Math.round(ps.dexVolume.total24hUsd)}(${ps.dexVolume.chain})` : null, ...(ps?.onchain ?? []).map((m) => `${m.name}=${m.value}`)].filter(Boolean).join(" ")
+    : "unavailable");
 
   // Regime (Estratégia escolhe a família pelo regime)
   const closes = i.candles.map((c) => c.c);
@@ -136,8 +142,8 @@ export function runAgents(i: AgentInputs): OrchestratorResult {
   return {
     asset: i.asset,
     market: { quote: i.quote, book: bs, status: mStatus },
-    sentiment: { status: sources.length ? "ok" : "unavailable", sources, polymarket: i.polymarket },
-    onchain: { status: ocOk ? "ok" : "unavailable", dexPools: i.onchain.dexPools },
+    sentiment: { status: sources.length ? "ok" : "unavailable", sources, polymarket: i.polymarket, ...(ps ? { fearGreed: ps.fearGreed } : {}) },
+    onchain: { status: ocOk ? "ok" : "unavailable", dexPools: i.onchain.dexPools, ...(ps ? { dexVolume: ps.dexVolume, metrics: ps.onchain } : {}) },
     regime, backtests, ladder, signals, estimate, exitSimulation: exitSim, log,
     disclaimer: "not_investment_advice",
   };
@@ -157,7 +163,7 @@ export function auditScore(resolved: Array<{ side: "buy"; entry: number; exit: n
 }
 
 /** Texto do analista: só métricas, nunca promessa. Bloqueia palavras de garantia por segurança. */
-const PROMISE = /(garantid|guarantee|sem risco|risk[- ]free|lucro certo|sure profit|vai subir com certeza|100% de acerto|ganho garantido|retorno garantido)/i;
+export const PROMISE = /(garantid|guarantee|sem risco|risk[- ]free|lucro certo|sure profit|vai subir com certeza|100% de acerto|ganho garantido|retorno garantido)/i;
 export function analystText(r: OrchestratorResult, lang: "pt" | "en" | "es" = "pt"): string {
   const b = r.ladder[0];
   const lines: string[] = [];

@@ -1,14 +1,23 @@
-// Registro de adaptadores: Fase 1 = Solana devnet + Base Sepolia; as outras quatro redes existem desligadas.
-import { type ChainAdapter, type ChainKey, CHAINS, DisabledAdapter, rpcFor } from "../chains.ts";
+// Registro de adaptadores. Fase 1 = Solana devnet + Base Sepolia. Fase 2 = Stellar, Boba, Nervos e Shibarium, cada um
+// independente e só instanciado com o SEU flag ligado (VERTAL_TRADE_CHAIN_*); desligado = DisabledAdapter (recusa tudo).
+import { type ChainAdapter, type ChainKey, CHAINS, DisabledAdapter, isChainUsable, rpcFor } from "../chains.ts";
 import { baseSepoliaAdapter } from "./base.ts";
+import { bobaSepoliaAdapter } from "./boba.ts";
+import { nervosTestnetAdapter } from "./nervos.ts";
+import { shibariumPuppynetAdapter } from "./shibarium.ts";
 import { solanaAdapter } from "./solana.ts";
+import { stellarTestnetAdapter } from "./stellar.ts";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-export function buildRegistry(env: Record<string, string | undefined>, f: FetchLike, now?: () => number): Record<ChainKey, ChainAdapter> {
+export function buildRegistry(env: Record<string, string | undefined>, f: FetchLike, now?: () => number, coingeckoKey?: string | null): Record<ChainKey, ChainAdapter> {
   const reg = {} as Record<ChainKey, ChainAdapter>;
   for (const key of Object.keys(CHAINS) as ChainKey[]) reg[key] = new DisabledAdapter(key);
   reg["solana-devnet"] = solanaAdapter({ rpc: rpcFor(env, "solana-devnet"), fetch: f });
   reg["base-sepolia"] = baseSepoliaAdapter({ rpc: rpcFor(env, "base-sepolia"), fetch: f, now });
+  if (isChainUsable("stellar-testnet", env)) reg["stellar-testnet"] = stellarTestnetAdapter({ horizon: rpcFor(env, "stellar-testnet"), fetch: f, now });
+  if (isChainUsable("boba-sepolia", env)) reg["boba-sepolia"] = bobaSepoliaAdapter({ rpc: rpcFor(env, "boba-sepolia"), fetch: f, coingeckoKey });
+  if (isChainUsable("nervos-testnet", env)) reg["nervos-testnet"] = nervosTestnetAdapter({ rpc: rpcFor(env, "nervos-testnet"), fetch: f, coingeckoKey, now });
+  if (isChainUsable("shibarium-puppynet", env)) reg["shibarium-puppynet"] = shibariumPuppynetAdapter({ rpc: rpcFor(env, "shibarium-puppynet"), fetch: f, coingeckoKey });
   return reg;
 }

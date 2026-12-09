@@ -19,13 +19,19 @@
 //   POST {action:"trade_ai", op:"confirm", proposalId}
 //   POST {action:"trade_ai", op:"cancel", proposalId}
 //   POST {action:"trade_ai", op:"history"}                          → propostas, eventos, taxas
+//   POST {action:"trade_ai", op:"wallet_link", family:"stellar"|"ckb", address, wallet}   (Fase 2, rede com flag ligado)
+//   POST {action:"trade_ai", op:"wallet_unlink", family}
+//   POST {action:"trade_ai", op:"analyst", asset, interval?, lang?}  → texto do analista (IA via Vertal AI Gateway, com
+//                                                                     o texto determinístico como reserva; nunca promete retorno)
 //
 // Quem não está liberado recebe 404 (igual a "desligado").
 
 import { agentsFor } from "./orchestrate.ts";
 import { buildRegistry, type FetchLike } from "./adapters/registry.ts";
-import { type AdapterQuote, type ChainAdapter, type ChainKey, CHAINS, chainInfo, isChainUsable, PHASE1_CHAINS } from "./chains.ts";
-import { coingeckoKey, coinmarketcapKey, DISCLAIMER, isKillSwitchOn, isMainnetFlagOn, isPolymarketDataEnabled, isTradeEnabled, tradeLimits, type TradeEnv } from "./config.ts";
+import { type AdapterQuote, type ChainAdapter, type ChainKey, CHAINS, chainInfo, isChainUsable, PHASE1_CHAINS, PHASE2_CHAINS } from "./chains.ts";
+import { coingeckoKey, coinmarketcapKey, DISCLAIMER, isAiAnalystEnabled, isKillSwitchOn, isMainnetFlagOn, isPolymarketDataEnabled, isPublicSignalsEnabled, isTradeEnabled, tradeLimits, type TradeEnv } from "./config.ts";
+import { analystWithAi, type AnalystModel } from "./analyst.ts";
+import { analystText } from "./agents.ts";
 import { costBreakdown, feeBaseUnits, feeForSettlement } from "./fee.ts";
 import { assetDef, krakenBook, krakenCandles, LIQUIDATION_HEATMAP, marketSnapshot } from "./market.ts";
 import { assessRisk, bookStats, simulateFill } from "./risk.ts";
@@ -52,6 +58,8 @@ export interface TradeDeps {
   random?: () => string;
   /** Testes: adaptadores falsos. */
   adapters?: Partial<Record<ChainKey, ChainAdapter>>;
+  /** Vertal AI Gateway (cadeia grátis-primeiro do vertal-code-ai) para o texto do analista. Ausente = texto determinístico. */
+  callModel?: AnalystModel;
 }
 
 export interface TradeResult { status: number; body: Record<string, unknown> }
@@ -78,11 +86,11 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
   const op = String(body.op ?? "status");
   const lim = tradeLimits(env);
   const kill = isKillSwitchOn(env);
-  const registry = { ...buildRegistry(env, deps.fetch, now), ...(deps.adapters ?? {}) } as Record<ChainKey, ChainAdapter>;
   const keys = { coingecko: coingeckoKey(env), cmc: coinmarketcapKey(env) };
+  const registry = { ...buildRegistry(env, deps.fetch, now, keys.coingecko), ...(deps.adapters ?? {}) } as Record<ChainKey, ChainAdapter>;
 
   if (op === "status") {
-    const [evm, sol] = await Promise.all([deps.evmWallet.get(userId), store.getSolanaWallet(userId)]);
+    const [evm, sol, xlm, ckb] = await Promise.all([deps.evmWallet.get(userId), store.getSolanaWallet(userId), store.getWalletLink(userId, "stellar"), store.getWalletLink(userId, "ckb")]);
     return ok({
       enabled: true,
       killSwitch: kill,
@@ -91,12 +99,20 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
       feeBps: lim.feeBps,
       feeCollected: false,
       limits: lim,
-      chains: Object.values(CHAINS).map((c) => ({ key: c.key, name: c.name, family: c.family, enabled: c.enabled, phase: c.phase, explorer: c.explorer, wallets: c.wallets, nativeSymbol: c.nativeSymbol })),
+      chains: Object.values(CHAINS).map((c) => ({
+        key: c.key, name: c.name, family: c.family, enabled: isChainUsable(c.key, env), phase: c.phase, explorer: c.explorer, wallets: c.wallets,
+        nativeSymbol: c.nativeSymbol, execution: c.execution, evmChainId: c.evmChainId ?? null, note: c.note ?? null,
+      })),
       wallets: {
         evm: evm && evm !== "missing_table" ? evm : null,
         solana: sol && sol !== "missing_table" ? sol : null,
+        stellar: xlm && xlm !== "missing_table" ? xlm : null,
+        ckb: ckb && ckb !== "missing_table" ? ckb : null,
       },
-      dataSources: { coingecko: !!keys.coingecko, coinmarketcap: !!keys.cmc, kraken: true, polymarketData: isPolymarketDataEnabled(env), liquidationHeatmap: LIQUIDATION_HEATMAP.available },
+      dataSources: {
+        coingecko: !!keys.coingecko, coinmarketcap: !!keys.cmc, kraken: true, polymarketData: isPolymarketDataEnabled(env), liquidationHeatmap: LIQUIDATION_HEATMAP.available,
+        publicSignals: isPublicSignalsEnabled(env), aiAnalyst: isAiAnalystEnabled(env) && !!deps.callModel,
+      },
       polymarketVenue: isPolymarketVenueFlagOn(env.VERTAL_TRADE_POLYMARKET),
       migrationPending: sol === "missing_table",
     });
@@ -120,10 +136,48 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
     const asset = String(body.asset ?? "SOL").toUpperCase();
     if (!assetDef(asset)) return err(400, "unknown_asset");
     const interval = INTERVALS.has(Number(body.interval)) ? Number(body.interval) : 1440;
-    const r = await agentsFor(asset, interval, { env, fetch: deps.fetch, keys, maxDivBps: lim.maxSourceDivergenceBps, now: now() });
+    const r = await agentsFor(asset, interval, { env, fetch: deps.fetch, keys, maxDivBps: lim.maxSourceDivergenceBps, now: now(), publicSignals: isPublicSignalsEnabled(env) });
     // registro de auditoria (log dos agentes) — falha de gravação não derruba a resposta
     await store.addEvent({ proposal_id: null, user_id: userId, step: "agents_run", data: { asset, interval, signals: r.signals.length, ladder: r.ladder.slice(0, 4), regime: r.regime.regime }, created_at: new Date(now()).toISOString() }).catch(() => {});
     return ok({ result: r });
+  }
+
+  if (op === "analyst") {
+    const asset = String(body.asset ?? "SOL").toUpperCase();
+    if (!assetDef(asset)) return err(400, "unknown_asset");
+    const interval = INTERVALS.has(Number(body.interval)) ? Number(body.interval) : 1440;
+    const lang = body.lang === "en" || body.lang === "es" ? body.lang : "pt";
+    const r = await agentsFor(asset, interval, { env, fetch: deps.fetch, keys, maxDivBps: lim.maxSourceDivergenceBps, now: now(), publicSignals: isPublicSignalsEnabled(env) });
+    const fallback = analystText(r, lang);
+    const ai = isAiAnalystEnabled(env) && deps.callModel ? await analystWithAi(r, lang, deps.callModel) : null;
+    await store.addEvent({ proposal_id: null, user_id: userId, step: "analyst_run", data: { asset, interval, source: ai ? "ai" : "deterministic", model: ai?.model ?? null }, created_at: new Date(now()).toISOString() }).catch(() => {});
+    return ok({ asset, text: ai?.text ?? fallback, source: ai ? "ai" : "deterministic", model: ai?.model ?? null, fallbackText: fallback, result: r });
+  }
+
+  if (op === "wallet_link") {
+    const family = body.family === "stellar" || body.family === "ckb" ? body.family : null;
+    if (!family) return err(400, "wallet_family_not_supported");
+    const chain: ChainKey = family === "stellar" ? "stellar-testnet" : "nervos-testnet";
+    if (!isChainUsable(chain, env)) return err(400, "chain_not_enabled", { chain });
+    const wallet = family === "stellar" ? (body.wallet === "freighter" ? "freighter" : null) : (body.wallet === "joyid" ? "joyid" : null);
+    if (!wallet) return err(400, "wallet_not_supported");
+    const address = String(body.address ?? "").trim();
+    if (!registry[chain].validateAddress(address)) return err(400, "invalid_address");
+    // Sem prova de posse aqui de propósito: a posse é provada NA REDE em cada operação (Stellar: a conta de origem tem de
+    // ser esta e o hash é o aprovado; CKB: todas as entradas têm de ser deste endereço). Vincular outra conta não dá
+    // acesso a nada além de saldos que já são públicos.
+    const conn = { address, wallet, connected_at: new Date(now()).toISOString() };
+    const saved = await store.upsertWalletLink(userId, family, conn);
+    if (saved === "missing_table") return err(503, "migration_pending");
+    if (saved !== true) return err(500, "save_failed");
+    return ok({ connection: { ...conn, family } });
+  }
+
+  if (op === "wallet_unlink") {
+    const family = body.family === "stellar" || body.family === "ckb" ? body.family : null;
+    if (!family) return err(400, "wallet_family_not_supported");
+    const r = await store.removeWalletLink(userId, family);
+    return r === true ? ok({ ok: true }) : err(r === "missing_table" ? 503 : 500, r === "missing_table" ? "migration_pending" : "disconnect_failed");
   }
 
   if (op === "solana_nonce") {
@@ -173,10 +227,15 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
   }
 
   if (op === "balances") {
-    const [evm, sol] = await Promise.all([deps.evmWallet.get(userId), store.getSolanaWallet(userId)]);
+    const [evm, sol, xlm, ckb] = await Promise.all([deps.evmWallet.get(userId), store.getSolanaWallet(userId), store.getWalletLink(userId, "stellar"), store.getWalletLink(userId, "ckb")]);
     const out: Record<string, unknown> = {};
     if (sol && sol !== "missing_table") out["solana-devnet"] = await registry["solana-devnet"].balances(sol.address).catch(() => null);
-    if (evm && evm !== "missing_table") out["base-sepolia"] = await registry["base-sepolia"].balances(evm.address).catch(() => null);
+    if (evm && evm !== "missing_table") {
+      out["base-sepolia"] = await registry["base-sepolia"].balances(evm.address).catch(() => null);
+      for (const k of ["boba-sepolia", "shibarium-puppynet"] as ChainKey[]) if (isChainUsable(k, env)) out[k] = await registry[k].balances(evm.address).catch(() => null);
+    }
+    if (xlm && xlm !== "missing_table" && isChainUsable("stellar-testnet", env)) out["stellar-testnet"] = await registry["stellar-testnet"].balances(xlm.address).catch(() => null);
+    if (ckb && ckb !== "missing_table" && isChainUsable("nervos-testnet", env)) out["nervos-testnet"] = await registry["nervos-testnet"].balances(ckb.address).catch(() => null);
     return ok({ balances: out });
   }
 
@@ -192,7 +251,7 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
       return err(403, "mainnet_blocked");
     }
     if (!info) return err(400, "unknown_chain");
-    if (!isChainUsable(chain)) return err(400, "chain_not_enabled", { chain });
+    if (!isChainUsable(chain, env)) return err(400, "chain_not_enabled", { chain });
     const side = body.side === "buy" || body.side === "sell" ? body.side : null;
     const asset = String(body.asset ?? "").toUpperCase();
     const amount = String(body.amount ?? "").trim();
@@ -218,15 +277,16 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
     // 2. Análise (preço de mercado + livro de referência)
     const inputSym = quote.inputSymbol === "WETH" ? "ETH" : quote.inputSymbol;
     const outputSym = quote.outputSymbol === "WETH" ? "ETH" : quote.outputSymbol;
+    const nativeSym = info.nativeSymbol;
     const [snap, book] = await Promise.all([
-      marketSnapshot([inputSym, outputSym, chain === "solana-devnet" ? "SOL" : "ETH"], keys, deps.fetch, lim.maxSourceDivergenceBps).catch(() => []),
+      marketSnapshot([...new Set([inputSym, outputSym, nativeSym])], keys, deps.fetch, lim.maxSourceDivergenceBps).catch(() => []),
       krakenBook(side === "buy" ? outputSym : inputSym, deps.fetch).catch(() => null),
     ]);
     const px = (s: string) => snap.find((q) => q.symbol === s)?.priceUsd ?? null;
     const inPx = px(inputSym);
     const tradeValueUsd = inPx ? (Number(quote.inputBaseUnits) / 10 ** quote.inputDecimals) * inPx : null;
     if (tradeValueUsd === null) return err(422, "price_unavailable");
-    const nativePx = px(chain === "solana-devnet" ? "SOL" : "ETH") ?? 0;
+    const nativePx = px(nativeSym) ?? 0;
     const gasUsd = (Number(quote.gasNative) / 10 ** info.nativeDecimals) * nativePx;
     const divergences = snap.map((q) => q.divergenceBps).filter((d): d is number => d !== null);
     const divergence = divergences.length ? Math.max(...divergences) : null;
@@ -411,7 +471,7 @@ export function scanBodyForSecrets(body: Record<string, unknown>): Record<string
 }
 
 function isMainnetLike(chain: string): boolean {
-  return /mainnet/i.test(chain) || chain === "solana" || chain === "base";
+  return /mainnet|pubnet|public/i.test(chain) || ["solana", "base", "stellar", "boba", "nervos", "ckb", "shibarium", "boba-mainnet", "shibarium-mainnet"].includes(chain.toLowerCase());
 }
 
 async function ownerFor(chain: ChainKey, deps: TradeDeps): Promise<string | null> {
@@ -422,6 +482,10 @@ async function ownerFor(chain: ChainKey, deps: TradeDeps): Promise<string | null
   if (CHAINS[chain].family === "evm") {
     const e = await deps.evmWallet.get(deps.userId);
     return e && e !== "missing_table" ? e.address : null;
+  }
+  if (CHAINS[chain].family === "stellar" || CHAINS[chain].family === "ckb") {
+    const w = await deps.store.getWalletLink(deps.userId, CHAINS[chain].family as "stellar" | "ckb");
+    return w && w !== "missing_table" ? w.address : null;
   }
   return null;
 }
@@ -476,4 +540,4 @@ function b64(s: string): Uint8Array | null {
   }
 }
 
-export { PHASE1_CHAINS };
+export { PHASE1_CHAINS, PHASE2_CHAINS };

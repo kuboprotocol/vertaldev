@@ -265,11 +265,14 @@ describe('agentes', () => {
 })
 
 describe('redes: adaptadores independentes; Fase 1 = Solana devnet + Base Sepolia', () => {
-  it('só as duas da Fase 1 estão ligadas; as outras quatro existem desligadas', () => {
+  it('só as duas da Fase 1 estão ligadas; as quatro da Fase 2 ficam desligadas sem o flag próprio', () => {
     expect(PHASE1_CHAINS).toEqual(['solana-devnet', 'base-sepolia'])
     for (const k of ['stellar-testnet', 'boba-sepolia', 'nervos-testnet', 'shibarium-puppynet']) {
       expect(isChainUsable(k)).toBe(false)
-      expect(CHAINS[k as keyof typeof CHAINS].note).toBe('not_implemented')
+      expect(isChainUsable(k, {})).toBe(false)
+      const flag = CHAINS[k as keyof typeof CHAINS].flag as string
+      expect(flag).toMatch(/^VERTAL_TRADE_CHAIN_/)
+      expect(isChainUsable(k, { [flag]: 'true' })).toBe(true)
     }
     expect(Object.values(CHAINS).every((c) => c.testnet)).toBe(true)
   })

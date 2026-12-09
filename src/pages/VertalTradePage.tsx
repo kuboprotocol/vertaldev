@@ -10,6 +10,8 @@ import { TRADE_UI, tradeError, tradeLang, type TradeLang } from '@/lib/vertalTra
 import { connectWallet, discoverSolanaWallets, kindOf, signAndSend, signLinkMessage, type StdWallet } from '@/lib/vertalTrade/solanaWallets'
 import { connectWithSiwe } from '@/lib/vertalWallet/client'
 import { findMetaMask } from '@/lib/vertalWallet/eip6963'
+import { CHAIN_ASSETS, CHAIN_NAMES, ensureEvmTestnet, isCkbTestnetAddress, type TradeChainKey } from '@/lib/vertalTrade/phase2'
+import { freighterAddress, freighterNetworkPassphrase, freighterSign, submitToHorizon } from '@/lib/vertalTrade/freighter'
 import { CandleChart, OrderBookView } from '@/components/vertal-trade/TradeCharts'
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -89,8 +91,10 @@ function WalletTab({ lang, status, reload, onProposal }: { lang: TradeLang; stat
   const [balances, setBalances] = useState<Any>({})
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const sol = status?.wallets?.solana, evm = status?.wallets?.evm
-  useEffect(() => { void callTrade<Any>('balances').then((r) => r.ok && setBalances(r.data.balances ?? {})) }, [sol?.address, evm?.address])
+  const sol = status?.wallets?.solana, evm = status?.wallets?.evm, xlm = status?.wallets?.stellar, ckb = status?.wallets?.ckb
+  const on = (k: TradeChainKey) => !!(status?.chains as Any[] | undefined)?.find((c) => c.key === k)?.enabled
+  const [ckbInput, setCkbInput] = useState('')
+  useEffect(() => { void callTrade<Any>('balances').then((r) => r.ok && setBalances(r.data.balances ?? {})) }, [sol?.address, evm?.address, xlm?.address, ckb?.address])
 
   const linkSolana = async () => {
     setBusy(true); setMsg(null)
@@ -117,6 +121,24 @@ function WalletTab({ lang, status, reload, onProposal }: { lang: TradeLang; stat
     } catch { setMsg(t.errors.generic) } finally { setBusy(false) }
   }
   const unlinkSolana = async () => { await callTrade('solana_disconnect'); reload() }
+  // Fase 2 · Stellar: a Freighter só informa o endereço; a posse é provada na rede em cada operação (hash aprovado).
+  const linkFreighter = async () => {
+    setBusy(true); setMsg(null)
+    try {
+      const address = await freighterAddress()
+      const r = await callTrade('wallet_link', { family: 'stellar', address, wallet: 'freighter' })
+      if (!r.ok) setMsg(tradeError(lang, r.error)); else reload()
+    } catch { setMsg(t.p2.noFreighter) } finally { setBusy(false) }
+  }
+  // Fase 2 · Nervos: endereço da JoyID testnet colado pelo usuário (sem SDK no build); a posse é provada na rede.
+  const linkCkb = async () => {
+    setBusy(true); setMsg(null)
+    try {
+      const r = await callTrade('wallet_link', { family: 'ckb', address: ckbInput.trim(), wallet: 'joyid' })
+      if (!r.ok) setMsg(tradeError(lang, r.error)); else { setCkbInput(''); reload() }
+    } finally { setBusy(false) }
+  }
+  const unlink = async (family: 'stellar' | 'ckb') => { await callTrade('wallet_unlink', { family }); reload() }
 
   const fmtBal = (b: Any) => `${(Number(b.baseUnits) / 10 ** b.decimals).toLocaleString(lang === 'en' ? 'en-US' : lang, { maximumFractionDigits: 6 })} ${b.symbol}`
 
@@ -129,11 +151,31 @@ function WalletTab({ lang, status, reload, onProposal }: { lang: TradeLang; stat
             action={sol ? <button className={btnGhost} onClick={unlinkSolana}>{t.wallet.disconnect}</button> : <button className={btnPrimary} disabled={busy} onClick={linkSolana}>{t.wallet.connect} · Phantom / Solflare</button>} />
           <ChainWallet title="Base Sepolia" sub={evm ? short(evm.address) : t.wallet.none} items={(balances['base-sepolia'] ?? []).map(fmtBal)}
             action={evm ? <span className="text-xs text-muted-foreground">{t.wallet.connected} · MetaMask</span> : <button className={btnPrimary} disabled={busy} onClick={linkMetaMask}>{t.wallet.connect} · MetaMask</button>} />
+          {(['boba-sepolia', 'shibarium-puppynet'] as TradeChainKey[]).filter(on).map((k) => (
+            <ChainWallet key={k} title={CHAIN_NAMES[k]} sub={evm ? `${short(evm.address)} · MetaMask` : t.wallet.none} items={(balances[k] ?? []).map(fmtBal)}
+              action={evm ? <span className="text-xs text-muted-foreground">{t.p2.execution.test_tx}</span> : <button className={btnPrimary} disabled={busy} onClick={linkMetaMask}>{t.wallet.connect} · MetaMask</button>} />
+          ))}
+          {on('stellar-testnet') ? (
+            <ChainWallet title={CHAIN_NAMES['stellar-testnet']} sub={xlm ? `${short(xlm.address)} · Freighter` : t.wallet.none} items={(balances['stellar-testnet'] ?? []).map(fmtBal)}
+              action={xlm ? <button className={btnGhost} onClick={() => unlink('stellar')}>{t.wallet.disconnect}</button> : <button className={btnPrimary} disabled={busy} onClick={linkFreighter}>{t.wallet.connect} · {t.p2.freighter}</button>} />
+          ) : null}
+          {on('nervos-testnet') ? (
+            <ChainWallet title={CHAIN_NAMES['nervos-testnet']} sub={ckb ? `${short(ckb.address)} · JoyID` : t.wallet.none} items={(balances['nervos-testnet'] ?? []).map(fmtBal)}
+              action={ckb ? <button className={btnGhost} onClick={() => unlink('ckb')}>{t.wallet.disconnect}</button> : (
+                <div className="space-y-2">
+                  <input value={ckbInput} onChange={(e) => setCkbInput(e.target.value)} placeholder={t.p2.ckbAddress} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs" />
+                  <div className="flex gap-2">
+                    <button className={btnPrimary} disabled={busy || !isCkbTestnetAddress(ckbInput)} onClick={linkCkb}>{t.p2.ckbLink}</button>
+                    <a className={btnGhost} href="https://testnet.joyid.dev" target="_blank" rel="noreferrer">{t.p2.ckbOpenJoyid}</a>
+                  </div>
+                </div>
+              )} />
+          ) : null}
         </div>
         {msg ? <p className="mt-3 text-sm text-rose-600">{msg}</p> : null}
         <p className="mt-4 flex items-start gap-2 text-xs text-muted-foreground"><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />{t.wallet.custody}</p>
       </section>
-      <TradeForm lang={lang} onProposal={onProposal} />
+      <TradeForm lang={lang} onProposal={onProposal} chains={((status?.chains as Any[] | undefined) ?? []).filter((c) => c.enabled).map((c) => c.key as TradeChainKey)} />
     </div>
   )
 }
@@ -149,7 +191,8 @@ function ChainWallet({ title, sub, items, action }: { title: string; sub: string
   )
 }
 
-function TradeForm({ lang, onProposal, preset }: { lang: TradeLang; onProposal: (p: Any) => void; preset?: Any }) {
+function TradeForm({ lang, onProposal, preset, chains: chainsProp }: { lang: TradeLang; onProposal: (p: Any) => void; preset?: Any; chains?: TradeChainKey[] }) {
+  const chains: TradeChainKey[] = chainsProp && chainsProp.length ? chainsProp : ['solana-devnet', 'base-sepolia']
   const t = TRADE_UI[lang]
   const [side, setSide] = useState<'buy' | 'sell'>(preset?.side ?? 'buy')
   const [chain, setChain] = useState<string>(preset?.chain ?? 'solana-devnet')
@@ -158,7 +201,8 @@ function TradeForm({ lang, onProposal, preset }: { lang: TradeLang; onProposal: 
   const [slip, setSlip] = useState(50)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const assets = chain === 'base-sepolia' ? ['USDC'] : ['USDC', 'JUP', 'BONK']
+  const spec = CHAIN_ASSETS[chain as TradeChainKey] ?? CHAIN_ASSETS['solana-devnet']
+  const assets = spec.assets
   const submit = async () => {
     setBusy(true); setErr(null)
     const r = await callTrade<Any>('propose', { chain, side, asset, amount, slippageBps: slip, idempotencyKey: newIdempotencyKey() })
@@ -166,15 +210,15 @@ function TradeForm({ lang, onProposal, preset }: { lang: TradeLang; onProposal: 
     if (!r.ok) return setErr(tradeError(lang, r.error))
     onProposal(r.data.proposal)
   }
-  const unit = side === 'buy' ? (chain === 'base-sepolia' ? 'ETH' : 'SOL') : asset
+  const unit = side === 'buy' ? spec.payWith : asset
   return (
     <section className={card}>
       <div className="flex gap-1 rounded-full bg-muted p-1 text-sm">
-        {(['buy', 'sell'] as const).map((s) => <button key={s} onClick={() => setSide(s)} className={`flex-1 rounded-full py-1.5 ${side === s ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground'}`}>{t.trade[s]}</button>)}
+        {spec.sides.map((s) => <button key={s} onClick={() => setSide(s)} className={`flex-1 rounded-full py-1.5 ${side === s ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground'}`}>{t.trade[s]}</button>)}
       </div>
       <label className="mt-4 block"><span className={label}>{t.trade.network}</span>
-        <select value={chain} onChange={(e) => { setChain(e.target.value); setAsset('USDC') }} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm">
-          <option value="solana-devnet">Solana Devnet</option><option value="base-sepolia">Base Sepolia</option>
+        <select value={chain} onChange={(e) => { const k = e.target.value as TradeChainKey; setChain(k); setAsset(CHAIN_ASSETS[k].assets[0]); if (!CHAIN_ASSETS[k].sides.includes(side)) setSide('buy') }} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm">
+          {chains.map((k) => <option key={k} value={k}>{CHAIN_NAMES[k]}</option>)}
         </select></label>
       <label className="mt-3 block"><span className={label}>{t.trade.asset}</span>
         <select value={asset} onChange={(e) => setAsset(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm">
@@ -230,6 +274,9 @@ function ProposalCard({ lang, p: initial }: { lang: TradeLang; p: Any }) {
   const [ack, setAck] = useState(false)
   const [phase, setPhase] = useState<string>(initial.state)
   const [err, setErr] = useState<string | null>(null)
+  // Nervos (Fase 2): transferência de teste feita pelo usuário na JoyID; aqui ele cola o hash.
+  const [manual, setManual] = useState<{ nonce: string; tx: Any } | null>(null)
+  const [hashInput, setHashInput] = useState('')
 
   const poll = async (id: string) => {
     for (let i = 0; i < 40; i++) {
@@ -238,14 +285,31 @@ function ProposalCard({ lang, p: initial }: { lang: TradeLang; p: Any }) {
       if (c.ok && c.data.proposal.state !== 'submitted') { setPhase(c.data.proposal.state); setP(c.data.proposal); return }
     }
   }
+  const reportAndPoll = async (nonce: string, hashes: string[]) => {
+    setPhase('submitted')
+    for (let i = 0; i < 20; i++) {
+      const r = await callTrade<Any>('report', { proposalId: p.id, approvalNonce: nonce, txHashes: hashes })
+      if (r.ok && r.status === 200) break
+      if (!r.ok) { setErr(tradeError(lang, r.error)); setPhase('failed'); return }
+      await new Promise((res) => setTimeout(res, 3000)) // 202: a rede ainda não mostrou a transação
+    }
+    await poll(p.id)
+  }
   const approveAndSign = async () => {
     setErr(null)
     const a = await callTrade<Any>('approve', { proposalId: p.id, confirm: true, ackTotalCostUsd: p.costs.totalCostUsd, ackTradeValueUsd: p.costs.tradeValueUsd })
     if (!a.ok) { setErr(tradeError(lang, a.error)); if (a.error === 'quote_expired_requote') setPhase('expired'); return }
     setPhase('signing')
+    if (p.chain === 'nervos-testnet') { setManual({ nonce: a.data.approvalNonce, tx: a.data.unsignedTxs[0] }); return }
     try {
       const hashes: string[] = []
-      if (p.chain === 'solana-devnet') {
+      if (p.chain === 'stellar-testnet') {
+        // Freighter assina o envelope montado pelo servidor; o navegador envia ao Horizon. O hash tem de ser o aprovado.
+        const tx = a.data.unsignedTxs[0]
+        if ((await freighterNetworkPassphrase()) !== tx.networkPassphrase) throw new Error('wrong_network')
+        const signed = await freighterSign(tx.xdr, tx.networkPassphrase, p.owner)
+        hashes.push(await submitToHorizon(tx.horizon, signed))
+      } else if (p.chain === 'solana-devnet') {
         const ws: StdWallet[] = await discoverSolanaWallets()
         const w = ws.find((x) => x.accounts?.some((acc) => acc.address === p.owner)) ?? ws[0]
         if (!w) throw new Error('no_wallet')
@@ -255,17 +319,11 @@ function ProposalCard({ lang, p: initial }: { lang: TradeLang; p: Any }) {
       } else {
         const mm = await findMetaMask()
         if (!mm) throw new Error('no_wallet')
-        await ensureBaseSepolia(mm)
+        const cid = Number(a.data.unsignedTxs[0]?.chainId ?? 84532)
+        if (cid === 84532) await ensureBaseSepolia(mm); else await ensureEvmTestnet(mm, cid)
         for (const tx of a.data.unsignedTxs) hashes.push(String(await mm.request({ method: 'eth_sendTransaction', params: [{ from: tx.from, to: tx.to, data: tx.data, value: tx.value }] })))
       }
-      setPhase('submitted')
-      for (let i = 0; i < 20; i++) {
-        const r = await callTrade<Any>('report', { proposalId: p.id, approvalNonce: a.data.approvalNonce, txHashes: hashes })
-        if (r.ok && r.status === 200) break
-        if (!r.ok) { setErr(tradeError(lang, r.error)); setPhase('failed'); return }
-        await new Promise((res) => setTimeout(res, 3000)) // 202: a rede ainda não mostrou a transação
-      }
-      await poll(p.id)
+      await reportAndPoll(a.data.approvalNonce, hashes)
     } catch {
       await callTrade('cancel', { proposalId: p.id })
       setPhase('cancelled')
@@ -277,12 +335,15 @@ function ProposalCard({ lang, p: initial }: { lang: TradeLang; p: Any }) {
   return (
     <article className={card} data-testid="trade-proposal">
       <div className="flex items-baseline justify-between">
-        <h3 className="text-base font-medium">{t.trade[p.side as 'buy' | 'sell']} {p.asset} · {p.chain === 'solana-devnet' ? 'Solana Devnet' : 'Base Sepolia'}</h3>
+        <h3 className="text-base font-medium">{t.trade[p.side as 'buy' | 'sell']} {p.asset} · {CHAIN_NAMES[p.chain as TradeChainKey] ?? p.chain}</h3>
         <span className="text-xs text-muted-foreground">{p.venue}</span>
       </div>
       <h4 className={`${label} mt-4`}>{t.costs.title}</h4>
       <CostTable lang={lang} c={p.costs} />
-      {p.risk?.referenceOnly ? <p className="mt-2 text-xs text-muted-foreground">{lang === 'en' ? 'Reference price from Jupiter (mainnet). On devnet the signed transaction is a zero-value test memo — no swap happens.' : lang === 'es' ? 'Precio de referencia de Jupiter (mainnet). En devnet la transacción firmada es un memo de prueba sin valor — no hay swap.' : 'Preço de referência da Jupiter (mainnet). Na devnet a transação assinada é um memo de teste sem valor — nenhuma troca acontece.'}</p> : null}
+      {p.chain === 'stellar-testnet' ? <p className="mt-2 text-xs text-muted-foreground">{t.p2.stellarNote}</p> : null}
+      {p.chain === 'nervos-testnet' ? <p className="mt-2 text-xs text-muted-foreground">{t.p2.ckbNote}</p> : null}
+      {p.chain === 'boba-sepolia' || p.chain === 'shibarium-puppynet' ? <p className="mt-2 text-xs text-muted-foreground">{t.p2.testTxNote}</p> : null}
+      {p.risk?.referenceOnly && p.chain === 'solana-devnet' ? <p className="mt-2 text-xs text-muted-foreground">{lang === 'en' ? 'Reference price from Jupiter (mainnet). On devnet the signed transaction is a zero-value test memo — no swap happens.' : lang === 'es' ? 'Precio de referencia de Jupiter (mainnet). En devnet la transacción firmada es un memo de prueba sin valor — no hay swap.' : 'Preço de referência da Jupiter (mainnet). Na devnet a transação assinada é um memo de teste sem valor — nenhuma troca acontece.'}</p> : null}
       {rejected ? <p className="mt-3 text-sm text-rose-600">{t.approve.rejected}: {(p.risk?.vetoes ?? []).join(', ') || p.simulation?.error}</p> : null}
       {phase === 'awaiting_approval' && !rejected ? (
         <>
@@ -293,6 +354,18 @@ function ProposalCard({ lang, p: initial }: { lang: TradeLang; p: Any }) {
           </div>
         </>
       ) : stateText[phase] ? <p className="mt-4 text-sm">{stateText[phase]}</p> : null}
+      {manual ? (
+        <div className="mt-4 rounded-xl border border-border p-3 text-sm" data-testid="ckb-manual">
+          <div className="font-medium">{t.p2.ckbManualTitle}</div>
+          <p className="mt-1 text-xs text-muted-foreground">{t.p2.ckbManualSteps.replace('{amount}', String(manual.tx.amountCkb))}</p>
+          <p className="mt-2 break-all font-mono text-xs">{manual.tx.to}</p>
+          <div className="mt-2 flex gap-2">
+            <input value={hashInput} onChange={(e) => setHashInput(e.target.value.trim())} placeholder={t.p2.pasteHash} className="w-full rounded-lg border border-border bg-background px-3 py-2 font-mono text-xs" />
+            <button className={btnPrimary} disabled={!/^0x[0-9a-fA-F]{64}$/.test(hashInput)} onClick={() => { const m = manual; setManual(null); void reportAndPoll(m.nonce, [hashInput]) }}>{t.p2.sendHash}</button>
+          </div>
+          <a className="mt-2 inline-block text-xs underline" href={String(manual.tx.joyidApp ?? 'https://testnet.joyid.dev')} target="_blank" rel="noreferrer">{t.p2.ckbOpenJoyid}</a>
+        </div>
+      ) : null}
       {p.tx_hash ? <p className="mt-2 truncate text-xs text-muted-foreground">tx {p.tx_hash}</p> : null}
       {err ? <p className="mt-2 text-sm text-rose-600">{err}</p> : null}
     </article>
@@ -362,6 +435,9 @@ function DashboardTab({ lang }: { lang: TradeLang }) {
         <div className="mt-1 text-sm">{agents ? `${agents.estimate.direction} · ${t.dashboard.hitRate} ${agents.estimate.backtestedHitRate == null ? '—' : fmtPct(agents.estimate.backtestedHitRate, 1)} (n=${agents.estimate.samples})` : '…'}</div>
         <div className={`${label} mt-5`}>{t.dashboard.sentiment}</div>
         <div className="mt-1 text-sm text-muted-foreground">{agents?.sentiment.status === 'ok' ? agents.sentiment.sources.join(', ') : t.dashboard.unavailable}</div>
+        {agents?.sentiment.fearGreed ? <div className="mt-1 text-sm tabular-nums">{t.p2.fearGreed}: {agents.sentiment.fearGreed.value} ({agents.sentiment.fearGreed.classification}) · alternative.me</div> : null}
+        {agents?.onchain?.dexVolume ? <div className="mt-1 text-sm tabular-nums">{t.p2.dexVolume}: {fmtUsd(agents.onchain.dexVolume.total24hUsd)} ({agents.onchain.dexVolume.chain}) · DefiLlama</div> : null}
+        {(agents?.onchain?.metrics ?? []).map((m: Any) => <div key={m.name} className="mt-1 text-xs text-muted-foreground tabular-nums">{m.name} = {m.value} · {m.source}</div>)}
         <div className={`${label} mt-5`}>{t.dashboard.liquidations}</div>
         <div className="mt-1 text-sm text-muted-foreground">{t.dashboard.unavailable}</div>
       </section>
@@ -408,7 +484,14 @@ function AgentsTab({ lang }: { lang: TradeLang }) {
   const [asset, setAsset] = useState('SOL')
   const [res, setRes] = useState<Any>(null)
   const [busy, setBusy] = useState(false)
-  const run = async () => { setBusy(true); const r = await callTrade<Any>('agents', { asset, interval: 1440 }); setBusy(false); if (r.ok) setRes(r.data.result) }
+  const [analyst, setAnalyst] = useState<{ text: string; source: string } | null>(null)
+  // op "analyst": agentes + texto (IA pela Vertal AI Gateway quando ligada; senão o texto automático). Nunca promete retorno.
+  const run = async () => {
+    setBusy(true); setAnalyst(null)
+    const r = await callTrade<Any>('analyst', { asset, interval: 1440, lang })
+    setBusy(false)
+    if (r.ok) { setRes(r.data.result); setAnalyst({ text: r.data.text, source: r.data.source }) }
+  }
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
@@ -419,6 +502,12 @@ function AgentsTab({ lang }: { lang: TradeLang }) {
       </div>
       {res ? (
         <>
+          {analyst ? (
+            <section className={card} data-testid="trade-analyst">
+              <div className={label}>{t.p2.analyst} · <span className="normal-case">{analyst.source === 'ai' ? 'Vertal AI' : t.p2.analystDet}</span></div>
+              <p className="mt-2 whitespace-pre-line text-sm">{analyst.text}</p>
+            </section>
+          ) : null}
           <section className={card}>
             <div className={label}>{t.agents.signals}</div>
             {res.signals.length ? res.signals.map((s: Any) => (
@@ -512,7 +601,7 @@ function NetworksTab({ lang, status }: { lang: TradeLang; status: Any }) {
   const Group = ({ title, list }: { title: string; list: Any[] }) => (
     <section className={card}>
       <div className={label}>{title}</div>
-      <ul className="mt-3 divide-y divide-border text-sm">{list.map((c) => <li key={c.key} className="flex justify-between py-2"><span>{c.name}</span><span className={c.enabled ? '' : 'text-muted-foreground'}>{c.enabled ? t.on : t.off}</span></li>)}</ul>
+      <ul className="mt-3 divide-y divide-border text-sm">{list.map((c) => <li key={c.key} className="flex justify-between py-2"><span>{c.name}{c.execution ? <span className="ml-2 text-xs text-muted-foreground">{TRADE_UI[lang].p2.execution[c.execution as keyof typeof TRADE_UI.pt.p2.execution] ?? ''}</span> : null}</span><span className={c.enabled ? '' : 'text-muted-foreground'}>{c.enabled ? t.on : t.off}</span></li>)}</ul>
     </section>
   )
   return <div className="grid gap-4 md:grid-cols-2"><Group title={t.phase1} list={chains.filter((c) => c.phase === 1)} /><Group title={t.phase2} list={chains.filter((c) => c.phase !== 1)} /></div>
