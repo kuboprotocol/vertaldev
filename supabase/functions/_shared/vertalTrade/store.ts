@@ -61,7 +61,14 @@ export interface TradeStore {
   getSolanaWallet(userId: string): Promise<{ address: string; wallet: string; connected_at: string } | null | Missing>;
   upsertSolanaWallet(userId: string, w: { address: string; wallet: string; connected_at: string }): Promise<true | Missing | "error">;
   removeSolanaWallet(userId: string): Promise<true | Missing | "error">;
+  /** Fase 2: Stellar (trade_wallet_links, endereço G... de 56 caracteres) e CKB (trade_wallet_addresses: o endereço
+   *  ckt1... passa de 64 caracteres, limite da tabela da Fase 1 — ver supabase/manual/20261210_vertal_trade_ai_phase2.sql). */
+  getWalletLink(userId: string, family: WalletFamily2): Promise<{ address: string; wallet: string; connected_at: string } | null | Missing>;
+  upsertWalletLink(userId: string, family: WalletFamily2, w: { address: string; wallet: string; connected_at: string }): Promise<true | Missing | "error">;
+  removeWalletLink(userId: string, family: WalletFamily2): Promise<true | Missing | "error">;
 }
+
+export type WalletFamily2 = "stellar" | "ckb";
 
 /** Implementação em memória (testes e desenvolvimento). */
 export function memoryTradeStore(): TradeStore & { _: Record<string, unknown[]> } {
@@ -70,6 +77,7 @@ export function memoryTradeStore(): TradeStore & { _: Record<string, unknown[]> 
   const fees: FeeRow[] = [];
   const sec: Array<{ userId: string; e: SecurityEvent }> = [];
   const sol = new Map<string, { address: string; wallet: string; connected_at: string }>();
+  const links = new Map<string, { address: string; wallet: string; connected_at: string }>();
   return {
     _: { proposals, events, fees, sec },
     async getProposal(u, id) {
@@ -123,6 +131,17 @@ export function memoryTradeStore(): TradeStore & { _: Record<string, unknown[]> 
     },
     async removeSolanaWallet(u) {
       sol.delete(u);
+      return true;
+    },
+    async getWalletLink(u, f) {
+      return links.get(`${u}|${f}`) ?? null;
+    },
+    async upsertWalletLink(u, f, w) {
+      links.set(`${u}|${f}`, w);
+      return true;
+    },
+    async removeWalletLink(u, f) {
+      links.delete(`${u}|${f}`);
       return true;
     },
   };

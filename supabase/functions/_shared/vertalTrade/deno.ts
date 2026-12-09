@@ -102,5 +102,24 @@ export function supabaseTradeStore(admin: Loose): TradeStore {
       if (error) return missing(error) ? "missing_table" : "error";
       return true;
     },
+    // Fase 2: Stellar na tabela da Fase 1 (cabe: 56 caracteres); CKB na tabela nova trade_wallet_addresses (ckt1... é longo).
+    async getWalletLink(u, f) {
+      const t = f === "ckb" ? "trade_wallet_addresses" : "trade_wallet_links";
+      const { data, error } = await admin.from(t).select("address, wallet, connected_at").eq("user_id", u).eq("family", f).maybeSingle();
+      if (error) return missing(error) ? "missing_table" : null;
+      return data ?? null;
+    },
+    async upsertWalletLink(u, f, w) {
+      const t = f === "ckb" ? "trade_wallet_addresses" : "trade_wallet_links";
+      const { error } = await admin.from(t).upsert({ user_id: u, family: f, ...w }, { onConflict: "user_id,family" });
+      if (error) return missing(error) ? "missing_table" : "error";
+      return true;
+    },
+    async removeWalletLink(u, f) {
+      const t = f === "ckb" ? "trade_wallet_addresses" : "trade_wallet_links";
+      const { error } = await admin.from(t).delete().eq("user_id", u).eq("family", f);
+      if (error) return missing(error) ? "missing_table" : "error";
+      return true;
+    },
   };
 }

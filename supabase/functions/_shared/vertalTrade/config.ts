@@ -15,6 +15,14 @@
 //   VERTAL_TRADE_COINGECKO_KEY  chave CoinGecko (se COINGECKO_API_KEY não existir como segredo)
 //   VERTAL_TRADE_CMC_KEY        chave CoinMarketCap (se COINMARKETCAP_API_KEY / CMC_API_KEY não existirem)
 //   VERTAL_TRADE_RPC_<chave>    RPC próprio por rede (ex.: VERTAL_TRADE_RPC_SOLANA_DEVNET)
+//   Fase 2 (cada rede com o SEU flag, todos desligados por padrão; só testnet):
+//   VERTAL_TRADE_CHAIN_STELLAR  Stellar testnet (Freighter, path payment real na SDEX de teste)
+//   VERTAL_TRADE_CHAIN_BOBA     Boba Sepolia (MetaMask; sem DEX oficial na testnet → cotação de referência + tx de teste)
+//   VERTAL_TRADE_CHAIN_NERVOS   Nervos CKB testnet (JoyID; sem DEX → referência + transferência de teste para si mesmo)
+//   VERTAL_TRADE_CHAIN_SHIBARIUM Shibarium Puppynet (MetaMask; ShibaSwap não existe na Puppynet → referência + tx de teste)
+//   VERTAL_TRADE_AI_ANALYST     texto do analista pela Vertal AI Gateway (reserva: texto determinístico)
+//   VERTAL_TRADE_PUBLIC_SIGNALS fontes públicas grátis: Fear & Greed (alternative.me), volume de DEX (DefiLlama),
+//                               métricas on-chain por RPC público (Solana TPS, gás da Base)
 
 export type TradeEnv = Record<string, string | undefined>;
 
@@ -112,4 +120,14 @@ export const DISCLAIMER = "not_investment_advice";
  */
 export function isPolymarketDataEnabled(env: TradeEnv): boolean {
   return truthy(env.VERTAL_TRADE_POLYMARKET_DATA);
+}
+
+/** Texto do analista pela Vertal AI Gateway (desligado por padrão). */
+export function isAiAnalystEnabled(env: TradeEnv): boolean {
+  return truthy(env.VERTAL_TRADE_AI_ANALYST);
+}
+
+/** Fontes públicas grátis de sentimento/on-chain (desligado por padrão). */
+export function isPublicSignalsEnabled(env: TradeEnv): boolean {
+  return truthy(env.VERTAL_TRADE_PUBLIC_SIGNALS);
 }

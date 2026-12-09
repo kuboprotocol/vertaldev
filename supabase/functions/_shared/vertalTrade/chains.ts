@@ -1,6 +1,7 @@
 // Vertal Trade AI · Multi-chain Manager. Cada rede é um adaptador INDEPENDENTE: nenhuma suposição de
 // compatibilidade entre elas (endereço, decimais, assinatura, taxa e confirmação são de cada adaptador).
-// Fase 1: Solana devnet e Base Sepolia. Stellar, Boba, Nervos e Shibarium: só a interface + registro DESLIGADO.
+// Fase 1: Solana devnet e Base Sepolia (ligadas com o módulo). Fase 2: Stellar, Boba, Nervos e Shibarium — cada uma com
+// adaptador próprio e o SEU flag (VERTAL_TRADE_CHAIN_*), todos desligados por padrão. Só testnet; mainnet recusada.
 
 export type ChainKey = "solana-devnet" | "base-sepolia" | "stellar-testnet" | "boba-sepolia" | "nervos-testnet" | "shibarium-puppynet";
 export type ChainFamily = "solana" | "evm" | "stellar" | "ckb";
@@ -22,50 +23,66 @@ export interface ChainInfo {
   wallets: WalletKind[];
   phase: 1 | 2;
   note?: string;
+  /** Flag no VERTAL_GPU_CONFIG que liga a rede (só Fase 2). */
+  flag?: string;
+  /** Como a execução acontece nesta testnet (honestidade na tela). */
+  execution: "dex_swap" | "reference_memo" | "path_payment" | "test_tx" | "manual_test_tx";
+  /** chainId da MAINNET equivalente (EVM) — sempre recusado. */
+  mainnetChainId?: number;
 }
 
 export const CHAINS: Record<ChainKey, ChainInfo> = {
   "solana-devnet": {
     key: "solana-devnet", name: "Solana Devnet", family: "solana", testnet: true, enabled: true,
     nativeSymbol: "SOL", nativeDecimals: 9, explorer: "https://explorer.solana.com/?cluster=devnet",
-    defaultRpc: "https://api.devnet.solana.com", wallets: ["phantom", "solflare"], phase: 1,
+    defaultRpc: "https://api.devnet.solana.com", wallets: ["phantom", "solflare"], phase: 1, execution: "reference_memo",
   },
   "base-sepolia": {
     key: "base-sepolia", name: "Base Sepolia", family: "evm", testnet: true, enabled: true, evmChainId: 84532,
     nativeSymbol: "ETH", nativeDecimals: 18, explorer: "https://sepolia.basescan.org",
-    defaultRpc: "https://sepolia.base.org", wallets: ["metamask"], phase: 1,
+    defaultRpc: "https://sepolia.base.org", wallets: ["metamask"], phase: 1, execution: "dex_swap", mainnetChainId: 8453,
   },
   "stellar-testnet": {
     key: "stellar-testnet", name: "Stellar Testnet", family: "stellar", testnet: true, enabled: false,
     nativeSymbol: "XLM", nativeDecimals: 7, explorer: "https://stellar.expert/explorer/testnet",
-    defaultRpc: "https://horizon-testnet.stellar.org", wallets: ["freighter"], phase: 2, note: "not_implemented",
+    defaultRpc: "https://horizon-testnet.stellar.org", wallets: ["freighter"], phase: 2, flag: "VERTAL_TRADE_CHAIN_STELLAR",
+    execution: "path_payment", note: "sdex_testnet_real_path_payment",
   },
   "boba-sepolia": {
     key: "boba-sepolia", name: "Boba Sepolia", family: "evm", testnet: true, enabled: false, evmChainId: 28882,
     nativeSymbol: "ETH", nativeDecimals: 18, explorer: "https://testnet.bobascan.com",
-    defaultRpc: "https://sepolia.boba.network", wallets: ["metamask"], phase: 2, note: "not_implemented",
+    defaultRpc: "https://sepolia.boba.network", wallets: ["metamask"], phase: 2, flag: "VERTAL_TRADE_CHAIN_BOBA",
+    execution: "test_tx", mainnetChainId: 288, note: "no_official_testnet_dex_reference_quote_and_test_tx",
   },
   "nervos-testnet": {
     key: "nervos-testnet", name: "Nervos CKB Testnet", family: "ckb", testnet: true, enabled: false,
     nativeSymbol: "CKB", nativeDecimals: 8, explorer: "https://pudge.explorer.nervos.org",
-    defaultRpc: "https://testnet.ckb.dev", wallets: ["joyid"], phase: 2, note: "not_implemented",
+    defaultRpc: "https://testnet.ckb.dev", wallets: ["joyid"], phase: 2, flag: "VERTAL_TRADE_CHAIN_NERVOS",
+    execution: "manual_test_tx", note: "no_testnet_dex_godwoken_sunset_joyid_manual_self_transfer",
   },
   "shibarium-puppynet": {
     key: "shibarium-puppynet", name: "Shibarium Puppynet", family: "evm", testnet: true, enabled: false, evmChainId: 157,
     nativeSymbol: "BONE", nativeDecimals: 18, explorer: "https://puppyscan.shib.io",
-    defaultRpc: "https://puppynet.shibrpc.com", wallets: ["metamask"], phase: 2, note: "not_implemented",
+    defaultRpc: "https://rpc.puppynet.shib.io", wallets: ["metamask"], phase: 2, flag: "VERTAL_TRADE_CHAIN_SHIBARIUM",
+    execution: "test_tx", mainnetChainId: 109, note: "shibaswap_not_on_puppynet_reference_quote_and_test_tx",
   },
 };
 
 export const PHASE1_CHAINS: ChainKey[] = ["solana-devnet", "base-sepolia"];
+export const PHASE2_CHAINS: ChainKey[] = ["stellar-testnet", "boba-sepolia", "nervos-testnet", "shibarium-puppynet"];
 
 export function chainInfo(key: unknown): ChainInfo | null {
   return typeof key === "string" && key in CHAINS ? CHAINS[key as ChainKey] : null;
 }
 
-export function isChainUsable(key: unknown): boolean {
+const on = (v: string | undefined) => /^(1|true|yes|on|sim)$/i.test((v ?? "").trim());
+
+/** Rede utilizável agora? Fase 1: sempre (o módulo já passou pelo allowlist). Fase 2: só com o flag próprio ligado. */
+export function isChainUsable(key: unknown, env: Record<string, string | undefined> = {}): boolean {
   const c = chainInfo(key);
-  return !!c && c.enabled && c.testnet;
+  if (!c || !c.testnet) return false;
+  if (c.phase === 1) return c.enabled;
+  return !!c.flag && on(env[c.flag]);
 }
 
 export function rpcFor(env: Record<string, string | undefined>, key: ChainKey): string {
@@ -136,7 +153,7 @@ export interface ChainAdapter {
   balances(owner: string): Promise<Array<{ symbol: string; baseUnits: string; decimals: number }>>;
 }
 
-/** Adaptador das redes da Fase 2: existe para o registro, mas recusa tudo. */
+/** Adaptador de rede DESLIGADA (flag da Fase 2 desligado): existe para o registro, mas recusa tudo. */
 export class DisabledAdapter implements ChainAdapter {
   readonly info: ChainInfo;
   constructor(readonly key: ChainKey) {

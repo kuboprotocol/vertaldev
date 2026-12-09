@@ -746,6 +746,13 @@ Deno.serve(async (req) => {
         hmac: hmacHex,
         verifyEd25519,
         origin: req.headers.get("Origin"),
+        // Analista com IA (Fase 2, VERTAL_TRADE_AI_ANALYST): mesma cadeia grátis-primeiro da Vertal AI Gateway; só monta a
+        // cadeia se o analista for chamado. Falha = texto determinístico.
+        callModel: body.op === "analyst" ? async (messages, o) => {
+          const chain = buildChain(env(), { effort: "low", liveFreeIds: await liveFreeIds() });
+          if (!chain.length) throw new Error("no_model_configured");
+          return callChain(chain, messages as VcaChatMessage[], { ...o, effort: "low", deadline: Date.now() + 45_000 });
+        } : undefined,
       });
       return json(r.status, r.body);
     } catch (e) {
