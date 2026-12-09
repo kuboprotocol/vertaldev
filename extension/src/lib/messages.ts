@@ -215,7 +215,7 @@ const SIM: Record<Lang, { fees: string; noAccount: string; balance: string; reve
 export function simulationReason(raw: string | null | undefined, lang: Lang): string {
   const s = SIM[lang] ?? SIM.pt;
   const e = String(raw ?? "");
-  if (/InsufficientFundsForFee|insufficient funds for (gas|intrinsic)|gas required exceeds|insufficient funds for transfer|insufficient_fee/i.test(e)) return s.fees;
+  if (/InsufficientFundsForFee|InvalidAccountForFee|OutOfFunds|insufficient funds for (gas|intrinsic)|gas required exceeds|insufficient funds for transfer|insufficient_fee/i.test(e)) return s.fees;
   if (/AccountNotFound|account_not_found|account not found|could not find account/i.test(e)) return s.noAccount;
   if (/insufficient_balance|InsufficientFunds|insufficient (lamports|funds|balance)|transfer amount exceeds balance|"Custom":1\b/i.test(e)) return s.balance;
   if (/revert|InstructionError|execution reverted|slippage/i.test(e)) return s.reverted;

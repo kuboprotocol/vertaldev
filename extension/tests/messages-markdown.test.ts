@@ -45,6 +45,9 @@ describe("2) proposta recusada mostra o porquê", () => {
     expect(r.title).toMatch(/simulação/);
     expect(r.reasons[0]).toMatch(/taxa da rede/);
     expect(rejectionReasons(v, "en")!.reasons[0]).toMatch(/network fee/);
+    // erros reais vistos em produção (2026-12-09): Solana devnet sem SOL e Base Sepolia sem ETH
+    expect(simulationReason('"InvalidAccountForFee"', "pt")).toMatch(/taxa da rede/);
+    expect(simulationReason("rpc_error:EVM error: OutOfFunds", "pt")).toMatch(/taxa da rede/);
     expect(simulationReason('"AccountNotFound"', "pt")).toMatch(/ainda não existe nesta testnet/);
     expect(simulationReason("insufficient funds for gas * price + value", "es")).toMatch(/comisión de la red/);
     expect(simulationReason('{"InstructionError":[2,{"Custom":6001}]}', "pt")).toMatch(/revertida/);
