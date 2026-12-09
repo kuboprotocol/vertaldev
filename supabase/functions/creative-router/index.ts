@@ -127,6 +127,7 @@ import { sniperpayChatBlockFor } from "../_shared/sniperpayStore.ts"; // SNIPERP
 import { chatFilesAllowedFor, handleChatFilesRequest } from "../_shared/chatFiles/server.ts"; // CHAT_FILES: arquivos do Vertal Chat (flag VERTAL_CHAT_FILES_*)
 import { wantsChatFiles } from "../_shared/chatFiles/prompt.ts"; // CHAT_FILES
 import { navHumanCheckAccessResponse } from "../_shared/navHumanCheck.ts"; // NAV_HUMAN_CHECK: caixinha "Não sou um robô" no Navigator (flag VERTAL_NAV_HUMAN_CHECK_*)
+import { NAV_LOGIN_CARD_CHAT_RULE, loadNavLoginCardConfig, navLoginCardAccessResponse, navLoginCardAllowed } from "../_shared/navLoginCard.ts"; // NAV_LOGIN_CARD: login no cartão seguro em vez de parar (flag VERTAL_NAV_LOGIN_CARD_*)
 import { KYC_CHAT_RULE, kycAccessResponse, kycAllowed, loadKycConfig, wantsKycHelp } from "../_shared/kycHandoff.ts"; // KYC_HANDOFF: "Continuar no celular" (flag VERTAL_KYC_HANDOFF_*)
 import { dnsToolsAllowed, loadDnsToolsConfig, wantsDns } from "../_shared/vertalDns/core.ts"; // DNS_TOOLS: DNS do cliente (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
 import { dnsToolsEdge } from "../_shared/vertalDns/edge.ts"; // DNS_TOOLS: chave vt_ só no Cofre, lida no servidor
@@ -227,6 +228,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     if (body?.tool === "chat_files") return jsonResponse(...(await handleChatFilesRequest(user, body?.files ?? {}))); // CHAT_FILES: grátis, limite por usuário; fora da allowlist responde 404
     if (body?.tool === "kyc_access") return jsonResponse(...kycAccessResponse(user?.id, Deno.env.toObject())); // KYC_HANDOFF: só lê a flag; fora da allowlist responde 404
     if (body?.tool === "nav_human_check_access") return jsonResponse(...navHumanCheckAccessResponse(user?.id, Deno.env.toObject())); // NAV_HUMAN_CHECK: só lê a flag; fora da allowlist responde 404
+    if (body?.tool === "nav_login_card_access") return jsonResponse(...navLoginCardAccessResponse(user?.id, Deno.env.toObject())); // NAV_LOGIN_CARD: só lê a flag; fora da allowlist responde 404
     // Vertal Fluxos: conectar apps do catálogo por usuário e rodar ações/buscas (chat cobra por ação).
     if (body?.tool === "fluxos_apps") return await handleFluxosApps(user, body?.fluxos ?? {});
     if (body?.tool === "social_posts") return await socialPostsEdge(user, body?.social ?? {}); // SOCIAL_POSTS: fora da flag/allowlist → 404
@@ -982,6 +984,7 @@ async function handleAgentChat(
   const autoContinueSegmentEnd = autoContinueOn && agent.data.auto_continue === true && agent.data.final === true && !brain.planPhase; // AUTO_CONTINUE: fim de ciclo do cliente → próximas ações voltam e o cliente segue sozinho
   const memoryImportMsg = delegated ? null : await memoryImportChatMessage(supaAdmin(), Deno.env.toObject(), user.id); // MEMORY_IMPORT: memória importada como DADOS (mensagem separada, nunca no system); fora da allowlist → null sem ler nada
   if (memoryImportMsg) brain.window = [memoryImportMsg, ...brain.window]; // MEMORY_IMPORT: entra antes do histórico; sem memória o array é o mesmo
+  const navLoginOn = !delegated && navLoginCardAllowed(loadNavLoginCardConfig(Deno.env.toObject()), user.id) && (navigatorOn || wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content))); // NAV_LOGIN_CARD: fora da allowlist o prompt é o mesmo
   const convo = results.length
     ? [...brain.window, { role: "user" as const, content: formatToolResults(results, { final }) }]
     : brain.window;
@@ -991,6 +994,7 @@ async function handleAgentChat(
     if (langLine) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n${langLine}` };
   }
 
+  if (navLoginOn && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${NAV_LOGIN_CARD_CHAT_RULE}` }; // NAV_LOGIN_CARD: regra perto do pedido (não escrever "pare no login"; lembrete ≠ postagem)
   // Orquestrador v2: flash por padrão; "pro" na síntese do plano e na 1ª rodada de pedido complexo.
   const lastUserText = [...all].reverse().find((m) => m.role === "user")?.content ?? "";
   const route = chooseAgentTier({

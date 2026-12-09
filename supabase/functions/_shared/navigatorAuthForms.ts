@@ -173,7 +173,17 @@ export type AuthInput =
   | { kind: "code"; value?: string; totpSeed?: string }
   | { kind: "phone"; value: string; save: boolean }
   | { kind: "connector"; connector: "gmail" }
+  /** NAV_LOGIN_CARD: "Entrar com Google/Apple…" escolhido no cartão (o agente clica; nunca sozinho). */
+  | { kind: "provider"; provider: LoginProvider }
+  /** NAV_LOGIN_CARD: o usuário vai entrar à mão no navegador ao vivo. */
+  | { kind: "manual" }
   | { kind: "cancel" };
+
+export const LOGIN_PROVIDERS = ["google", "apple", "microsoft", "facebook", "github", "x"] as const;
+export type LoginProvider = (typeof LOGIN_PROVIDERS)[number];
+export function isLoginProvider(v: unknown): v is LoginProvider {
+  return typeof v === "string" && (LOGIN_PROVIDERS as readonly string[]).includes(v);
+}
 
 export type ParsedAuth = { ok: true; data: AuthInput } | { ok: false; detail: string };
 
@@ -184,6 +194,10 @@ export type ParsedAuth = { ok: true; data: AuthInput } | { ok: false; detail: st
 export function parseAuthInput(body: Record<string, unknown>, fields: Array<"username" | "password"> = ["username", "password"]): ParsedAuth {
   if (body.cancel === true) return { ok: true, data: { kind: "cancel" } };
   const kind = body.kind;
+  if (kind === "login" && body.provider !== undefined) {
+    return isLoginProvider(body.provider) ? { ok: true, data: { kind: "provider", provider: body.provider } } : { ok: false, detail: "provider" };
+  }
+  if (kind === "login" && body.manual === true) return { ok: true, data: { kind: "manual" } };
   if (kind === "login") {
     const username = typeof body.username === "string" ? body.username.trim() : "";
     // Senha não é aparada: espaços podem fazer parte dela.
@@ -234,6 +248,10 @@ export interface AuthPendingView {
   retry?: boolean;
   connector?: "gmail";
   saveAs?: Partial<SiteSecretNames>;
+  /** NAV_LOGIN_CARD: cartão com opções (provedores e "abrir ao vivo"). */
+  loginCard?: boolean;
+  providers?: LoginProvider[];
+  providersOnly?: boolean;
 }
 
 /** Parte do pedido pendente que o cartão precisa (nunca valores de segredo). */
@@ -247,6 +265,12 @@ export function authPendingView(kind: "login" | "code" | "phone", p: Record<stri
     const fields = (["username", "password"] as const).filter((f) => raw.includes(f));
     view.loginFields = fields.length ? [...fields] : ["username", "password"];
     if (p.retry === true) view.retry = true;
+    if (p.loginCard === true) {
+      view.loginCard = true;
+      const pr = (Array.isArray(p.providers) ? p.providers : []).filter(isLoginProvider);
+      if (pr.length) view.providers = [...new Set(pr)].slice(0, 6);
+      if (p.providersOnly === true && pr.length) view.providersOnly = true;
+    }
     const c = p.connector === "gmail" ? "gmail" : connectorForLogin(host, p.url, p.mailTask === true ? "e-mail" : "");
     if (c) view.connector = c;
     if (names) {

@@ -94,6 +94,11 @@ try:
     import navd_humancheck as HCM  # type: ignore
 except Exception:  # pragma: no cover
     HCM = None
+# Login no cartão seguro em vez de parar (navd_login.py). Só age com loginCard:true do Worker (flag VERTAL_NAV_LOGIN_CARD_*).
+try:
+    import navd_login as LOGINM  # type: ignore
+except Exception:  # pragma: no cover
+    LOGINM = None
 
 PORT = int(os.environ.get("NAVD_PORT", "8787"))
 CDP_PORT = 9222
@@ -631,6 +636,10 @@ class State:
         self.page_read = False
         # Caixinha de verificação humana (1 clique). Só com humanCheck:true do Worker; False = regra antiga (não mexe em captcha).
         self.human_check = False
+        # Login no cartão seguro em vez de parar (navd_login.py). Só com loginCard:true do Worker; False = como sempre.
+        self.login_card = False
+        self.login_requests = 0  # request_login / fill_secret nesta tarefa
+        self.login_done_blocks = 0  # vezes que o done "parei por causa do login" foi recusado nesta tarefa
         # Pagamentos: tentativas de cartão por tarefa e o cartão preenchido (só o final, para o cartão de aprovação).
         self.card_attempts = 0
         self.card_filled: dict[str, str] | None = None
@@ -654,6 +663,24 @@ HC = HCM.HumanCheckState() if HCM else None
 
 def human_check_on() -> bool:
     return bool(S.human_check and HC is not None)
+
+
+def login_card_on() -> bool:
+    return bool(S.login_card and LOGINM is not None)
+
+
+async def login_providers() -> list[str]:
+    """Botões "Continuar com Google/Apple/…" visíveis (sonda fixa, só leitura). Nunca clica."""
+    if not login_card_on():
+        return []
+    try:
+        target = await page_target()
+        if not target:
+            return []
+        res = await cdp_call(target["webSocketDebuggerUrl"], "Runtime.evaluate", {"expression": LOGINM.PROVIDERS_JS, "returnByValue": True}, timeout=6)
+        return LOGINM.clean_providers(((res or {}).get("result") or {}).get("value"))
+    except Exception:
+        return []
 
 
 async def hc_page_ws(url: str | None = None) -> str | None:
@@ -1178,6 +1205,14 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
                     return ActionResult(error=HCM.stop_text(HC.stop_reason or "not_cleared", S.lang))
                 if res.get("status") != "error":
                     return ActionResult(extracted_content=hc_result_text(res))
+            if login_card_on() and name == "done" and isinstance(params, dict) and LOGINM.should_block_done(
+                    True, params.get("text"), S.login_requests, S.login_done_blocks):
+                # Caso X 09/12: a tarefa dizia "pare na tela de login" e o agente desistia sem abrir o cartão de login.
+                S.login_done_blocks += 1
+                S.emit("login_done_blocked", runId=S.run_id, n=S.login_done_blocks)
+                return ActionResult(error=LOGINM.done_block_message())
+            if login_card_on() and name == "fill_secret":
+                S.login_requests += 1
             if KYC is not None and KYC.armed and KYC.skip_actions:
                 # Etapa de verificação de identidade pausada para o celular: nenhuma ação nesta página agora.
                 return ActionResult(error="Etapa de verificação de identidade: o usuário está concluindo no próprio celular. "
@@ -1345,8 +1380,10 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
         if not is_public_url(url):
             return ActionResult(error="Login só em sites públicos.")
         fields = [f for f, i in (("username", username_index), ("password", password_index)) if i is not None]
-        if not fields:
-            return ActionResult(error="Informe username_index e/ou password_index (índices dos campos de login da página).")
+        providers = await login_providers() if login_card_on() else []
+        if not fields and not providers:
+            return ActionResult(error="Informe username_index e/ou password_index (índices dos campos de login da página)."
+                                      + (" Se o formulário ainda não abriu, clique antes em Entrar / Log in / Sign in." if login_card_on() else ""))
         if password_index is not None:
             try:
                 pnode = await browser_session.get_element_by_index(int(password_index))
@@ -1359,11 +1396,24 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
         if attempts >= 3:
             return ActionResult(error="O login foi recusado 3 vezes neste site. Pare: chame done explicando que o usuário precisa conferir o login (ou assumir o controle).")
         S.login_attempts[site] = attempts + 1
+        if login_card_on():
+            S.login_requests += 1
         connector = connector_for_login(host, url, "mail" if S.mail_task else "")
         if connector:
             S.emit("suggest_connector", connector=connector, host=host)
+        extra: dict[str, Any] = {}
+        if login_card_on():
+            # Cartão com opções: "Entrar com Google/Apple…" (o usuário escolhe; o agente nunca clica sozinho) e "abrir ao vivo".
+            extra = {"loginCard": True, **({"providers": providers} if providers else {}), **({"providersOnly": True} if not fields else {})}
         ans = await ask("login", host=host, url=url[:300], fields=fields, retry=attempts > 0, mailTask=S.mail_task,
-                        **({"connector": connector} if connector else {}))
+                        **({"connector": connector} if connector else {}), **extra)
+        if login_card_on() and isinstance(ans, dict) and ans.get("provider") in providers:
+            S.emit("login_provider_chosen", host=host, provider=ans.get("provider"))
+            return ActionResult(extracted_content=LOGINM.provider_choice_text(str(ans.get("provider"))),
+                                long_term_memory=f"Usuário escolheu entrar com {ans.get('provider')} em {host}.")
+        if login_card_on() and isinstance(ans, dict) and ans.get("manual") is True:
+            S.login_attempts[site] = attempts  # entrar à mão não conta como recusa
+            return ActionResult(extracted_content=LOGINM.MANUAL_TEXT, long_term_memory=f"Usuário entrando à mão em {host} (navegador ao vivo).")
         if isinstance(ans, dict) and ans.get("connector") == "gmail":
             return ActionResult(extracted_content="O usuário conectou o Gmail pelo conector seguro (sem senha no navegador). Pare agora: chame done dizendo que o e-mail será lido pelo conector do Gmail no chat.",
                                 long_term_memory="Usuário escolheu o conector do Gmail; tarefa no navegador encerrada.")
@@ -1548,6 +1598,8 @@ def build_agent(task: str, model: str, api_key: str, max_steps: int, provider: s
         extend += " " + PAGE_READ_RULE
     if human_check_on():
         extend += " " + HCM.HUMAN_CHECK_RULE
+    if login_card_on():
+        extend += " " + LOGINM.LOGIN_CARD_RULE
     if provider == "deepseek":
         # Alternativa sem visão (DeepSeek não lê imagens): o agente usa só o DOM.
         from browser_use.llm.deepseek.chat import ChatDeepSeek
@@ -1715,6 +1767,11 @@ async def task(request: web.Request) -> web.Response:
     S.human_check = body.get("humanCheck") is True  # só o Worker com a flag manda; ausente = como sempre
     if HC is not None:
         HC.reset_run()
+    S.login_card = body.get("loginCard") is True  # só o Worker com a flag manda; ausente = como sempre
+    S.login_requests = 0
+    S.login_done_blocks = 0
+    if login_card_on():
+        text, _ = LOGINM.strip_login_stop(text)  # o Worker já tira; defesa em profundidade
     S.run_id = uuid.uuid4().hex[:12]
     S.agent_task = asyncio.create_task(run_agent(text, model, api_key, max_steps, provider))
     return j({"ok": True, "runId": S.run_id})
@@ -1770,6 +1827,10 @@ async def submit_input(request: web.Request) -> web.Response:
         raw = body.get("value")
         if isinstance(raw, dict) and raw.get("connector") == "gmail":
             value = {"connector": "gmail"}
+        elif isinstance(raw, dict) and p.get("loginCard") and raw.get("provider") in (p.get("providers") or []):
+            value = {"provider": str(raw.get("provider"))}
+        elif isinstance(raw, dict) and p.get("loginCard") and raw.get("manual") is True:
+            value = {"manual": True}
         elif isinstance(raw, dict):
             value = {f: raw[f][:256] for f in ("username", "password") if isinstance(raw.get(f), str) and raw.get(f)} or None
         else:
@@ -2317,12 +2378,45 @@ async def kyc_file(request: web.Request) -> web.Response:
     KYC.files.append((path, time.time() + KYCM.SANDBOX_FILE_TTL_S))
     target = await page_target()
     count = -1
+    probe_now: dict = {}
+    if hasattr(KYCM, "rearm_slot"):
+        # Campo que só aceita foto: PDF não vai (o celular converte ou pede uma foto).
+        probe_now = await kyc_probe()
+        cur = next((f for f in (probe_now.get("fileInputs") or []) if isinstance(f, dict) and f.get("slot") == up["slot"]), None)
+        if up["mime"] == "application/pdf" and cur is not None and KYCM.wants_photo_only(cur.get("accept")):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return j({"ok": False, "error": "needs_photo"}, 409)
     if target:
         try:
             count = await cdp_set_file(target["webSocketDebuggerUrl"], up["slot"], path)
         except Exception as e:
             S.emit("log", message=f"kyc_set_file_error: {type(e).__name__}")
             count = -1
+    if count < 1 and hasattr(KYCM, "rearm_slot"):
+        # A página mudou depois do link: procura o campo de arquivo da página atual (re-arma em vez de link morto).
+        probe_now = await kyc_probe()
+        old_label = next((str(f.get("label") or "") for f in ((p.get("probe") or {}).get("fileInputs") or []) if isinstance(f, dict) and f.get("slot") == up["slot"]), "")
+        slot2 = KYCM.rearm_slot(probe_now, up["mime"], old_label)
+        if slot2 is None and up["mime"] == "application/pdf" and any(isinstance(f, dict) and KYCM.wants_photo_only(f.get("accept")) for f in (probe_now.get("fileInputs") or [])):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return j({"ok": False, "error": "needs_photo"}, 409)
+        target = await page_target()
+        if slot2 is not None and target:
+            try:
+                count = await cdp_set_file(target["webSocketDebuggerUrl"], slot2, path)
+            except Exception as e:
+                S.emit("log", message=f"kyc_set_file_error: {type(e).__name__}")
+                count = -1
+            if count >= 1:
+                p["probe"] = probe_now
+                up["slot"] = slot2
+                S.emit("kyc_rearmed", id=p["id"], slot=slot2)
     if count < 1:
         try:
             os.remove(path)
@@ -2337,7 +2431,7 @@ async def kyc_file(request: web.Request) -> web.Response:
     except Exception as e:
         S.emit("log", message=f"kyc_mark_filled_error: {type(e).__name__}")
     S.emit("kyc_file_set", id=p["id"], slot=up["slot"])  # nunca nome, tamanho ou conteúdo
-    return j({"ok": True, "files": count})
+    return j({"ok": True, "files": count, "slot": up["slot"]})
 
 
 # ── WEB_GROWTH: leitura do Crescer na internet (navd_growth.py) ─────────────

@@ -6,6 +6,9 @@ import {
   callScheduler, getSchedulerLangSetting, notifySchedulerChanged, openSchedulerPanel, type SchedulerRun, type SchedulerTaskView,
 } from './client';
 import { ensureSchedulerLangs, schedApprovalLabels, schedUi, schedulerUiLang, type ApprovalLabels } from './i18n';
+import {
+  SOCIAL_REMINDER_ONLY_MODEL_LINE, SOCIAL_REMINDER_ONLY_NOTE, isSocialPostSchedule, navLoginCardClientAllowed,
+} from '../../../supabase/functions/_shared/navLoginCard'; // NAV_LOGIN_CARD: lembrete de "postar" diz que não publica
 
 type SchedulerAgentAction = Extract<AgentAction, { tool: 'agendador' }>;
 
@@ -16,6 +19,17 @@ export interface SchedulerActionContext {
     labels?: ApprovalLabels;
   }) => Promise<boolean>;
   chatConversationId?: string | null;
+  /** NAV_LOGIN_CARD: só para a conta liberada, o cartão avisa que um lembrete de "postar" não publica nada. */
+  userId?: string | null;
+}
+
+/** NAV_LOGIN_CARD: tarefa agendada de "postar na rede" vira lembrete honesto (a postagem automática não está ligada). */
+export function socialReminderNote(spec: { title?: unknown; prompt?: unknown }, userId: string | null | undefined, lang: string,
+  flags: Record<string, string | boolean | undefined> = import.meta.env as Record<string, string | boolean | undefined>): string | null {
+  if (!navLoginCardClientAllowed(userId, flags)) return null;
+  if (!isSocialPostSchedule(`${String(spec.title ?? '')} ${String(spec.prompt ?? '')}`)) return null;
+  const k = lang.startsWith('en') ? 'en' : lang.startsWith('es') ? 'es' : 'pt';
+  return SOCIAL_REMINDER_ONLY_NOTE[k];
 }
 
 export interface SchedulerOutcome {
@@ -56,7 +70,8 @@ export async function runScheduler(action: SchedulerAgentAction, ctx: SchedulerA
       await ensureSchedulerLangs();
       const lang = schedulerUiLang(preview.data.lang);
       const U = schedUi(lang);
-      const lines = [...preview.data.summary, ...(preview.data.warnings ?? []).map((w) => `${U.warning}: ${w}`)];
+      const socialNote = socialReminderNote(spec as { title?: unknown; prompt?: unknown }, ctx.userId, lang);
+      const lines = [...(socialNote ? [socialNote] : []), ...preview.data.summary, ...(preview.data.warnings ?? []).map((w) => `${U.warning}: ${w}`)];
       const approved = await ctx.approveApi({
         method: SCHEDULER_CARD_METHOD,
         url: spec.title ?? U.newTask,
@@ -74,7 +89,7 @@ export async function runScheduler(action: SchedulerAgentAction, ctx: SchedulerA
       notifySchedulerChanged();
       const ev = created.data.event;
       const cal = ev ? (ev.provider === 'google' ? '\nEvento criado no Google Agenda.' : `\nEvento salvo na agenda do Vertal. Link para adicionar ao Google Agenda: ${ev.add_to_google_url}`) : '';
-      return out(true, `Tarefa criada e confirmada pelo usuário (id ${created.data.task.id}).\n${created.data.summary.join('\n')}${cal}\nO usuário acompanha em "Tarefas agendadas" (botão no topo do chat).`);
+      return out(true, `Tarefa criada e confirmada pelo usuário (id ${created.data.task.id}).\n${created.data.summary.join('\n')}${cal}\nO usuário acompanha em "Tarefas agendadas" (botão no topo do chat).${socialNote ? `\n${SOCIAL_REMINDER_ONLY_MODEL_LINE}` : ''}`);
     }
     case 'list': {
       const r = await callScheduler<{ tasks: SchedulerTaskView[] }>('list');

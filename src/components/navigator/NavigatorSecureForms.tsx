@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { CreditCard, KeyRound, Loader2, Lock, Mail, Phone, ShieldCheck, Smartphone } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import type { NavigatorPending } from '@/lib/navigator/navigatorCore';
-import { answerNavigatorAuth, type NavigatorAuthAnswer } from '@/lib/navigator/store';
+import { answerNavigatorAuth, takeoverNavigator, type NavigatorAuthAnswer } from '@/lib/navigator/store';
 import { composePhone, PHONE_COUNTRIES } from '../../../supabase/functions/_shared/navigatorAuthForms';
 import { navBtn, navBtnSm, navInput, navPrimary, navPrimarySm } from './navigatorUi';
 import { NavigatorPendingInput } from './NavigatorParts';
@@ -105,7 +105,62 @@ function GmailConnectorOffer({ pending, compact }: { pending: NavigatorPending; 
   );
 }
 
+const PROVIDER_LABEL: Record<string, string> = { google: 'Google', apple: 'Apple', microsoft: 'Microsoft', facebook: 'Facebook', github: 'GitHub', x: 'X' };
+
+/**
+ * NAV_LOGIN_CARD: opções do cartão de login. "Entrar com Google/Apple…" só quando a página mostra o botão, e o agente
+ * só clica depois deste toque (nunca sozinho). "Abrir navegador ao vivo": a pessoa entra à mão e o agente espera.
+ */
+function LoginCardOptions({ pending, compact, onlyProviders }: { pending: NavigatorPending; compact?: boolean; onlyProviders: boolean }) {
+  const { sending, error, submit } = useSubmit();
+  const [live, setLive] = useState<string | null>(null);
+  const providers = (pending.providers ?? []).filter((p) => PROVIDER_LABEL[p]);
+  const openLive = async () => {
+    const r = await takeoverNavigator();
+    if (!r.ok) return;
+    setLive(r.controlUrl ?? null);
+    await submit(pending, { kind: 'login', manual: true });
+  };
+  return (
+    <div className="space-y-2" data-testid="navigator-login-options">
+      {providers.length > 0 && (
+        <div className="space-y-1.5">
+          {!onlyProviders && <p className="text-[11px] text-muted-foreground">Ou entre com:</p>}
+          <div className="flex flex-wrap gap-2">
+            {providers.map((p) => (
+              <button key={p} type="button" className={compact ? navBtnSm : navBtn} disabled={sending}
+                onClick={() => void submit(pending, { kind: 'login', provider: p })} data-testid={`navigator-login-provider-${p}`}>
+                Entrar com {PROVIDER_LABEL[p]}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={compact ? navBtnSm : navBtn} disabled={sending} onClick={() => void openLive()} data-testid="navigator-login-live">
+          Abrir navegador ao vivo
+        </button>
+        {live && <a href={live} target="_blank" rel="noopener noreferrer" className="text-[11px] underline">abrir em outra aba</a>}
+      </div>
+      {error && <p className="text-[11px] text-destructive">{error}</p>}
+    </div>
+  );
+}
+
 export function NavigatorLoginForm({ pending, compact = false }: { pending: NavigatorPending; compact?: boolean }) {
+  if (pending.loginCard && pending.providersOnly) {
+    const domain = pending.domain || pending.host || 'este site';
+    return (
+      <Shell icon={<KeyRound className="h-4 w-4" aria-hidden />} title={`Entrar em ${domain}`} subtitle="Escolha como entrar. Eu só clico depois da sua escolha." compact={compact}>
+        <LoginCardOptions pending={pending} compact={compact} onlyProviders />
+        <button type="button" className={compact ? navBtnSm : navBtn} onClick={() => void answerNavigatorAuth(pending, { kind: 'login', cancel: true })}>Cancelar</button>
+      </Shell>
+    );
+  }
+  return <NavigatorLoginFields pending={pending} compact={compact} />;
+}
+
+function NavigatorLoginFields({ pending, compact = false }: { pending: NavigatorPending; compact?: boolean }) {
   const fields = pending.loginFields?.length ? pending.loginFields : ['username', 'password'];
   const [username, setUsername] = useState(pending.prefillUsername ?? '');
   const [password, setPassword] = useState('');
@@ -138,6 +193,7 @@ export function NavigatorLoginForm({ pending, compact = false }: { pending: Navi
           <button type="button" className={compact ? navBtnSm : navBtn} disabled={sending} onClick={() => void submit(pending, { kind: 'login', cancel: true })}>Cancelar</button>
         </div>
       </form>
+      {pending.loginCard && <LoginCardOptions pending={pending} compact={compact} onlyProviders={false} />}
       {error && <p className="text-[11px] text-destructive">{error}</p>}
       {notice && <p className="text-[11px] text-emerald-500">{notice}</p>}
     </Shell>
