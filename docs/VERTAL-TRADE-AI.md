@@ -1,9 +1,11 @@
-# Vertal Trade AI — Fase 1 (no ar, só a conta do Laércio) + Fase 2 (rascunho)
+# Vertal Trade AI — Fases 1 e 2 (no ar, só a conta do Laércio) + Fase 3 (rascunho)
 
 > Carteira + agentes + tudo isso em cima. Módulo dentro do Vertal Chat (`/trade`).
 > **Fase 1** (PR #528, merge c2215125; front #530; correção do `report` #535): **ligada em 09/12/2026 só para a conta do
 > Laércio**, SQL aplicado, testnet apenas, taxa calculada e não cobrada. **Fase 2** (Stellar, Boba, Nervos, Shibarium,
-> analista com IA, sinais públicos): PR rascunho, cada rede atrás do seu próprio flag desligado — ver §14.
+> analista com IA, sinais públicos): PR #537 (squash 2b4208fe), **ligada em 09/12/2026 só para a conta dele** — ver §14.
+> **Fase 3** (paper trading, Backtest Lab, portfólio/CSV, alertas só-aviso, monitoramento, prontidão de mainnet):
+> PR rascunho, tudo desligado, nada de dinheiro real — ver §15 e §16.
 
 ## 1. Princípios (especificação do Laércio)
 
@@ -172,7 +174,7 @@ Allowlist só com a conta dele; `"*"` ignorado. Mainnet bloqueada em dois nívei
 Testnet apenas. Mainnet, cobrança da taxa e qualquer abertura a outros usuários exigem parecer (Lei 14.478/2022 — prestadores de
 serviços de ativos virtuais; BCB Res. 519/520/521 — autorização, governança e câmbio de VASPs; CMN Res. 5.298/2026 para Polymarket).
 
-## 14. Fase 2 (PR rascunho — nada ligado)
+## 14. Fase 2 (no ar desde 09/12/2026, só a conta do Laércio)
 
 - **Mesmo pipeline** em todas as redes: cotação → risco (veto) → simulação/pré-checagem → aprovação explícita
   (`confirm:true` + valores reconhecidos) → **a carteira do usuário assina e envia** → o servidor confere NA REDE →
@@ -186,7 +188,98 @@ serviços de ativos virtuais; BCB Res. 519/520/521 — autorização, governanç
   `vertal-code-ai`). Texto com palavra de garantia ou ordem direta ("compre agora") é descartado; sem IA/erro = texto
   determinístico. Sempre termina com "Não é recomendação de investimento.". Sem cobrança de créditos nesta fase.
 - **Banco:** `supabase/manual/20261210_vertal_trade_ai_phase2.sql` (só `trade_wallet_addresses` para `ckt1…`, que passa de 64
-  caracteres). Stellar usa a `trade_wallet_links` da Fase 1. **Não aplicado.**
+  caracteres). Stellar usa a `trade_wallet_links` da Fase 1. **Aplicado em produção em 09/12/2026.**
+- **Ligado em 09/12/2026 (VERTAL_GPU_CONFIG, só a conta dele):** `VERTAL_TRADE_CHAIN_STELLAR/_BOBA/_SHIBARIUM/_NERVOS`,
+  `VERTAL_TRADE_AI_ANALYST`, `VERTAL_TRADE_PUBLIC_SIGNALS`. Mainnet, Polymarket e dados do Polymarket continuam desligados.
+  Teste ao vivo: troca REAL na SDEX da testnet Stellar ponta a ponta (propose → approve → assinatura → Horizon → report →
+  confirm; tx `f600bccfec47920ec33d097c1d1a6893a34dcad0136953e5cc5245ac4fdff0a6`), Boba/Shibarium (referência + simulação ok),
+  Nervos (vínculo `ckt1` + pré-checagem recusando sem saldo). JoyID segue no fluxo manual (registro npm indisponível).
 - **Ainda não testado ao vivo:** Freighter real (assinatura pela extensão), JoyID real, MetaMask nas redes Boba/Puppynet.
   O encoder Stellar foi conferido ao vivo (tx real na testnet com hash idêntico); os RPCs/Horizon/indexer foram consultados ao vivo.
 - **Para ligar uma rede (só a conta dele):** aplicar o SQL da Fase 2 (só para Nervos), mesclar, e pôr o flag da rede em `"true"`.
+
+## 15. Fase 3 (PR rascunho — tudo desligado, nada de dinheiro real)
+
+Cada recurso tem o próprio interruptor no VERTAL_GPU_CONFIG (desligado = 404 `feature_disabled`; a aba nem aparece):
+
+| Flag | Recurso | Ops |
+|---|---|---|
+| `VERTAL_TRADE_PAPER` | **Paper trading** (aba *Simulado*) | `paper_status`, `paper_order`, `paper_tick`, `paper_reset` |
+| `VERTAL_TRADE_BACKTEST_LAB` | **Backtest Lab** | `backtest_lab` |
+| `VERTAL_TRADE_PORTFOLIO` | **Portfólio + PnL** e **histórico unificado** (CSV) | `portfolio`, `tx_history` |
+| `VERTAL_TRADE_ALERTS` | **Alertas** (aba + ponto no botão "Trade AI" do Vertal Chat) | `alerts_list`, `alerts_save`, `alerts_delete`, `alerts_check` |
+| `VERTAL_TRADE_SECURITY_MONITOR` | **Monitoramento de segurança** | `security_overview` |
+| — | Prontidão de mainnet (só leitura) | `mainnet_readiness` |
+
+### 15.1 Paper trading (`paper.ts`, `livePrices.ts`)
+- Carteira **virtual** por usuário: US$ 10.000 fictícios (`trade_paper_accounts`), execuções em `trade_paper_fills`, sempre com
+  `label = 'simulado'` (checagem no banco e rótulo na tela). "Recomeçar" abre uma conta nova (`epoch`+1) e guarda o histórico.
+- **Preço justo real** = média CoinGecko × DefiLlama (`coins.llama.fi`, grátis). Fontes discordando acima de
+  `VERTAL_TRADE_MAX_DIVERGENCE_BPS` = **sem execução**; sem fonte = sem execução.
+- **Preço executável real**: SOL/JUP/BONK pela cotação da **Jupiter** (lite-api, mainnet, só leitura — inclui taxa do pool e impacto);
+  ETH/BTC/LINK caminhando no **livro real da Kraken**; sem rota nem livro, piso conservador de 30 bps. Nunca melhor que o justo
+  (mínimo 2 bps de latência).
+- **Toda execução simulada paga:** taxa Vertal **0,10%** do valor negociado (fixa, `PAPER_FEE_BPS = 10`), **gás estimado**
+  (Solana ≈ 0,000025 SOL; Base ≈ 0,000005 ETH — estimativas documentadas, convertidas a USD pelo preço real) e o deslizamento acima.
+- **Agentes ao vivo** (`paper_tick`, no máximo 1×/min por usuário, até 3 ativos): rodam o orquestrador com dados reais; só operam
+  quando há sinal que **passou na porta do backtest**; compram ¼ Kelly com **teto de 2%** do patrimônio; saem com sinal "fora" ou
+  stop. Só "comprado" ou "fora" (nunca vendido a descoberto). **Nunca mexem em posição aberta pelo usuário.** Cada decisão vai
+  para `trade_events` (auditoria). Teto por ordem manual = `VERTAL_TRADE_MAX_TRADE_USD`. Kill switch bloqueia ordens e rodadas.
+- Rodada automática sem a tela aberta (cron) **não** foi criada: os agentes rodam quando o usuário pede ("Rodar agentes agora").
+
+### 15.2 Backtest Lab (`backtestLab.ts`)
+- OHLCV **real** de fonte pública grátis: Kraken OHLC (até 720 velas: 1 h, 4 h, 1 dia); no diário com pouco histórico, CoinGecko
+  `market_chart` (365 fechamentos diários).
+- Mesmo motor honesto da §6: parâmetros só no treino (50–80%, padrão 70%), resultado **fora da amostra**, custos nos dois lados
+  (Vertal 10 bps fixo + pool 0–100 bps + deslizamento ≥ 20 bps), comparação com o buy-and-hold que também paga custos.
+  Mostra retorno, drawdown máximo, taxa de acerto, Sharpe, nº de operações, vantagem e a curva de capital fora da amostra.
+- **A porta continua:** o laboratório só deixa custos e porta **mais rígidos** (não dá para baratear deslizamento abaixo de 20 bps
+  nem afrouxar operações mínimas/drawdown). Cada rodada é registrada (`trade_backtest_runs` + `trade_events`).
+
+### 15.3 Portfólio, PnL e histórico (`portfolio.ts`, `src/lib/vertalTrade/csv.ts`)
+- **Testnets (6 redes)**: saldos reais das carteiras vinculadas; o valor ao lado é só a referência da mainnet, rotulado
+  "testnet — sem valor real"; estatísticas de operações (confirmadas/falhas/canceladas, volume, taxas registradas e não cobradas).
+- **Conta simulada**: patrimônio marcado a mercado, PnL realizado/não realizado, taxas e gás pagos.
+- As duas contas **nunca são somadas**. Histórico unificado (testnet `tp_…` + simulado `pf_…`, ids únicos, mais recente primeiro)
+  com **exportação CSV** no navegador (RFC 4180, UTF-8 com BOM, proteção contra injeção de fórmula).
+
+### 15.4 Alertas no Vertal Chat (`alerts.ts`, `src/lib/vertalTrade/alertsClient.ts`)
+- Tipos: **preço** (acima/abaixo), **regime** (avisa na mudança para tendência/reversão/aleatório), **risco** (divergência entre
+  fontes, spread do livro, Medo & Ganância). Até 20 por usuário; o mesmo alerta avisa no máximo 1×/hora.
+- **Só aviso** (`action = 'notify_only'`, checagem no banco): nenhum alerta cria proposta, aprova, assina ou envia. O cliente do
+  chat só chama `status` e `alerts_check` (teste confere). No Vertal Chat aparece um número no botão "Trade AI" com os avisos novos
+  (checagem a cada 10 min com a aba visível); a mensagem termina com "Só um aviso — nada foi executado."
+
+### 15.5 Monitoramento de segurança
+`security_events` do usuário (24 h / 7 dias / críticos), limites e uso do dia, estado do kill switch, **auditoria dos agentes**
+(`agents_run`, `analyst_run`, `risk_veto`, `paper_*`, `backtest_lab_run`, `tx_mismatch`…) e o checklist da §16.
+
+### 15.6 Banco (proposto, NÃO aplicado)
+`supabase/manual/20261211_vertal_trade_ai_phase3.sql`: `trade_paper_accounts`, `trade_paper_fills`, `trade_alerts`,
+`trade_alert_notifications`, `trade_backtest_runs`. Só `create … if not exists`, RLS (cliente só lê as próprias linhas; escrita só
+service role), `anon` sem acesso. Nomes conferidos em produção em 09/12/2026 (nenhuma colisão). Sem as tabelas, a API responde
+`migration_pending` e nada quebra.
+
+### 15.7 Para ligar (só a conta dele)
+1. Mesclar o PR. 2. Aplicar o SQL acima. 3. No VERTAL_GPU_CONFIG, pôr em `"true"` os flags desejados da tabela acima.
+Não há segredo novo, função nova nem cobrança.
+
+## 16. Mainnet — checklist do que o jurídico precisa aprovar (código de prontidão, mainnet continua BLOQUEADA)
+
+`mainnetReadiness.ts` (atrás de `VERTAL_TRADE_MAINNET`, que continua **desligado**). Mesmo com o flag ligado e todos os itens
+marcados (`VERTAL_TRADE_LEGAL_OK_<ID>="true"`), **a execução em mainnet não existe nesta fase** (`executionAllowed: false`,
+`MAINNET_EXECUTION_IMPLEMENTED = false`) e o `propose` continua respondendo 403. Liberar exige outra fase de código e revisão.
+
+| ID | Área | Base | O que precisa ser aprovado/feito |
+|---|---|---|---|
+| `VASP_CLASSIFICATION` | Jurídico | Lei 14.478/2022 (marco legal dos ativos virtuais) | Parecer: carteira não custodial + agentes + taxa de 0,10% é ou não "prestadora de serviços de ativos virtuais" |
+| `BCB_AUTHORIZATION` | Regulatório | Resoluções BCB 519, 520 e 521 (autorização, funcionamento e câmbio das prestadoras) | Autorização do Banco Central ou enquadramento fora do regime; capital, governança, prazos |
+| `CVM_SIGNALS` | Regulatório | Lei 6.385/1976; Res. CVM 19/2021 e 20/2021; Parecer de Orientação CVM 40/2022 | Sinais dos agentes não podem ser recomendação individualizada/análise sem registro; textos e avisos aprovados |
+| `AML_KYC` | Regulatório | Lei 9.613/1998; Res. BCB 520; Lei 14.478/2022 | Política de PLD/FT, KYC proporcional, monitoramento e comunicação ao COAF |
+| `CONSUMER_TERMS` | Jurídico | CDC (Lei 8.078/1990); Marco Civil (Lei 12.965/2014) | Termos e aviso de risco (perda total possível, sem promessa de retorno); taxa clara antes de cada operação |
+| `LGPD` | Jurídico | Lei 13.709/2018 | Base legal e RIPD para endereços, histórico e logs; retenção |
+| `TAX` | Tributário | IN RFB 1.888/2019; enquadramento da empresa | Obrigações acessórias; regime compatível com a receita da taxa (o MEI pode não comportar) |
+| `SECURITY_AUDIT` | Segurança | OWASP ASVS; auditoria externa | Auditoria do pipeline de aprovação/assinatura, pentest, adaptadores mainnet, resposta a incidentes |
+| `OPS_LIMITS` | Operação | Política interna | Limites de mainnet por usuário, kill switch testado, monitoramento 24×7, procedimento de suspensão |
+
+Polymarket continua fora (Res. CMN 5.298/2026; §11). Cobrança da taxa e abertura a outros usuários também dependem deste checklist.

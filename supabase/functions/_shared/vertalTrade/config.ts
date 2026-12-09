@@ -23,6 +23,14 @@
 //   VERTAL_TRADE_AI_ANALYST     texto do analista pela Vertal AI Gateway (reserva: texto determinístico)
 //   VERTAL_TRADE_PUBLIC_SIGNALS fontes públicas grátis: Fear & Greed (alternative.me), volume de DEX (DefiLlama),
 //                               métricas on-chain por RPC público (Solana TPS, gás da Base)
+//   Fase 3 (tudo SIMULADO ou só leitura; nenhum dinheiro real; todos desligados por padrão):
+//   VERTAL_TRADE_PAPER          paper trading: carteira virtual por usuário contra preços reais da mainnet
+//   VERTAL_TRADE_BACKTEST_LAB   laboratório de backtest (OHLCV histórico público, fora da amostra, custos)
+//   VERTAL_TRADE_PORTFOLIO      portfólio + PnL (6 testnets + conta simulada) e histórico unificado (CSV)
+//   VERTAL_TRADE_ALERTS         alertas de preço/regime/risco no Vertal Chat — SÓ AVISO, nunca executa
+//   VERTAL_TRADE_SECURITY_MONITOR tela de monitoramento (eventos de segurança, limites, kill switch, auditoria)
+//   VERTAL_TRADE_LEGAL_OK_<ITEM> marca um item do checklist jurídico da mainnet como aprovado (só leitura; a
+//                               execução em mainnet continua impossível nesta fase — ver mainnetReadiness.ts)
 
 export type TradeEnv = Record<string, string | undefined>;
 
@@ -130,4 +138,16 @@ export function isAiAnalystEnabled(env: TradeEnv): boolean {
 /** Fontes públicas grátis de sentimento/on-chain (desligado por padrão). */
 export function isPublicSignalsEnabled(env: TradeEnv): boolean {
   return truthy(env.VERTAL_TRADE_PUBLIC_SIGNALS);
+}
+
+/** Fase 3: cada recurso com o próprio interruptor (todos desligados por padrão). Nada aqui mexe com dinheiro real. */
+export interface Phase3Flags { paper: boolean; backtestLab: boolean; portfolio: boolean; alerts: boolean; securityMonitor: boolean }
+export function phase3Flags(env: TradeEnv): Phase3Flags {
+  return {
+    paper: truthy(env.VERTAL_TRADE_PAPER),
+    backtestLab: truthy(env.VERTAL_TRADE_BACKTEST_LAB),
+    portfolio: truthy(env.VERTAL_TRADE_PORTFOLIO),
+    alerts: truthy(env.VERTAL_TRADE_ALERTS),
+    securityMonitor: truthy(env.VERTAL_TRADE_SECURITY_MONITOR),
+  };
 }

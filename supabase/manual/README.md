@@ -11,7 +11,8 @@ arquivos de novo nele duplicaria políticas.
 | `20261204_backfill_vertalcompany_entri.sql` | Proposto: grava em Mine o vertalcompany.com comprado pela Entri antes de o app mandar userId. Só se a sincronização não cobrir. | não aplicado |
 | `20261205_vertal_domain_buy_orders.sql` | Proposto: livro de pedidos do "compro o domínio pra você" (idempotência, tetos, auditoria). Sem ela o modo real recusa a compra. Ver docs/VERTAL-COMPRA-DE-DOMINIO.md. | não aplicado |
 | `20261209_vertal_trade_ai.sql` | Tabelas do Vertal Trade AI (Fase 1, testnet): propostas, aprovações, transações (anti-replay), eventos, taxas (registradas, não cobradas), carteiras Solana, risco, segurança. RLS em tudo. Ver docs/VERTAL-TRADE-AI.md. | 2026-12-09 (Management API, com o OK do Laércio; nomes conferidos sem colisão) |
-| `20261210_vertal_trade_ai_phase2.sql` | Proposto (Fase 2): `trade_wallet_addresses` para endereços Nervos `ckt1...` (passam de 64 caracteres). Só CREATE IF NOT EXISTS + RLS. | não aplicado |
+| `20261210_vertal_trade_ai_phase2.sql` | Proposto (Fase 2): `trade_wallet_addresses` para endereços Nervos `ckt1...` (passam de 64 caracteres). Só CREATE IF NOT EXISTS + RLS. | **aplicado em 09/12/2026** |
+| `20261211_vertal_trade_ai_phase3.sql` | Proposto (Fase 3): paper trading (`trade_paper_accounts`, `trade_paper_fills`), alertas só-aviso (`trade_alerts`, `trade_alert_notifications`) e `trade_backtest_runs`. Só CREATE IF NOT EXISTS + RLS (cliente só lê as próprias linhas). | não aplicado |
 | `20261102_harden_restored_objects.sql` | Views restauradas com `security_invoker` (`affiliate_install_stats` exporia todos os afiliados), `detect_fraud_by_ip` só para service role, `can_be_affiliate` fora do acesso anônimo, `search_path` fixo em `update_shortlinks_updated_at`. | 2026-11-01, migration `harden_restored_objects` |
 
 Desvio intencional: as tabelas `app_logos`, `logo_ai_generations`,

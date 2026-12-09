@@ -23,6 +23,9 @@
 //   POST {action:"trade_ai", op:"wallet_unlink", family}
 //   POST {action:"trade_ai", op:"analyst", asset, interval?, lang?}  → texto do analista (IA via Vertal AI Gateway, com
 //                                                                     o texto determinístico como reserva; nunca promete retorno)
+//   Fase 3 (cada recurso com o próprio flag; tudo simulado ou só leitura — ver phase3.ts):
+//   paper_status · paper_order · paper_tick · paper_reset · backtest_lab · portfolio · tx_history ·
+//   alerts_list · alerts_save · alerts_delete · alerts_check (só aviso) · security_overview · mainnet_readiness
 //
 // Quem não está liberado recebe 404 (igual a "desligado").
 
@@ -39,6 +42,10 @@ import { securityEvent, tradeBodyHasSecret } from "./security.ts";
 import type { ProposalRow, TradeStore } from "./store.ts";
 import { b58decode, isSolanaAddress } from "./b58.ts";
 import { isPolymarketVenueFlagOn } from "./polymarket.ts";
+import { phase3Flags } from "./config.ts";
+import { handlePhase3 } from "./phase3.ts";
+import type { Phase3Store } from "./phase3Store.ts";
+import { mainnetReadiness } from "./mainnetReadiness.ts";
 
 export interface EvmConnectionReader {
   get(userId: string): Promise<{ address: string; chain_id: number; connected_at: string } | null | "missing_table">;
@@ -60,6 +67,8 @@ export interface TradeDeps {
   adapters?: Partial<Record<ChainKey, ChainAdapter>>;
   /** Vertal AI Gateway (cadeia grátis-primeiro do vertal-code-ai) para o texto do analista. Ausente = texto determinístico. */
   callModel?: AnalystModel;
+  /** Fase 3 (paper, alertas, laboratório, monitoramento). Ausente = "migration_pending" nos recursos que gravam. */
+  phase3Store?: Phase3Store;
 }
 
 export interface TradeResult { status: number; body: Record<string, unknown> }
@@ -115,6 +124,8 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
       },
       polymarketVenue: isPolymarketVenueFlagOn(env.VERTAL_TRADE_POLYMARKET),
       migrationPending: sol === "missing_table",
+      phase3: phase3Flags(env),
+      mainnetReadiness: (() => { const r = mainnetReadiness(env); return { approved: r.approvedCount, total: r.total, executionAllowed: r.executionAllowed }; })(),
     });
   }
 
@@ -226,9 +237,10 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
     return r === true ? ok({ ok: true }) : err(r === "missing_table" ? 503 : 500, r === "missing_table" ? "migration_pending" : "disconnect_failed");
   }
 
-  if (op === "balances") {
+  // Saldos das testnets vinculadas (usado pelo op "balances" e pelo portfólio da Fase 3).
+  const collectBalances = async () => {
     const [evm, sol, xlm, ckb] = await Promise.all([deps.evmWallet.get(userId), store.getSolanaWallet(userId), store.getWalletLink(userId, "stellar"), store.getWalletLink(userId, "ckb")]);
-    const out: Record<string, unknown> = {};
+    const out: Record<string, Array<{ symbol: string; baseUnits: string; decimals: number }> | null> = {};
     if (sol && sol !== "missing_table") out["solana-devnet"] = await registry["solana-devnet"].balances(sol.address).catch(() => null);
     if (evm && evm !== "missing_table") {
       out["base-sepolia"] = await registry["base-sepolia"].balances(evm.address).catch(() => null);
@@ -236,7 +248,11 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
     }
     if (xlm && xlm !== "missing_table" && isChainUsable("stellar-testnet", env)) out["stellar-testnet"] = await registry["stellar-testnet"].balances(xlm.address).catch(() => null);
     if (ckb && ckb !== "missing_table" && isChainUsable("nervos-testnet", env)) out["nervos-testnet"] = await registry["nervos-testnet"].balances(ckb.address).catch(() => null);
-    return ok({ balances: out });
+    return out;
+  };
+
+  if (op === "balances") {
+    return ok({ balances: await collectBalances() });
   }
 
   if (op === "propose") {
@@ -457,6 +473,12 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
     if (proposals === "missing_table") return err(503, "migration_pending");
     return ok({ proposals: proposals.map(publicProposal), events: events === "missing_table" ? [] : events, fees: fees === "missing_table" ? [] : fees });
   }
+
+  const p3 = await handlePhase3(op, body, {
+    env, userId, store, p3: deps.phase3Store, fetch: deps.fetch, now, random, keys, lim, kill,
+    publicSignals: isPublicSignalsEnabled(env), testnetBalances: collectBalances,
+  });
+  if (p3) return p3;
 
   return err(400, "unknown_op");
 }
