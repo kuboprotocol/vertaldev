@@ -168,15 +168,16 @@ export function analystText(r: OrchestratorResult, lang: "pt" | "en" | "es" = "p
   const b = r.ladder[0];
   const lines: string[] = [];
   const t = {
-    pt: { reg: "Regime", none: "Nenhuma estratégia bateu o buy-and-hold depois dos custos fora da amostra — sem sinal.", best: "Melhor na escada", est: "Estimativa (não é previsão garantida)", acc: "acerto medido", na: "sem amostra suficiente", disc: "Não é recomendação de investimento." },
-    en: { reg: "Regime", none: "No strategy beat buy-and-hold after costs out of sample — no signal.", best: "Top of the ladder", est: "Estimate (not a guaranteed forecast)", acc: "measured hit rate", na: "not enough samples", disc: "Not investment advice." },
-    es: { reg: "Régimen", none: "Ninguna estrategia superó al buy-and-hold después de costos fuera de muestra — sin señal.", best: "Mejor en la escalera", est: "Estimación (no es pronóstico garantizado)", acc: "acierto medido", na: "muestra insuficiente", disc: "No es recomendación de inversión." },
+    pt: { reg: "Regime", none: "Nenhuma estratégia bateu o buy-and-hold depois dos custos fora da amostra — sem sinal.", best: "Melhor na escada", est: "Estimativa (não é previsão; pode errar)", acc: "acerto medido", na: "sem amostra suficiente", disc: "Não é recomendação de investimento." },
+    en: { reg: "Regime", none: "No strategy beat buy-and-hold after costs out of sample — no signal.", best: "Top of the ladder", est: "Estimate (not a forecast; it can be wrong)", acc: "measured hit rate", na: "not enough samples", disc: "Not investment advice." },
+    es: { reg: "Régimen", none: "Ninguna estrategia superó al buy-and-hold después de costos fuera de muestra — sin señal.", best: "Mejor en la escalera", est: "Estimación (no es pronóstico; puede fallar)", acc: "acierto medido", na: "muestra insuficiente", disc: "No es recomendación de inversión." },
   }[lang];
   lines.push(`${t.reg}: ${r.regime.regime} (Hurst ${r.regime.hurst?.toFixed(2) ?? "n/a"}, HMM p=${r.regime.pTrend?.toFixed(2) ?? "n/a"}).`);
   if (!r.signals.length) lines.push(t.none);
   if (b) lines.push(`${t.best}: ${b.strategy} — OOS ${(b.oosReturn * 100).toFixed(2)}%, vs B&H ${(b.edgeVsBuyHold * 100).toFixed(2)} p.p., Sharpe ${b.oosSharpe.toFixed(2)}.`);
   lines.push(`${t.est}: ${r.estimate.direction} — ${t.acc} ${r.estimate.backtestedHitRate === null ? t.na : (r.estimate.backtestedHitRate * 100).toFixed(1) + "%"} (n=${r.estimate.samples}).`);
   lines.push(t.disc);
+  // Os rótulos acima não podem conter "garantid"/"guarantee": o filtro abaixo trocaria o texto todo só pelo aviso (bug da Fase 6).
   const out = lines.join("\n");
   return PROMISE.test(out) ? t.disc : out;
 }

@@ -64,11 +64,15 @@ export const V2_STRATEGIES: Record<Exclude<V2StrategyId, "dca">, PosStrategy> = 
     positions(c, p) {
       const m = sma(c, p.n), vol = rollingVol(c, p.v);
       const out = zeros(c.length);
-      const seen: number[] = [];
+      const seen: number[] = []; // sempre ordenado (inserção binária): mesma mediana, sem reordenar a cada vela
       for (let i = 0; i < c.length; i++) {
         const v = vol[i];
-        if (v !== null) seen.push(v);
-        const med = seen.length >= 10 ? [...seen].sort((a, b) => a - b)[Math.floor(seen.length / 2)] : null;
+        if (v !== null) {
+          let lo = 0, hi = seen.length;
+          while (lo < hi) { const mid = (lo + hi) >> 1; if (seen[mid] <= v) lo = mid + 1; else hi = mid; }
+          seen.splice(lo, 0, v);
+        }
+        const med = seen.length >= 10 ? seen[Math.floor(seen.length / 2)] : null;
         out[i] = m[i] !== null && v !== null && med !== null && c[i] > (m[i] as number) && v <= med ? 1 : 0;
       }
       return out;
@@ -132,18 +136,28 @@ export function tStat(x: number[]): number {
 
 const compound = (xs: number[]) => xs.reduce((a, x) => a * (1 + x), 1) - 1;
 
-function pick(def: PosStrategy, closes: number[], end: number, costs: CostModel, ppy: number) {
+/**
+ * As posições das estratégias são causais (a vela i só usa dados até i), então calcular uma vez na série inteira e
+ * cortar dá o mesmo resultado que recalcular em cada prefixo — e cabe no limite de CPU da função (antes: 546).
+ */
+type PosCache = (p: Record<string, number>) => Array<0 | 1>;
+function posCache(def: PosStrategy, closes: number[]): PosCache {
+  const m = new Map<string, Array<0 | 1>>();
+  return (p) => { const k = JSON.stringify(p); let v = m.get(k); if (!v) { v = def.positions(closes, p); m.set(k, v); } return v; };
+}
+
+function pick(def: PosStrategy, closes: number[], end: number, costs: CostModel, ppy: number, pos: PosCache = posCache(def, closes)) {
   const ins = closes.slice(0, end);
   let best: { p: Record<string, number>; s: number } | null = null;
   for (const p of def.grid) {
-    const s = simulate(ins, def.positions(ins, p), costs, ppy).sharpe;
+    const s = simulate(ins, pos(p).slice(0, end), costs, ppy).sharpe;
     if (!best || s > best.s) best = { p, s };
   }
   return best!.p;
 }
 
-function evalSlice(def: PosStrategy, closes: number[], params: Record<string, number>, from: number, to: number, costs: CostModel, ppy: number) {
-  const pos = def.positions(closes.slice(0, to), params).slice(from - 1, to);
+function evalSlice(def: PosStrategy, closes: number[], params: Record<string, number>, from: number, to: number, costs: CostModel, ppy: number, cache: PosCache = posCache(def, closes)) {
+  const pos = cache(params).slice(from - 1, to);
   const c = closes.slice(from - 1, to);
   const m = simulate(c, pos, costs, ppy), bh = buyAndHold(c, costs, ppy);
   const bhEq = simulate(c, c.map(() => 1 as const), costs, ppy).equity;
@@ -176,14 +190,15 @@ export function runV2Strategy(candles: Candle[], id: V2StrategyId, o: { costs?: 
     holdout = { params: { every }, return: d.totalReturn, buyHold: bh.totalReturn, edge: d.totalReturn - bh.totalReturn, trades: d.buys, maxDrawdown: mdd(d.equity), bars: hc.length };
   } else {
     const def = V2_STRATEGIES[id];
+    const cache = posCache(def, closes);
     for (const [i, b] of wfBounds(holdStart, gate.windows).entries()) {
-      const params = pick(def, closes, b.trainEnd, costs, ppy);
-      const { m, bh, excess: ex } = evalSlice(def, closes, params, b.trainEnd, b.testEnd, costs, ppy);
+      const params = pick(def, closes, b.trainEnd, costs, ppy, cache);
+      const { m, bh, excess: ex } = evalSlice(def, closes, params, b.trainEnd, b.testEnd, costs, ppy, cache);
       excess.push(...ex);
       windows.push({ index: i, params, oosReturn: m.totalReturn, buyHoldReturn: bh.totalReturn, edge: m.totalReturn - bh.totalReturn, trades: m.trades, maxDrawdown: m.maxDrawdown, beat: m.totalReturn > bh.totalReturn });
     }
-    const params = pick(def, closes, holdStart, costs, ppy); // escolhido sem ver o trecho final
-    const { m, bh, bars, excess: ex } = evalSlice(def, closes, params, holdStart, n, costs, ppy);
+    const params = pick(def, closes, holdStart, costs, ppy, cache); // escolhido sem ver o trecho final
+    const { m, bh, bars, excess: ex } = evalSlice(def, closes, params, holdStart, n, costs, ppy, cache);
     excess.push(...ex);
     holdout = { params, return: m.totalReturn, buyHold: bh.totalReturn, edge: m.totalReturn - bh.totalReturn, trades: m.trades, maxDrawdown: m.maxDrawdown, bars };
   }
