@@ -74,7 +74,7 @@ function GamePublishView({ initialStore }: { initialStore?: Store }) {
     if (!projectId) return setError(t.projectNone)
     setError(null); setNote(t.steps.building); setBusy('web'); setWebUrl(null)
     try {
-      const pkg = await buildGamePackage(projectId)
+      const pkg = await buildGamePackage(projectId, { offline: 'web' }) // GAME_OFFLINE: bibliotecas e fontes dentro do HTML
       setIsGame(pkg.isGame)
       const { data, error: err } = await supabase.functions.invoke('cloudflare-publish', { body: { project_id: projectId, html: pkg.html } })
       if (err || !data?.url) throw new Error((data as { error?: string } | null)?.error ?? 'publish_failed')
@@ -95,7 +95,7 @@ function GamePublishView({ initialStore }: { initialStore?: Store }) {
     setBusy(provider)
     try {
       setNote(t.steps.building)
-      const pkg = await buildGamePackage(projectId)
+      const pkg = await buildGamePackage(projectId, { offline: 'zip' }) // GAME_OFFLINE: zip roda sem internet
       setIsGame(pkg.isGame)
       const zip = await zipGamePackage(pkg)
       setNote(t.steps.uploading)

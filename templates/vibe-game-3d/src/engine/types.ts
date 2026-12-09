@@ -18,9 +18,21 @@ export interface GameConfig {
   /** License notes shown in Credits (fonts, sounds, art). */
   licenses?: string[];
   /** https:// image URLs (cover art for the title screen, portraits, chapter art). */
-  art?: { cover?: string; titleBackground?: string; chapters?: Record<string, string>; portraits?: Record<string, string> };
+  art?: { cover?: string; titleBackground?: string; chapters?: Record<string, string>; portraits?: Record<string, string>; music?: string };
+  /** Visual style for art Vertal generates for this game (portraits, cover), e.g. "hand-inked storybook illustration, warm night palette". */
+  artStyle?: string;
   palette?: { ink?: string; paper?: string; accent?: string };
   startChapter?: string;
+}
+
+/** Art and music Vertal generated for the game (src/game/assets.ts, written by Vertal). config.art always wins. */
+export interface GameAssets {
+  cover?: string;
+  music?: string;
+  portraits?: Record<string, string>;
+  chapters?: Record<string, string>;
+  /** Image licences / generator notes shown in Credits. */
+  notes?: string[];
 }
 
 export type HairStyle = "short" | "long" | "curly" | "bald" | "bun" | "spiky";

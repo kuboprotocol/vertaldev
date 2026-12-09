@@ -31,13 +31,19 @@ function fromGpuConfig(env: Env, key: string): string {
   }
 }
 
-export function gameKitConfig(env: Env): GameKitConfig {
-  const en = fromGpuConfig(env, "VERTAL_VIBE_GAME_KIT_ENABLED");
-  const ids = fromGpuConfig(env, "VERTAL_VIBE_GAME_KIT_USER_IDS").replace(/[[\]"]/g, "").split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter((s) => s === "*" || UUID_RE.test(s));
+export function gameKitConfig(env: Env, prefix = "VERTAL_VIBE_GAME_KIT"): GameKitConfig {
+  const en = fromGpuConfig(env, `${prefix}_ENABLED`);
+  const ids = fromGpuConfig(env, `${prefix}_USER_IDS`).replace(/[[\]"]/g, "").split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter((s) => s === "*" || UUID_RE.test(s));
   if (OFF.test(en)) return { enabled: false, allUsers: false, userIds: [] };
   const own = ids.filter((s) => s !== "*");
   return { enabled: true, allUsers: ALL.test(en) || ids.includes("*"), userIds: own.length ? own : [...GAME_KIT_OWNER_IDS] };
 }
+
+/**
+ * VIBE_GAME_ASSETS (2026-12-09): o Vertal gera retratos/capa que faltam com o Gerador de Imagens (créditos da conta).
+ * Flag própria, mesmo formato: VERTAL_VIBE_GAME_ASSETS_ENABLED / VERTAL_VIBE_GAME_ASSETS_USER_IDS (padrão: só o Laércio).
+ */
+export function gameAssetsConfig(env: Env): GameKitConfig { return gameKitConfig(env, "VERTAL_VIBE_GAME_ASSETS"); }
 
 export function gameKitAllowed(cfg: GameKitConfig, userId: string | null | undefined): boolean {
   if (!cfg.enabled || !userId) return false;
@@ -57,12 +63,46 @@ export function wantsGameKit(prompt: string, tree: string[]): boolean {
 }
 
 
-/** Vertal Chat (flag VIBE_GAME_KIT): a conversa pede um jogo 3D → roteia para o Vibe Code com o pedido completo. */
+/** Vertal Chat (flag VIBE_GAME_KIT): a conversa pede um jogo 3D → entrevista curta (brief) → ficha do jogo → Vibe Code. */
 export const GAME_KIT_CHAT_RULES =
-  "Jogo 3D (história, livro, exploração, aventura, personagens): use vibe_code start (ou continue no projeto do jogo) com o pedido COMPLETO no prompt — " +
-  "enredo por capítulos, personagens com aparência, lugares, falas marcantes, escolhas, idioma do jogo, público (idade) e as URLs https das imagens que o usuário enviou (capa, ilustrações). " +
-  "O Vibe Code usa o Vertal Game Kit 3D (motor three.js pronto: câmera livre, teclado/controle/toque, NPCs, diálogos com escolhas, capítulos, minijogos, menus, salvar) e a IA escreve só a história e o mundo. " +
-  "Nunca faça jogo 3D como app de um arquivo só. Depois de pronto, ofereça abrir o Preview, testar e publicar (game_publish: itch.io, Steam e versão para PC).";
+  "Jogo 3D (história, livro, exploração, aventura, personagens) — v2 (2026-12-09):\n" +
+  "1) BRIEF: antes de criar, confira a ficha abaixo (\"Brief do jogo\"). Se faltarem 2 ou mais itens essenciais e o usuário não disse \"pode fazer\"/\"just do it\", " +
+  "pergunte UMA vez, numa mensagem curta, no máximo 3 perguntas, cada uma já com a sugestão padrão (o usuário responde \"sim\"). Nunca pergunte o que já está na conversa ou no arquivo/livro enviado.\n" +
+  "2) FICHA (story-to-game): transforme a história em uma ficha e mande no prompt do vibe_code start, neste formato exato:\n" +
+  "GAME SPEC\nTitle / Language / Audience (age) / Tone / Art style (para as imagens geradas)\n" +
+  "Cast: id · name · role · look (altura, pele, cabelo, roupa, chapéu felt/straw/cap, barba, casaco, bengala, saco…)\n" +
+  "Places: id · name · what is there (casas, praça, feira, oficina…)\n" +
+  "Chapters: N · title · time of day · goal of the player (2–5 passos: ir a, falar com, pegar, esgueirar, carregar, minijogo) · choice (se houver) · reflection\n" +
+  "Ending + moral. Art URLs (capa, ilustrações, retratos) que o usuário enviou.\n" +
+  "Fiel ao texto: nomes, lugares, falas marcantes e ordem dos acontecimentos. Se o usuário mandou um livro/arquivo, use os capítulos dele.\n" +
+  "3) O Vibe Code usa o Vertal Game Kit 3D v2 (motor three.js com visual realista: texturas PBR, sombras suaves, céu com nuvens, pós-processamento, " +
+  "personagens articulados com rosto e animação; câmera que não atravessa paredes) e a IA escreve só a história e o mundo. " +
+  "O Vertal gera sozinho os retratos que faltarem (e a capa, se não houver) com o Gerador de Imagens do Vertal no estilo da ficha, e testa o jogo jogando sozinho (playtest + self-test); " +
+  "erros voltam para \"Corrigir erros\" automaticamente.\n" +
+  "Nunca faça jogo 3D como app de um arquivo só. Depois de pronto, ofereça abrir o Preview, testar e publicar (game_publish: web, itch.io, Steam e versão para PC).";
+
+export interface GameBrief { have: Record<string, string>; missing: string[] }
+const BRIEF_ITEMS: Array<[key: string, label: string, re: RegExp, essential: boolean]> = [
+  ["story", "história/enredo (texto, livro ou resumo dos capítulos)", /(cap[ií]tulo|chapter|hist[oó]ria|story|livro|book|enredo|plot|era uma vez|once upon)/i, true],
+  ["language", "idioma do jogo", /\b(ingl[eê]s|english|portugu[eê]s|portuguese|espanhol|spanish|espa[nñ]ol|franc[eê]s|french|em ingl[eê]s|in english|pt-br|en-us)\b/i, true],
+  ["audience", "público (idade)", /(\d{1,2}\s*(a|-|–|to)\s*\d{1,2}\s*(anos|years)|crian[çc]a|kids?|children|infantil|adulto|adult|teen|adolescente|fam[ií]lia|family)/i, true],
+  ["characters", "personagens (nomes e aparência)", /(personage|character|protagonista|hero|her[oó]i|chamad[oa]|named)/i, false],
+  ["art", "estilo visual / imagens (capa, ilustrações)", /(estilo|style|ilustra|illustration|capa|cover|https?:\/\/\S+\.(png|jpe?g|webp))/i, false],
+  ["length", "tamanho (quantos capítulos ou minutos)", /(\d+\s*(cap[ií]tulos|chapters|fases|levels|minutos|minutes))/i, false],
+];
+/** O que a conversa já diz sobre o jogo e o que falta (só heurística de texto; quem decide é o modelo). */
+export function gameBrief(userTexts: string[]): GameBrief {
+  const t = userTexts.join("\n");
+  const have: Record<string, string> = {}; const missing: string[] = [];
+  for (const [k, label, re, essential] of BRIEF_ITEMS) { const m = t.match(re); if (m) have[k] = m[0].slice(0, 40); else if (essential) missing.push(label); }
+  return { have, missing };
+}
+export function gameBriefBlock(userTexts: string[]): string {
+  const b = gameBrief(userTexts);
+  const ok = Object.keys(b.have);
+  return `Brief do jogo (lido da conversa): já tem ${ok.length ? ok.join(", ") : "nada"}; falta ${b.missing.length ? b.missing.join("; ") : "nada essencial"}.` +
+    (b.missing.length >= 2 ? " Faça a entrevista curta (passo 1) antes de criar." : " Pode montar a ficha (passo 2) e criar.");
+}
 
 export function wantsGameKitChat(userTexts: string[]): boolean {
   return wantsGameKit(userTexts.slice(-6).join("\n"), []);

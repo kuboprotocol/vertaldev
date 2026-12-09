@@ -13,14 +13,18 @@ import { GAME_KIT_FILES, GAME_KIT_HASH } from "./template.generated.ts";
 
 export { GAME_KIT_FILES, GAME_KIT_HASH };
 export * from "./core.ts";
+export * from "./assets.ts";
 import { GAME_KIT_MARKER_PATH } from "./core.ts";
+import { GAME_ASSETS_PATH } from "./assets.ts";
+import { staticPlaytest } from "./playtest.ts";
+export { staticPlaytest } from "./playtest.ts";
 /** Arquivos do motor: o Vertal escreve, o modelo nunca. */
 export function isGameKitEnginePath(path: string): boolean {
   const p = path.replace(/^\.?\//, "");
   return /^src\/engine\//.test(p) || p === "src/main.ts" || p === "index.html" || p === "vite.config.ts" || p === "tsconfig.json" || p === "package.json";
 }
 export const GAME_KIT_ENGINE_PATHS = GAME_KIT_FILES.filter((f) => isGameKitEnginePath(f.path)).map((f) => f.path);
-const SAMPLE_PATHS = GAME_KIT_FILES.filter((f) => !isGameKitEnginePath(f.path)).map((f) => f.path);
+const SAMPLE_PATHS = GAME_KIT_FILES.filter((f) => !isGameKitEnginePath(f.path) && f.path !== GAME_ASSETS_PATH).map((f) => f.path);
 
 function typesSource(): string {
   return GAME_KIT_FILES.find((f) => f.path === "src/engine/types.ts")?.content ?? "";
@@ -30,12 +34,13 @@ function typesSource(): string {
 export function gameKitPromptBlock(opts: { existing: boolean }): string {
   return [
     "\n\n## Vertal Game Kit 3D (ligado neste pedido)",
-    "Este é um jogo 3D. O Vertal já entrega o MOTOR completo (three.js): mundo com terreno, céu, neblina, lua, postes com luz,",
-    "casas com janelas acesas, personagens low-poly animados, câmera livre (arrastar o mouse, roda = zoom, V = 1ª/3ª pessoa),",
+    "Este é um jogo 3D. O Vertal já entrega o MOTOR completo v2 (three.js, visual realista): texturas PBR (grama, terra, pedra, reboco, telha, madeira),",
+    "sombras suaves, céu com nuvens e lua, neblina, pós-processamento (bloom, oclusão), casas com telhado de duas águas, janelas acesas e venezianas,",
+    "personagens articulados (joelhos, cotovelos, rosto que pisca e fala), câmera livre que não atravessa paredes (arrastar o mouse, roda = zoom, V = 1ª/3ª pessoa),",
     "teclado + controle + toque, NPCs (parado, sentado, dormindo, patrulha, seguir), diálogos com retrato e ESCOLHAS que marcam flags,",
     "capítulos com cartão de abertura, objetivos com marcador, minijogos (rhythm, patience, stitch, split), reflexões no fim do capítulo,",
     "trilha e sons gerados no navegador, menu inicial com a capa, pausa, ajustes, créditos, salvar/continuar e modo de teste (?test=1).",
-    `NÃO escreva nem altere estes arquivos (o Vertal grava sozinho): ${GAME_KIT_ENGINE_PATHS.join(", ")}.`,
+    `NÃO escreva nem altere estes arquivos (o Vertal grava sozinho): ${GAME_KIT_ENGINE_PATHS.join(", ")}, ${GAME_ASSETS_PATH} (imagens que o Vertal gera).`,
     "Você escreve SÓ os dados do jogo, em TypeScript que só declara objetos (sem lógica, sem DOM, sem imports além dos tipos):",
     "- src/game/config.ts → `export const config: GameConfig` (título, subtítulo, tagline, autor, créditos, licenças, arte, paleta).",
     "- src/game/world.ts → `export const world: WorldDef` (o lugar e as pessoas: size 45–70, hilliness, roads, zones, props, characters, spots).",
@@ -52,7 +57,12 @@ export function gameKitPromptBlock(opts: { existing: boolean }): string {
     "- Personagens: look completo (altura de criança 1.2–1.45, adulto 1.7–1.85; skin, hair, hairStyle, shirt, pants, hat, glasses, beard, coat, cane, sack…).",
     "  playable: true nos amigos que podem ser controlados (tecla Q troca). companions no capítulo = quem segue o jogador.",
     "- Todo id usado em passos/cast/falas precisa existir (character id, prop id ou spot). Speaker \"narrator\" para narração.",
-    "- Arte: use em config.art SÓ URLs https que o usuário forneceu (capa, ilustrações por capítulo em art.chapters, retratos). Nunca invente URL.",
+    "- Arte: use em config.art SÓ URLs https que o usuário forneceu (capa, ilustrações por capítulo em art.chapters, retratos, art.music). Nunca invente URL.",
+    "  Retratos que faltarem e a capa (se não houver) o Vertal gera sozinho em src/game/assets.ts: escreva config.artStyle (estilo visual das imagens, em inglês) fiel ao livro/pedido.",
+    "- Posições jogáveis (o playtest automático do Vertal confere e manda os erros para Corrigir erros): spots de goto/talk/sneak/collect e playerAt ficam em área livre,",
+    "  2–3 m NA FRENTE da porta, nunca no centro de uma casa/muro/barraca; não use o id de uma casa como destino de goto — crie um spot \"frente_da_casa\".",
+    "  Duas pessoas no mesmo capítulo nunca no mesmo spot (afaste 1–2 m). Tudo dentro de ±world.size.",
+    "- Se o pedido trouxer uma ficha \"GAME SPEC\" (do Vertal Chat), siga-a item a item: elenco, lugares, capítulos, objetivos, escolhas, final.",
     "- Interface em inglês se o jogo for em inglês: o motor já tem os textos de menu em inglês.",
     opts.existing ? "- O projeto já usa o kit: altere só os arquivos de src/game/ necessários para o pedido." : "- Projeto novo: crie os 7 arquivos de src/game/ (config, world, story, part1–part4; use menos partes se a história for curta).",
     "Formato exato dos dados (src/engine/types.ts, já no projeto):",
@@ -74,6 +84,10 @@ export function applyGameKit(
   const dropped: string[] = [];
   const have = new Set(tree.map((p) => p.replace(/^\.?\//, "")));
   const fresh = !have.has(GAME_KIT_MARKER_PATH);
+  // src/game/assets.ts é do Vertal (imagens geradas): o modelo não escreve; entra vazio quando o projeto não tem (main.ts importa).
+  if (proposed.has(GAME_ASSETS_PATH)) { proposed.delete(GAME_ASSETS_PATH); dropped.push(GAME_ASSETS_PATH); }
+  const assetsTpl = GAME_KIT_FILES.find((f) => f.path === GAME_ASSETS_PATH);
+  const addAssets = !!assetsTpl && !have.has(GAME_ASSETS_PATH);
   for (const p of [...proposed.keys()]) {
     // Projeto novo: código fora de src/game/ (App.tsx, main.tsx, CSS…) não é usado pelo motor e só confunde.
     const stray = fresh && !p.startsWith("src/game/") && /\.(tsx?|jsx?|css|html?)$/i.test(p) && !have.has(p);
@@ -92,6 +106,7 @@ export function applyGameKit(
     proposed.set(f.path, { content, reason: isEngine ? "Vertal Game Kit 3D (motor)" : "Vertal Game Kit 3D (exemplo)" });
     added.push(f.path);
   }
+  if (addAssets && !proposed.has(GAME_ASSETS_PATH)) { proposed.set(GAME_ASSETS_PATH, { content: assetsTpl!.content, reason: "Vertal Game Kit 3D (imagens geradas)" }); added.push(GAME_ASSETS_PATH); }
   return { added, dropped };
 }
 
@@ -119,5 +134,7 @@ export function gameKitProblems(files: Map<string, { content: string }>): Record
     const m = f.content.match(/from\s+["'](\.\.?\/[^"']+)["']/g) ?? [];
     for (const imp of m) if (!/engine\/types|\.\/chapters\/part\d|\.\/(config|world|story)/.test(imp)) add(p, `import inesperado ${imp}`);
   }
+  // v2: playtest estático (posições que o jogador não alcança) entra na mesma auto-revisão do agente
+  for (const [p, list] of Object.entries(staticPlaytest(files as Map<string, { content: string }>))) for (const m of list) add(p, m);
   return out;
 }

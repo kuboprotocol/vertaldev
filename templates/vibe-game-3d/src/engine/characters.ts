@@ -1,167 +1,406 @@
-// Vertal Game Kit 3D · low-poly characters built from data (engine file, do not edit).
-// Storybook proportions (big heads, soft shapes), flat shading, procedural animation.
+// Vertal Game Kit 3D · characters built from data (engine file, do not edit).
+// v2: jointed humanoid rig (hips, knees, ankles, shoulders, elbows, neck), smooth storybook shapes,
+// faces with blinking eyes, brows and a talking mouth, cloth/wool/burlap PBR textures, and a
+// hand-tuned walk/idle/talk animation set. Everything is procedural: no downloaded models to license.
 import * as THREE from "three";
+import { pbr } from "./textures";
 import type { CharacterDef, CharacterLook } from "./types";
 
 const mats = new Map<string, THREE.MeshStandardMaterial>();
-export function mat(color: string, opts: { rough?: number; emissive?: string; flat?: boolean } = {}) {
-  const key = `${color}|${opts.rough ?? 0.85}|${opts.emissive ?? ""}|${opts.flat ?? true}`;
+/** Plain material (kept for props and the old API). flat=false gives smooth shading. */
+export function mat(color: string, opts: { rough?: number; emissive?: string; flat?: boolean; metal?: number } = {}) {
+  const key = `${color}|${opts.rough ?? 0.85}|${opts.emissive ?? ""}|${opts.flat ?? false}|${opts.metal ?? 0}`;
   let m = mats.get(key);
   if (!m) {
-    m = new THREE.MeshStandardMaterial({ color, roughness: opts.rough ?? 0.85, metalness: 0, flatShading: opts.flat ?? true });
+    m = new THREE.MeshStandardMaterial({ color, roughness: opts.rough ?? 0.85, metalness: opts.metal ?? 0, flatShading: opts.flat ?? false });
     if (opts.emissive) { m.emissive = new THREE.Color(opts.emissive); m.emissiveIntensity = 1; }
     mats.set(key, m);
   }
   return m;
 }
+
 const G = {
-  sphere: new THREE.IcosahedronGeometry(1, 1),
-  sphereHi: new THREE.IcosahedronGeometry(1, 2),
+  sphere: new THREE.SphereGeometry(1, 28, 20),
+  sphereLo: new THREE.SphereGeometry(1, 14, 10),
   box: new THREE.BoxGeometry(1, 1, 1),
-  cyl: new THREE.CylinderGeometry(1, 1, 1, 8),
-  cone: new THREE.ConeGeometry(1, 1, 8),
-  capsule: new THREE.CapsuleGeometry(1, 1, 3, 8),
-  torus: new THREE.TorusGeometry(1, 0.12, 6, 14),
+  cyl: new THREE.CylinderGeometry(1, 1, 1, 18),
+  cone: new THREE.ConeGeometry(1, 1, 14),
+  capsule: new THREE.CapsuleGeometry(1, 1, 6, 16),
+  torus: new THREE.TorusGeometry(1, 0.12, 8, 24),
 };
-function mesh(g: THREE.BufferGeometry, m: THREE.Material, s: [number, number, number], p: [number, number, number] = [0, 0, 0]) {
+/** A limb segment: capsule hanging down from its joint (length l, radius r1 top → r2 bottom). */
+function limbGeo(l: number, r1: number, r2: number) {
+  const pts: THREE.Vector2[] = [];
+  const N = 10;
+  for (let i = 0; i <= N; i++) { const a = (i / N) * Math.PI / 2; pts.push(new THREE.Vector2(Math.sin(a) * r2, -l + r2 - Math.cos(a) * r2)); }
+  for (let i = N; i >= 0; i--) { const a = (i / N) * Math.PI / 2; pts.push(new THREE.Vector2(Math.sin(a) * r1, -r1 + Math.cos(a) * r1)); }
+  pts.sort((a, b) => a.y - b.y);
+  const g = new THREE.LatheGeometry(pts, 14); g.computeVertexNormals(); return g;
+}
+function mesh(g: THREE.BufferGeometry, m: THREE.Material, s: [number, number, number] = [1, 1, 1], p: [number, number, number] = [0, 0, 0], r?: [number, number, number]) {
   const o = new THREE.Mesh(g, m);
-  o.scale.set(...s); o.position.set(...p);
+  o.scale.set(...s); o.position.set(...p); if (r) o.rotation.set(...r);
   o.castShadow = true; o.receiveShadow = true;
   return o;
+}
+/** Lumpy, gathered cloth sack (displaced sphere, pinched neck). */
+function sackGeo(seed: number) {
+  const g = new THREE.SphereGeometry(1, 40, 30); const p = g.attributes.position as THREE.BufferAttribute; const v = new THREE.Vector3();
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i);
+    const lump = Math.sin(v.x * 5 + seed) * Math.sin(v.y * 4 + seed * 2) * Math.cos(v.z * 6) * 0.07 + Math.sin(v.x * 13 + v.z * 11) * 0.015;
+    let k = 1 + lump;
+    if (v.y > 0.55) k *= 1 - (v.y - 0.55) * 1.35; // gathered neck
+    if (v.y < -0.6) k *= 1 + (v.y + 0.6) * 0.35;   // sagging bottom
+    v.multiplyScalar(k); v.y *= 1.05; p.setXYZ(i, v.x, v.y, v.z);
+  }
+  g.computeVertexNormals(); return g;
+}
+/** Lathe torso: hips → waist → chest → shoulders (flattened front-to-back by the mesh scale). */
+function torsoGeo(T: number, hipR: number, chestR: number, flare = 0, len = 0) {
+  const pts = [
+    [0.001, -0.02 * T - len], [hipR * (1 + flare), -0.02 * T - len], [hipR * (1 + flare * 0.6), -len * 0.5 - 0.02 * T],
+    [hipR, 0.06 * T], [hipR * 0.92, 0.3 * T], [chestR * 0.97, 0.62 * T], [chestR, 0.8 * T], [chestR * 0.82, 0.95 * T], [chestR * 0.35, 1.02 * T], [0.001, 1.03 * T],
+  ].map(([x, y]) => new THREE.Vector2(x, y));
+  const g = new THREE.LatheGeometry(pts, 24); g.computeVertexNormals(); return g;
+}
+/** Hat brim / crown profiles. */
+function brimGeo(r0: number, r1: number, curl: number, ragged = 0) {
+  const pts: THREE.Vector2[] = [];
+  for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push(new THREE.Vector2(r0 + (r1 - r0) * t, curl * t * t)); }
+  for (let i = 8; i >= 0; i--) { const t = i / 8; pts.push(new THREE.Vector2(r0 + (r1 - r0) * t, curl * t * t - 0.012)); }
+  const g = new THREE.LatheGeometry(pts, 36);
+  if (ragged) { const p = g.attributes.position as THREE.BufferAttribute; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), r = Math.hypot(x, z); if (r > r1 * 0.9) { const a = Math.atan2(z, x); const k = 1 - ragged * (0.5 + 0.5 * Math.sin(a * 23)) * Math.abs(Math.sin(a * 7)); p.setX(i, x * k); p.setZ(i, z * k); } } }
+  g.computeVertexNormals(); return g;
+}
+function crownGeo(r: number, h: number, pinch: number) {
+  const pts = [[0.001, h * (1 - pinch * 0.35)], [r * 0.55, h * (1 - pinch * 0.1)], [r * 0.88, h * 0.95], [r * 0.98, h * 0.6], [r, 0]].map(([x, y]) => new THREE.Vector2(x, y));
+  const g = new THREE.LatheGeometry(pts, 28); g.computeVertexNormals(); return g;
+}
+/** Long coat: flares from the chest down to the knees, ragged hem. */
+function coatGeo(T: number, chestR: number, hipR: number, below: number, ragged: boolean) {
+  const pts = [[chestR * 0.38, 1.0 * T], [chestR * 1.07, 0.92 * T], [chestR * 1.09, 0.62 * T], [hipR * 1.08, 0.2 * T], [hipR * 1.18, -below * 0.45], [hipR * 1.32, -below]].map(([x, y]) => new THREE.Vector2(x, y));
+  const g = new THREE.LatheGeometry(pts, 28, Math.PI * 0.06, Math.PI * 1.88); // open slit at the front
+  if (ragged) { const p = g.attributes.position as THREE.BufferAttribute; for (let i = 0; i < p.count; i++) { const y = p.getY(i); if (y < -below * 0.92) { const a = Math.atan2(p.getZ(i), p.getX(i)); p.setY(i, y + Math.abs(Math.sin(a * 9)) * below * 0.12); } } }
+  g.computeVertexNormals(); return g;
 }
 
 export interface Rig {
   root: THREE.Group;
   body: THREE.Group;
+  hips: THREE.Group;
+  torso: THREE.Group;
   head: THREE.Group;
-  armL: THREE.Group; armR: THREE.Group;
-  legL: THREE.Group; legR: THREE.Group;
+  neck: THREE.Group;
+  armL: THREE.Group; armR: THREE.Group; foreL: THREE.Group; foreR: THREE.Group;
+  legL: THREE.Group; legR: THREE.Group; shinL: THREE.Group; shinR: THREE.Group; footL: THREE.Group; footR: THREE.Group;
+  eyes: THREE.Group[];
+  mouth: THREE.Mesh;
   sack?: THREE.Object3D;
+  cane?: THREE.Object3D;
   height: number;
   phase: number;
+  hunch: number;
+  kid: boolean;
+  blinkT: number;
+  talking: boolean;
+  breath: number;
+  dims: { hipY: number; thigh: number; shin: number; upper: number; fore: number; T: number };
 }
 
 export function buildCharacter(def: CharacterDef): Rig {
   const L: CharacterLook = def.look;
   const H = L.height ?? 1.4;
-  const s = H / 1.4; // everything is authored for a 1.4 m kid and scaled
   const kid = H < 1.55;
-  const wide = L.build === "sturdy" ? 1.15 : L.build === "slim" ? 0.88 : 1;
+  const wide = L.build === "sturdy" ? 1.14 : L.build === "slim" ? 0.9 : 1;
+  const elder = !!(L.beard && (L.hunch ?? 0) > 0.2) || !!L.cane;
+  // proportions (storybook: kids have bigger heads)
+  const headH = kid ? H / 5.0 : H / 6.9;
+  const hs = headH / 2;
+  const hipY = kid ? H * 0.46 : H * 0.49;
+  const thigh = hipY * 0.5, shin = hipY * 0.44;
+  const neckL = H * 0.025;
+  const T = H - hipY - headH - neckL;
+  const shoulderW = (kid ? 0.25 : 0.245) * H * wide;
+  const upper = H * 0.17, fore = H * 0.15;
+  const limbR = (kid ? 0.034 : 0.036) * H * Math.sqrt(wide);
+
+  const skinM = pbr("skin", L.skin, { rough: 0.62, normal: 0.4 });
+  const fab = (c: string) => pbr("fabric", c, { rough: 0.92, repeat: 2, normal: 0.8 });
+  const shirtM = fab(L.shirt), pantsM = fab(L.pants);
+  const shoeM = mat(L.shoes ?? "#3b2a20", { rough: 0.55 });
+  const hairM = mat(L.hair, { rough: 0.75 });
+  const coatM = L.coat ? pbr("wool", L.coat, { rough: 0.95, repeat: 2, normal: 1.1, side: THREE.DoubleSide }) : null;
+  const shorts = kid && !!L.bandage;
+  const sleeveM = coatM ?? shirtM;
+  const shortSleeve = kid && !L.coat;
+
   const root = new THREE.Group(); root.name = def.id;
   const body = new THREE.Group(); root.add(body);
-  const skin = mat(L.skin), shirt = mat(L.shirt), pants = mat(L.pants), shoes = mat(L.shoes ?? "#3b2a20"), hair = mat(L.hair);
+  const hips = new THREE.Group(); hips.position.y = hipY; body.add(hips);
+  hips.add(mesh(G.sphereLo, pantsM, [shoulderW * 0.42, H * 0.05, shoulderW * 0.3], [0, 0.0, 0]));
 
-  // legs
-  const leg = (x: number) => {
-    const g = new THREE.Group(); g.position.set(x * s, 0.62 * s, 0);
-    g.add(mesh(G.capsule, pants, [0.085 * s * wide, 0.22 * s, 0.085 * s * wide], [0, -0.28 * s, 0]));
-    g.add(mesh(G.box, shoes, [0.13 * s, 0.08 * s, 0.22 * s], [0, -0.58 * s, 0.03 * s]));
-    if (L.bandage && x < 0) g.add(mesh(G.box, mat("#f1d9b8"), [0.18 * s, 0.05 * s, 0.05 * s], [0, -0.3 * s, 0.085 * s]));
-    body.add(g); return g;
+  // ---- legs: hip → knee → ankle ----
+  const leg = (side: number) => {
+    const g = new THREE.Group(); g.position.set(side * shoulderW * 0.22, 0, 0); hips.add(g);
+    g.add(mesh(limbGeo(thigh + limbR * 0.4, limbR * 1.35, limbR * 1.05), pantsM));
+    const knee = new THREE.Group(); knee.position.y = -thigh; g.add(knee);
+    knee.add(mesh(limbGeo(shin, limbR * 1.0, limbR * 0.78), shorts ? skinM : pantsM));
+    if (shorts) { knee.add(mesh(G.cyl, pantsM, [limbR * 1.25, thigh * 0.25, limbR * 1.25], [0, thigh * 0.12, 0])); knee.add(mesh(G.cyl, mat("#f1ede4", { rough: 0.95 }), [limbR * 0.86, shin * 0.18, limbR * 0.86], [0, -shin * 0.86, 0])); }
+    if (L.bandage && side < 0) knee.add(mesh(G.box, mat("#f1d9b8", { rough: 0.8 }), [limbR * 1.6, limbR * 0.6, limbR * 0.4], [0, -limbR * 0.3, limbR * 0.98]));
+    const ankle = new THREE.Group(); ankle.position.y = -shin; knee.add(ankle);
+    const fl = H * 0.115;
+    ankle.add(mesh(G.sphere, shoeM, [limbR * 1.25, H * 0.03, fl * 0.55], [0, -H * 0.012, fl * 0.28]));
+    ankle.add(mesh(G.cyl, mat("#2a221c", { rough: 0.8 }), [limbR * 1.3, H * 0.006, fl * 0.56], [0, -H * 0.038, fl * 0.27]));
+    return { g, knee, ankle };
   };
-  const legL = leg(-0.1), legR = leg(0.1);
-  // torso
-  const torso = new THREE.Group(); torso.position.y = 0.62 * s; body.add(torso);
-  torso.add(mesh(G.capsule, shirt, [0.2 * s * wide, 0.14 * s, 0.15 * s * wide], [0, 0.28 * s, 0]));
-  if (L.dress) torso.add(mesh(G.cone, shirt, [0.28 * s, 0.42 * s, 0.24 * s], [0, 0.08 * s, 0]));
-  if (L.coat) {
-    const c = mat(L.coat);
-    torso.add(mesh(G.cyl, c, [0.25 * s * wide, 0.62 * s, 0.19 * s * wide], [0, 0.12 * s, 0]));
+  const LL = leg(-1), LR = leg(1);
+
+  // ---- torso ----
+  const torso = new THREE.Group(); hips.add(torso);
+  const hipR = shoulderW * 0.42, chestR = shoulderW * 0.47;
+  const torsoMesh = mesh(torsoGeo(T, hipR, chestR, L.dress ? 0.9 : 0, L.dress ? hipY * 0.55 : 0), shirtM, [1, 1, kid ? 0.78 : 0.72]);
+  torso.add(torsoMesh);
+  if (!L.dress) torso.add(mesh(G.cyl, mat("#2d241d", { rough: 0.6 }), [hipR * 1.01, H * 0.012, hipR * 0.74], [0, 0.04 * T, 0])); // belt
+  else torso.add(mesh(G.cone, shirtM, [hipR * 1.9, hipY * 0.62, hipR * 1.4], [0, -hipY * 0.24, 0], [0, 0, 0]));
+  if (coatM) {
+    const below = elder ? hipY * 0.72 : hipY * 0.55;
+    torso.add(mesh(coatGeo(T, chestR, hipR, below, elder), coatM, [1, 1, 0.8]));
+    // lapels / collar
+    torso.add(mesh(G.torus, coatM, [chestR * 0.55, chestR * 0.45, chestR * 1.6], [0, T * 0.98, 0.0], [Math.PI / 2, 0, 0]));
+    torso.add(mesh(G.box, coatM, [chestR * 0.22, T * 0.34, H * 0.008], [-chestR * 0.24, T * 0.78, chestR * 0.74], [0.1, 0, -0.35]));
+    torso.add(mesh(G.box, coatM, [chestR * 0.22, T * 0.34, H * 0.008], [chestR * 0.24, T * 0.78, chestR * 0.74], [0.1, 0, 0.35]));
+    for (let i = 0; i < 3; i++) torso.add(mesh(G.sphereLo, mat("#3a2a1c", { rough: 0.5 }), [H * 0.007, H * 0.007, H * 0.004], [chestR * 0.3, T * (0.6 - i * 0.18), chestR * 0.78]));
+  } else if (!L.dress && !kid) {
+    torso.add(mesh(G.box, mat("#000000", { rough: 1 }), [H * 0.004, T * 0.5, H * 0.002], [0, T * 0.6, chestR * 0.73])); // placket line
   }
-  // head
-  const head = new THREE.Group(); head.position.y = (kid ? 0.66 : 0.62) * s; torso.add(head);
-  const hs = (kid ? 0.2 : 0.17) * s;
-  head.add(mesh(G.sphereHi, skin, [hs, hs * 1.05, hs]));
-  head.add(mesh(G.sphere, skin, [hs * 0.22, hs * 0.2, hs * 0.18], [0, -0.01 * s, hs * 0.95])); // nose
-  const eye = mat("#1d1712", { rough: 0.3 });
-  head.add(mesh(G.sphere, eye, [hs * 0.11, hs * 0.13, hs * 0.08], [-hs * 0.36, hs * 0.12, hs * 0.86]));
-  head.add(mesh(G.sphere, eye, [hs * 0.11, hs * 0.13, hs * 0.08], [hs * 0.36, hs * 0.12, hs * 0.86]));
-  const white = mat("#ffffff", { rough: 0.2 });
-  head.add(mesh(G.sphere, white, [hs * 0.035, hs * 0.035, hs * 0.03], [-hs * 0.33, hs * 0.17, hs * 0.93]));
-  head.add(mesh(G.sphere, white, [hs * 0.035, hs * 0.035, hs * 0.03], [hs * 0.39, hs * 0.17, hs * 0.93]));
+
+  // ---- neck + head ----
+  const neck = new THREE.Group(); neck.position.y = T * 0.98; torso.add(neck);
+  neck.add(mesh(G.cyl, skinM, [limbR * (kid ? 1.15 : 1.45), neckL * 2.2, limbR * (kid ? 1.15 : 1.45)], [0, neckL * 0.6, 0]));
+  const head = new THREE.Group(); head.position.y = neckL + hs * 0.95; neck.add(head);
+  head.add(mesh(G.sphere, skinM, [hs * 0.9, hs, hs * 0.95]));
+  head.add(mesh(G.sphere, skinM, [hs * 0.74, hs * 0.55, hs * 0.78], [0, -hs * 0.42, hs * 0.12])); // jaw/cheeks
+  for (const x of [-1, 1]) head.add(mesh(G.sphereLo, skinM, [hs * 0.12, hs * 0.22, hs * 0.08], [x * hs * 0.88, -hs * 0.04, -hs * 0.02])); // ears
+  const noseS = elder ? 1.35 : kid ? 0.85 : 1.1;
+  head.add(mesh(G.sphere, skinM, [hs * 0.13 * noseS, hs * 0.17 * noseS, hs * 0.16 * noseS], [0, -hs * 0.1, hs * 0.94]));
+  // eyes (each eye is a group so it can blink)
+  const eyes: THREE.Group[] = [];
+  const white = mat("#f8f4ec", { rough: 0.25 }), iris = mat(elder ? "#4a5a6a" : "#3a2716", { rough: 0.2 }), pupil = mat("#0c0907", { rough: 0.1 });
+  const eyeR = hs * (kid ? 0.15 : 0.12);
+  for (const x of [-1, 1]) {
+    const e = new THREE.Group(); e.position.set(x * hs * 0.34, hs * 0.1, hs * 0.78); head.add(e);
+    e.add(mesh(G.sphere, white, [eyeR, eyeR, eyeR * 0.7]));
+    e.add(mesh(G.sphere, iris, [eyeR * 0.6, eyeR * 0.6, eyeR * 0.3], [0, 0, eyeR * 0.52]));
+    e.add(mesh(G.sphereLo, pupil, [eyeR * 0.3, eyeR * 0.3, eyeR * 0.15], [0, 0, eyeR * 0.68]));
+    e.add(mesh(G.sphereLo, mat("#ffffff", { emissive: "#ffffff" }), [eyeR * 0.1, eyeR * 0.1, eyeR * 0.05], [eyeR * 0.22 * x, eyeR * 0.22, eyeR * 0.74]));
+    if (elder) e.add(mesh(G.sphere, skinM, [eyeR * 1.12, eyeR * 0.55, eyeR * 0.8], [0, eyeR * 0.52, eyeR * 0.05])); // heavy lids
+    eyes.push(e);
+    // brow
+    const browM = mat(L.beard ? (L.beardColor ?? L.hair) : L.hair, { rough: 0.8 });
+    head.add(mesh(G.capsule, browM, [hs * (elder ? 0.06 : 0.035), hs * 0.14, hs * 0.04], [x * hs * 0.34, hs * 0.33, hs * 0.86], [0, 0, Math.PI / 2 + x * (elder ? -0.25 : 0.12)]));
+  }
+  const mouth = mesh(G.sphereLo, mat("#6e2e2a", { rough: 0.5 }), [hs * 0.17, hs * 0.035, hs * 0.06], [0, -hs * 0.45, hs * 0.86]);
+  mouth.userData.baseY = hs * 0.035; head.add(mouth);
+  if (kid) for (const x of [-1, 1]) head.add(mesh(G.sphereLo, mat("#e07a6a", { rough: 0.8 }), [hs * 0.13, hs * 0.07, hs * 0.04], [x * hs * 0.5, -hs * 0.2, hs * 0.78])); // cheeks
+  // hair
   const style = L.hairStyle ?? "short";
-  if (style !== "bald") {
-    if (style === "curly") {
-      for (let i = 0; i < 16; i++) {
-        const a = (i / 16) * Math.PI * 2, r = hs * 0.95;
-        head.add(mesh(G.sphere, hair, [hs * 0.38, hs * 0.38, hs * 0.38], [Math.cos(a) * r * 0.85, hs * 0.35 + Math.sin(i * 1.7) * hs * 0.15, Math.sin(a) * r * 0.75 - hs * 0.15]));
-      }
-      head.add(mesh(G.sphere, hair, [hs * 0.9, hs * 0.55, hs * 0.85], [0, hs * 0.55, -hs * 0.1]));
-    } else {
-      head.add(mesh(G.sphereHi, hair, [hs * 1.04, hs * 0.72, hs * 1.04], [0, hs * 0.32, -hs * 0.06]));
-      if (style === "long") head.add(mesh(G.box, hair, [hs * 1.9, hs * 1.5, hs * 0.7], [0, -hs * 0.35, -hs * 0.55]));
-      if (style === "bun") head.add(mesh(G.sphere, hair, [hs * 0.4, hs * 0.4, hs * 0.4], [0, hs * 0.75, -hs * 0.65]));
-      if (style === "spiky") for (let i = 0; i < 6; i++) head.add(mesh(G.cone, hair, [hs * 0.22, hs * 0.5, hs * 0.22], [(i - 2.5) * hs * 0.3, hs * 0.95, -hs * 0.1 + (i % 2) * hs * 0.2]));
-    }
+  const HAIRCAP = new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2);
+  const capHair = (sx = 1.0, sy = 1.0, y = 0.1, z = -0.02) => {
+    const g = new THREE.Group();
+    g.add(mesh(HAIRCAP, hairM, [hs * 0.96 * sx, hs * 0.98 * sy, hs * 0.99 * sx], [0, hs * y, hs * z], [-0.3, 0, 0]));
+    g.add(mesh(G.sphere, hairM, [hs * 0.9 * sx, hs * 0.78, hs * 0.72], [0, hs * 0.04, -hs * 0.24])); // back of the head
+    return g;
+  };
+  const hatOn = L.hat === "cap" || L.hat === "beanie";
+  if (style === "bald") {
+    // fringe of hair around the back and sides (old men)
+    const band = new THREE.SphereGeometry(1, 28, 8, Math.PI * 5 / 6, Math.PI * 4 / 3, Math.PI * 0.36, Math.PI * 0.26);
+    head.add(mesh(band, pbr("wool", L.hair, { rough: 0.9, repeat: 3 }), [hs * 0.95, hs * 1.02, hs * 1.0], [0, hs * 0.02, -hs * 0.02]));
+  } else if (style === "curly") {
+    head.add(capHair(1.04, 1.02, 0.12, -0.04));
+    for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2, b = (i % 3) * 0.35; head.add(mesh(G.sphereLo, hairM, [hs * 0.3, hs * 0.3, hs * 0.3], [Math.cos(a) * hs * 0.86, hs * (0.3 + b) + Math.sin(i * 1.7) * hs * 0.1, Math.sin(a) * hs * 0.82 - hs * 0.12])); }
+  } else {
+    if (hatOn) head.add(mesh(G.sphere, hairM, [hs * 0.9, hs * 0.78, hs * 0.72], [0, hs * 0.02, -hs * 0.26]));
+    else head.add(capHair());
+    if (style !== "spiky" && !hatOn) head.add(mesh(G.sphere, hairM, [hs * 0.62, hs * 0.2, hs * 0.3], [-hs * 0.14, hs * 0.5, hs * 0.66], [0.55, 0, 0.2])); // fringe
+    if (style === "long") { head.add(mesh(G.capsule, hairM, [hs * 0.8, hs * 0.65, hs * 0.38], [0, -hs * 0.45, -hs * 0.48])); }
+    if (style === "bun") head.add(mesh(G.sphere, hairM, [hs * 0.36, hs * 0.36, hs * 0.36], [0, hs * 0.72, -hs * 0.62]));
+    if (style === "spiky") for (let i = 0; i < 9; i++) head.add(mesh(G.cone, hairM, [hs * 0.2, hs * 0.48, hs * 0.2], [((i % 5) - 2) * hs * 0.3, hs * 0.82, -hs * 0.25 + Math.floor(i / 5) * hs * 0.38], [-0.3 + Math.floor(i / 5) * 0.5, 0, ((i % 5) - 2) * -0.25]));
   }
   if (L.beard) {
-    const b = mat(L.beardColor ?? "#e9e6df");
-    head.add(mesh(G.sphere, b, [hs * 0.82, hs * 0.75, hs * 0.6], [0, -hs * 0.55, hs * 0.38]));
-    head.add(mesh(G.box, b, [hs * 0.7, hs * 0.12, hs * 0.2], [0, -hs * 0.12, hs * 0.86]));
+    const bM = pbr("wool", L.beardColor ?? "#e9e6df", { rough: 0.9, repeat: 3, normal: 1.4 });
+    const beard = new THREE.SphereGeometry(1, 24, 18, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48);
+    const p = beard.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) { const y = p.getY(i); const k = 1 + Math.sin(p.getX(i) * 20) * 0.04 + Math.cos(p.getZ(i) * 17) * 0.03; p.setXYZ(i, p.getX(i) * k, y * (y < -0.6 ? 1.35 : 1), p.getZ(i) * k); }
+    beard.computeVertexNormals();
+    head.add(mesh(beard, bM, [hs * 0.86, hs * 0.95, hs * 0.86], [0, -hs * 0.16, hs * 0.14]));
+    for (const x of [-1, 1]) head.add(mesh(G.capsule, bM, [hs * 0.07, hs * 0.16, hs * 0.07], [x * hs * 0.16, -hs * 0.3, hs * 0.92], [0, 0, Math.PI / 2 + x * 0.5])); // moustache
   }
   if (L.glasses) {
-    const fr = mat("#2a2a2a", { rough: 0.4 });
-    for (const x of [-1, 1]) {
-      const ring = mesh(G.torus, fr, [hs * 0.26, hs * 0.26, hs * 0.26], [x * hs * 0.36, hs * 0.12, hs * 0.95]);
-      head.add(ring);
-    }
-    head.add(mesh(G.box, mat("#f5f0e1"), [hs * 0.18, hs * 0.08, hs * 0.04], [hs * 0.36, hs * 0.3, hs * 0.99])); // tape
+    const fr = mat("#1f1f22", { rough: 0.35, metal: 0.4 });
+    for (const x of [-1, 1]) head.add(mesh(G.torus, fr, [eyeR * 1.7, eyeR * 1.6, eyeR * 1.6], [x * hs * 0.34, hs * 0.1, hs * 0.93]));
+    head.add(mesh(G.cyl, fr, [hs * 0.012, hs * 0.12, hs * 0.012], [0, hs * 0.12, hs * 0.97], [0, 0, Math.PI / 2]));
+    head.add(mesh(G.box, mat("#f5f0e1", { rough: 0.9 }), [hs * 0.16, hs * 0.07, hs * 0.03], [hs * 0.34, hs * 0.28, hs * 0.98], [0, 0, 0.3])); // tape
   }
-  const hatC = mat(L.hatColor ?? (L.hat === "straw" ? "#d8b46a" : L.hat === "cap" ? "#b3262c" : "#6b4a2e"));
+  const hatC = L.hatColor ?? (L.hat === "straw" ? "#d8b46a" : L.hat === "cap" ? "#b3262c" : "#6b4a2e");
   if (L.hat === "cap") {
-    head.add(mesh(G.sphereHi, hatC, [hs * 1.08, hs * 0.62, hs * 1.08], [0, hs * 0.42, -hs * 0.02]));
-    head.add(mesh(G.box, hatC, [hs * 1.2, hs * 0.08, hs * 0.75], [0, hs * 0.4, hs * 0.85]));
-  } else if (L.hat === "straw" || L.hat === "felt") {
-    head.add(mesh(G.cyl, hatC, [hs * 1.75, hs * 0.07, hs * 1.75], [0, hs * 0.55, 0]));
-    head.add(mesh(G.cyl, hatC, [hs * 0.92, hs * 0.55, hs * 0.92], [0, hs * 0.82, 0]));
-    head.add(mesh(G.cyl, mat(L.hat === "straw" ? "#7a4b2a" : "#3d2a1a"), [hs * 0.94, hs * 0.1, hs * 0.94], [0, hs * 0.62, 0]));
-  } else if (L.hat === "beanie") head.add(mesh(G.sphereHi, hatC, [hs * 1.08, hs * 0.75, hs * 1.08], [0, hs * 0.38, 0]));
+    const capM = fab(hatC);
+    head.add(mesh(new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2), capM, [hs * 0.99, hs * 1.0, hs * 1.03], [0, hs * 0.14, -hs * 0.02], [-0.12, 0, 0]));
+    head.add(mesh(new THREE.CylinderGeometry(1, 1, 1, 20, 1, false, -Math.PI / 2, Math.PI), capM, [hs * 0.72, hs * 0.04, hs * 0.62], [0, hs * 0.24, hs * 0.72], [0.14, 0, 0])); // visor
+    head.add(mesh(G.sphereLo, capM, [hs * 0.08, hs * 0.05, hs * 0.08], [0, hs * 1.12, -hs * 0.1]));
+  } else if (L.hat === "felt" || L.hat === "straw") {
+    const straw = L.hat === "straw";
+    const hatM = straw ? pbr("wood", hatC, { rough: 0.9, repeat: 3, normal: 0.6, side: THREE.DoubleSide }) : pbr("wool", hatC, { rough: 0.85, repeat: 2, normal: 0.7, side: THREE.DoubleSide });
+    const hat = new THREE.Group(); hat.position.set(0, hs * 0.42, -hs * 0.02); hat.rotation.set(0.12, 0, -0.06); head.add(hat);
+    hat.add(mesh(brimGeo(hs * 0.85, hs * (straw ? 1.85 : 1.62), hs * (straw ? 0.08 : 0.3), elder ? 0.12 : 0), hatM));
+    hat.add(mesh(crownGeo(hs * 0.86, hs * 0.74, straw ? 0.1 : 0.9), hatM, [1, 1, 0.92]));
+    hat.add(mesh(G.cyl, mat(straw ? "#6a4528" : "#2c1f16", { rough: 0.7 }), [hs * 0.875, hs * 0.13, hs * 0.81], [0, hs * 0.08, 0]));
+  } else if (L.hat === "beanie") head.add(mesh(new THREE.SphereGeometry(1, 24, 14, 0, Math.PI * 2, 0, Math.PI / 1.9), fab(hatC), [hs * 1.02, hs * 0.9, hs * 1.02], [0, hs * 0.12, 0]));
 
-  // arms
-  const arm = (x: number) => {
-    const g = new THREE.Group(); g.position.set(x * 0.25 * s * wide, 0.42 * s, 0);
-    g.add(mesh(G.capsule, L.coat ? mat(L.coat) : shirt, [0.065 * s, 0.2 * s, 0.065 * s], [0, -0.2 * s, 0]));
-    g.add(mesh(G.sphere, skin, [0.07 * s, 0.07 * s, 0.07 * s], [0, -0.44 * s, 0]));
-    torso.add(g); return g;
+  // ---- arms: shoulder → elbow → wrist ----
+  const arm = (side: number) => {
+    const g = new THREE.Group(); g.position.set(side * shoulderW * 0.43, T * 0.9, 0); torso.add(g);
+    g.add(mesh(G.sphere, sleeveM, [limbR * 1.2, limbR * 1.15, limbR * 1.15]));
+    g.add(mesh(limbGeo(upper, limbR * 1.15, limbR * 0.95), shortSleeve ? skinM : sleeveM));
+    if (shortSleeve) g.add(mesh(limbGeo(upper * 0.45, limbR * 1.3, limbR * 1.2), shirtM));
+    const elbow = new THREE.Group(); elbow.position.y = -upper; g.add(elbow);
+    elbow.add(mesh(limbGeo(fore, limbR * 0.92, limbR * 0.72), shortSleeve ? skinM : sleeveM));
+    if (!shortSleeve) elbow.add(mesh(G.cyl, sleeveM, [limbR * 0.98, fore * 0.12, limbR * 0.98], [0, -fore * 0.9, 0])); // cuff
+    const hand = new THREE.Group(); hand.position.y = -fore - limbR * 0.4; elbow.add(hand);
+    hand.add(mesh(G.sphere, skinM, [limbR * 0.78, limbR * 1.05, limbR * 0.55], [0, -limbR * 0.45, 0]));
+    hand.add(mesh(G.capsule, skinM, [limbR * 0.24, limbR * 0.4, limbR * 0.24], [side * -limbR * 0.6, -limbR * 0.3, limbR * 0.3], [0.4, 0, side * 0.5])); // thumb
+    return { g, elbow, hand };
   };
-  const armL = arm(-1), armR = arm(1);
+  const AL = arm(-1), AR = arm(1);
+
+  let cane: THREE.Object3D | undefined;
   if (L.cane) {
-    const cane = mesh(G.cyl, mat("#6a4526"), [0.02 * s, 0.95 * s, 0.02 * s], [0, -0.85 * s, 0.05 * s]);
-    armR.add(cane);
-    armR.add(mesh(G.cyl, mat("#8fb8c8", { rough: 0.3 }), [0.05 * s, 0.14 * s, 0.05 * s], [0.04 * s, -0.6 * s, 0.08 * s])); // water bottle
+    const cg = new THREE.Group(); const caneM = pbr("wood", "#7a5130", { rough: 0.6, normal: 0.5 });
+    const len = hipY * 0.9;
+    cg.add(mesh(G.cyl, caneM, [H * 0.011, len, H * 0.011], [0, -len / 2, H * 0.02]));
+    cg.add(mesh(new THREE.TorusGeometry(1, 0.22, 8, 16, Math.PI), caneM, [H * 0.04, H * 0.04, H * 0.05], [0, H * 0.005, -H * 0.02], [0, Math.PI / 2, 0]));
+    cg.position.set(0, -limbR * 0.7, 0);
+    (L.sack ? AL : AR).hand.add(cg); cane = cg;
   }
   let sack: THREE.Object3D | undefined;
   if (L.sack) {
-    const sc = mat(L.sackColor ?? "#a59f92");
+    const sc = pbr("burlap", L.sackColor ?? "#a59f92", { rough: 0.97, repeat: 1, normal: 0.9 });
     const g = new THREE.Group();
-    const big = mesh(G.sphereHi, sc, [0.42 * s, 0.5 * s, 0.36 * s]);
-    g.add(big);
-    g.add(mesh(G.cone, sc, [0.12 * s, 0.25 * s, 0.12 * s], [0.05 * s, 0.55 * s, 0.05 * s]));
-    g.add(mesh(G.box, mat("#7d7466"), [0.16 * s, 0.14 * s, 0.03 * s], [-0.18 * s, 0.05 * s, 0.33 * s])); // patch
-    g.add(mesh(G.box, mat("#8d8577"), [0.12 * s, 0.12 * s, 0.03 * s], [0.2 * s, -0.2 * s, 0.31 * s]));
-    g.position.set(0.05 * s, 0.38 * s, -0.36 * s);
+    const S = H * (elder ? 0.2 : 0.17);
+    g.add(mesh(sackGeo(3), sc, [S, S * 1.08, S * 0.9]));
+    const neckS = new THREE.Group(); neckS.position.set(0, S * 1.05, 0); g.add(neckS);
+    neckS.add(mesh(G.cone, sc, [S * 0.22, S * 0.42, S * 0.22], [0, S * 0.16, 0]));
+    neckS.add(mesh(G.torus, mat("#5c4630", { rough: 0.9 }), [S * 0.17, S * 0.17, S * 0.3], [0, S * 0.02, 0], [Math.PI / 2, 0, 0])); // rope
+    // slung over the right shoulder, gripped at the neck in front (as in the book's art)
+    g.position.set(shoulderW * 0.3, T * 0.72, -chestR - S * 0.5);
+    g.rotation.set(1.05, 0.1, -0.2);
     torso.add(g); sack = g;
+    // rope from the gripping hand, over the shoulder, to the sack's neck
+    AR.g.rotation.set(-0.45, 0.2, -0.12); AR.elbow.rotation.set(-2.15, 0, 0);
+    root.updateMatrixWorld(true);
+    const a = new THREE.Vector3(0, -limbR * 0.5, 0); AR.hand.localToWorld(a); torso.worldToLocal(a);
+    const b = new THREE.Vector3(0, S * 1.1, 0); g.localToWorld(b); torso.worldToLocal(b);
+    const len = a.distanceTo(b); const rope = mesh(new THREE.CylinderGeometry(H * 0.009, H * 0.009, len, 8), mat("#5c4630", { rough: 0.9 }));
+    rope.position.copy(a).add(b).multiplyScalar(0.5); rope.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    torso.add(rope);
   }
-  if (L.hunch) { torso.rotation.x = L.hunch * 0.45; head.rotation.x = -L.hunch * 0.25; }
-  root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = false; } });
-  return { root, body, head, armL, armR, legL, legR, sack, height: H, phase: Math.random() * 6 };
+  const hunch = L.hunch ?? 0;
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return {
+    root, body, hips, torso, head, neck,
+    armL: AL.g, armR: AR.g, foreL: AL.elbow, foreR: AR.elbow,
+    legL: LL.g, legR: LR.g, shinL: LL.knee, shinR: LR.knee, footL: LL.ankle, footR: LR.ankle,
+    eyes, mouth, sack, cane, height: H, phase: Math.random() * 6, hunch, kid, blinkT: 1 + Math.random() * 3, talking: false, breath: Math.random() * 6,
+    dims: { hipY, thigh, shin, upper, fore, T },
+  };
 }
 
+export type Pose = "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave";
 /** Procedural animation: speed in m/s, pose. */
-export function animate(r: Rig, dt: number, speed: number, pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave" = "stand") {
-  const run = Math.min(speed / 3.2, 1.6);
-  r.phase += dt * (3 + speed * 2.6);
-  const sw = Math.sin(r.phase) * 0.75 * Math.min(run, 1);
-  const s = r.height / 1.4;
-  r.legL.rotation.x = sw; r.legR.rotation.x = -sw;
-  r.armL.rotation.x = -sw * 0.8; r.armR.rotation.x = sw * 0.8;
-  r.armL.rotation.z = 0.06; r.armR.rotation.z = -0.06;
-  r.body.position.y = Math.abs(Math.sin(r.phase)) * 0.04 * s * Math.min(run, 1) + Math.sin(r.phase * 0.35) * 0.006;
+export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand") {
+  const H = r.height, d = r.dims;
+  const old = r.hunch > 0.25;
+  const stride = d.hipY * (old ? 1.1 : 1.6);
+  const move = Math.min(speed / (old ? 1.4 : 3.0), 1.4);
+  r.phase += dt * (speed / Math.max(stride, 0.1)) * Math.PI + dt * 0.0;
+  const ph = r.phase, sw = Math.sin(ph), cw = Math.cos(ph);
+  const A = Math.min(move, 1) * (old ? 0.45 : 0.62);
+  // legs
+  r.legL.rotation.set(sw * A, 0, 0); r.legR.rotation.set(-sw * A, 0, 0);
+  const kneeL = Math.max(0, -Math.sin(ph - 0.9)) * 1.1 * Math.min(move, 1) + 0.05, kneeR = Math.max(0, Math.sin(ph - 0.9)) * 1.1 * Math.min(move, 1) + 0.05;
+  r.shinL.rotation.set(kneeL, 0, 0); r.shinR.rotation.set(kneeR, 0, 0);
+  r.footL.rotation.set(-sw * A * 0.4 - kneeL * 0.3, 0, 0); r.footR.rotation.set(sw * A * 0.4 - kneeR * 0.3, 0, 0);
+  // arms swing opposite the legs, elbows bend more on the forward swing
+  const AA = Math.min(move, 1) * (old ? 0.3 : 0.55);
+  r.armL.rotation.set(-sw * AA, 0, 0.08); r.armR.rotation.set(sw * AA, 0, -0.08);
+  r.foreL.rotation.set(-(0.25 + Math.max(0, -sw) * 0.5 * Math.min(move, 1)), 0, 0);
+  r.foreR.rotation.set(-(0.25 + Math.max(0, sw) * 0.5 * Math.min(move, 1)), 0, 0);
+  // body
+  r.breath += dt;
+  const bob = Math.abs(cw) * 0.025 * H * Math.min(move, 1);
+  r.body.position.set(0, bob - (old ? 0.015 * H : 0), 0);
   r.body.rotation.set(0, 0, 0);
-  r.body.position.z = 0;
-  if (pose === "crouch") { r.body.position.y -= 0.18 * s; r.body.rotation.x = 0.25; r.legL.rotation.x += 0.5; r.legR.rotation.x += 0.5; }
-  if (pose === "carry") { r.armL.rotation.x = -1.2; r.armR.rotation.x = -1.2; }
-  if (pose === "wave") { r.armR.rotation.z = -2.6 + Math.sin(r.phase * 3) * 0.3; }
-  if (pose === "sit") { r.legL.rotation.x = -1.45; r.legR.rotation.x = -1.45; r.body.position.y = -0.3 * s; r.armL.rotation.x = -0.4; r.armR.rotation.x = -0.4; }
-  if (pose === "sleep") { r.body.rotation.x = -Math.PI / 2; r.body.position.y = 0.16 * s; r.body.position.z = -0.4 * s; r.legL.rotation.x = 0; r.legR.rotation.x = 0; r.armL.rotation.x = 0; r.armR.rotation.x = 0; r.body.position.y += Math.sin(r.phase * 0.25) * 0.01; }
+  r.hips.rotation.set(0, sw * 0.12 * Math.min(move, 1), cw * 0.04 * Math.min(move, 1));
+  r.torso.rotation.set(r.hunch * 0.42 + Math.min(move, 1.4) * 0.06, -sw * 0.16 * Math.min(move, 1), 0);
+  r.torso.scale.set(1, 1 + Math.sin(r.breath * 1.6) * 0.008, 1);
+  r.neck.rotation.set(-r.hunch * 0.3, 0, 0);
+  // elder with cane: cane arm plants with the opposite leg; sack hand holds the rope at the shoulder
+  if (r.sack) {
+    r.armR.rotation.set(-0.45, 0.2, -0.12); r.foreR.rotation.set(-2.15, 0, 0);
+    r.sack.rotation.z = -0.2 + Math.sin(ph) * 0.04 * Math.min(move, 1);
+  }
+  if (r.cane) { const cr = r.sack ? r.armL : r.armR, cf = r.sack ? r.foreL : r.foreR; cr.rotation.set(-0.35 - sw * 0.22 * Math.min(move, 1), 0, r.sack ? 0.12 : -0.12); cf.rotation.set(-0.45, 0, 0); }
+  // face: blink + talk
+  r.blinkT -= dt;
+  const blink = r.blinkT < 0.12 ? Math.max(0.08, Math.abs(r.blinkT - 0.06) / 0.06) : 1;
+  if (r.blinkT < 0) r.blinkT = 2.4 + Math.random() * 3.5;
+  for (const e of r.eyes) e.scale.y = blink;
+  r.mouth.scale.y = (r.mouth.userData.baseY as number) * (r.talking ? 1 + Math.abs(Math.sin(r.breath * 13)) * 1.8 : 1);
+  // poses
+  if (pose === "crouch") {
+    r.body.position.y -= 0.13 * H; r.torso.rotation.x += 0.35;
+    r.legL.rotation.x -= 0.9; r.legR.rotation.x -= 0.9; r.shinL.rotation.x += 1.3; r.shinR.rotation.x += 1.3; r.footL.rotation.x -= 0.4; r.footR.rotation.x -= 0.4;
+  }
+  if (pose === "carry") { r.armL.rotation.set(-1.15, 0, 0.25); r.armR.rotation.set(-1.15, 0, -0.25); r.foreL.rotation.set(-0.5, 0, 0); r.foreR.rotation.set(-0.5, 0, 0); }
+  if (pose === "wave") { r.armR.rotation.set(-0.2, 0, -2.6 + Math.sin(r.breath * 7) * 0.25); r.foreR.rotation.set(-0.5, 0, 0); }
+  if (pose === "sit") {
+    r.legL.rotation.x = -1.5; r.legR.rotation.x = -1.5; r.shinL.rotation.x = 1.5; r.shinR.rotation.x = 1.5; r.footL.rotation.x = 0; r.footR.rotation.x = 0;
+    r.body.position.y = d.shin + H * 0.04 - d.hipY; r.armL.rotation.set(-0.5, 0, 0.1); r.armR.rotation.set(-0.5, 0, -0.1); r.foreL.rotation.x = -0.6; r.foreR.rotation.x = -0.6;
+  }
+  if (pose === "sleep") {
+    r.body.rotation.set(-Math.PI / 2, 0, 0); r.body.position.set(0, 0.17 * H, -d.hipY * 0.9);
+    r.legL.rotation.set(0.05, 0, 0); r.legR.rotation.set(0.1, 0, 0); r.shinL.rotation.x = 0.15; r.shinR.rotation.x = 0.2;
+    r.armL.rotation.set(0, 0, 0.15); r.armR.rotation.set(0, 0, -0.15); r.foreL.rotation.x = -0.2; r.foreR.rotation.x = -0.2;
+    r.torso.rotation.set(0, 0, 0); r.neck.rotation.set(0, 0, 0); r.torso.scale.y = 1 + Math.sin(r.breath * 0.9) * 0.02;
+    for (const e of r.eyes) e.scale.y = 0.08;
+  }
+}
+
+/** Head-and-shoulders snapshot of a character for the dialogue portrait (used when the game has no portrait art). */
+export function portraitOf(renderer: THREE.WebGLRenderer, def: CharacterDef, bg: string): string {
+  const rig = buildCharacter(def);
+  animate(rig, 0.016, 0, "stand");
+  for (const e of rig.eyes) e.scale.y = 1;
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(bg);
+  scene.add(rig.root);
+  scene.add(new THREE.HemisphereLight("#fff5e6", "#4a3a2a", 1.6));
+  const key = new THREE.DirectionalLight("#ffe2c0", 2.6); key.position.set(1.2, 2.2, 2.5); scene.add(key);
+  const rim = new THREE.DirectionalLight("#9ab8ff", 1.4); rim.position.set(-2, 1.5, -2); scene.add(rim);
+  rig.root.updateMatrixWorld(true);
+  const hp = new THREE.Vector3(); rig.head.getWorldPosition(hp);
+  const cam = new THREE.PerspectiveCamera(24, 1, 0.05, 20);
+  const dist = rig.height * (rig.kid ? 0.95 : 0.85);
+  cam.position.set(hp.x + dist * 0.25, hp.y + rig.height * 0.02, hp.z + dist); cam.lookAt(hp.x, hp.y - rig.height * 0.04, hp.z);
+  const N = 192; const rt = new THREE.WebGLRenderTarget(N, N, { samples: 4 });
+  const prevT = renderer.getRenderTarget(), prevS = renderer.shadowMap.enabled;
+  renderer.shadowMap.enabled = false;
+  renderer.setRenderTarget(rt); renderer.render(scene, cam);
+  const px = new Uint8Array(N * N * 4); renderer.readRenderTargetPixels(rt, 0, 0, N, N, px);
+  renderer.setRenderTarget(prevT); renderer.shadowMap.enabled = prevS; rt.dispose();
+  const c = document.createElement("canvas"); c.width = c.height = N; const x = c.getContext("2d")!; const img = x.createImageData(N, N);
+  const lut = new Uint8Array(256); for (let i = 0; i < 256; i++) { const v = i / 255; const t = v / (1 + v * 0.35); lut[i] = Math.round(255 * (t <= 0.0031308 ? t * 12.92 : 1.055 * Math.pow(t, 1 / 2.4) - 0.055)); }
+  for (let y = 0; y < N; y++) for (let xx = 0; xx < N; xx++) { const s = ((N - 1 - y) * N + xx) * 4, o = (y * N + xx) * 4; img.data[o] = lut[px[s]]; img.data[o + 1] = lut[px[s + 1]]; img.data[o + 2] = lut[px[s + 2]]; img.data[o + 3] = 255; }
+  x.putImageData(img, 0, 0);
+  return c.toDataURL("image/png");
 }
