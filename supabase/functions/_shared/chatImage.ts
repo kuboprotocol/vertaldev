@@ -58,6 +58,8 @@ export interface GenerateImageOptions {
   fetchImpl?: typeof fetch;
   attempts?: number;
   referer?: string;
+  /** IMAGE_ASPECT: proporção pedida ao modelo ("16:9", "21:9", "2:3"…). Sem ela: quadrado, igual a antes. */
+  aspectRatio?: string;
 }
 
 /**
@@ -100,6 +102,7 @@ export async function generateChatImage(opts: GenerateImageOptions): Promise<Ima
           model: CHAT_IMAGE_MODEL,
           messages: [{ role: "user", content: buildImageInstruction(prompt, attempt) }],
           modalities: ["image", "text"],
+          ...(opts.aspectRatio ? { image_config: { aspect_ratio: opts.aspectRatio } } : {}), // IMAGE_ASPECT
         }),
         signal: timeoutSignal(CHAT_IMAGE_LIMITS.timeoutMs),
       });
