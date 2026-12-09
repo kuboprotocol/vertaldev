@@ -760,7 +760,8 @@ Deno.serve(async (req) => {
         // Analista com IA (Fase 2, VERTAL_TRADE_AI_ANALYST): mesma cadeia grátis-primeiro da Vertal AI Gateway; só monta a
         // cadeia se o analista for chamado. Falha = texto determinístico.
         // Fase 4: o Trade Chat (VERTAL_TRADE_CHAT) usa a mesma cadeia só para traduzir o texto em JSON (sem decidir nada).
-        callModel: body.op === "analyst" || body.op === "chat_intent" ? async (messages, o) => {
+        // Fase 6: o analista com fontes citadas (VERTAL_TRADE_AI_ANALYST_V2) usa a mesma cadeia.
+        callModel: body.op === "analyst" || body.op === "analyst_v2" || body.op === "chat_intent" ? async (messages, o) => {
           const chain = buildChain(env(), { effort: "low", liveFreeIds: await liveFreeIds() });
           if (!chain.length) throw new Error("no_model_configured");
           return callChain(chain, messages as VcaChatMessage[], { ...o, effort: "low", deadline: Date.now() + 45_000 });

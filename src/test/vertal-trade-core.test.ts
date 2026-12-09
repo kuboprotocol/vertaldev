@@ -249,6 +249,8 @@ describe('agentes', () => {
     const agents = new Set(res.log.map((l) => l.agent))
     for (const a of ['mercado', 'sentimento', 'onchain', 'estrategia', 'backtest', 'auditoria']) expect(agents.has(a as never)).toBe(true)
     for (const lang of ['pt', 'en', 'es'] as const) expect(analystText(res, lang)).not.toMatch(/garantid|guarantee|sem risco|risk-free/i)
+    // regressão (Fase 6): o texto automático não pode virar só o aviso por causa do filtro de promessas
+    for (const lang of ['pt', 'en', 'es'] as const) { const t = analystText(res, lang); expect(t.split('\n').length).toBeGreaterThan(2); expect(t).toMatch(/Regime|Régimen/) }
     expect(res.disclaimer).toBe('not_investment_advice')
   })
   it('auditoria: acertos e erros com custos', () => {

@@ -313,3 +313,13 @@ describe('Fase 6 · troca real na devnet (transação sem assinatura)', () => {
     expect(killed.status).toBe(423)
   })
 })
+
+// Regressão (produção 09/12): lab_v2 com 2 × 999 velas estourou o limite de CPU da função (546 WORKER_RESOURCE_LIMIT).
+describe('Fase 6 · laboratório v2 cabe no limite de CPU', () => {
+  it('999 velas × 4 estratégias em bem menos de 1 s', () => {
+    const t0 = performance.now()
+    const cell = v2Cell('BTC', 1440, 'binance', series(999, 0.0005, 7))
+    expect(cell.reports).toHaveLength(4)
+    expect(performance.now() - t0).toBeLessThan(400)
+  })
+})
