@@ -4,6 +4,7 @@ import type { Audio } from "./audio";
 import type { Input } from "./input";
 import type { MinigameDef } from "./types";
 import { el, esc } from "./util";
+import { t as tr } from "./i18n";
 
 export interface MiniResult { score: number; detail?: Record<string, number> }
 
@@ -50,15 +51,15 @@ export class Minigame {
       const total = d.type === "rhythm" ? d.hits : d.stitches;
       this.body.innerHTML = `<div class="vgk-track"><div class="zone" style="left:${this.zone.a * 100}%;width:${(this.zone.b - this.zone.a) * 100}%"></div><div class="mark" style="left:${this.mark * 100}%"></div></div>
         <div class="vgk-dots">${Array.from({ length: total }, (_, i) => `<i class="${i < this.hits ? "on" : ""}"></i>`).join("")}</div>
-        <div class="vgk-small">Press <span class="vgk-key">E</span> / <span class="vgk-key">A</span> / tap when the marker is in the green.</div>`;
+        <div class="vgk-small">${tr("Press {k1} / {k2} / tap when the marker is in the green.", { k1: `<span class="vgk-key">E</span>`, k2: `<span class="vgk-key">A</span>` })}</div>`;
     } else if (d.type === "patience") {
       const p = Math.min(this.still / d.seconds, 1);
       this.body.innerHTML = `<div class="vgk-ring" style="background:conic-gradient(#6a9a5b ${p * 360}deg, #d9c9a8 0)"><div style="background:var(--paper);width:110px;height:110px;border-radius:50%;display:grid;place-items:center">${Math.ceil(Math.max(0, d.seconds - this.still))}</div></div>
-        <div class="vgk-small">${this.misses ? "Patience… the glue starts again. Hands off!" : "Don't press anything. Just wait."}</div>`;
+        <div class="vgk-small">${this.misses ? tr("Patience… the glue starts again. Hands off!") : tr("Don't press anything. Just wait.")}</div>`;
     } else if (d.type === "split") {
-      this.body.innerHTML = `<div class="vgk-coin">Coins left: <b>${this.coinsLeft}</b></div>
-        <div class="vgk-jars">${d.jars.map((j, i) => `<button class="vgk-jar ${i === this.sel ? "sel" : ""}" data-i="${i}"><div class="c">${this.jars[i]}</div><div class="l">${esc(j)}</div><div class="k">key ${i + 1}</div></button>`).join("")}</div>
-        <div class="vgk-small">Press 1, 2, 3 (or tap a jar) to drop a coin. Share it so every jar gets its part.</div>`;
+      this.body.innerHTML = `<div class="vgk-coin">${tr("Coins left")}: <b>${this.coinsLeft}</b></div>
+        <div class="vgk-jars">${d.jars.map((j, i) => `<button class="vgk-jar ${i === this.sel ? "sel" : ""}" data-i="${i}"><div class="c">${this.jars[i]}</div><div class="l">${esc(j)}</div><div class="k">${tr("key {n}", { n: i + 1 })}</div></button>`).join("")}</div>
+        <div class="vgk-small">${tr("Press 1, 2, 3 (or tap a jar) to drop a coin. Share it so every jar gets its part.")}</div>`;
       this.body.querySelectorAll<HTMLButtonElement>(".vgk-jar").forEach((b) => b.addEventListener("click", () => this.drop(Number(b.dataset.i))));
     }
   }
@@ -76,7 +77,7 @@ export class Minigame {
   private finish(score: number, detail?: Record<string, number>) {
     this.result = { score, detail };
     this.audio.success();
-    this.body.innerHTML = `<div class="vgk-badge">${score >= 1 ? "Well done" : "Done"}</div><div class="vgk-small">${score >= 1 ? "Careful hands make good work." : "Next time, try to balance it a bit more."}</div>`;
+    this.body.innerHTML = `<div class="vgk-badge">${score >= 1 ? tr("Well done") : tr("Done")}</div><div class="vgk-small">${score >= 1 ? tr("Careful hands make good work.") : tr("Next time, try to balance it a bit more.")}</div>`;
     setTimeout(() => { this.wrap.remove(); this.done = true; }, 1300);
     this.finished = true;
   }

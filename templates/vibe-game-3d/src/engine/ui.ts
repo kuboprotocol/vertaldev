@@ -4,6 +4,7 @@ import type { Input } from "./input";
 import type { Settings } from "./save";
 import type { CharacterDef, Choice, GameConfig, Line } from "./types";
 import { el, esc } from "./util";
+import { t as tr } from "./i18n";
 
 export interface MenuItem { label: string; action: () => void; disabled?: boolean }
 
@@ -65,7 +66,7 @@ export class UI {
     this.zone = el("div", "vgk-zone");
     this.toastEl = el("div", "vgk-toast");
     this.fps = el("div", "vgk-fps");
-    this.meter = el("div", "vgk-meter", `<span>Quiet</span><div class="bar"><div class="fill"></div></div>`);
+    this.meter = el("div", "vgk-meter", `<span>${tr("Quiet")}</span><div class="bar"><div class="fill"></div></div>`);
     this.help = el("div", "vgk-help");
     this.hud.append(this.vignette, this.obj, this.prompt, this.zone, this.meter, this.help, this.fps);
     this.root.appendChild(this.hud);
@@ -82,21 +83,21 @@ export class UI {
   setHelp(device: string) {
     const k = (a: string, b: string) => `<span><span class="vgk-key">${a}</span>${b}</span>`;
     this.help.innerHTML = device === "gamepad"
-      ? k("L", "Move") + k("R", "Camera") + k("A", "Interact") + k("LT", "Sneak") + k("RT", "Run") + k("Y", "View") + k("LB", "Switch")
-      : k("WASD", "Move") + k("Drag", "Camera") + k("E", "Interact") + k("C", "Sneak") + k("Shift", "Run") + k("V", "View") + k("Q", "Switch") + k("Esc", "Pause");
+      ? k("L", tr("Move")) + k("R", tr("Camera")) + k("A", tr("Interact")) + k("LT", tr("Sneak")) + k("RT", tr("Run")) + k("Y", tr("View")) + k("LB", tr("Switch"))
+      : k("WASD", tr("Move")) + k(tr("Drag"), tr("Camera")) + k("E", tr("Interact")) + k("C", tr("Sneak")) + k("Shift", tr("Run")) + k("V", tr("View")) + k("Q", tr("Switch")) + k("Esc", tr("Pause"));
   }
   setObjective(chapter: string, text: string) { this.obj.innerHTML = `<div class="ch">${esc(chapter)}</div><div class="t">${esc(text)}</div>`; }
   private lastPrompt = "";
   setPrompt(text: string | null, key = "E") {
     const sig = `${text}|${this.input.device}`; if (sig === this.lastPrompt) return; this.lastPrompt = sig;
     if (!text) { this.prompt.style.display = "none"; return; }
-    const k = this.input.device === "gamepad" ? "A" : this.input.device === "touch" ? "Tap" : key;
+    const k = this.input.device === "gamepad" ? "A" : this.input.device === "touch" ? tr("Tap") : key;
     this.prompt.innerHTML = `<span class="vgk-key">${k}</span>${esc(text)}`; this.prompt.style.display = "flex";
   }
   showZone(name: string) { this.zone.textContent = name; this.zone.style.opacity = "1"; setTimeout(() => (this.zone.style.opacity = "0"), 2600); }
   toast(text: string, ms = 3200) { this.toastEl.textContent = text; this.toastEl.classList.add("on"); this.toastT = ms / 1000; }
   setFps(v: number | null) { this.fps.textContent = v === null ? "" : `${v.toFixed(0)} fps`; }
-  setMeter(v: number | null, label = "Quiet") {
+  setMeter(v: number | null, label = tr("Quiet")) {
     if (v === null) { this.meter.style.display = "none"; this.vignette.classList.remove("heavy"); return; }
     this.meter.style.display = "block"; (this.meter.querySelector("span") as HTMLElement).textContent = label;
     (this.meter.querySelector(".fill") as HTMLElement).style.width = `${Math.min(v, 1) * 100}%`;
@@ -145,7 +146,7 @@ export class UI {
   finishTyping() { this.typing.shown = (this.typing.full ?? "").length; }
   showChoices(prompt: string, options: Choice[], onPick: (i: number) => void) {
     this.dialog.classList.add("narrator"); this.dialog.style.display = "block"; this.hud.classList.add("talking");
-    (this.dialog.querySelector(".who") as HTMLElement).textContent = "Your choice";
+    (this.dialog.querySelector(".who") as HTMLElement).textContent = tr("Your choice");
     (this.dialog.querySelector(".txt") as HTMLElement).textContent = prompt;
     this.typing = { full: prompt, shown: prompt.length, done: true };
     const box = this.dialog.querySelector(".vgk-choices") as HTMLElement; box.innerHTML = "";
@@ -161,20 +162,20 @@ export class UI {
 
   // ---------- cards ----------
   chapterCard(n: number, title: string, intro: string | undefined, art: string | undefined) {
-    this.card.innerHTML = `<div>${art ? `<div class="art" style="background-image:url('${art}')"></div>` : ""}<div class="n">Chapter ${n}</div><h2>${esc(title)}</h2>${intro ? `<p>${esc(intro)}</p>` : ""}<div class="go">Press ${this.input.device === "gamepad" ? "A" : "E"} to begin</div></div>`;
+    this.card.innerHTML = `<div>${art ? `<div class="art" style="background-image:url('${art}')"></div>` : ""}<div class="n">${tr("Chapter")} ${n}</div><h2>${esc(title)}</h2>${intro ? `<p>${esc(intro)}</p>` : ""}<div class="go">${tr("Press {k} to begin", { k: this.input.device === "gamepad" ? "A" : "E" })}</div></div>`;
     this.card.classList.add("on"); this.audio.page();
   }
   hideCard() { this.card.classList.remove("on"); }
   get cardOn() { return this.card.classList.contains("on"); }
 
   reflection(title: string, qs: string[], note: string | null, onDone: () => void) {
-    this.openModal(`<div class="vgk-reflect"><div class="vgk-badge">Let's talk?</div><h2>${esc(title)}</h2><ol>${qs.map((q) => `<li>${esc(q)}</li>`).join("")}</ol>${note ? `<p class="vgk-small">${esc(note)}</p>` : ""}<p class="vgk-small">There are no wrong answers. Talk about it with someone at home, then continue.</p></div>`,
-      [{ label: "Continue", action: () => { this.closeModal(); onDone(); } }]);
+    this.openModal(`<div class="vgk-reflect"><div class="vgk-badge">${tr("Let's talk?")}</div><h2>${esc(title)}</h2><ol>${qs.map((q) => `<li>${esc(q)}</li>`).join("")}</ol>${note ? `<p class="vgk-small">${esc(note)}</p>` : ""}<p class="vgk-small">${tr("There are no wrong answers. Talk about it with someone at home, then continue.")}</p></div>`,
+      [{ label: tr("Continue"), action: () => { this.closeModal(); onDone(); } }]);
   }
 
-  ending(title: string, lines: string[], moral: string | undefined, stats: string, onMenu: () => void) {
-    this.openModal(`<div class="vgk-reflect"><div class="vgk-badge">The end</div><h2>${esc(title)}</h2>${lines.map((l) => `<p style="font:500 17px/1.5 Fraunces,Georgia,serif">${esc(l)}</p>`).join("")}${moral ? `<p style="font:italic 700 19px/1.45 Fraunces,Georgia,serif;color:var(--accent)">${esc(moral)}</p>` : ""}<p class="vgk-small">${esc(stats)}</p></div>`,
-      [{ label: "Credits", action: () => this.credits(() => this.ending(title, lines, moral, stats, onMenu)) }, { label: "Back to title", action: () => { this.closeModal(); onMenu(); } }]);
+  ending(title: string, lines: string[], moral: string | undefined, stats: string, onMenu: () => void, extra?: MenuItem[]) {
+    this.openModal(`<div class="vgk-reflect"><div class="vgk-badge">${tr("The end")}</div><h2>${esc(title)}</h2>${lines.map((l) => `<p style="font:500 17px/1.5 Fraunces,Georgia,serif">${esc(l)}</p>`).join("")}${moral ? `<p style="font:italic 700 19px/1.45 Fraunces,Georgia,serif;color:var(--accent)">${esc(moral)}</p>` : ""}<p class="vgk-small">${esc(stats)}</p></div>`,
+      [{ label: tr("Credits"), action: () => this.credits(() => this.ending(title, lines, moral, stats, onMenu, extra)) }, ...(extra ?? []), { label: tr("Back to title"), action: () => { this.closeModal(); onMenu(); } }]);
   }
 
   // ---------- menus ----------
@@ -208,25 +209,25 @@ export class UI {
 
   credits(back: () => void) {
     const c = this.cfg;
-    this.openModal(`<h2>Credits</h2><div class="vgk-credits">${c.credits.map((x) => `<p class="role">${esc(x.role)}</p><p>${esc(x.name)}</p>`).join("")}
-      <p class="role">Engine</p><p>Made with Vertal Dev · three.js (MIT)</p>
-      ${(c.licenses ?? []).length ? `<p class="role">Licenses</p>${(c.licenses ?? []).map((l) => `<p class="vgk-small">${esc(l)}</p>`).join("")}` : ""}
-      <p class="vgk-small" style="margin-top:12px">Music and sound are generated live in your browser. Fonts: Fraunces and Nunito (SIL Open Font License).</p></div>`,
-      [{ label: "Back", action: () => { this.closeModal(); back(); } }], () => { this.closeModal(); back(); });
+    this.openModal(`<h2>${tr("Credits")}</h2><div class="vgk-credits">${c.credits.map((x) => `<p class="role">${esc(x.role)}</p><p>${esc(x.name)}</p>`).join("")}
+      <p class="role">${tr("Engine")}</p><p>Made with Vertal Dev · three.js (MIT)</p>
+      ${(c.licenses ?? []).length ? `<p class="role">${tr("Licenses")}</p>${(c.licenses ?? []).map((l) => `<p class="vgk-small">${esc(l)}</p>`).join("")}` : ""}
+      <p class="vgk-small" style="margin-top:12px">${tr("Music and sound are generated live in your browser. Fonts: Fraunces and Nunito (SIL Open Font License).")}</p></div>`,
+      [{ label: tr("Back"), action: () => { this.closeModal(); back(); } }], () => { this.closeModal(); back(); });
   }
 
-  settings(s: Settings, onChange: (s: Settings) => void, back: () => void) {
+  settings(s: Settings, onChange: (s: Settings) => void, back: () => void, extraRows?: string) {
     const row = (label: string, input: string) => `<div class="vgk-row"><label>${label}</label>${input}</div>`;
     const rng = (k: keyof Settings, min: number, max: number, step: number) => `<input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${s[k]}">`;
-    this.openModal(`<h2>Settings</h2>
-      ${row("Master volume", rng("master", 0, 1, 0.05))}${row("Music", rng("music", 0, 1, 0.05))}${row("Sound effects", rng("sfx", 0, 1, 0.05))}
-      ${row("Camera sensitivity", rng("sensitivity", 0.3, 2.5, 0.1))}${row("Field of view", rng("fov", 45, 85, 1))}${row("Text speed", rng("textSpeed", 0.5, 3, 0.25))}
-      ${row("Text size", `<select data-k="textSize"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select>`)}
-      ${row("Bold, high-contrast text", `<input type="checkbox" data-k="boldText" ${s.boldText ? "checked" : ""}>`)}
-      ${row("Invert camera Y", `<input type="checkbox" data-k="invertY" ${s.invertY ? "checked" : ""}>`)}
-      ${row("Graphics", `<select data-k="quality"><option value="low">Low (fast)</option><option value="medium">Medium</option><option value="high">High</option><option value="cinematic">Cinematic</option></select>`)}
-      ${row("Show FPS", `<input type="checkbox" data-k="showFps" ${s.showFps ? "checked" : ""}>`)}`,
-      [{ label: "Back", action: () => { this.closeModal(); back(); } }], () => { this.closeModal(); back(); });
+    this.openModal(`<h2>${tr("Settings")}</h2>
+      ${row(tr("Master volume"), rng("master", 0, 1, 0.05))}${row(tr("Music"), rng("music", 0, 1, 0.05))}${row(tr("Sound effects"), rng("sfx", 0, 1, 0.05))}
+      ${row(tr("Camera sensitivity"), rng("sensitivity", 0.3, 2.5, 0.1))}${row(tr("Field of view"), rng("fov", 45, 85, 1))}${row(tr("Text speed"), rng("textSpeed", 0.5, 3, 0.25))}
+      ${row(tr("Text size"), `<select data-k="textSize"><option value="small">${tr("Small")}</option><option value="normal">${tr("Normal")}</option><option value="large">${tr("Large")}</option></select>`)}
+      ${row(tr("Bold, high-contrast text"), `<input type="checkbox" data-k="boldText" ${s.boldText ? "checked" : ""}>`)}
+      ${row(tr("Invert camera Y"), `<input type="checkbox" data-k="invertY" ${s.invertY ? "checked" : ""}>`)}
+      ${row(tr("Graphics"), `<select data-k="quality"><option value="low">${tr("Low (fast)")}</option><option value="medium">${tr("Medium")}</option><option value="high">${tr("High")}</option><option value="cinematic">${tr("Cinematic")}</option></select>`)}
+      ${row(tr("Show FPS"), `<input type="checkbox" data-k="showFps" ${s.showFps ? "checked" : ""}>`)}${extraRows ?? ""}`,
+      [{ label: tr("Back"), action: () => { this.closeModal(); back(); } }], () => { this.closeModal(); back(); });
     const p = this.modal!;
     (p.querySelector('select[data-k="quality"]') as HTMLSelectElement).value = s.quality;
     (p.querySelector('select[data-k="textSize"]') as HTMLSelectElement).value = s.textSize ?? "normal";

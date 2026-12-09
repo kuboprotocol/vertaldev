@@ -1,6 +1,10 @@
 project_id = "sccizjlpwezsgaxkclot"
 
 [functions]
+  # VGK_ONLINE (v3.2): published games call get-games ?vgk=1 without a login; the function checks the user token
+  # itself on every other path (as before).
+  [functions.get-games]
+    verify_jwt = false
   [functions.api-health-check]
     verify_jwt = false
   [functions.auth-email-hook]

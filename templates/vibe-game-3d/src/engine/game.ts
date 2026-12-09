@@ -16,6 +16,8 @@ import { animate, buildCharacter, mat, portraitOf, setExpression, type Rig } fro
 import { playtest } from "./playtest";
 import { Input } from "./input";
 import { Minigame } from "./minigames";
+import { setLang, t as tr } from "./i18n";
+import { Online, type BoardRow } from "./online";
 import { DEFAULT_SETTINGS, Save, type SaveData, type Settings } from "./save";
 import { CSS } from "./styles";
 import type { ChapterDef, CharacterDef, DialogueDef, GameAssets, GameConfig, Line, NpcBehavior, Step, StoryDef, Vec2, WorldDef } from "./types";
@@ -97,6 +99,9 @@ export class Game {
       document.head.appendChild(f);
     }
     this.save = new Save(`vgk:${slug(data.config.title)}`);
+    // v3.2: interface language + online services (quiet in tests and the self-test: nothing over the network)
+    setLang(data.config.lang);
+    this.online = new Online(data.config, `vgk:${slug(data.config.title)}`, /[?&](test|autoplay)=1/.test(location.search) || window.name === "vgk-selftest");
     this.settings = this.save.loadSettings();
     this.cinematic = data.config.realism === "cinematic";
     if (this.cinematic) {
@@ -261,22 +266,50 @@ export class Game {
     this.audio.theme(true);
     const has = !!this.save.load()?.chapter;
     this.ui.title(this.data.config.art?.cover, [
-      { label: has ? "Continue" : "Begin the story", action: () => (has ? this.continueGame() : this.newGame()) },
-      ...(has ? [{ label: "New game", action: () => this.newGame() }] : []),
-      { label: "Chapters", action: () => this.chapterSelect() },
-      { label: "Settings", action: () => this.openSettings(() => this.showTitle()) },
-      { label: "Credits", action: () => this.ui.credits(() => this.showTitle()) },
+      { label: has ? tr("Continue") : tr("Begin the story"), action: () => (has ? this.continueGame() : this.newGame()) },
+      ...(has ? [{ label: tr("New game"), action: () => this.newGame() }] : []),
+      { label: tr("Chapters"), action: () => this.chapterSelect() },
+      ...(this.online.achievements.length ? [{ label: tr("Achievements"), action: () => this.achievementList() }] : []),
+      { label: tr("Settings"), action: () => this.openSettings(() => this.showTitle()) },
+      { label: tr("Credits"), action: () => this.ui.credits(() => this.showTitle()) },
     ]);
+    // v3.2: a save from another session on this device's cloud copy (local storage was cleared) → offer Continue
+    if (!has && !this.cloudChecked) { this.cloudChecked = true; void this.online.pullSave().then((sv) => { if (sv && !this.save.load()?.chapter && this.state === "title") { this.save.save(sv); this.showTitle(); } }); }
+    // v3.2: ask once before sending anonymous play stats
+    if (this.online.wantsConsent) this.askConsent();
+  }
+  private cloudChecked = false;
+  private askConsent() {
+    this.ui.openModal(`<h2>${tr("Help make this game better?")}</h2><p class="vgk-small">${tr("Share anonymous play stats (which chapters are played, how long they take). No names, no personal data. You can change this in Settings.")}</p>`, [
+      { label: tr("Yes, share stats"), action: () => { this.online.setConsent(true); this.ui.closeModal(); this.online.track("consent"); } },
+      { label: tr("No, thanks"), action: () => { this.online.setConsent(false); this.ui.closeModal(); } },
+    ]);
+  }
+  private achievementList() {
+    const list = this.online.achievements; const got = list.filter((a) => this.online.unlocked(a.id)).length;
+    const esc2 = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+    this.ui.openModal(`<h2>${tr("Achievements")}</h2><p class="vgk-small">${tr("{a} of {b} unlocked", { a: got, b: list.length })}</p><div class="vgk-credits">${list.map((a) => {
+      const on = this.online.unlocked(a.id);
+      return `<p class="role">${on ? "🏆" : "🔒"} ${esc2(on || !a.hidden ? a.title : tr("Locked"))}</p><p class="vgk-small">${esc2(on || !a.hidden ? a.description : "…")}</p>`;
+    }).join("")}</div>`, [{ label: tr("Back"), action: () => { this.ui.closeModal(); this.showTitle(); } }], () => { this.ui.closeModal(); this.showTitle(); });
   }
   private chapterSelect() {
     const sv = this.save.load();
     const reached = sv ? Math.max(0, this.data.story.chapters.findIndex((c) => c.id === sv.chapter)) : 0;
-    this.ui.openModal(`<h2>Chapters</h2><p class="vgk-small">Replay any chapter you have reached.</p>`,
+    this.ui.openModal(`<h2>${tr("Chapters")}</h2><p class="vgk-small">${tr("Replay any chapter you have reached.")}</p>`,
       [...this.data.story.chapters.map((c, i) => ({ label: `${c.number}. ${c.title}`, disabled: i > reached && !/[?&]test=1/.test(location.search), action: () => { this.ui.closeModal(); this.ui.clearScreens(); this.startChapter(i); } })),
-        { label: "Back", action: () => { this.ui.closeModal(); this.showTitle(); } }], () => { this.ui.closeModal(); this.showTitle(); });
+        { label: tr("Back"), action: () => { this.ui.closeModal(); this.showTitle(); } }], () => { this.ui.closeModal(); this.showTitle(); });
   }
   private openSettings(back: () => void) {
-    this.ui.settings({ ...this.settings }, (s) => { const qChanged = s.quality !== this.settings.quality; this.settings = s; this.save.saveSettings(s); this.applyQuality(); if (qChanged) this.ui.toast("Graphics updated."); }, back);
+    this.ui.settings({ ...this.settings }, (s) => { const qChanged = s.quality !== this.settings.quality; this.settings = s; this.save.saveSettings(s); this.applyQuality(); if (qChanged) this.ui.toast(tr("Graphics updated.")); }, back, this.settingsRows());
+    // v3.2: the stats choice lives outside Settings (it is the player's consent, kept even when settings reset)
+    this.ui.root.querySelector<HTMLInputElement>('input[data-vgk-stats]')?.addEventListener("change", (e) => this.online.setConsent((e.target as HTMLInputElement).checked));
+  }
+  private settingsRows(): string {
+    const rows: string[] = [];
+    if (this.online.enabled) rows.push(`<div class="vgk-row"><label>${tr("Your player name")}</label><span>${this.online.name}</span></div>`);
+    if (this.online.enabled && this.data.config.online?.analytics) rows.push(`<div class="vgk-row"><label>${tr("Share anonymous play stats")}</label><input type="checkbox" data-vgk-stats ${this.online.consent ? "checked" : ""}></div>`);
+    return rows.join("");
   }
   private newGame() {
     this.save.clear(); this.flags = {}; this.played = 0; this.ui.clearScreens();
@@ -294,11 +327,11 @@ export class Game {
     this.state = "modal"; this.input.setTouchVisible(false);
     const ch = this.chapter;
     const resume = () => { this.ui.closeModal(); this.state = "play"; this.input.setTouchVisible(true); };
-    this.ui.openModal(`<h2>Paused</h2><p class="vgk-small">Chapter ${ch.number} · ${ch.title}</p>`, [
-      { label: "Resume", action: resume },
-      { label: "Settings", action: () => this.openSettings(() => { this.state = "play"; this.pause(); }) },
-      { label: "Restart chapter", action: () => { this.ui.closeModal(); this.startChapter(this.chapterI); } },
-      { label: "Save and quit to title", action: () => { this.persist(); this.ui.closeModal(); this.showTitle(); } },
+    this.ui.openModal(`<h2>${tr("Paused")}</h2><p class="vgk-small">${tr("Chapter")} ${ch.number} · ${ch.title}</p>`, [
+      { label: tr("Resume"), action: resume },
+      { label: tr("Settings"), action: () => this.openSettings(() => { this.state = "play"; this.pause(); }) },
+      { label: tr("Restart chapter"), action: () => { this.ui.closeModal(); this.startChapter(this.chapterI); } },
+      { label: tr("Save and quit to title"), action: () => { this.persist(); this.ui.closeModal(); this.showTitle(); } },
     ], resume);
   }
 
@@ -357,7 +390,7 @@ export class Game {
     if (!s) return this.endChapter();
     this.persist();
     const ch = this.chapter;
-    const label = `Chapter ${ch.number} · ${ch.title}`;
+    const label = `${tr("Chapter")} ${ch.number} · ${ch.title}`;
     this.ui.setMeter(null); this.marker.visible = false;
     if (s.type === "scene") { this.ui.setObjective(label, ""); this.playDialogue(s.dialogue, () => this.completeStep()); return; }
     this.ui.setObjective(label, "objective" in s ? s.objective : "");
@@ -368,12 +401,12 @@ export class Game {
       const at = this.spot(it.at); o.position.set(at[0], this.world.height(at[0], at[1]), at[1]); this.scene.add(o); this.items.set(it.id, o);
     }
     if (s.type === "minigame") { this.state = "mini"; this.input.setTouchVisible(false); this.ui.showHud(false); this.mini = new Minigame(s.game, this.ui.root, this.input, this.audio); }
-    if (s.type === "sneak") { this.noise = 0; this.ui.setMeter(0, "Noise"); this.audio.setMood("tense"); }
+    if (s.type === "sneak") { this.noise = 0; this.ui.setMeter(0, tr("Noise")); this.audio.setMood("tense"); }
     this.audio.blip();
   }
   private completeStep() {
     const s = this.steps[this.stepI];
-    if (s?.type === "minigame") { this.mini = null; this.state = "play"; this.ui.showHud(true); this.input.setTouchVisible(true); }
+    if (s?.type === "minigame") { const sc = this.mini?.result?.score ?? 0; this.mini = null; this.state = "play"; this.ui.showHud(true); this.input.setTouchVisible(true); if (sc >= 1) this.unlockFor(`minigame:${this.chapter.id}`); this.online.track("minigame", { chapter: this.chapter.id, score: sc }); }
     if (s?.type === "sneak") { this.ui.setMeter(null); this.audio.setMood(this.chapter.mood ?? "calm"); }
     if (s?.type === "carry" && this.carried) {
       const o = this.world.props.get(this.carried)!; const t = this.spot(s.to);
@@ -385,6 +418,7 @@ export class Game {
   }
   private endChapter() {
     const ch = this.chapter;
+    this.unlockFor(`chapter:${ch.id}`); this.online.track("chapter_done", { chapter: ch.id, seconds: Math.round(this.played) });
     this.marker.visible = false;
     const go = () => { if (this.chapterI + 1 < this.data.story.chapters.length) this.startChapter(this.chapterI + 1); else this.finishGame(); };
     // fade to black, swap the scene behind it, then the chapter card (or ending) fades in over it
@@ -401,14 +435,33 @@ export class Game {
     const e = this.data.story.ending;
     const mins = Math.max(1, Math.round(this.played / 60));
     const kind = Object.entries(this.flags).filter(([, v]) => v === true).length;
-    this.save.clear();
-    this.ui.ending(e.title, e.lines, e.moral, `Played for ${mins} min · ${kind} choice${kind === 1 ? "" : "s"} that shaped your story.`, () => this.showTitle());
+    this.save.clear(); this.online.pushSave(null);
+    this.unlockFor("ending"); this.online.track("ending", { minutes: mins, choices: kind });
+    const lb = this.data.config.online?.leaderboard;
+    const extra = lb && this.online.enabled ? [{ label: tr("Leaderboard"), action: () => this.leaderboard(lb.title, lb.score === "time" ? mins : kind, lb.score, () => this.finishGameScreen(e, mins, kind)) }] : undefined;
+    this.endingExtra = extra;
+    this.finishGameScreen(e, mins, kind);
     this.audio.setMood("joy"); this.audio.theme(true);
+  }
+  private endingExtra: Array<{ label: string; action: () => void }> | undefined;
+  private finishGameScreen(e: GameData["story"]["ending"], mins: number, kind: number) {
+    this.ui.ending(e.title, e.lines, e.moral, tr("Played for {m} min · {n} choices that shaped your story.", { m: mins, n: kind }), () => this.showTitle(), this.endingExtra);
+  }
+  private boardSent: BoardRow[] | null = null;
+  private leaderboard(title: string, score: number, kind: "time" | "choices", back: () => void) {
+    const show = (rows: BoardRow[] | null, loading = false) => {
+      const body = loading ? `<p class="vgk-small">${tr("Loading…")}</p>` : !rows ? `<p class="vgk-small">${tr("Offline: the leaderboard comes back when you are online.")}</p>` : !rows.length ? `<p class="vgk-small">${tr("No scores yet. You could be the first!")}</p>`
+        : `<ol class="vgk-board">${rows.map((r) => `<li${r.you ? ' style="font-weight:800;color:var(--accent)"' : ""}>${r.name}${r.you ? ` (${tr("You")})` : ""} · ${r.score}${kind === "time" ? " min" : ""}</li>`).join("")}</ol>`;
+      this.ui.openModal(`<h2>${tr("Leaderboard")}</h2><p class="vgk-small">${title} · ${kind === "time" ? tr("Time") : tr("Choices")}</p>${body}`, [{ label: tr("Back"), action: () => { this.ui.closeModal(); back(); } }], () => { this.ui.closeModal(); back(); });
+    };
+    if (this.boardSent) return show(this.boardSent);
+    show(null, true);
+    void this.online.submitAndTop(score, kind).then((rows) => { this.boardSent = rows; if (this.ui.modalOpen) show(rows); });
   }
   private persist() {
     if (this.state === "title") return;
     const d: SaveData = { chapter: this.chapter?.id, step: this.stepI, flags: this.flags, companions: this.companions, player: this.playerId, playedSeconds: this.played, savedAt: Date.now() };
-    this.save.save(d);
+    this.save.save(d); this.online.pushSave(d);
   }
 
   // ---------------- dialogue ----------------
@@ -451,6 +504,7 @@ export class Game {
       this.ui.showChoices(c.prompt, c.options, (i) => {
         const o = c.options[i];
         Object.assign(this.flags, o.set ?? {});
+        for (const [k, v] of Object.entries(o.set ?? {})) if (v) this.unlockFor(`flag:${k}`);
         if (o.note) this.ui.toast(o.note, 4200);
         const next = typeof o.then === "string" ? this.data.story.dialogues[o.then] : null; // then = id of another dialogue (branch)
         this.lineQueue = next ? [...(next.lines ?? [])] : Array.isArray(o.then) ? [...o.then] : [];
@@ -469,6 +523,12 @@ export class Game {
 
   // ---------------- frame ----------------
   private selfTesting = false;
+  private online!: Online;
+  /** v3.2: achievements unlocked by a story event → a toast each. */
+  private unlockFor(event: string) {
+    if (this.selfTesting) return;
+    for (const a of this.online.check(event)) { this.audio.success(); this.ui.toast(`🏆 ${tr("Achievement unlocked")}: ${a.title}`, 3600); }
+  }
   private frame() {
     if (this.selfTesting) { this.clock.getDelta(); return; } // the self-test drives update() itself; drawing would only slow it down
     const dt = Math.min(this.clock.getDelta(), 0.05);
@@ -518,7 +578,7 @@ export class Game {
     this.slowT = this.fpsAvg < 26 ? this.slowT + dt : Math.max(0, this.slowT - dt * 2);
     if (this.slowT > 6) {
       this.slowT = 0; this.settings = { ...this.settings, quality: this.settings.quality === "cinematic" ? "high" : this.settings.quality === "high" ? "medium" : "low" };
-      this.save.saveSettings(this.settings); this.applyQuality(); this.ui.toast("Graphics adjusted for smoother play.", 2200);
+      this.save.saveSettings(this.settings); this.applyQuality(); this.ui.toast(tr("Graphics adjusted for smoother play."), 2200);
     }
   }
   private lastDevice = "";
@@ -527,7 +587,7 @@ export class Game {
 
   private updatePlay(dt: number) {
     if (this.input.hit("pause")) { this.pause(); return; }
-    if (this.input.hit("camera")) { this.cam.first = !this.cam.first; this.ui.toast(this.cam.first ? "First-person view" : "Third-person view", 1400); }
+    if (this.input.hit("camera")) { this.cam.first = !this.cam.first; this.ui.toast(this.cam.first ? tr("First-person view") : tr("Third-person view"), 1400); }
     if (this.input.hit("switch")) this.switchCharacter();
     const p = this.actors.get(this.playerId)!;
     // movement relative to camera
@@ -583,7 +643,7 @@ export class Game {
       case "talk": {
         const a = this.actors.get(s.to); if (!a) { this.completeStep(); return; }
         this.showMarker(a.pos, a.rig.height - 1.2);
-        if (this.near(p, a.pos, 2.4)) { prompt = `Talk to ${a.def.name}`; if (act) { this.faceEachOther(p, a); this.playDialogue(s.dialogue, () => this.completeStep()); } }
+        if (this.near(p, a.pos, 2.4)) { prompt = tr("Talk to {name}", { name: a.def.name }); if (act) { this.faceEachOther(p, a); this.playDialogue(s.dialogue, () => this.completeStep()); } }
         break;
       }
       case "goto": {
@@ -595,7 +655,7 @@ export class Game {
         const o = this.world.props.get(s.prop); const sp = this.spot(s.prop); const at = o ? o.position : new THREE.Vector3(sp[0], 0, sp[1]);
         if (o && !o.visible) o.visible = true;
         this.showMarker(at);
-        if (this.near(p, at, 2.2)) { prompt = s.verb ?? "Look"; if (act) { if (s.dialogue) this.playDialogue(s.dialogue, () => this.completeStep()); else this.completeStep(); } }
+        if (this.near(p, at, 2.2)) { prompt = s.verb ?? tr("Look"); if (act) { if (s.dialogue) this.playDialogue(s.dialogue, () => this.completeStep()); else this.completeStep(); } }
         break;
       }
       case "collect": {
@@ -605,10 +665,10 @@ export class Game {
           o.rotation.y += dt * 2;
           const d = Math.hypot(p.pos.x - o.position.x, p.pos.z - o.position.z);
           if (d < nd) { nd = d; nearest = o; }
-          if (d < 1.2) { o.visible = false; left--; this.audio.chime(); this.ui.toast(`Found: ${it.name}`, 1800); }
+          if (d < 1.2) { o.visible = false; left--; this.audio.chime(); this.ui.toast(tr("Found: {name}", { name: it.name }), 1800); }
         }
         if (nearest && left > 0) this.showMarker(nearest.position);
-        this.ui.setObjective(`Chapter ${this.chapter.number} · ${this.chapter.title}`, `${s.objective} (${s.items.length - left}/${s.items.length})`);
+        this.ui.setObjective(`${tr("Chapter")} ${this.chapter.number} · ${this.chapter.title}`, `${s.objective} (${s.items.length - left}/${s.items.length})`);
         if (left === 0) this.completeStep();
         break;
       }
@@ -621,13 +681,13 @@ export class Game {
         this.noise = clamp(this.noise + gain * dt * (0.5 + closeness), 0, limit);
         if (this.noise >= limit * 0.98 && this.stirT <= 0) {
           this.stirT = 2.2; this.audio.heartbeat();
-          this.ui.toast(sleeper ? `${sleeper.def.name} stirs in his sleep… stand still.` : "Too loud… stand still.", 2200);
+          this.ui.toast(sleeper ? tr("{name} stirs in his sleep… stand still.", { name: sleeper.def.name }) : tr("Too loud… stand still."), 2200);
           if (sleeper) sleeper.yaw += 0.6;
         }
         if (this.stirT > 0) { this.stirT -= dt; if (moving) this.stirT = Math.max(this.stirT, 0.6); }
         if (Math.random() < dt * (0.6 + this.noise * 1.4)) this.audio.heartbeat();
-        this.ui.setMeter(this.noise / limit, this.stirT > 0 ? "Freeze…" : "Noise");
-        if (this.near(p, at, 1.6)) { prompt = this.stirT > 0 ? "Wait…" : "Take it"; if (act && this.stirT <= 0) this.completeStep(); }
+        this.ui.setMeter(this.noise / limit, this.stirT > 0 ? tr("Freeze…") : tr("Noise"));
+        if (this.near(p, at, 1.6)) { prompt = this.stirT > 0 ? tr("Wait…") : tr("Take it"); if (act && this.stirT <= 0) this.completeStep(); }
         break;
       }
       case "carry": {
@@ -635,10 +695,10 @@ export class Game {
         if (!this.carried) {
           if (!o) { this.completeStep(); return; }
           this.showMarker(o.position);
-          if (this.near(p, o.position, 1.8)) { prompt = "Pick up"; if (act) { this.carried = s.prop; p.rig.body.attach(o); o.position.set(0, 0.95, 0.35); o.rotation.set(0, 0, 0); o.scale.setScalar(0.75); this.audio.blip(); } }
+          if (this.near(p, o.position, 1.8)) { prompt = tr("Pick up"); if (act) { this.carried = s.prop; p.rig.body.attach(o); o.position.set(0, 0.95, 0.35); o.rotation.set(0, 0, 0); o.scale.setScalar(0.75); this.audio.blip(); } }
         } else {
           const t = this.spot(s.to); this.showMarker(t);
-          if (this.near(p, t, 1.8)) { prompt = "Put it down"; if (act) this.completeStep(); }
+          if (this.near(p, t, 1.8)) { prompt = tr("Put it down"); if (act) this.completeStep(); }
         }
         break;
       }
@@ -649,7 +709,7 @@ export class Game {
       for (const a of this.actors.values()) {
         if (a === p || !a.rig.root.visible || a.pose === "sleep") continue;
         const idle = this.data.story.dialogues[`idle:${a.def.id}`];
-        if (idle && this.near(p, a.pos, 2)) { prompt = `Talk to ${a.def.name}`; if (act) { this.faceEachOther(p, a); this.playDialogue(`idle:${a.def.id}`, () => {}); } break; }
+        if (idle && this.near(p, a.pos, 2)) { prompt = tr("Talk to {name}", { name: a.def.name }); if (act) { this.faceEachOther(p, a); this.playDialogue(`idle:${a.def.id}`, () => {}); } break; }
       }
     }
     this.ui.setPrompt(prompt);
@@ -668,14 +728,14 @@ export class Game {
 
   private switchCharacter() {
     const list = [this.data.story.player, ...this.companions].filter((id) => this.actors.get(id)?.def.playable && this.actors.get(id)!.rig.root.visible);
-    if (list.length < 2) { this.ui.toast("No friend to switch to here.", 1500); return; }
+    if (list.length < 2) { this.ui.toast(tr("No friend to switch to here."), 1500); return; }
     const i = list.indexOf(this.playerId);
     const next = list[(i + 1) % list.length];
     const prev = this.playerId;
     this.playerId = next;
     this.companions = [...new Set([...this.companions.filter((c) => c !== next), prev])];
     this.companions.forEach((c, k) => this.setBehavior(this.actors.get(c)!, { type: "follow", target: next, distance: 1.6 + k * 0.9 }));
-    this.ui.toast(`Now playing as ${this.actors.get(next)!.def.name}`, 1600);
+    this.ui.toast(tr("Now playing as {name}", { name: this.actors.get(next)!.def.name }), 1600);
   }
 
   private updateActors(dt: number) {
