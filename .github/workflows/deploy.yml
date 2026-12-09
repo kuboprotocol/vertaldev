@@ -69,7 +69,18 @@ jobs:
           echo "Atualizando ${#ordered[@]} função(ões) existentes, uma por vez."
           failed=()
           for n in "${ordered[@]}"; do
-            if ! supabase functions deploy "$n" --project-ref "$SUPABASE_PROJECT_REF" --yes; then
+            # Erros passageiros da API do Supabase (502/503) acontecem: até 3 tentativas.
+            ok=0
+            for attempt in 1 2 3; do
+              if supabase functions deploy "$n" --project-ref "$SUPABASE_PROJECT_REF" --yes; then
+                ok=1; break
+              fi
+              if (( attempt < 3 )); then
+                echo "::warning::Falha ao publicar $n (tentativa $attempt); tentando de novo em $((attempt * 30)) s"
+                sleep $((attempt * 30))
+              fi
+            done
+            if (( ! ok )); then
               echo "::error::Falha ao publicar $n"
               failed+=("$n")
             fi
