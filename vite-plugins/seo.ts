@@ -65,6 +65,9 @@ import { renderVertalChatSeoPages, vertalChatSeoUrls } from "./vertalChatSeo";
 // Importar memória (ChatGPT, Claude, Gemini, DeepSeek → Vertal Dev), en + pt-BR em HTML estático. Interruptor: VERTAL_MEMORY_IMPORT_SEO=false.
 import { isMemoryImportSeoEnabled, memoryImportDocsLive } from "../src/config/memoryImportDocs";
 import { memoryImportDocsUrls, renderMemoryImportDocsPages, setMemoryImportDocsLive } from "./memoryImportDocs";
+// Vertal Trade AI (en x-default, pt-BR, es; HTML estático, selo "beta privado"). Interruptor: VERTAL_TRADE_AI_SEO=false.
+import { isTradeAiSeoEnabled, TRADE_AI_DOCS_PATHS } from "../src/config/tradeAiDocs";
+import { renderTradeAiDocsPages, tradeAiDocsUrls } from "./tradeAiDocs";
 
 /** Rotas públicas indexáveis (sem login). */
 const PUBLIC_ROUTES = [
@@ -92,6 +95,7 @@ export function sitemapUrls(origin: string = SITE_ORIGIN): string[] {
     ...(isAgentCommandsSeoEnabled() ? agentDocsUrls(origin) : []),
     ...(isVertalChatSeoEnabled() ? vertalChatSeoUrls(origin) : []),
     ...(isMemoryImportSeoEnabled() ? memoryImportDocsUrls(origin) : []), // Importar memória
+    ...(isTradeAiSeoEnabled() ? tradeAiDocsUrls(origin) : []), // Vertal Trade AI
   ];
 }
 
@@ -284,7 +288,12 @@ ${renderChatComparisonsBlock()}
 /** Conteúdo estático de /docs (o React troca ao carregar): buscadores leem sem JavaScript. */
 function renderDocsBody(origin: string): string {
   const items = DOCS_OVERVIEW.map((d) => {
-    const href = d.id === "ai-agent-commands" && isAgentCommandsSeoEnabled() ? `${origin}/docs/ai-agent-commands` : `/docs#${d.id}`;
+    const href =
+      d.id === "ai-agent-commands" && isAgentCommandsSeoEnabled()
+        ? `${origin}/docs/ai-agent-commands`
+        : d.id === "trade-ai" && isTradeAiSeoEnabled()
+          ? `${origin}${TRADE_AI_DOCS_PATHS.en}`
+          : `/docs#${d.id}`;
     return `<li><a style="${LINK}" href="${href}">${esc(d.title)}</a> — <span style="${MUTED}">${esc(d.summary)}</span></li>`;
   }).join("");
   return `<main style="${PAGE_STYLE}">
@@ -398,6 +407,7 @@ export function renderAllStaticPages(
     ...(isAgentCommandsSeoEnabled() ? renderAgentDocsPages({ live: agentLive }) : []),
     ...(isVertalChatSeoEnabled() ? renderVertalChatSeoPages() : []),
     ...(isMemoryImportSeoEnabled() ? renderMemoryImportDocsPages() : []), // Importar memória
+    ...(isTradeAiSeoEnabled() ? renderTradeAiDocsPages() : []), // Vertal Trade AI
   ]);
 }
 

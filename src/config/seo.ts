@@ -99,6 +99,7 @@ export const DOCS_OVERVIEW: Array<{ id: string; title: string; summary: string }
   { id: 'builder', title: 'Builder and Vibe Code', summary: 'Vibe coding with an AI agent that plans, writes, reviews and fixes code, with checkpoints.' },
   { id: 'connectors', title: 'Connectors', summary: 'Connect GitHub, Stripe, Gmail, Spotify, Slack, Supabase and more; API keys stay in an encrypted vault.' },
   { id: 'ai-agent-commands', title: 'Slash commands, guided connectors and memory', summary: 'Type / for commands, let the agent guide you to the right connector, and an agent memory that learns from fixed errors.' },
+  { id: 'trade-ai', title: 'Vertal Trade AI', summary: 'Private beta, testnet only: non-custodial crypto trading in Vertal Chat. Eight AI agents analyse; you approve and sign every trade in your own wallet. Not investment advice.' },
   { id: 'social-posts', title: 'Social auto-posting', summary: 'Early access: Vertal Chat writes, schedules and publishes posts on your own connected social accounts, only after you approve.' },
   { id: 'creative-studio', title: 'Creative Studio', summary: 'Images, video, music and design generated with AI inside the same workspace.' },
   { id: 'vibe-agents', title: 'Agents and automations', summary: 'AI agents and workflows that run tasks for your app and your business.' },
