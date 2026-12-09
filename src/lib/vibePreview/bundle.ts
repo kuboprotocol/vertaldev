@@ -104,7 +104,7 @@ export async function bundleProject(files: PreviewFile[], entries: string[], esb
     return null;
   };
   const inline = !!opts?.inlineCdn;
-  const getText = (typeof opts?.inlineCdn === "object" && opts.inlineCdn.fetch) || fetch;
+  const getText: typeof fetch = (typeof opts?.inlineCdn === "object" && opts.inlineCdn.fetch) || ((u, i) => globalThis.fetch(u, i)); // bound: a bare `fetch` reference throws "Illegal invocation" in browsers
   const httpCache = new Map<string, Promise<string>>();
   const httpLoad = (url: string) => {
     let p = httpCache.get(url);

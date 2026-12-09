@@ -111,6 +111,7 @@ import {
 import { vertalHallmarkDesignMessages } from "../_shared/vertalHallmarkDesign.ts"; // VERTAL_HALLMARK_DESIGN: guia de design anti-clichê de IA (flag desligada por padrão)
 import { vertalKarpathyRulesMessages } from "../_shared/vertalKarpathyRules.ts"; // VERTAL_KARPATHY_RULES: coding rules for the agent (flag off by default)
 import { applyGameKit, GAME_KIT_ENGINE_PATHS, GAME_KIT_MARKER_PATH, gameKitAllowed, gameKitConfig, gameKitProblems, gameKitPromptBlock, wantsGameKit } from "../_shared/vibeGameKit/index.ts"; // VIBE_GAME_KIT: motor de jogo 3D pronto (flag própria; só a conta do Laércio por padrão)
+import { completenessNudge, missingPromisedFiles } from "../_shared/vibeGameKit/completeness.ts"; // VIBE_GAME_KIT v2.1: entrega todos os arquivos pedidos/prometidos
 import { gameAssetsStep } from "../_shared/vibeGameKit/assetsStep.ts"; // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): retratos/capa que faltam, gerados pelo Vertal
 // Conector Vertal AI (flag VERTAL_AI_CONNECTOR_ENABLED, desligada por padrão; ver docs/VERTAL-AI-CONECTOR.md).
 import { applyVertalAiToRequirements, isVertalAiPath, vertalAiFilesFor, vertalAiPromptBlock, vertalAiSteps } from "../_shared/vertalAiConnector.ts";
@@ -1374,6 +1375,7 @@ Deno.serve(async (req) => {
         const notes: string[] = [];
         let finalTurn: ReturnType<typeof parseAgentTurn> | null = null;
         let repairsLeft = MAX_REPAIRS;
+        let completenessLeft = 2; // VIBE_GAME_KIT v2.1: até 2 voltas extras só para arquivos que faltaram
         let repaired = false;
         let reviewProblems: Record<string, string[]> = {};
         let designProblems: Record<string, string[]> = {};
@@ -1621,6 +1623,8 @@ Deno.serve(async (req) => {
             continue;
           }
 
+          // VIBE_GAME_KIT v2.1: jogo com arquivos pedidos/prometidos que não vieram → uma volta extra pedindo só esses.
+          if (gameKitOn && completenessLeft > 0) { const missing = missingPromisedFiles({ texts: [prompt, parsed.summary ?? "", ...notes], proposed: proposed.keys(), tree }); if (missing.length) { completenessLeft--; if (turn >= MAX_TURNS) turn--; send({ kind: "review", status: "running", title: `Faltam ${missing.length} arquivo(s) planejado(s); pedindo ao agente`, detail: missing.join(", ") }); messages.push({ role: "assistant", content: llm.content }, { role: "user", content: completenessNudge(missing) }); continue; } } // VIBE_GAME_KIT v2.1
           // Auto-revisão do que foi proposto; uma rodada de auto-reparo.
           reviewProblems = {};
           for (const [path, file] of proposed) {

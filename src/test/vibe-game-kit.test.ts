@@ -14,6 +14,7 @@ import {
   gameKitPromptBlock,
   wantsGameKit,
 } from '../../supabase/functions/_shared/vibeGameKit/index';
+import { completenessNudge, missingPromisedFiles } from '../../supabase/functions/_shared/vibeGameKit/completeness';
 // @ts-expect-error módulo .mjs sem tipos
 import { collect, render } from '../../scripts/game-kit/build-template.mjs';
 
@@ -188,7 +189,7 @@ export const world: WorldDef = { size: 50, props: [
     expect(paths).toEqual(expect.arrayContaining(['src/engine/textures.ts', 'src/engine/playtest.ts', 'src/game/assets.ts']));
     const game = GAME_KIT_FILES.find((f) => f.path === 'src/engine/game.ts')!.content;
     expect(game).toContain('UnrealBloomPass'); expect(game).toContain('GTAOPass'); expect(game).toContain('rayHit'); expect(game).toContain('runSelfTest'); expect(game).toContain('portraitOf');
-    expect(GAME_KIT_FILES.find((f) => f.path === 'src/engine/version.ts')!.content).toContain('2.0.0');
+    expect(GAME_KIT_FILES.find((f) => f.path === 'src/engine/version.ts')!.content).toMatch(/2\.[01]\.0/);
     const styles = GAME_KIT_FILES.find((f) => f.path === 'src/engine/styles.ts')!.content;
     expect(styles).toContain('.vgk-hud.talking .vgk-help'); // dica de controles some durante o diálogo
   });
@@ -260,5 +261,31 @@ export const world: WorldDef = { size: 50, props: [
     expect(GAME_KIT_CHAT_RULES).toContain('GAME SPEC');
     expect(gameKitPromptBlock({ existing: false })).toContain('GAME SPEC');
     expect(gameKitPromptBlock({ existing: false })).toContain('artStyle');
+  });
+});
+
+// VIBE_GAME_KIT v2.1: arquivos pedidos/prometidos que não vieram são pedidos de novo (só eles).
+describe('Vertal Game Kit 3D v2.1 · completude', () => {
+  const tree = ['index.html', 'src/engine/game.ts', 'src/game/config.ts', 'src/game/world.ts', 'src/game/story.ts', 'src/game/assets.ts',
+    'src/game/chapters/part1.ts', 'src/game/chapters/part2.ts', 'src/game/chapters/part3.ts', 'src/game/chapters/part4.ts', 'src/game/chapters/part5.ts', 'src/game/chapters/part6.ts'];
+  it('"rewrite all of src/game/ (… part1..part6)" sem as partes → pede as 6 partes', () => {
+    const miss = missingPromisedFiles({ texts: ['Keep the story; rewrite all of src/game/ (config, world, story, chapters part1..part6).'], proposed: ['src/game/config.ts', 'src/game/world.ts', 'src/game/story.ts'], tree });
+    expect(miss).toEqual(['src/game/chapters/part1.ts', 'src/game/chapters/part2.ts', 'src/game/chapters/part3.ts', 'src/game/chapters/part4.ts', 'src/game/chapters/part5.ts', 'src/game/chapters/part6.ts']);
+    expect(completenessNudge(miss)).toContain('part6.ts');
+  });
+  it('nunca pede motor nem assets gerados; nada faltando → vazio', () => {
+    expect(missingPromisedFiles({ texts: ['refaça todo src/game/ e src/engine/game.ts'], proposed: tree.filter((p) => p.startsWith('src/game/') && p !== 'src/game/assets.ts'), tree })).toEqual([]);
+  });
+  it('caminho citado pelo agente ("I will update src/game/chapters/part3.ts") e não entregue → pedido', () => {
+    expect(missingPromisedFiles({ texts: ['I will update src/game/chapters/part3.ts next.'], proposed: [], tree })).toEqual(['src/game/chapters/part3.ts']);
+  });
+  it('motor v2.1: rostos, câmera de diálogo, fade, tamanho de texto', () => {
+    const src = (p: string) => GAME_KIT_FILES.find((f) => f.path === p)!.content;
+    expect(src('src/engine/version.ts')).toContain('2.1.0');
+    expect(src('src/engine/characters.ts')).toContain('export function setExpression');
+    expect(src('src/engine/game.ts')).toContain('dialogueShot(');
+    expect(src('src/engine/game.ts')).toContain('this.marker.visible = false; // the objective marker never shows');
+    expect(src('src/engine/ui.ts')).toContain('applyText(');
+    expect(src('src/engine/save.ts')).toContain('textSize');
   });
 });

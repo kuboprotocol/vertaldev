@@ -1,7 +1,7 @@
 // Vertal Game Kit 3D · save data (engine file, do not edit). Falls back to memory when storage is blocked (sandboxed preview).
-export interface Settings { master: number; music: number; sfx: number; sensitivity: number; invertY: boolean; quality: "low" | "medium" | "high"; fov: number; textSpeed: number; showFps: boolean }
+export interface Settings { master: number; music: number; sfx: number; sensitivity: number; invertY: boolean; quality: "low" | "medium" | "high"; fov: number; textSpeed: number; showFps: boolean; textSize: "small" | "normal" | "large"; boldText: boolean }
 export interface SaveData { chapter: string; step: number; flags: Record<string, boolean | number>; companions: string[]; player: string; playedSeconds: number; savedAt: number }
-export const DEFAULT_SETTINGS: Settings = { master: 0.8, music: 0.6, sfx: 0.8, sensitivity: 1, invertY: false, quality: "high", fov: 60, textSpeed: 1, showFps: false };
+export const DEFAULT_SETTINGS: Settings = { master: 0.8, music: 0.6, sfx: 0.8, sensitivity: 1, invertY: false, quality: "high", fov: 60, textSpeed: 1, showFps: false, textSize: "normal", boldText: false };
 const mem = new Map<string, string>();
 function store(): Storage | null { try { const k = "__vgk"; localStorage.setItem(k, "1"); localStorage.removeItem(k); return localStorage; } catch { return null; } }
 const S = store();

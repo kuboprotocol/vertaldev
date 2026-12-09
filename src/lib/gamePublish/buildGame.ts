@@ -40,23 +40,26 @@ export async function buildGamePackage(projectId: string, deps: { load?: typeof 
   const isGame = looksLikeGame(snap.title, snap.files.length ? snap.files : [{ path: 'index.html', content: snap.generatedCode }])
   if (plan.kind === 'empty') throw new Error('empty_project')
   let html: string
+  let inlined = false
   if (plan.kind === 'html') {
     html = plan.html
   } else {
     const { bundleProject } = await import('@/lib/vibePreview/bundle')
     const all = [...snap.files, ...(plan.extraFiles ?? [])]
     let out: Awaited<ReturnType<typeof bundleProject>> | null = null
-    if (deps.offline && isGame) out = await bundleProject(all, plan.moduleEntries, undefined, { inlineCdn: deps.fetch ? { fetch: deps.fetch } : true }).catch(() => null)
+    if (deps.offline && isGame) out = await bundleProject(all, plan.moduleEntries, undefined, { inlineCdn: deps.fetch ? { fetch: deps.fetch } : true }).catch((e) => { console.warn('[game-publish] offline bundle failed, publishing online version', e); return null })
+    inlined = !!out
     html = applyBundle(plan, out ?? (await bundleProject(all, plan.moduleEntries)))
   }
   html = stripPreviewRuntime(html)
   if (!/<title>/i.test(html)) html = html.replace(/<head\b[^>]*>/i, (h) => `${h}<title>${escapeHtml(snap.title)}</title>`)
   const pkg: GamePackage = { title: snap.title, html, isGame, assets: plan.kind === 'html' && plan.source === 'generated_code' ? [] : gameAssets(snap.files) }
   if (deps.offline && isGame) {
-    const f = deps.fetch ?? fetch
+    // fetch solto (sem window) dá "Illegal invocation" no Chrome — era por isso que o jogo publicado ainda puxava o esm.sh
+    const f: typeof fetch = deps.fetch ?? ((u, i) => globalThis.fetch(u, i))
     pkg.html = await inlineFonts(pkg.html, f).catch(() => pkg.html)
     if (deps.offline === 'zip') { const r = await localizeMedia(pkg.html, f).catch(() => null); if (r) { pkg.html = r.html; pkg.binary = r.files } }
-    pkg.offline = true
+    pkg.offline = (plan.kind === 'html' || inlined) && !/["'`]https:\/\/esm\.sh\//.test(pkg.html)
   }
   return pkg
 }

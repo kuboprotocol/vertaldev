@@ -51,7 +51,7 @@ canvas.vgk-canvas { position: absolute; inset: 0; width: 100%; height: 100%; dis
 .vgk-hud.talking .vgk-help, .vgk-hud.talking .vgk-prompt, .vgk-hud.talking .vgk-meter { display: none !important; }
 .vgk-obj { position: absolute; left: 22px; top: 20px; max-width: min(420px, 70vw); color: #f8eed8; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
 .vgk-obj .ch { font: 700 11px "Nunito", sans-serif; letter-spacing: .14em; text-transform: uppercase; opacity: .75; }
-.vgk-obj .t { font: 600 18px/1.3 "Fraunces", Georgia, serif; margin-top: 3px; }
+.vgk-obj .t { font: 600 calc(18px * var(--vgk-ts, 1))/1.3 "Fraunces", Georgia, serif; margin-top: 3px; }
 .vgk-prompt { position: absolute; left: 50%; bottom: 17%; transform: translateX(-50%); background: rgba(20,16,12,.78); color: #f8eed8; padding: 8px 16px 8px 8px; border-radius: 999px; font-size: 15px; display: none; align-items: center; gap: 10px; }
 .vgk-key { display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 7px; border-radius: 7px; background: var(--paper); color: var(--ink); font: 800 13px "Nunito", sans-serif; box-shadow: 0 2px 0 #b9a888; }
 .vgk-zone { position: absolute; left: 50%; top: 16%; transform: translateX(-50%); color: #fbe9c0; font: italic 600 24px "Fraunces", Georgia, serif; text-shadow: 0 2px 8px rgba(0,0,0,.6); opacity: 0; transition: opacity .8s; }
@@ -71,12 +71,12 @@ canvas.vgk-canvas { position: absolute; inset: 0; width: 100%; height: 100%; dis
 .vgk-dialog { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); width: min(760px, 94vw); padding: 20px 26px 18px 118px; min-height: 128px; display: none; }
 .vgk-dialog .por { position: absolute; left: 18px; top: 18px; width: 82px; height: 82px; border-radius: 50%; background: var(--paper2) center/cover; box-shadow: inset 0 0 0 3px rgba(42,31,23,.25); display: grid; place-items: center; font: 800 32px "Fraunces", serif; color: var(--paper); }
 .vgk-dialog .who { font: 800 13px "Nunito", sans-serif; text-transform: uppercase; letter-spacing: .12em; color: var(--accent); margin-bottom: 6px; }
-.vgk-dialog .txt { font: 500 19px/1.45 "Fraunces", Georgia, serif; min-height: 54px; }
+.vgk-dialog .txt { font: 500 calc(19px * var(--vgk-ts, 1))/1.45 "Fraunces", Georgia, serif; min-height: 54px; }
 .vgk-dialog .next { position: absolute; right: 18px; bottom: 12px; font-size: 12px; opacity: .6; }
 .vgk-dialog.narrator { padding-left: 26px; background: #1d1913; color: #f3e7cf; }
 .vgk-dialog.narrator .por { display: none; } .vgk-dialog.narrator .who { color: #d9b36a; }
 .vgk-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-.vgk-choice { text-align: left; font: 600 16px/1.35 "Nunito", sans-serif; background: var(--paper2); color: var(--ink); border: 0; border-radius: 6px; padding: 10px 14px 10px 42px; cursor: pointer; position: relative; }
+.vgk-choice { text-align: left; font: 600 calc(16px * var(--vgk-ts, 1))/1.35 "Nunito", sans-serif; background: var(--paper2); color: var(--ink); border: 0; border-radius: 6px; padding: 10px 14px 10px 42px; cursor: pointer; position: relative; }
 .vgk-choice .n { position: absolute; left: 12px; top: 9px; font-weight: 800; opacity: .5; }
 .vgk-choice.sel, .vgk-choice:hover { background: var(--ink); color: var(--paper); }
 
@@ -118,5 +118,11 @@ canvas.vgk-canvas { position: absolute; inset: 0; width: 100%; height: 100%; dis
 .vgk-tbtn.swap { right: 104px; bottom: 140px; width: 50px; height: 50px; font-size: 16px; }
 .vgk-tbtn.pause { right: 18px; top: 18px; width: 44px; height: 44px; font-size: 14px; }
 .vgk-loading { position: absolute; inset: 0; display: grid; place-items: center; background: #0b0f1c; color: #e9dcc0; font: italic 18px "Fraunces", Georgia, serif; }
+.vgk-fade { position: absolute; inset: 0; background: #05060c; opacity: 0; transition: opacity .6s ease; pointer-events: none; z-index: 5; }
+.vgk-fade.on { opacity: 1; }
+.vgk-bold .vgk-dialog .txt, .vgk-bold .vgk-obj .t, .vgk-bold .vgk-choice { font-weight: 800; }
+.vgk-bold .vgk-dialog { background: #fffaf0; color: #120d08; box-shadow: 0 0 0 3px #120d08; }
+.vgk-bold .vgk-dialog.narrator { background: #0c0a07; color: #ffffff; }
+.vgk-bold .vgk-obj { background: rgba(0,0,0,.72); padding: 8px 12px; border-radius: 8px; }
 @media (max-width: 720px) { .vgk-title .cover { display: none; } .vgk-title .shade { background: rgba(8,10,20,.72); } .vgk-help { display: none; } .vgk-dialog { padding-left: 22px; } .vgk-dialog .por { display: none; } }
 `;

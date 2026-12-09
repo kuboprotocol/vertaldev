@@ -4,7 +4,7 @@
 // hand-tuned walk/idle/talk animation set. Everything is procedural: no downloaded models to license.
 import * as THREE from "three";
 import { pbr } from "./textures";
-import type { CharacterDef, CharacterLook } from "./types";
+import type { CharacterDef, CharacterLook, Mood } from "./types";
 
 const mats = new Map<string, THREE.MeshStandardMaterial>();
 /** Plain material (kept for props and the old API). flat=false gives smooth shading. */
@@ -105,6 +105,14 @@ export interface Rig {
   blinkT: number;
   talking: boolean;
   breath: number;
+  /** v2.1 face: brows (with their rest pose), a smile arc and the current/target expression. */
+  brows: THREE.Mesh[];
+  smile: THREE.Mesh;
+  mood: Mood;
+  face: { up: number; tilt: number; smile: number; open: number; wide: number };
+  /** v2.1 idle: slow look-around and weight shift when standing still. */
+  idleT: number;
+  look: number;
   dims: { hipY: number; thigh: number; shin: number; upper: number; fore: number; T: number };
 }
 
@@ -186,6 +194,7 @@ export function buildCharacter(def: CharacterDef): Rig {
   head.add(mesh(G.sphere, skinM, [hs * 0.13 * noseS, hs * 0.17 * noseS, hs * 0.16 * noseS], [0, -hs * 0.1, hs * 0.94]));
   // eyes (each eye is a group so it can blink)
   const eyes: THREE.Group[] = [];
+  const brows: THREE.Mesh[] = [];
   const white = mat("#f8f4ec", { rough: 0.25 }), iris = mat(elder ? "#4a5a6a" : "#3a2716", { rough: 0.2 }), pupil = mat("#0c0907", { rough: 0.1 });
   const eyeR = hs * (kid ? 0.15 : 0.12);
   for (const x of [-1, 1]) {
@@ -198,10 +207,14 @@ export function buildCharacter(def: CharacterDef): Rig {
     eyes.push(e);
     // brow
     const browM = mat(L.beard ? (L.beardColor ?? L.hair) : L.hair, { rough: 0.8 });
-    head.add(mesh(G.capsule, browM, [hs * (elder ? 0.06 : 0.035), hs * 0.14, hs * 0.04], [x * hs * 0.34, hs * 0.33, hs * 0.86], [0, 0, Math.PI / 2 + x * (elder ? -0.25 : 0.12)]));
+    const brow = mesh(G.capsule, browM, [hs * (elder ? 0.06 : 0.035), hs * 0.14, hs * 0.04], [x * hs * 0.34, hs * 0.33, hs * 0.86], [0, 0, Math.PI / 2 + x * (elder ? -0.25 : 0.12)]);
+    brow.userData.rest = { y: brow.position.y, z: brow.rotation.z, side: x, hs }; head.add(brow); brows.push(brow);
   }
   const mouth = mesh(G.sphereLo, mat("#6e2e2a", { rough: 0.5 }), [hs * 0.17, hs * 0.035, hs * 0.06], [0, -hs * 0.45, hs * 0.86]);
-  mouth.userData.baseY = hs * 0.035; head.add(mouth);
+  mouth.userData.baseY = hs * 0.035; mouth.userData.baseX = hs * 0.17; mouth.userData.y0 = -hs * 0.45; head.add(mouth);
+  // smile arc (shown for warm / joyful lines; flipped for sad ones)
+  const smile = mesh(new THREE.TorusGeometry(hs * 0.16, hs * 0.028, 6, 14, Math.PI * 0.8), mat("#5e2724", { rough: 0.5 }), [1, 1, 0.6], [0, -hs * 0.36, hs * 0.88], [0, 0, Math.PI + Math.PI * 0.1]);
+  smile.visible = false; smile.userData.hs = hs; head.add(smile);
   if (kid) for (const x of [-1, 1]) head.add(mesh(G.sphereLo, mat("#e07a6a", { rough: 0.8 }), [hs * 0.13, hs * 0.07, hs * 0.04], [x * hs * 0.5, -hs * 0.2, hs * 0.78])); // cheeks
   // hair
   const style = L.hairStyle ?? "short";
@@ -312,11 +325,33 @@ export function buildCharacter(def: CharacterDef): Rig {
     armL: AL.g, armR: AR.g, foreL: AL.elbow, foreR: AR.elbow,
     legL: LL.g, legR: LR.g, shinL: LL.knee, shinR: LR.knee, footL: LL.ankle, footR: LR.ankle,
     eyes, mouth, sack, cane, height: H, phase: Math.random() * 6, hunch, kid, blinkT: 1 + Math.random() * 3, talking: false, breath: Math.random() * 6,
+    brows, smile, mood: "calm", face: { up: 0, tilt: 0, smile: 0.3, open: 0, wide: 1 }, idleT: Math.random() * 10, look: 0,
     dims: { hipY, thigh, shin, upper, fore, T },
   };
 }
 
 export type Pose = "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave";
+/** Face targets per mood: brow raise, inner-brow tilt (+ worried, - cross), smile (-1 frown .. 1 grin), mouth open, mouth width. */
+const FACES: Record<Mood, { up: number; tilt: number; smile: number; open: number; wide: number }> = {
+  calm: { up: 0, tilt: 0, smile: 0.3, open: 0, wide: 1 },
+  curious: { up: 0.9, tilt: 0.15, smile: 0.1, open: 0.5, wide: 0.75 },
+  tense: { up: -0.5, tilt: 0.55, smile: -0.2, open: 0.2, wide: 0.85 },
+  warm: { up: 0.25, tilt: 0.1, smile: 0.8, open: 0, wide: 1.1 },
+  sad: { up: -0.2, tilt: 0.9, smile: -0.7, open: 0, wide: 0.8 },
+  joy: { up: 0.7, tilt: -0.05, smile: 1, open: 0.35, wide: 1.25 },
+};
+/** Set the face a character should ease into (dialogue line mood). */
+export function setExpression(r: Rig, m: Mood | undefined) { if (m && FACES[m]) r.mood = m; }
+function applyFace(r: Rig, dt: number) {
+  const t = FACES[r.mood] ?? FACES.calm, k = 1 - Math.exp(-7 * dt), f = r.face;
+  f.up += (t.up - f.up) * k; f.tilt += (t.tilt - f.tilt) * k; f.smile += (t.smile - f.smile) * k; f.open += (t.open - f.open) * k; f.wide += (t.wide - f.wide) * k;
+  for (const b of r.brows) { const rs = b.userData.rest as { y: number; z: number; side: number; hs: number }; b.position.y = rs.y + f.up * rs.hs * 0.07 + f.tilt * rs.hs * 0.02; b.rotation.z = rs.z - rs.side * f.tilt * 0.35; }
+  const sm = r.smile, hs = sm.userData.hs as number, a = Math.abs(f.smile);
+  sm.visible = a > 0.25 && !r.talking;
+  if (sm.visible) { sm.rotation.z = f.smile > 0 ? Math.PI + Math.PI * 0.1 : Math.PI * 0.1; sm.position.y = f.smile > 0 ? -hs * 0.36 : -hs * 0.54; sm.scale.set(f.wide * (0.7 + a * 0.4), 0.45 + a * 0.55, 0.6); }
+  r.mouth.visible = !sm.visible || f.open > 0.2;
+  r.mouth.scale.x = (r.mouth.userData.baseX as number) * f.wide;
+}
 /** Procedural animation: speed in m/s, pose. */
 export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand") {
   const H = r.height, d = r.dims;
@@ -356,7 +391,21 @@ export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand")
   const blink = r.blinkT < 0.12 ? Math.max(0.08, Math.abs(r.blinkT - 0.06) / 0.06) : 1;
   if (r.blinkT < 0) r.blinkT = 2.4 + Math.random() * 3.5;
   for (const e of r.eyes) e.scale.y = blink;
-  r.mouth.scale.y = (r.mouth.userData.baseY as number) * (r.talking ? 1 + Math.abs(Math.sin(r.breath * 13)) * 1.8 : 1);
+  r.mouth.scale.y = (r.mouth.userData.baseY as number) * ((r.talking ? 1 + Math.abs(Math.sin(r.breath * 13)) * 1.8 : 1) + r.face.open * 1.6);
+  applyFace(r, dt);
+  // idle life: when standing still, shift weight, breathe in the shoulders and glance around now and then
+  if (speed < 0.05 && pose === "stand") {
+    r.idleT += dt;
+    const sway = Math.sin(r.idleT * 0.55);
+    r.hips.rotation.z += sway * 0.025; r.body.position.x = sway * 0.012 * H;
+    r.armL.rotation.z += 0.04 + Math.sin(r.idleT * 1.1) * 0.015; r.armR.rotation.z -= 0.04 + Math.sin(r.idleT * 1.1 + 1) * 0.015;
+    r.torso.rotation.x += Math.sin(r.breath * 1.6) * 0.012;
+    const want = Math.sin(r.idleT * 0.23) > 0.75 ? 0.45 : Math.sin(r.idleT * 0.23) < -0.8 ? -0.35 : 0;
+    r.look += (want - r.look) * (1 - Math.exp(-2.5 * dt));
+  } else r.look += (0 - r.look) * (1 - Math.exp(-6 * dt));
+  r.head.rotation.y = r.look;
+  // walking: slight lean into the stride, heel-strike dip
+  if (speed > 0.3) { r.head.rotation.x = -Math.min(speed / 5, 1) * 0.08; } else r.head.rotation.x = 0;
   // poses
   if (pose === "crouch") {
     r.body.position.y -= 0.13 * H; r.torso.rotation.x += 0.35;

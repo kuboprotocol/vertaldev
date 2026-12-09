@@ -9,7 +9,7 @@ import { pbr, setTextureQuality, tex } from "./textures";
 import type { PropDef, TimeOfDay, Vec2, WorldDef } from "./types";
 import { hills, rng } from "./util";
 
-export interface Collider { x: number; z: number; r?: number; hw?: number; hd?: number; rot?: number; h?: number; y0?: number; id?: string }
+export interface Collider { x: number; z: number; r?: number; hw?: number; hd?: number; rot?: number; h?: number; y0?: number; id?: string; kind?: string }
 
 interface Light { sky: [string, string, string]; fog: string; fogD: [number, number]; sun: string; sunI: number; hemi: [string, string, number]; sunPos: [number, number, number]; lamps: number; windows: number; stars: number; moon: boolean; exposure: number; clouds: number; cloudC: string; env: number; glow: string }
 const LIGHT: Record<TimeOfDay, Light> = {
@@ -58,6 +58,11 @@ export class World {
   private lampLights: THREE.PointLight[] = [];
   private lampGlows: THREE.Sprite[] = [];
   private windowMats: THREE.MeshStandardMaterial[] = [];
+  /** v2.1: warm light that spills from doors and windows of the houses nearest the player (a small pool moved around). */
+  private doors: THREE.Vector3[] = [];
+  private porch: THREE.PointLight[] = [];
+  private porchI = 0;
+  private porchT = 0;
   private mist: THREE.Points;
   private fill: THREE.DirectionalLight;
   private grassMat: THREE.MeshStandardMaterial | null = null;
@@ -101,6 +106,8 @@ export class World {
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.03; this.sun.shadow.radius = 3;
     scene.add(this.sun); scene.add(this.sun.target);
     this.fill = new THREE.DirectionalLight("#ffe6c4", 0.5); scene.add(this.fill); scene.add(this.fill.target);
+    // the pool is created up front with a fixed size so moving it never recompiles shaders
+    for (let i = 0; i < (quality === "low" ? 0 : quality === "medium" ? 2 : 4); i++) { const l = new THREE.PointLight("#ffb866", 0, 9, 1.6); l.castShadow = false; scene.add(l); this.porch.push(l); }
     scene.fog = new THREE.Fog("#000", 10, 100);
     // mist near the ground
     const mg = new THREE.BufferGeometry(); const mp: number[] = [];
@@ -167,6 +174,7 @@ export class World {
     (this.stars.material as THREE.PointsMaterial).opacity = L.stars;
     this.stars.visible = L.stars > 0; this.moon.visible = L.moon;
     for (const l of this.lampLights) l.intensity = L.lamps * 14;
+    this.porchI = L.windows > 0.3 ? 5.5 * L.windows : 0; this.porchT = 0;
     for (const g of this.lampGlows) g.visible = L.lamps > 0;
     for (const m of this.windowMats) m.emissiveIntensity = L.windows * 2.2;
     (this.mist.material as THREE.PointsMaterial).opacity = t === "noon" ? 0.015 : t === "morning" ? 0.05 : 0.08;
@@ -192,6 +200,12 @@ export class World {
     const d = new THREE.Vector3(...L.sunPos).normalize().multiplyScalar(80);
     this.sun.position.set(p.x + d.x, p.y + d.y, p.z + d.z);
     this.sun.target.position.copy(p);
+    // warm door/window spill on the nearest houses (re-picked a few times a second)
+    if (this.porch.length && (this.porchT -= 1) <= 0) {
+      this.porchT = 20;
+      const near = this.doors.map((d) => ({ d, k: (d.x - p.x) ** 2 + (d.z - p.z) ** 2 })).sort((a, b) => a.k - b.k);
+      this.porch.forEach((l, i) => { const n = near[i]; if (n && n.k < 30 * 30) { l.position.copy(n.d); l.intensity = this.porchI; } else l.intensity = 0; });
+    }
   }
 
   private buildGround() {
@@ -318,16 +332,44 @@ export class World {
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: "#ffcf8a", transparent: true, opacity: 0.8, depthWrite: false }));
       glow.scale.set(2.4, 2.4, 1); glow.position.set(0, 3.42, 0.62); o.add(glow); this.lampGlows.push(glow);
     }
+    if (p.kind === "house" && p.litWindows !== false) { const d = (p.size ?? [7, 4, 6])[2], rot = ((p.rotation ?? 0) * Math.PI) / 180, f = d / 2 + 1.1; this.doors.push(new THREE.Vector3(x + Math.sin(rot) * f, this.height(x, z) + 2.3, z + Math.cos(rot) * f)); }
     if (this.staticGroup && !p.id && !p.hidden) this.staticGroup.add(o); else this.group.add(o);
     if (p.id) { this.props.set(p.id, o); this.propDefs.set(p.id, p); }
     if (p.hidden) o.visible = false;
     if (collide) {
       const c = colliderFor(p);
-      if (c) { const rot = ((p.rotation ?? 0) * Math.PI) / 180, lx = c.x, lz = c.z; c.x = x + lx * Math.cos(rot) + lz * Math.sin(rot); c.z = z - lx * Math.sin(rot) + lz * Math.cos(rot); c.rot = rot; c.id = p.id; c.y0 = this.height(x, z); this.colliders.push(c); }
+      if (c) { const rot = ((p.rotation ?? 0) * Math.PI) / 180, lx = c.x, lz = c.z; c.x = x + lx * Math.cos(rot) + lz * Math.sin(rot); c.z = z - lx * Math.sin(rot) + lz * Math.cos(rot); c.rot = -rot; c.kind = p.kind; c.id = p.id; c.y0 = this.height(x, z); this.colliders.push(c); } // v2.1: -rot = the inverse turn resolve()/rayHit() expect (boxes at 15°/20° were mirrored before)
     }
     return o;
   }
 
+  /** v2.1: is this point inside any solid (box or trunk), at its height? Used to reject camera spots. */
+  insideAny(pos: THREE.Vector3, pad = 0.25): boolean {
+    for (const c of this.colliders) {
+      if (!this.active(c)) continue;
+      const y0 = c.y0 ?? 0; if (pos.y < y0 - pad || pos.y > y0 + (c.h ?? 2.5) + pad) continue;
+      if (c.r !== undefined) { if (Math.hypot(pos.x - c.x, pos.z - c.z) < c.r + pad) return true; continue; }
+      if (c.hw === undefined || c.hd === undefined) continue;
+      const cos = Math.cos(-(c.rot ?? 0)), sin = Math.sin(-(c.rot ?? 0));
+      const lx = (pos.x - c.x) * cos - (pos.z - c.z) * sin, lz = (pos.x - c.x) * sin + (pos.z - c.z) * cos;
+      if (Math.abs(lx) < c.hw + pad && Math.abs(lz) < c.hd + pad) return true;
+    }
+    return false;
+  }
+  /** v2.1: bad data can put a spot inside a house box; move it out to the front (door side). Returns true when moved. */
+  outside(pos: THREE.Vector3): boolean {
+    for (const c of this.colliders) {
+      if (c.kind !== "house" || c.hw === undefined || c.hd === undefined || !this.active(c)) continue;
+      const cos = Math.cos(-(c.rot ?? 0)), sin = Math.sin(-(c.rot ?? 0));
+      const lx = (pos.x - c.x) * cos - (pos.z - c.z) * sin, lz = (pos.x - c.x) * sin + (pos.z - c.z) * cos;
+      if (Math.abs(lx) >= c.hw || Math.abs(lz) >= c.hd) continue;
+      const nx = Math.max(-c.hw + 0.6, Math.min(c.hw - 0.6, lx)), nz = c.hd + 1.4;
+      const c2 = Math.cos(c.rot ?? 0), s2 = Math.sin(c.rot ?? 0);
+      pos.x = c.x + nx * c2 - nz * s2; pos.z = c.z + nx * s2 + nz * c2; pos.y = this.height(pos.x, pos.z);
+      return true;
+    }
+    return false;
+  }
   setVisible(id: string, v: boolean) { const o = this.props.get(id); if (o) o.visible = v; }
 
   private active(c: Collider) { return !(c.id && this.props.get(c.id) && !this.props.get(c.id)!.visible); }
@@ -409,6 +451,12 @@ function colliderFor(p: PropDef): Collider | null {
     case "bench": return { x: 0, z: 0, hw: 1, hd: 0.3, h: 0.9 };
     case "bin": case "crate": case "rock": return { x: 0, z: 0, r: 0.45, h: 0.9 };
     case "fence": return { x: 0, z: 0, hw: (w || 4) / 2, hd: 0.1, h: 1 };
+    // v2.1: thin things the camera must not slide into either (free-standing doors, windows, beds, stools, swings)
+    case "door": return { x: 0, z: 0, hw: 0.6, hd: 0.12, h: 2.3 };
+    case "window": return { x: 0, z: 0, hw: (w || 1) / 2 + 0.1, hd: 0.12, h: (h || 1) + 1.2 };
+    case "bed": return { x: 0, z: 0, hw: 0.5, hd: 1, h: 0.6 };
+    case "stool": return { x: 0, z: 0, r: 0.25, h: 0.5 };
+    case "swing": return { x: 0, z: 0, hw: 1.2, hd: 0.35, h: 2.4 };
     case "goal": return null;
     default: return null;
   }
