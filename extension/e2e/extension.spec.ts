@@ -166,6 +166,29 @@ test("0.1.1: sem carteira → frase clara + botão para conectar; recusa mostra 
   await panel.close();
 });
 
+test("0.1.2: cartão de aprovação mostra a taxa de 0,10% e para qual carteira vai (ou por que não foi cobrada)", async () => {
+  const panel = await openPanel();
+  await panel.getByRole("tab", { name: "Trade" }).click();
+  await panel.locator("#input").fill("comprar USDC com 0.2 ETH na base sepolia");
+  await panel.locator("#input").press("Enter");
+  await expect(panel.getByTestId("trade-intent")).toContainText("0,10%");
+  await expect(panel.getByTestId("trade-intent")).not.toContainText("cobrança de taxa estão desligados");
+  await panel.getByRole("button", { name: "Montar proposta" }).click();
+  const fee = panel.getByTestId("trade-fee");
+  await expect(fee).toHaveAttribute("data-charged", "true");
+  await expect(fee).toContainText("cobrada nesta transação");
+  await expect(panel.getByTestId("trade-proposal")).toContainText("Taxa Vertal (0,10%)");
+  await expect(panel.getByTestId("trade-fee-to")).toHaveText("0x9b3a…6Bc5A");
+  await expect(panel.getByTestId("trade-fee-to")).toHaveAttribute("title", "0x9b3ac4Ac787Da2FeeB2Dc6D70378970659f6Bc5A");
+  await panel.locator("#input").fill("comprar USDC com 0.3 SOL na devnet");
+  await panel.locator("#input").press("Enter");
+  await panel.getByRole("button", { name: "Montar proposta" }).click();
+  await expect(panel.getByTestId("trade-fee")).toHaveAttribute("data-charged", "false");
+  await expect(panel.getByTestId("trade-fee")).toContainText("carteira de taxa ainda não ativada");
+  await expect(panel.getByTestId("trade-fee-to")).toHaveCount(0);
+  await panel.close();
+});
+
 test("0.1.1: chat mostra markdown formatado (tabela, negrito, link em nova aba) sem injetar HTML", async () => {
   const panel = await openPanel();
   await panel.locator('[data-act="usepage"]').uncheck();

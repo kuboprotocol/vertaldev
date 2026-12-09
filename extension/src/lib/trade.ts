@@ -105,6 +105,12 @@ export interface ProposalView {
   /** Resultado da simulação antes de assinar (false = recusada na simulação). null = não informado. */
   simulationOk: boolean | null;
   simulationError: string | null;
+  /** Taxa Vertal: bps (10 = 0,10%), valor em USD, se entra NESTA transação, para qual carteira e, se não, o motivo. */
+  feeBps: number | null;
+  feeUsd: number | null;
+  feeCharged: boolean;
+  feeRecipient: string | null;
+  feeOffReason: string | null;
 }
 
 /** Normaliza a proposta do trade_ai (publicProposal) para o cartão da extensão. Campo ausente = null, nada inventado. */
@@ -132,5 +138,27 @@ export function proposalView(p: Record<string, unknown> | null | undefined): Pro
     warnings: strs(risk.warnings),
     simulationOk: typeof sim.ok === "boolean" ? sim.ok : null,
     simulationError: sim.error !== undefined && sim.error !== null ? String(sim.error).slice(0, 400) : null,
+    feeBps: num(costs.vertalFeeBps),
+    feeUsd: num(costs.vertalFeeUsd),
+    feeCharged: costs.vertalFeeCollected === true && !!feeLegRecipient(costs.feeLeg),
+    feeRecipient: feeLegRecipient(costs.feeLeg),
+    feeOffReason: typeof costs.feeOffReason === "string" && costs.feeOffReason ? costs.feeOffReason.slice(0, 80) : null,
   };
+}
+
+function feeLegRecipient(leg: unknown): string | null {
+  if (!leg || typeof leg !== "object") return null;
+  const r = (leg as Record<string, unknown>).recipient;
+  return typeof r === "string" && /^[A-Za-z0-9:_\-]{20,120}$/.test(r) ? r : null;
+}
+
+/** Endereço curto para a tela (o completo fica no title). */
+export function shortAddress(a: string): string {
+  return a.length > 14 ? `${a.slice(0, 6)}…${a.slice(-5)}` : a;
+}
+
+/** "0,10%" / "0.10%" a partir dos bps (10 = 0,10%). */
+export function feePercent(bps: number | null, lang: "pt" | "en" | "es"): string {
+  const v = ((bps ?? 10) / 100).toFixed(2);
+  return `${lang === "en" ? v : v.replace(".", ",")}%`;
 }
