@@ -128,6 +128,23 @@ describe("Vertal Chat: '+' abre o seletor do celular e o arquivo fica anexado", 
     expect(screen.getByTestId("value").textContent).toBe("Leia este arquivo");
   });
 
+  it("Android: foto sem extensão e sem tipo ('1000012345', type '') entra como .jpg e a página segue ocupada até entrar", async () => {
+    setUA(ANDROID);
+    render(<Harness />);
+    fireEvent.click(screen.getByTestId("plus"));
+    const item = screen.getByTestId("chat-pick-media");
+    const input = document.getElementById(item.getAttribute("for") ?? "") as HTMLInputElement;
+    fireEvent.click(item); // holdPageForPicker
+    expect(isPageBusy()).toBe(true);
+    const photo = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46])], "1000012345", { type: "" });
+    fireEvent.change(input, { target: { files: [photo] } });
+    await vi.waitFor(() => expect(addMock).toHaveBeenCalledTimes(1));
+    const sent = (addMock.mock.calls[0][1] as File[])[0];
+    expect(sent.name).toBe("1000012345.jpg");
+    expect(sent.type).toBe("image/jpeg");
+    expect(isPageBusy()).toBe(true); // anexo no compositor segura a página
+  });
+
   it("Android: 'Fotos e vídeos' abre a galeria (image/*,video/*)", () => {
     setUA(ANDROID);
     render(<Harness />);
