@@ -764,8 +764,16 @@ Deno.serve(async (req) => {
           const promptTokens = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 4) + o.maxTokens;
           const live = await liveFreeIds();
           // A LLM pequena da VM (1,5B) não segura HTML/JSON longos: o Picucho começa nos modelos maiores da opção.
-          const chain = buildOptionChain(env(), { option: tier === "build" ? "code" : "livre", effort: tier === "build" ? "high" : "low", promptTokens, liveFreeIds: live })
-            .filter((m) => m.id !== "vca-self-hosted");
+          // PICUCHO_FAST_CHAIN (09/12): "fast" falhava na hora só com a cadeia "livre" (grátis ocupados) → Agente e Enxame
+          // davam "picucho_failed". Agora: cadeia "code" com esforço baixo (Ollama Cloud rápido → grátis com cota) e a
+          // "livre" no fim como reserva. Só o Picucho usa isto; as opções do VERTAL Code AI/Vibe Code não mudam.
+          const opt = { promptTokens, liveFreeIds: live };
+          const primary = buildOptionChain(env(), { ...opt, option: "code", effort: tier === "build" ? "high" : "low" });
+          const reserve = tier === "fast" ? buildOptionChain(env(), { ...opt, option: "livre", effort: "low" }) : [];
+          const seenIds = new Set<string>();
+          const chain = [...primary, ...reserve]
+            .filter((m) => m.id !== "vca-self-hosted")
+            .filter((m) => (seenIds.has(m.id) ? false : (seenIds.add(m.id), true)));
           if (!chain.length) throw new Error("no_model");
           const reply = await callChain(chain, messages as VcaChatMessage[], { json: o.json, maxTokens: o.maxTokens, effort: tier === "build" ? "high" : "low", deadline: Date.now() + o.timeoutMs });
           return { content: reply.content, label: reply.label };

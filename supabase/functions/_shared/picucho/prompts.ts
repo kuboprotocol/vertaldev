@@ -12,8 +12,14 @@ export const DESIGN_RULES = [
   "Conteúdo real e plausível (nomes, números, datas) — nunca lorem ipsum. Acessível: contraste AA, alt em imagens, botões com texto.",
 ].join(" ");
 
+// PICUCHO_LANG (09/12): o idioma do PEDIDO manda. Antes o idioma do navegador decidia (navegador em inglês com
+// pedido em português gerava tela em inglês, endereço em Londres e preço em libra).
 export const LANG_HINT = (lang: string | null | undefined) =>
-  lang && !/^pt/i.test(lang) ? `Escreva todos os textos da interface no idioma "${lang}".` : "Escreva todos os textos da interface em português do Brasil.";
+  [
+    "Escreva todos os textos da interface no MESMO idioma em que o pedido do usuário foi escrito",
+    lang ? `(se o pedido não deixar claro, use "${lang}").` : "(se o pedido não deixar claro, use português do Brasil).",
+    "Moeda, endereços, nomes e formatos de data do país desse idioma (português → Brasil, R$, cidades brasileiras).",
+  ].join(" ");
 
 /** Vibe Design: prompt → telas que dividem UM sistema de design (STYLE). */
 export function designSystemPrompt(opts: { rapid: boolean; maxScreens: number; lang?: string | null; style?: string | null }): string {
@@ -44,6 +50,9 @@ export function editElementPrompt(opts: { lang?: string | null }): string {
     LANG_HINT(opts.lang),
     "Devolva SOMENTE o novo HTML desse elemento (o outerHTML completo, um único elemento raiz), mantendo o atributo data-pid do elemento raiz",
     "e as classes do sistema de design. Sem markdown, sem explicação, sem <style>.",
+    "Texto que o usuário escreveu entre aspas ou depois de \"com o texto\" entra EXATAMENTE como ele escreveu: nunca traduza nem reescreva.",
+    "Mantenha a tag do elemento selecionado e o conteúdo que o pedido não mencionou. Se o pedido falar de outro tipo de elemento",
+    "(ex.: \"este botão\" com um título selecionado), aplique a mudança ao elemento selecionado sem apagar o que ele já tem.",
   ].join("\n");
 }
 

@@ -30,7 +30,24 @@ export const PICUCHO_TAB_LABEL: Record<PicuchoTab, string> = {
   connectors: 'Conectores',
 }
 
+/** Nomes em português também valem no endereço (?tab=enxame, ?tab=agente…). */
+const TAB_ALIAS: Record<string, PicuchoTab> = {
+  agente: 'agent', enxame: 'swarm', swarm: 'swarm', design: 'design', 'vibe-design': 'design', spaces: 'spaces', space: 'spaces',
+  vigilias: 'vigilias', 'vigílias': 'vigilias', vigilia: 'vigilias', conectores: 'connectors', connectors: 'connectors', agent: 'agent',
+}
+
 export function tabFromSearch(search: string): PicuchoTab {
-  const t = new URLSearchParams(search).get('tab') as PicuchoTab | null
-  return t && PICUCHO_TABS.includes(t) ? t : 'agent'
+  const raw = (new URLSearchParams(search).get('tab') ?? '').trim().toLowerCase()
+  return TAB_ALIAS[raw] ?? 'agent'
+}
+
+/** App próprio do Picucho (picucho.vertal.dev). Pode mandar um pedido para o Vibe Code por aqui (#vibe=…). */
+export const PICUCHO_VIBE_HASH = 'vibe'
+
+/** Lê o pedido do app Picucho no fragmento (#vibe=<texto codificado>). Nunca roda sozinho: a página pede um clique. */
+export function vibeHandoffFromHash(hash: string): string | null {
+  const h = hash.startsWith('#') ? hash.slice(1) : hash
+  const v = new URLSearchParams(h).get(PICUCHO_VIBE_HASH)
+  const t = (v ?? '').trim()
+  return t ? t.slice(0, 16_000) : null
 }

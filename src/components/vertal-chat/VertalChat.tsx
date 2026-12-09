@@ -485,6 +485,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
                 {preset?.greeting ? preset.greeting(firstName || undefined) : <>{firstName ? `Olá, ${firstName}.` : 'Olá.'} O que vamos criar?</>}
               </h2>
               {composer}
+              <div className="mt-4 empty:hidden"><ChatPlusSlot messages={chat.messages} busy={chat.busy} onSend={(chatPlusText) => void chat.send(chatPlusText)} onFill={fill} /></div>{/* VERTAL Code AI · ação picucho: /btw e /swarm também numa conversa nova (antes só com mensagens na tela) */}
               <ul className="mt-6 grid gap-2 sm:grid-cols-2">
                 {suggestions.map((s) => (
                   <li key={s.title}>
