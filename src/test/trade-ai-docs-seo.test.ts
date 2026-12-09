@@ -72,6 +72,18 @@ describe('documentação do Vertal Trade AI (en / pt-BR / es)', () => {
     }
   })
 
+  it('Fase 5: primeiros passos, limites e celular disponíveis; e-mail e agendados seguem em "Em breve"; sem console de admin', () => {
+    const id: Record<string, string> = { en: 'guided-start', 'pt-BR': 'primeiros-passos', es: 'primeros-pasos' }
+    for (const c of TRADE_AI_DOCS) {
+      expect(c.sections.map((s) => s.id)).toContain(id[c.lang])
+      const soon = (c.soon.items ?? []).join(' ')
+      expect(soon).not.toMatch(/introdu/i)
+      expect(soon).toMatch(/e-?mail|correo/i)
+      expect(JSON.stringify(c)).not.toMatch(/admin|console de beta|beta console/i)
+      expect(c.status).toMatch(/beta/i)
+    }
+  })
+
   it('não publica nomes internos (flags, chaves de configuração, ids)', () => {
     for (const html of pages.values()) {
       expect(html).not.toMatch(/VERTAL_[A-Z_]+|VITE_[A-Z_]+|GPU_CONFIG|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/)

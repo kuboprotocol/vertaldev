@@ -274,6 +274,15 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
         ],
       },
       {
+        id: 'guided-start',
+        h2: 'Guided start, usage limits and phone layout',
+        paragraphs: [
+          'The first time you open Vertal Trade AI, a short guided introduction explains non-custody, approval, testnet and paper trading, risk, and where to get free test tokens from the official faucets of each network. You can skip it and open it again later.',
+          'Each account has per-minute usage limits on every action, so a stuck page or a script cannot flood the service. If you hit one, wait a few seconds and try again. The Monitoring tab shows your own request counts, response times and errors, and which public data sources failed.',
+          'On phones, the tabs stay at the top and scroll sideways, and buttons and fields are sized for touch.',
+        ],
+      },
+      {
         id: 'polymarket',
         h2: 'Polymarket',
         paragraphs: [
@@ -286,7 +295,6 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       h2: 'Coming soon',
       paragraphs: ['These are being built and tested. They are not available yet.'],
       items: [
-        'A short guided introduction to how non-custody, approval, testnet and risk work.',
         'Optional alert notifications by email, besides the badge in the app.',
         'Simulated agents that run on a schedule, on the virtual account only.',
       ],
@@ -505,6 +513,15 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
         ],
       },
       {
+        id: 'primeiros-passos',
+        h2: 'Primeiros passos, limites de uso e celular',
+        paragraphs: [
+          'Na primeira vez que você abre o Vertal Trade AI, uma introdução guiada e curta explica a não custódia, a aprovação, a testnet e a conta simulada, o risco e onde pegar tokens de teste grátis nos faucets oficiais de cada rede. Você pode pular e abrir de novo depois.',
+          'Cada conta tem limites de uso por minuto em cada ação, para que uma página travada ou um script não sobrecarregue o serviço. Se chegar ao limite, espere alguns segundos e tente de novo. A aba Monitoramento mostra as suas próprias chamadas, tempos de resposta e erros, e quais fontes públicas de dados falharam.',
+          'No celular, as abas ficam no topo e rolam para o lado, e botões e campos têm tamanho para o toque.',
+        ],
+      },
+      {
         id: 'polymarket',
         h2: 'Polymarket',
         paragraphs: [
@@ -517,7 +534,6 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       h2: 'Em breve',
       paragraphs: ['Estes recursos estão em construção e em teste. Ainda não estão disponíveis.'],
       items: [
-        'Uma introdução guiada e curta sobre não custódia, aprovação, testnet e risco.',
         'Avisos de alerta por e-mail, opcionais, além do número no app.',
         'Agentes simulados que rodam em horário agendado, só na conta virtual.',
       ],
@@ -736,6 +752,15 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
         ],
       },
       {
+        id: 'primeros-pasos',
+        h2: 'Primeros pasos, límites de uso y móvil',
+        paragraphs: [
+          'La primera vez que abres Vertal Trade AI, una introducción guiada y breve explica la no custodia, la aprobación, la testnet y la cuenta simulada, el riesgo y dónde conseguir tokens de prueba gratis en los faucets oficiales de cada red. Puedes saltarla y abrirla de nuevo más tarde.',
+          'Cada cuenta tiene límites de uso por minuto en cada acción, para que una página trabada o un script no sobrecargue el servicio. Si llegas al límite, espera unos segundos y vuelve a intentarlo. La pestaña Monitoreo muestra tus propias llamadas, tiempos de respuesta y errores, y qué fuentes públicas de datos fallaron.',
+          'En el móvil, las pestañas quedan arriba y se desplazan hacia el lado, y los botones y campos tienen tamaño para el toque.',
+        ],
+      },
+      {
         id: 'polymarket',
         h2: 'Polymarket',
         paragraphs: [
@@ -748,7 +773,6 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       h2: 'Próximamente',
       paragraphs: ['Estas funciones están en desarrollo y en pruebas. Todavía no están disponibles.'],
       items: [
-        'Una introducción guiada y breve sobre no custodia, aprobación, testnet y riesgo.',
         'Avisos de alertas por correo electrónico, opcionales, además del número en la app.',
         'Agentes simulados que funcionan en un horario programado, solo en la cuenta virtual.',
       ],
