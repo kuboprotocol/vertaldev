@@ -50,6 +50,9 @@ import { useVertalCrmAccess, VERTAL_CRM_ROUTE } from '@/lib/vertalCrm/client';
 // VertalWallet (MetaMask; servidor = ação "wallet" do VERTAL Code AI): botão "Trader" e comando "compre 0.01 ETH de UNI quando cair 5%" (não renderiza/age com VITE_VERTAL_METAMASK desligado).
 import { VertalWalletEntryButton } from '@/components/vertal-wallet/VertalWalletEntryButton'; // VERTAL Code AI · ação wallet
 import { VertalTradeEntryButton } from '@/components/vertal-trade/VertalTradeEntryButton'; // VERTAL Code AI · ação trade_ai (Vertal Trade AI)
+import { ChatPlusSlot } from '@/components/picucho/ChatPlusSlot'; // VERTAL Code AI · ação picucho (melhorias do chat: escolhas, /btw, 10x, /swarm; desligado sem VITE_VERTAL_CHAT_PLUS)
+import { chatPlusIntercept } from '@/lib/picucho/chatPlus'; // VERTAL Code AI · ação picucho (/btw e /swarm)
+import { PicuchoEntryButton } from '@/components/picucho/PicuchoParts'; // VERTAL Code AI · ação picucho (botão Picucho)
 // Preset do chat (marca, textos e contexto do agente): a mesma tela vira outro produto sem duplicar código (ex.: Dona Maria Pix).
 import type { VertalChatPreset } from './chatPreset';
 import { isVertalTraderCommand as isVertalWalletTraderCommand, useVertalWalletAccess, vertalTraderHrefFromChat as vertalWalletTraderHref } from '@/lib/vertalWallet/client'; // VERTAL Code AI · ação wallet
@@ -261,6 +264,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
   }, [input]);
 
   const submit = () => {
+    if (chatPlusIntercept(input)) { setInput(''); return; } // VERTAL Code AI · ação picucho: /btw e /swarm (roda mesmo com o chat ocupado; desligado = false)
     if (!input.trim() || chat.busy) return;
     if (dictation.listening) dictation.stop();
     if (vertalGrowthAccess === 'allowed' && isVertalGrowthCommand(input)) return navigate(vertalGrowthHrefFromChat(input)); // Vertal Growth Team: "buscar clientes para meu app X" abre a equipe (só liberado)
@@ -447,6 +451,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
           <VertalCrmEntryButton />
           <VertalWalletEntryButton />{/* VERTAL Code AI · ação wallet: não renderiza nada com VITE_VERTAL_METAMASK desligado */}
           <VertalTradeEntryButton />{/* VERTAL Code AI · ação trade_ai: não renderiza nada com VITE_VERTAL_TRADE desligado */}
+          <PicuchoEntryButton />{/* VERTAL Code AI · ação picucho: não renderiza nada com VITE_VERTAL_PICUCHO desligado */}
           <button
             type="button"
             onClick={() => setChatOnly(!chatOnly)}
@@ -519,6 +524,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
                 {chat.vertalAiOffer && <VertalAiOfferCard projectId={null} needsVideo={chat.vertalAiOffer.video} disabled={chat.busy} onActivated={(vertalAiPrompt) => void chat.send(vertalAiPrompt)} />}
                 <DomainBuyChatSlot onFollowUp={(domainBuyText) => void chat.send(domainBuyText)} /> {/* DOMAIN_BUY: só aparece com a ação domain_buy (flag no servidor) ou ?buy_domain= */}
                 <AgentPayChatSlot userTurns={chat.messages.filter((m) => m.role === 'user').length} /> {/* AGENT_PAY: só com a ação agent_pay (flag no servidor), só no turno do pedido */}
+                <ChatPlusSlot messages={chat.messages} busy={chat.busy} onSend={(chatPlusText) => void chat.send(chatPlusText)} onFill={fill} /> {/* VERTAL Code AI · ação picucho: não renderiza nada sem VITE_VERTAL_CHAT_PLUS + servidor */}
                 <div ref={endRef} />
               </div>
             </div>

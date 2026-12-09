@@ -94,6 +94,9 @@ import { recoverPersonalSign, supabaseWalletStore } from "../_shared/vertalWalle
 import { expandTradeEnv } from "../_shared/vertalTrade/config.ts";
 import { handleTradeAi } from "../_shared/vertalTrade/handler.ts";
 import { supabaseTradeStore, verifyEd25519 } from "../_shared/vertalTrade/deno.ts";
+// Picucho (aditivo, desligado: VERTAL_PICUCHO_* no VERTAL_GPU_CONFIG). Ação "picucho". Não cobra, não envia, não compra.
+import { expandPicuchoEnv } from "../_shared/picucho/config.ts";
+import { handlePicucho, type PicuchoTier } from "../_shared/picucho/handler.ts";
 // Vertal Prospector (aditivo, desligado por padrão: VERTAL_PROSPECTOR_ENABLED + VERTAL_PROSPECTOR_USER_IDS).
 import { isProspectorEnabled } from "../_shared/vertalProspector/core.ts";
 import { handleProspector } from "../_shared/vertalProspector/handler.ts";
@@ -748,6 +751,30 @@ Deno.serve(async (req) => {
     } catch (e) {
       console.error("[vertal-trade-ai] falhou:", e instanceof Error ? e.message : e);
       return json(500, { error: "trade_ai_failed" });
+    }
+  }
+  // Picucho: 404 se VERTAL_PICUCHO_ENABLED/lista não liberar este usuário. Não muda nada do resto (cadeias só lidas).
+  if (action === "picucho") {
+    try {
+      const r = await handlePicucho(body, {
+        env: expandPicuchoEnv(env()),
+        userId,
+        fetch,
+        llm: async (tier: PicuchoTier, messages, o) => {
+          const promptTokens = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 4) + o.maxTokens;
+          const live = await liveFreeIds();
+          // A LLM pequena da VM (1,5B) não segura HTML/JSON longos: o Picucho começa nos modelos maiores da opção.
+          const chain = buildOptionChain(env(), { option: tier === "build" ? "code" : "livre", effort: tier === "build" ? "high" : "low", promptTokens, liveFreeIds: live })
+            .filter((m) => m.id !== "vca-self-hosted");
+          if (!chain.length) throw new Error("no_model");
+          const reply = await callChain(chain, messages as VcaChatMessage[], { json: o.json, maxTokens: o.maxTokens, effort: tier === "build" ? "high" : "low", deadline: Date.now() + o.timeoutMs });
+          return { content: reply.content, label: reply.label };
+        },
+      });
+      return json(r.status, r.body);
+    } catch (e) {
+      console.error("[picucho] falhou:", e instanceof Error ? e.message : e);
+      return json(502, { error: "picucho_failed" });
     }
   }
   const origin = ORIGINS.includes(body.origin) ? body.origin : "vertal_code_ai";
