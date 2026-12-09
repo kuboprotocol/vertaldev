@@ -109,6 +109,13 @@ export function gameKitProblems(files: Map<string, { content: string }>): Record
     if (!p.startsWith("src/game/")) continue;
     if (/\bdocument\.|\bwindow\.|addEventListener|new THREE\.|from\s+["']three["']/.test(f.content)) add(p, "arquivo de dados não pode ter lógica/DOM/three: só objetos com os tipos do kit");
     if (/https?:\/\/(?!\S*(supabase\.co|vertal\.(dev|app)|githubusercontent|m\.media-amazon\.com))[^\s"'`]+\.(png|jpe?g|webp|gif)/i.test(f.content)) add(p, "imagem com URL que o usuário não forneceu: use só URLs dadas por ele");
+    // 2026-12-09: o Vibe rápido escreveu tipos próprios (World/Spot/Beat…) e o motor não abriu ("world must have props[]").
+    if (/^\s*(export\s+)?(interface|type)\s+[A-Z]\w*/m.test(f.content)) add(p, "não declare type/interface próprios: use só os tipos de src/engine/types.ts (import type { … } from \"../engine/types\")");
+    if (/\bfunction\s+\w+\s*\(|=>\s*`/.test(f.content)) add(p, "arquivo de dados não pode ter funções: escreva os valores direto (URLs completas inclusive)");
+    if (p !== "src/game/story.ts" && !/from\s+["'](\.\.\/)+engine\/types["']/.test(f.content)) add(p, "falta `import type { … } from \"../engine/types\"` (em chapters/: \"../../engine/types\")");
+    const keys: Record<string, string[]> = { "src/game/world.ts": ["props", "characters", "spots"], "src/game/story.ts": ["player", "dialogues", "chapters", "ending"] };
+    const need = keys[p] ?? (/^src\/game\/chapters\/part\d+\.ts$/.test(p) ? ["dialogues", "chapters"] : []);
+    for (const k of need) if (!new RegExp(`\\b${k}\\s*:`).test(f.content)) add(p, `falta o campo \`${k}\` do tipo do kit`);
     const m = f.content.match(/from\s+["'](\.\.?\/[^"']+)["']/g) ?? [];
     for (const imp of m) if (!/engine\/types|\.\/chapters\/part\d|\.\/(config|world|story)/.test(imp)) add(p, `import inesperado ${imp}`);
   }
