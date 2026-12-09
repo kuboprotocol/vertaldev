@@ -100,6 +100,10 @@ import { safeFrom, sendViaResend, VERTAL_EMAIL_REPLY_TO } from "../_shared/verta
 // Picucho (aditivo, desligado: VERTAL_PICUCHO_* no VERTAL_GPU_CONFIG). Ação "picucho". Não cobra, não envia, não compra.
 import { expandPicuchoEnv } from "../_shared/picucho/config.ts";
 import { handlePicucho, type PicuchoTier } from "../_shared/picucho/handler.ts";
+// LOUCA · Crazy Woman Chat (aditivo, desligado: VERTAL_LOUCA_* no VERTAL_GPU_CONFIG). Ação "louca". Não cobra, só lê o saldo.
+import { expandLoucaEnv } from "../_shared/louca/config.ts";
+import { handleLouca } from "../_shared/louca/handler.ts";
+import { referenceTopUp } from "../_shared/louca/persona.ts";
 // Vertal Chat · extensão do navegador (aditivo, desligado: VERTAL_CHAT_EXTENSION_* no VERTAL_GPU_CONFIG). Ação
 // "chat_extension": status, código de uso único para a extensão abrir a própria sessão, passo do agente nas abas do usuário.
 import { expandChatExtEnv } from "../_shared/vertalChatExtension/config.ts";
@@ -777,6 +781,39 @@ Deno.serve(async (req) => {
     } catch (e) {
       console.error("[vertal-trade-ai] falhou:", e instanceof Error ? e.message : e);
       return json(500, { error: "trade_ai_failed" });
+    }
+  }
+  // LOUCA: 404 se VERTAL_LOUCA_ENABLED/lista não liberar este usuário. Mesma cadeia de modelos do Picucho (só lida).
+  if (action === "louca") {
+    try {
+      const r = await handleLouca(body, {
+        env: expandLoucaEnv(env()),
+        userId,
+        // Só leitura do saldo que já existe (subscriptions) e das entradas dos últimos 30 dias (credit_transactions).
+        credits: async () => {
+          const { data: sub } = await admin.from("subscriptions").select("edits_limit, edits_used").eq("user_id", userId).eq("is_active", true).maybeSingle();
+          if (!sub) return null;
+          const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+          const { data: tx } = await admin.from("credit_transactions").select("delta, reason").eq("user_id", userId).gt("delta", 0).gte("created_at", since).order("created_at", { ascending: false }).limit(60);
+          const balance = (Number(sub.edits_limit) || 0) - (Number(sub.edits_used) || 0);
+          return { balance, reference: referenceTopUp(((tx ?? []) as Loose[]).map((x) => ({ delta: Number(x.delta), reason: x.reason })), Number(sub.edits_limit) || null) };
+        },
+        llm: async (messages, o) => {
+          const promptTokens = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 4) + o.maxTokens;
+          const opt = { promptTokens, liveFreeIds: await liveFreeIds() };
+          const seenIds = new Set<string>();
+          const chain = [...buildOptionChain(env(), { ...opt, option: "code", effort: o.serious ? "high" : "low" }), ...buildOptionChain(env(), { ...opt, option: "livre", effort: "low" })]
+            .filter((m) => m.id !== "vca-self-hosted")
+            .filter((m) => (seenIds.has(m.id) ? false : (seenIds.add(m.id), true)));
+          if (!chain.length) throw new Error("no_model");
+          const reply = await callChain(chain, messages as VcaChatMessage[], { json: false, maxTokens: o.maxTokens, effort: o.serious ? "high" : "low", deadline: Date.now() + o.timeoutMs });
+          return { content: reply.content, label: reply.label };
+        },
+      });
+      return json(r.status, r.body);
+    } catch (e) {
+      console.error("[louca] falhou:", e instanceof Error ? e.message : e);
+      return json(502, { error: "louca_failed" });
     }
   }
   // Picucho: 404 se VERTAL_PICUCHO_ENABLED/lista não liberar este usuário. Não muda nada do resto (cadeias só lidas).

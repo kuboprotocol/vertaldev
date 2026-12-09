@@ -1,0 +1,106 @@
+// LOUCA (Crazy Woman Chat) · ação "louca" da edge function vertal-code-ai (sem função nova, sem segredo novo,
+// sem migração). Lógica pura com dependências injetadas (LLM, leitura do saldo), testada no Vitest.
+// Não cobra créditos, não envia nada, não compra nada, não liga para ninguém.
+//
+//   {action:"louca", op:"status"}                                         → {enabled, modes, moods, credit}
+//   {action:"louca", op:"chat", messages[], mode?, mood?, humor?, sarcasm?, lang?, ownerName?}
+//                                                                         → {reply, mode, mood, serious, credit, model}
+import { isLoucaEnabled, type LoucaEnv, lowCreditRatios } from "./config.ts";
+import {
+  cleanOwnerName, isMode, isMood, level, LOUCA_MODES, LOUCA_MOODS, LOUCA_TOPUP_URL, type LoucaMood, looksCrisis,
+  looksSerious, loucaSystemPrompt, lowCreditLevel, lowCreditNotice,
+} from "./persona.ts";
+
+export interface LoucaMsg { role: "system" | "user" | "assistant"; content: string }
+export interface LoucaLlm {
+  (messages: LoucaMsg[], opts: { maxTokens: number; timeoutMs: number; serious: boolean }): Promise<{ content: string; label?: string }>;
+}
+export interface LoucaCredits { balance: number | null; reference: number | null }
+export interface LoucaDeps {
+  env: LoucaEnv;
+  userId: string | null;
+  llm: LoucaLlm;
+  /** Só leitura do saldo existente. Falha = null (o chat segue normal, sem aviso). */
+  credits?: () => Promise<LoucaCredits | null>;
+  /** Sorteio do humor quando o dono não escolhe (testável). */
+  random?: () => number;
+}
+export interface LoucaResult { status: number; body: Record<string, unknown> }
+
+const MAX_TURNS = 16;
+const MAX_CHARS = 4000;
+const s = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const langOf = (v: unknown) => (typeof v === "string" && /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(v) ? v : null);
+
+/** Histórico vindo do navegador: só user/assistant, texto curto, últimas MAX_TURNS mensagens. */
+export function cleanHistory(raw: unknown): LoucaMsg[] {
+  if (!Array.isArray(raw)) return [];
+  const out: LoucaMsg[] = [];
+  for (const m of raw.slice(-MAX_TURNS)) {
+    const r = (m as Record<string, unknown>)?.role;
+    const c = s((m as Record<string, unknown>)?.content, MAX_CHARS);
+    if ((r === "user" || r === "assistant") && c) out.push({ role: r, content: c });
+  }
+  return out;
+}
+
+/** Tira prefixos de papel que alguns modelos repetem ("LOUCA:", "Assistant:"). */
+export function cleanReply(t: string): string {
+  return t.replace(/^\s*(louca|assistant|assistente)\s*:\s*/i, "").trim().slice(0, 12_000);
+}
+
+async function creditState(deps: LoucaDeps, lang: string | null) {
+  let c: LoucaCredits | null = null;
+  try {
+    c = deps.credits ? await deps.credits() : null;
+  } catch {
+    c = null;
+  }
+  const state = lowCreditLevel(c?.balance ?? null, c?.reference ?? null, lowCreditRatios(deps.env));
+  return lowCreditNotice(state, lang, LOUCA_TOPUP_URL);
+}
+
+export async function handleLouca(body: Record<string, unknown>, deps: LoucaDeps): Promise<LoucaResult> {
+  if (!isLoucaEnabled(deps.env, deps.userId)) return { status: 404, body: { error: "not_found" } };
+  const op = s(body.op, 20) || "status";
+  const lang = langOf(body.lang);
+
+  if (op === "status") {
+    return { status: 200, body: { enabled: true, modes: LOUCA_MODES, moods: LOUCA_MOODS, credit: await creditState(deps, lang) } };
+  }
+  if (op !== "chat") return { status: 400, body: { error: "unknown_op" } };
+
+  const history = cleanHistory(body.messages);
+  const last = [...history].reverse().find((m) => m.role === "user");
+  if (!last) return { status: 400, body: { error: "missing_message" } };
+
+  const mode = isMode(body.mode) ? body.mode : "crazy";
+  const crisis = looksCrisis(last.content);
+  const serious = mode === "professional" || crisis || looksSerious(last.content);
+  const rnd = deps.random ?? Math.random;
+  const mood: LoucaMood | null = mode === "professional" || crisis
+    ? null
+    : isMood(body.mood) ? body.mood : LOUCA_MOODS[Math.floor(rnd() * LOUCA_MOODS.length) % LOUCA_MOODS.length];
+
+  const system = loucaSystemPrompt({
+    mode,
+    humor: level(body.humor, 60),
+    sarcasm: level(body.sarcasm, 50),
+    mood,
+    lang,
+    serious,
+    crisis,
+    ownerName: cleanOwnerName(body.ownerName) || null,
+  });
+
+  // Saldo lido ANTES de responder: a LOUCA avisa, mas nunca corta a resposta no meio (ela não cobra nada).
+  const credit = await creditState(deps, lang);
+  const r = await deps.llm([{ role: "system", content: system }, ...history], {
+    maxTokens: serious ? 2400 : 900,
+    timeoutMs: serious ? 90_000 : 45_000,
+    serious,
+  });
+  const reply = cleanReply(r.content ?? "");
+  if (!reply) return { status: 502, body: { error: "louca_empty" } };
+  return { status: 200, body: { reply, mode, mood, serious, crisis, credit, model: r.label ?? null } };
+}
