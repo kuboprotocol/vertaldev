@@ -7,10 +7,11 @@
 //   {op:"space", prompt, data?|url?, lang?}                           → {html, model, dataBytes}
 //   {op:"plan", prompt, connectors?, lang?}                           → {plan}
 //   {op:"swarm_plan", task} | {op:"swarm_work", task, title, brief} | {op:"swarm_verify", task, items[]} | {op:"swarm_merge", task, items[]}
+//   {op:"enhance", prompt, kind:"image|video|avatar", lang?}          → {prompt}  (Estúdio; texto grátis)
 //   {op:"btw", question, context?} | {op:"ideas", summary}            → só com VERTAL_PICUCHO_CHAT_PLUS
 import { isChatPlusEnabled, isPicuchoEnabled, type PicuchoEnv, swarmMax } from "./config.ts";
 import {
-  btwPrompt, designSystemPrompt, editElementPrompt, ideasPrompt, planPrompt, spacePrompt,
+  btwPrompt, designSystemPrompt, editElementPrompt, enhancePrompt, ideasPrompt, planPrompt, spacePrompt,
   swarmMergePrompt, swarmPlanPrompt, swarmVerifyPrompt, swarmWorkPrompt,
 } from "./prompts.ts";
 import { normalizePlan, parseDesign, parseElement, parseJsonLoose, parseSpaceDoc } from "./parse.ts";
@@ -117,8 +118,19 @@ export async function handlePicucho(body: Record<string, unknown>, deps: Picucho
       const r = await deps.llm("fast", [
         { role: "system", content: planPrompt({ lang: L, connectors }) },
         { role: "user", content: prompt },
-      ], { json: true, maxTokens: 900, timeoutMs: 45_000 });
+      ], { json: true, maxTokens: 1300, timeoutMs: 45_000 });
       return ok({ plan: normalizePlan(parseJsonLoose(r.content), prompt) });
+    }
+    case "enhance": {
+      const prompt = s(body.prompt, 1500);
+      if (!prompt) return bad("missing_prompt");
+      const kind = ["image", "video", "avatar"].includes(s(body.kind, 10)) ? s(body.kind, 10) : "image";
+      const r = await deps.llm("fast", [
+        { role: "system", content: enhancePrompt(kind, L) },
+        { role: "user", content: prompt },
+      ], { json: false, maxTokens: 400, timeoutMs: 30_000 });
+      const out = s(r.content, 1200).replace(/^["“']|["”']$/g, "").trim();
+      return out ? ok({ prompt: out }) : bad("enhance_failed", 502);
     }
     case "swarm_plan": {
       const task = s(body.task, 3000);
