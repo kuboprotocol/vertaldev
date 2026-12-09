@@ -68,7 +68,10 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
   if (!isTradeEnabled(env, userId)) return err(404, "vertal_trade_disabled");
   const now = deps.now ?? Date.now;
   const random = deps.random ?? (() => crypto.randomUUID().replace(/-/g, ""));
-  if (tradeBodyHasSecret(body)) {
+  // Hash de transação (EVM 0x+64 hex) e assinatura Solana (64 bytes em base58) têm o MESMO formato de uma chave privada,
+  // então o campo txHashes do op "report" fica fora da varredura de segredo (senão nenhuma operação confirma). Cada hash é
+  // validado pelo adaptador e conferido NA REDE; nada é guardado se não bater com a transação aprovada.
+  if (tradeBodyHasSecret(scanBodyForSecrets(body))) {
     await store.addSecurityEvent(userId, securityEvent("secret_material_refused", { op: String(body.op ?? "") }));
     return err(400, "secret_material_refused");
   }
@@ -399,6 +402,13 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
 }
 
 // ───────────────────────────── auxiliares ─────────────────────────────
+
+/** Corpo varrido em busca de segredo: igual ao recebido, menos os hashes públicos do op "report". */
+export function scanBodyForSecrets(body: Record<string, unknown>): Record<string, unknown> {
+  if (String(body.op ?? "") !== "report" || !Array.isArray(body.txHashes)) return body;
+  const { txHashes: _h, ...rest } = body;
+  return rest;
+}
 
 function isMainnetLike(chain: string): boolean {
   return /mainnet/i.test(chain) || chain === "solana" || chain === "base";
