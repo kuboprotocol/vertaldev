@@ -1,0 +1,102 @@
+import { describe, expect, it } from 'vitest';
+import { transform } from 'esbuild';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  applyGameKit,
+  GAME_KIT_ENGINE_PATHS,
+  GAME_KIT_FILES,
+  GAME_KIT_HASH,
+  gameKitAllowed,
+  gameKitConfig,
+  gameKitProblems,
+  gameKitPromptBlock,
+  wantsGameKit,
+} from '../../supabase/functions/_shared/vibeGameKit/index';
+// @ts-expect-error módulo .mjs sem tipos
+import { collect, render } from '../../scripts/game-kit/build-template.mjs';
+
+const LAERCIO = '5441b397-7be8-44fc-87e8-8057fdb79a0e';
+const OTHER = '11111111-2222-3333-4444-555555555555';
+
+describe('Vertal Game Kit 3D', () => {
+  it('template.generated.ts está em dia com templates/vibe-game-3d', () => {
+    const file = path.resolve(__dirname, '../../supabase/functions/_shared/vibeGameKit/template.generated.ts');
+    expect(fs.readFileSync(file, 'utf8')).toBe(render(collect()));
+  });
+
+  it('todo arquivo TS do motor compila', async () => {
+    for (const f of GAME_KIT_FILES.filter((x) => x.path.endsWith('.ts'))) {
+      await expect(transform(f.content, { loader: 'ts', format: 'esm' })).resolves.toBeTruthy();
+    }
+  });
+
+  it('flag: padrão só o Laércio; false desliga; all libera', () => {
+    expect(gameKitAllowed(gameKitConfig({}), LAERCIO)).toBe(true);
+    expect(gameKitAllowed(gameKitConfig({}), OTHER)).toBe(false);
+    expect(gameKitAllowed(gameKitConfig({ VERTAL_VIBE_GAME_KIT_ENABLED: 'false' }), LAERCIO)).toBe(false);
+    expect(gameKitAllowed(gameKitConfig({ VERTAL_VIBE_GAME_KIT_ENABLED: 'all' }), OTHER)).toBe(true);
+    expect(gameKitAllowed(gameKitConfig({ VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_VIBE_GAME_KIT_USER_IDS: [OTHER] }) }), OTHER)).toBe(true);
+    expect(gameKitAllowed(gameKitConfig({ VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_VIBE_GAME_KIT_USER_IDS: [OTHER] }) }), LAERCIO)).toBe(false);
+  });
+
+  it('detecta pedido de jogo 3D de história e projeto que já usa o kit', () => {
+    expect(wantsGameKit('Crie um jogo 3D baseado no meu livro, com capítulos e personagens', [])).toBe(true);
+    expect(wantsGameKit('Make a third-person adventure game in English', [])).toBe(true);
+    expect(wantsGameKit('Faça um jogo da velha', [])).toBe(false);
+    expect(wantsGameKit('Crie um jogo 2D de plataforma com Phaser', [])).toBe(false);
+    expect(wantsGameKit('Crie uma landing page para minha loja', [])).toBe(false);
+    expect(wantsGameKit('muda a cor da casa do Bento', ['src/engine/version.ts', 'src/game/world.ts'])).toBe(true);
+  });
+
+  it('projeto novo: motor + exemplo entram; arquivos do motor escritos pelo modelo e código solto saem', () => {
+    const proposed = new Map<string, { content: string }>([
+      ['src/game/story.ts', { content: 'export const story = {}' }],
+      ['src/engine/game.ts', { content: 'hack' }],
+      ['src/App.tsx', { content: 'x' }],
+      ['package.json', { content: '{}' }],
+    ]);
+    const r = applyGameKit(proposed, [], null);
+    expect(r.dropped).toEqual(expect.arrayContaining(['src/engine/game.ts', 'src/App.tsx', 'package.json']));
+    for (const p of GAME_KIT_ENGINE_PATHS) expect(proposed.has(p)).toBe(true);
+    expect(proposed.get('src/engine/game.ts')!.content).not.toBe('hack');
+    expect(proposed.get('src/game/story.ts')!.content).toBe('export const story = {}'); // o do modelo fica
+    expect(proposed.has('src/game/chapters/part1.ts')).toBe(false); // exemplo não entra quando há jogo
+    expect(proposed.get('src/engine/version.ts')!.content).toContain(GAME_KIT_HASH);
+  });
+
+  it('projeto com o kit em dia: nada é regravado', () => {
+    const tree = GAME_KIT_FILES.map((f) => f.path);
+    const proposed = new Map<string, { content: string }>([['src/game/world.ts', { content: 'export const world = {}' }]]);
+    const r = applyGameKit(proposed, tree, `export const VGK_TEMPLATE = "${GAME_KIT_HASH}";`);
+    expect(r.added).toEqual([]);
+    expect([...proposed.keys()]).toEqual(['src/game/world.ts']);
+  });
+
+  it('auto-revisão dos dados do jogo', () => {
+    const files = new Map<string, { content: string }>([
+      ['src/game/story.ts', { content: 'const story = 1; document.body.innerHTML = ""' }],
+      ['src/game/config.ts', { content: 'export const config = { art: { cover: "https://example.com/x.png" } }' }],
+    ]);
+    const p = gameKitProblems(files);
+    expect(p['src/game/story.ts'].join(' ')).toMatch(/export const story/);
+    expect(p['src/game/story.ts'].join(' ')).toMatch(/lógica/);
+    expect(p['src/game/config.ts'].join(' ')).toMatch(/URL/);
+  });
+
+  it('o bloco do prompt traz o formato dos dados e a lista do motor', () => {
+    const b = gameKitPromptBlock({ existing: false });
+    expect(b).toContain('export interface StoryDef');
+    expect(b).toContain('src/engine/game.ts');
+    expect(b).toContain('part1');
+  });
+});
+
+describe('Vertal Chat: jogo 3D vai para o Vibe Code com o kit', () => {
+  it('regra só entra quando a conversa pede jogo 3D', async () => {
+    const { wantsGameKitChat, GAME_KIT_CHAT_RULES } = await import('../../supabase/functions/_shared/vibeGameKit/core');
+    expect(wantsGameKitChat(['oi', 'quero um jogo 3D do meu livro em inglês'])).toBe(true);
+    expect(wantsGameKitChat(['crie um site para a padaria'])).toBe(false);
+    expect(GAME_KIT_CHAT_RULES).toMatch(/vibe_code/);
+  });
+});

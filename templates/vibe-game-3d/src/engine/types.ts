@@ -1,0 +1,186 @@
+// Vertal Game Kit 3D · data schema.
+// The engine (src/engine/*) is provided by Vertal and must not be edited by the agent.
+// A game is DATA: src/game/config.ts (title, credits, art), src/game/world.ts (the place
+// and the people) and src/game/story.ts (chapters, dialogue, choices, minigames).
+
+export type Vec2 = [number, number]; // [x, z] on the ground, in metres. Y comes from the terrain.
+
+export type TimeOfDay = "morning" | "noon" | "dusk" | "night" | "moonless";
+export type Mood = "calm" | "curious" | "tense" | "warm" | "sad" | "joy";
+
+export interface GameConfig {
+  title: string;
+  subtitle?: string;
+  author?: string;
+  /** Shown on the title screen, e.g. "Based on the book by …". */
+  tagline?: string;
+  credits: Array<{ role: string; name: string }>;
+  /** License notes shown in Credits (fonts, sounds, art). */
+  licenses?: string[];
+  /** https:// image URLs (cover art for the title screen, portraits, chapter art). */
+  art?: { cover?: string; titleBackground?: string; chapters?: Record<string, string>; portraits?: Record<string, string> };
+  palette?: { ink?: string; paper?: string; accent?: string };
+  startChapter?: string;
+}
+
+export type HairStyle = "short" | "long" | "curly" | "bald" | "bun" | "spiky";
+export type Hat = "none" | "cap" | "straw" | "felt" | "beanie";
+
+export interface CharacterLook {
+  height?: number; // metres; kids ~1.25–1.45, adults ~1.7–1.85
+  build?: "slim" | "average" | "sturdy";
+  skin: string; // hex colour
+  hair: string;
+  hairStyle?: HairStyle;
+  shirt: string;
+  pants: string;
+  shoes?: string;
+  hat?: Hat;
+  hatColor?: string;
+  glasses?: boolean;
+  beard?: boolean;
+  beardColor?: string;
+  coat?: string; // long coat colour (adds a coat)
+  dress?: boolean;
+  cane?: boolean;
+  sack?: boolean; // big cloth sack on the back
+  sackColor?: string;
+  hunch?: number; // 0..1
+  bandage?: boolean; // e.g. a plaster on the knee
+}
+
+export type NpcBehavior =
+  | { type: "idle" }
+  | { type: "wander"; radius: number }
+  | { type: "patrol"; path: Vec2[]; speed?: number; pauseAt?: number }
+  | { type: "follow"; target: string; distance?: number }
+  | { type: "sleep" }
+  | { type: "sit" };
+
+export interface CharacterDef {
+  id: string;
+  name: string;
+  role?: string; // one line, shown on first meeting
+  look: CharacterLook;
+  /** Can the player switch to this character (companion)? */
+  playable?: boolean;
+}
+
+export type PropKind =
+  | "house" | "tree" | "bigTree" | "bush" | "lamp" | "swing" | "goal" | "bench" | "wall" | "awning"
+  | "stall" | "table" | "bin" | "crate" | "fence" | "sack" | "cardboard" | "sign" | "mailbox"
+  | "rock" | "flowers" | "toy" | "letters" | "workbench" | "stool" | "window" | "bed" | "door";
+
+export interface PropDef {
+  id?: string; // needed when a story step targets it
+  kind: PropKind;
+  at: Vec2;
+  rotation?: number; // degrees
+  size?: [number, number, number]; // w, h, d (house/wall/stall/awning…)
+  color?: string;
+  roof?: string;
+  label?: string; // for signs / interaction prompt
+  litWindows?: boolean;
+  /** Hidden until a story step shows it. */
+  hidden?: boolean;
+}
+
+export interface Road {
+  points: Vec2[];
+  width?: number;
+  surface?: "dirt" | "cobble" | "asphalt";
+}
+
+export interface Zone {
+  id: string;
+  name: string; // shown on arrival, e.g. "Mango Street"
+  at: Vec2;
+  radius: number;
+}
+
+export interface WorldDef {
+  /** Half-size of the playable square (metres). 40–80 is a good neighbourhood. */
+  size: number;
+  /** Rolling hills: 0 flat … 1 steep street. */
+  hilliness?: number;
+  ground?: string;
+  roads?: Road[];
+  zones?: Zone[];
+  props: PropDef[];
+  characters: CharacterDef[];
+  /** Named spawn points: player start per chapter / NPC positions. */
+  spots: Record<string, Vec2>;
+}
+
+// ---------------- Story ----------------
+
+export interface Line {
+  who: string; // character id, or "narrator"
+  text: string;
+  mood?: Mood;
+}
+
+export interface Choice {
+  text: string;
+  /** Flags set when picked. */
+  set?: Record<string, boolean | number>;
+  /** Lines said right after picking. */
+  then?: Line[];
+  /** Short note shown as a gentle consequence ("Pedrinho frowns, but Lia smiles."). */
+  note?: string;
+}
+
+export interface DialogueDef {
+  lines: Line[];
+  /** Optional choice at the end of the lines. */
+  choice?: { prompt: string; options: Choice[] };
+}
+
+export type MinigameDef =
+  | { type: "rhythm"; title: string; hint: string; hits: number; speed?: number } // sanding: press when the marker is in the zone
+  | { type: "patience"; title: string; hint: string; seconds: number } // waiting for glue: don't press
+  | { type: "stitch"; title: string; hint: string; stitches: number } // invisible stitch: small precise zones
+  | { type: "split"; title: string; hint: string; coins: number; jars: [string, string, string] }; // share earnings in 3 jars
+
+export type Step =
+  | { type: "talk"; to: string; dialogue: string; objective: string }
+  | { type: "goto"; at: string; radius?: number; objective: string }
+  | { type: "interact"; prop: string; dialogue?: string; objective: string; verb?: string }
+  | { type: "collect"; items: Array<{ id: string; name: string; at: string }>; objective: string }
+  | { type: "sneak"; to: string; sleeper: string; objective: string; noiseLimit?: number }
+  | { type: "carry"; prop: string; to: string; objective: string }
+  | { type: "minigame"; game: MinigameDef; objective: string; with?: string }
+  | { type: "scene"; dialogue: string } // dialogue that plays immediately
+  | { type: "show"; props?: string[]; hide?: string[] }
+  | { type: "place"; who: string; at: string; behavior?: NpcBehavior }
+  | { type: "if"; flag: string; then: Step[]; else?: Step[] };
+
+export interface ChapterDef {
+  id: string;
+  number: number;
+  title: string;
+  time: TimeOfDay;
+  mood?: Mood;
+  /** Where the player starts and who is where when the chapter begins. */
+  playerAt: string;
+  cast: Array<{ who: string; at: string; behavior?: NpcBehavior }>;
+  /** Companions that follow the player during this chapter. */
+  companions?: string[];
+  intro?: string; // one or two sentences on the chapter card
+  steps: Step[];
+  /** "Let's talk?" questions shown at the end of the chapter. */
+  reflection?: string[];
+}
+
+export interface StoryDef {
+  player: string; // character id the player controls
+  dialogues: Record<string, DialogueDef>;
+  chapters: ChapterDef[];
+  ending: { title: string; lines: string[]; moral?: string };
+}
+
+/** A group of chapters and the dialogues they use (one file per part keeps files small). */
+export interface ChapterPart {
+  chapters: ChapterDef[];
+  dialogues: Record<string, DialogueDef>;
+}
