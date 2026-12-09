@@ -285,7 +285,11 @@ marcados (`VERTAL_TRADE_LEGAL_OK_<ID>="true"`), **a execução em mainnet não e
 Polymarket continua fora (Res. CMN 5.298/2026; §11). Cobrança da taxa e abertura a outros usuários também dependem deste checklist.
 
 
-## 17. Fase 4 (PR rascunho — tudo desligado, nada de dinheiro real)
+## 17. Fase 4 (no ar desde 09/12/2026, só a conta do Laércio — nada de dinheiro real)
+
+**Ligada em 09/12/2026 (OK do Laércio 10:52):** SQL `20261212_vertal_trade_ai_phase4.sql` aplicado (só `trade_track_record`,
+RLS, sem colisão); os 7 flags abaixo em `"true"` no `VERTAL_GPU_CONFIG` (allowlist inalterada, só a conta dele; mainnet e
+Polymarket desligados; segredos continuam 107). Smoke em produção: ver o log do dia.
 
 Cada recurso tem o próprio interruptor em `VERTAL_GPU_CONFIG` (padrão: desligado). Nenhum cria proposta sozinho, aprova,
 assina ou transmite. Mainnet continua 403; Polymarket continua desligado; nenhuma taxa é cobrada.
@@ -338,5 +342,5 @@ lê; escrita só service role; `at`/hashes como texto para o hash não mudar). O
 Páginas estáticas `/docs/trade-ai` (en, x-default), `/docs/trade-ai-cripto` (pt-BR) e `/es/docs/trade-ai-cripto` (es),
 com TechArticle + FAQPage + BreadcrumbList, hreflang e sitemap; seção "Vertal Trade AI" em `/docs`. Textos em
 `src/config/tradeAiDocs.ts` (sem nomes de flags, chaves ou ids), páginas geradas por `vite-plugins/tradeAiDocs.ts`.
-Selo fixo "Beta privado / em testes" até o módulo abrir para todas as contas; recursos da Fase 4 ficam em "Em breve"
-até serem ligados. Interruptor das páginas: `VERTAL_TRADE_AI_SEO=false`.
+Selo fixo "Beta privado / em testes" até o módulo abrir para todas as contas. Desde 09/12/2026 os recursos da Fase 4
+aparecem como disponíveis no beta privado (seção "Novo no beta privado"); "Em breve" lista só o que está em construção. Interruptor das páginas: `VERTAL_TRADE_AI_SEO=false`.
