@@ -21,6 +21,6 @@ describe('Vertal Game Kit 3.3 · dialogue camera + stylized library characters',
     expect(g).toMatch(/characterModels !== "storybook"/);
     expect(g).toMatch(/dressRig\(a\.rig, a\.def, \{ stylized \}\)/);
     expect(file('src/engine/types.ts')).toMatch(/characterModels\?: "library" \| "storybook"/);
-    expect(file('src/engine/version.ts')).toContain('"3.3.0"');
+    expect(file('src/engine/version.ts')).toContain('"3.4.0"');
   });
 });

@@ -94,3 +94,33 @@ export async function handleVgk(body: unknown, deps: VgkDeps): Promise<[number, 
   }
   return [400, { error: "bad_op" }];
 }
+
+// ---------- v3.4 live check (Vertal Chat game_publish op "online_check") ----------
+export interface VgkCheckResult { ok: boolean; unlock: boolean; save: boolean; load: boolean; score: boolean; status?: number; player: string }
+/**
+ * Calls the public endpoint like a published game would (fresh random player): unlock → save_put → save_get (round
+ * trip) → score. The caller deletes the probe player's rows afterwards (vgkCheckCleanup) so the leaderboard stays clean.
+ */
+export async function vgkOnlineCheck(url: string, project: string, opts: { fetchImpl?: typeof fetch; achievement?: string; player?: string } = {}): Promise<VgkCheckResult> {
+  const f = opts.fetchImpl ?? fetch;
+  const player = opts.player ?? crypto.randomUUID();
+  const out: VgkCheckResult = { ok: false, unlock: false, save: false, load: false, score: false, player };
+  const post = async (body: Record<string, unknown>) => {
+    const r = await f(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project, player, ...body }) });
+    out.status = r.status;
+    return r.ok ? await r.json().catch(() => null) as Record<string, unknown> | null : null;
+  };
+  const mark = 1 + Math.floor(Math.random() * 90000);
+  out.unlock = (await post({ op: "unlock", achievement: opts.achievement ?? "vgk-check" }))?.ok === true;
+  if (out.status === 404) return out; // online off for this project/owner
+  out.save = (await post({ op: "save_put", data: { chapter: "__vgk_check__", step: 0, flags: { check: mark } } }))?.ok === true;
+  const back = await post({ op: "save_get" }) as { data?: { flags?: { check?: number } } } | null;
+  out.load = back?.data?.flags?.check === mark;
+  out.score = Array.isArray((await post({ op: "score", score: 1, kind: "time", name: "Calm Owl 42" }))?.top);
+  out.ok = out.unlock && out.save && out.load && out.score;
+  return out;
+}
+/** Deletes the probe player's rows (service role). */
+export async function vgkCheckCleanup(db: { from: (t: string) => { delete: () => { eq: (k: string, v: string) => PromiseLike<unknown> } } }, player: string) {
+  for (const t of ["vgk_unlocks", "vgk_saves", "vgk_scores", "vgk_events"]) { try { await db.from(t).delete().eq("player_key", player); } catch { /* best effort */ } }
+}

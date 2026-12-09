@@ -8,7 +8,7 @@
 
 export interface AssetCharacter { id: string; name: string; look: string; role?: string; voice?: "female" | "male" }
 export interface AssetJob { kind: "portrait" | "cover" | "texture"; id: string; prompt: string; size: string }
-export interface GameAssetsData { cover?: string; music?: string; portraits?: Record<string, string>; chapters?: Record<string, string>; textures?: Record<string, string>; voices?: Record<string, string>; notes?: string[] }
+export interface GameAssetsData { cover?: string; music?: string; portraits?: Record<string, string>; chapters?: Record<string, string>; textures?: Record<string, string>; voices?: Record<string, string>; notes?: string[]; online?: { project: string; leaderboard?: { title: string; score: "time" | "choices" } } }
 
 export const GAME_ASSETS_PATH = "src/game/assets.ts";
 const DEFAULT_STYLE = "hand-inked storybook illustration with painterly colour, warm cozy lighting, soft textures, expressive faces, family friendly";
@@ -155,4 +155,12 @@ export async function generateGameAssets(jobs: AssetJob[], existing: GameAssetsD
   await Promise.all([worker(), worker(), worker(), worker()]);
   if (made.length) data.notes = [...new Set([...(existing.notes ?? []), "Portraits, cover and surface textures marked as generated were made with the Vertal Image Generator for this game."])];
   return { data, made, failed };
+}
+
+/** v3.4: online services on by default for kit games (cloud save, achievements sync, one leaderboard) when config.ts has no `online`. */
+export function defaultOnline(config: string, projectId: string | null | undefined): GameAssetsData["online"] | null {
+  if (!projectId || !/^[0-9a-f-]{36}$/i.test(projectId) || /\bonline\s*:/.test(config)) return null;
+  const lang = (config.match(/\blang\s*:\s*["'`](en|pt|es)["'`]/) ?? [])[1] ?? "en";
+  const title = lang === "pt" ? "Mais rápidos" : lang === "es" ? "Más rápidos" : "Fastest Finish";
+  return { project: projectId.toLowerCase(), leaderboard: { title, score: "time" } };
 }

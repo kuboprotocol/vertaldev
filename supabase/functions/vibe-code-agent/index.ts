@@ -1679,7 +1679,7 @@ Deno.serve(async (req) => {
           }
         }
         if (gameKitOn) { const gameKitMarker = gameKitExisting ? await store.read(GAME_KIT_MARKER_PATH).then((r) => r.content).catch(() => null) : null; const kit = applyGameKit(proposed, tree, gameKitMarker); send({ kind: "game_kit", status: "success", title: kit.added.length ? `Motor 3D do Vertal: ${kit.added.length} arquivo(s)` : "Motor 3D do Vertal já atualizado", detail: kit.dropped.length ? `Arquivos do motor mantidos pelo Vertal: ${kit.dropped.join(", ")}` : undefined }); } // VIBE_GAME_KIT: motor determinístico (o agente não escreve esses paths); exemplo só se o projeto não tiver jogo
-        if (gameKitOn) await gameAssetsStep({ userId, token, proposed, tree, read: (p: string) => store.read(p).then((r) => r.content), send }); // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): flag própria; desligada = não faz nada
+        if (gameKitOn) await gameAssetsStep({ userId, token, proposed, tree, read: (p: string) => store.read(p).then((r) => r.content), send, projectId }); // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): flag própria; desligada = não faz nada
         // Kit de login: arquivos determinísticos (o agente não escreve esses paths).
         if (authKit.enabled) {
           for (const path of [...proposed.keys()]) if (isAuthKitPath(path)) proposed.delete(path);

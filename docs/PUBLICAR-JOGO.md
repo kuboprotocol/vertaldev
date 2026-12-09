@@ -100,3 +100,8 @@ Aba **Web** na tela /publicar-jogo: monta o HTML do projeto pelo mesmo caminho d
 | `VERTAL_PUBLISH_WEB_VAULT_USER_IDS` | uuids; vazio = só o Laércio; `*` = todos |
 
 Desligada = `cloudflare-publish` igual a antes (projeto sem `generated_code` → `no_code`).
+
+
+## Android (2026-12-09)
+
+Aba **Android** / botão **Exportar Android** no Vibe Code: o executor monta um APK (chave de teste, instala direto) e um AAB sem assinatura (para a Google Play, assinado pelo criador no Play Console) com o Android SDK do runner (`scripts/game-publish/android.mjs`). Nada é enviado para a Play; conta da Play (US$ 25) e chave de upload são do criador. Links de download assinados como na versão para PC.

@@ -61,6 +61,8 @@ export interface GameAssets {
   voices?: Record<string, string>;
   /** Image licences / generator notes shown in Credits. */
   notes?: string[];
+  /** v3.4: online services Vertal set up for this project (used when config.online is not written). */
+  online?: GameConfig["online"];
 }
 
 export type HairStyle = "short" | "long" | "curly" | "bald" | "bun" | "spiky";

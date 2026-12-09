@@ -6,6 +6,7 @@
 // 3. itch.io: envia com o butler (chave de API do usuário). Steam: monta Windows/Linux/macOS com Electron,
 //    escreve os VDFs do SteamPipe e envia com o SteamCMD (usuário + senha + código Steam Guard pedidos ao Vertal).
 //    PC: monta as três versões e sobe para o bucket privado do Vertal (o usuário baixa por link assinado).
+//    Android: APK (chave de depuração) + AAB sem assinatura com o SDK do runner (android.mjs); nada vai para a Play Store.
 //
 // O repositório é público: NADA do usuário pode aparecer no log. Todo segredo e todo nome vira máscara
 // (::add-mask::) antes de qualquer saída, e a saída das ferramentas só é mostrada em resumo já mascarado.
@@ -13,6 +14,7 @@ import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { buildAndroid } from './android.mjs'
 import { Readable } from 'node:stream'
 
 const ROOT = process.cwd()
@@ -255,6 +257,28 @@ async function publishDesktop(job, gameDir) {
   return { ok: true, message: 'built', result: { files } }
 }
 
+// ───────────────────────── Android (download) ─────────────────────────
+
+async function publishAndroid(job, gameDir) {
+  const t = job.target ?? {}
+  const exe = t.exe || 'Game'
+  const r = await buildAndroid({ gameDir, work: WORK, title: job.title, exe, id: job.project_id || job.id, version: t.version, log })
+  const items = [['android', r.apk], ...(r.aab ? [['android-aab', r.aab]] : [])]
+  const names = items.map(([, f]) => f.split('/').pop())
+  const { uploads } = await call('upload_urls', { job_id: job.id, files: names })
+  const files = []
+  for (const [platform, f] of items) {
+    const name = f.split('/').pop(); const up = uploads?.[name]
+    if (!up) return { ok: false, message: 'upload_url_missing' }
+    const size = statSync(f).size
+    const res = await fetch(up.signed_url, { method: 'PUT', headers: { 'content-type': name.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/octet-stream', 'x-upsert': 'true' }, body: readFileSync(f) })
+    if (!res.ok) return { ok: false, message: `upload ${platform} ${res.status}` }
+    files.push({ platform, path: up.path, size })
+    log(`Android · ${platform}: ${Math.round(size / 1e6)} MB`)
+  }
+  return { ok: true, message: 'built', result: { files, package: r.pkg } }
+}
+
 // ───────────────────────── main ─────────────────────────
 
 async function main() {
@@ -275,6 +299,7 @@ async function main() {
     log(`Pacote: ${readdirSync(gameDir).length} arquivo(s) na raiz`)
     if (job.provider === 'itch') outcome = await publishItch(job, gameDir)
     else if (job.provider === 'steam') outcome = await publishSteam(job, gameDir)
+    else if (job.provider === 'android') outcome = await publishAndroid(job, gameDir)
     else outcome = await publishDesktop(job, gameDir)
   } catch (e) {
     outcome = { ok: false, message: scrub(e instanceof Error ? e.message : String(e)).slice(0, 500) }

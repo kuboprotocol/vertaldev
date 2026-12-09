@@ -14,8 +14,8 @@ import { callGamePublish, uploadGameZip, type GpJob, type GpStatus, type ItchGam
 import { buildGamePackage, zipGamePackage } from '@/lib/gamePublish/buildGame'
 import { exeBaseName, steamLaunchPaths } from '../../supabase/functions/_shared/gamePublish/core'
 
-type Store = 'itch' | 'steam' | 'desktop' | 'web' // web = PUBLISH_WEB_VAULT (cloudflare-publish com o HTML montado aqui)
-const STORES: Store[] = ['itch', 'steam', 'desktop', 'web']
+type Store = 'itch' | 'steam' | 'desktop' | 'web' | 'android' // web = PUBLISH_WEB_VAULT (cloudflare-publish com o HTML montado aqui)
+const STORES: Store[] = ['itch', 'steam', 'desktop', 'android', 'web'] // android = GAME_ANDROID (APK + AAB pelo executor)
 const ACTIVE = new Set(['queued', 'running', 'needs_guard_code'])
 const field = cn('w-full rounded-md border border-foreground/15 bg-background px-3 py-2 text-[15px] text-foreground placeholder:text-muted-foreground/70', focusRing)
 const label = 'mb-1.5 block text-[13px] font-medium text-muted-foreground'
@@ -152,6 +152,15 @@ function GamePublishView({ initialStore }: { initialStore?: Store }) {
                 {busy === 'desktop' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}{t.desktop.build}
               </button>
               <p className="text-[13px] text-muted-foreground">{t.desktop.note}</p>
+            </div>
+          )}
+          {store === 'android' && (
+            <div className="space-y-4">
+              <p className="text-[15px] text-muted-foreground">{t.android.intro}</p>
+              <button type="button" className={primaryButton} disabled={!!busy} onClick={() => publish('android', {})}>
+                {busy === 'android' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}{t.android.build}
+              </button>
+              <p className="text-[13px] text-muted-foreground">{t.android.note}</p>
             </div>
           )}
           {store === 'web' && (
@@ -384,8 +393,8 @@ function JobsPanel({ t, lang, jobs, onChanged }: { t: GpText; lang: GpLang; jobs
             )}
             <div className="mt-1.5 flex flex-wrap gap-3 text-[13px]">
               {j.result?.url && <a className="underline underline-offset-2" href={j.result.url} target="_blank" rel="noreferrer">{t.jobs.open}</a>}
-              {j.provider === 'desktop' && j.status === 'done' && !links[j.id] && <button type="button" className="underline underline-offset-2" onClick={() => loadLinks(j.id)}>{t.desktop.download('…')}</button>}
-              {(links[j.id] ?? []).map((d) => <a key={d.platform} className="underline underline-offset-2" href={d.url}>{t.desktop.download(d.platform === 'mac' ? 'macOS' : d.platform === 'linux' ? 'Linux' : 'Windows')}</a>)}
+              {(j.provider === 'desktop' || j.provider === 'android') && j.status === 'done' && !links[j.id] && <button type="button" className="underline underline-offset-2" onClick={() => loadLinks(j.id)}>{t.desktop.download('…')}</button>}
+              {(links[j.id] ?? []).map((d) => <a key={d.platform} className="underline underline-offset-2" href={d.url}>{d.platform === 'android' ? t.android.apk : d.platform === 'android-aab' ? t.android.aab : t.desktop.download(d.platform === 'mac' ? 'macOS' : d.platform === 'linux' ? 'Linux' : 'Windows')}</a>)}
               {ACTIVE.has(j.status) && <button type="button" className="text-muted-foreground underline underline-offset-2" onClick={async () => { await callGamePublish('cancel', { job_id: j.id }); await onChanged() }}>{t.jobs.cancel}</button>}
             </div>
           </li>
