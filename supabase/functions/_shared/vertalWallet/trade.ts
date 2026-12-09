@@ -238,14 +238,17 @@ export function buildOrderTxs(p: {
   slippageBps: number;
   deadline: number;
   allowance?: bigint | null;
+  /** Outra DEX Uniswap v3 (ex.: Base Sepolia, Vertal Trade AI). Ausente = Sepolia, como sempre foi. */
+  dex?: { swapRouter02: string; weth: string };
 }): UnsignedTx[] {
   const txs: UnsignedTx[] = [];
-  const tokenIn = p.side === "buy" ? SEPOLIA_DEX.weth : p.token.address;
-  const tokenOut = p.side === "buy" ? p.token.address : SEPOLIA_DEX.weth;
+  const dex = p.dex ?? SEPOLIA_DEX;
+  const tokenIn = p.side === "buy" ? dex.weth : p.token.address;
+  const tokenOut = p.side === "buy" ? p.token.address : dex.weth;
   if (p.side === "sell" && (p.allowance ?? 0n) < p.amountIn) {
     txs.push({
       to: p.token.address,
-      data: encodeApprove(SEPOLIA_DEX.swapRouter02, p.amountIn),
+      data: encodeApprove(dex.swapRouter02, p.amountIn),
       value: "0x0",
       description: `approve:${p.token.symbol}`,
     });
@@ -259,7 +262,7 @@ export function buildOrderTxs(p: {
     amountOutMinimum: minOut(p.amountOut, p.slippageBps),
   });
   txs.push({
-    to: SEPOLIA_DEX.swapRouter02,
+    to: dex.swapRouter02,
     data: encodeMulticallDeadline(p.deadline, swap),
     // compra: manda ETH junto; o SwapRouter02 embrulha em WETH sozinho
     value: p.side === "buy" ? `0x${p.amountIn.toString(16)}` : "0x0",

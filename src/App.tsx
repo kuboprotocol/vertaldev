@@ -63,6 +63,8 @@ const ConnectorsHubPage = lazy(() => import("./pages/ConnectorsHubPage"));
 const ConnectorDetailPage = lazy(() => import("./pages/ConnectorDetailPage"));
 const ConnectorAboutPage = lazy(() => import("./pages/ConnectorAboutPage"));
 const ConnectorSetupPage = lazy(() => import("./pages/ConnectorSetupPage"));
+const VertalTradePage = lazy(() => import("./pages/VertalTradePage")); // VERTAL Code AI · ação trade_ai (Vertal Trade AI, VITE_VERTAL_TRADE desligado)
+import { isVertalTradeEnabled } from "@/lib/vertalTrade/config"; // VERTAL Code AI · ação trade_ai
 const FluxosOAuthCallbackPage = lazy(() => import("./pages/FluxosOAuthCallbackPage"));
 const ConnectorWeb3Page = lazy(() => import("./pages/ConnectorWeb3Page"));
 const ConnectorWeb3HubPage = lazy(() => import("./pages/ConnectorWeb3HubPage"));
@@ -312,6 +314,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/connectors/render" element={<ProtectedRoute><ConnectorRenderPage /></ProtectedRoute>} />
                 <Route path="/connectors/ecosystem/:product" element={<ProtectedRoute><ConnectorEcosystemPage /></ProtectedRoute>} />
                 <Route path="/connectors/:slug/setup" element={<ProtectedRoute><ConnectorSetupPage /></ProtectedRoute>} />
+                {isVertalTradeEnabled() && <Route path="/trade" element={<ProtectedRoute><ErrorBoundary resourceName="VertalTrade"><VertalTradePage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação trade_ai: rota só com o flag; a tela ainda pede liberação do servidor */}
                 <Route path="/fluxos/oauth/:app" element={<ProtectedRoute><FluxosOAuthCallbackPage /></ProtectedRoute>} />
                 <Route path="/connectors/:slug/about" element={<ProtectedRoute><ConnectorAboutPage /></ProtectedRoute>} />
                 <Route path="/connectors/:slug" element={<ProtectedRoute><ConnectorDetailPage /></ProtectedRoute>} />
