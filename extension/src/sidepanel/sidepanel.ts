@@ -366,6 +366,8 @@ function money(n: number | null) {
   return n === null ? "—" : new Intl.NumberFormat(state.lang === "en" ? "en-US" : state.lang === "es" ? "es-ES" : "pt-BR", { style: "currency", currency: "USD" }).format(n);
 }
 
+const sideLabel = (side: string) => side === "buy" ? (state.lang === "en" ? "Buy" : state.lang === "es" ? "Comprar" : "Comprar") : side === "sell" ? (state.lang === "en" ? "Sell" : state.lang === "es" ? "Vender" : "Vender") : side;
+
 function tradeBody(): string {
   if (state.status && !state.status.trade) return `<div class="empty">${esc(T().tradeOff)}</div>`;
   const parts: string[] = [`<div class="empty">${esc(T().emptyTrade)}<div class="chips"><button class="chip" data-act="tradepage">${esc(T().tradeFromPage)}</button></div></div>`];
@@ -383,7 +385,7 @@ function tradeBody(): string {
   if (p) {
     const ok = p.state === "awaiting_approval";
     const rej = rejectionReasons(p, state.lang);
-    parts.push(`<div class="card ${ok ? "" : "warn"}" data-testid="trade-proposal"><h3>${esc(`${p.side} ${p.amount} · ${p.asset}`)}</h3>
+    parts.push(`<div class="card ${ok ? "" : "warn"}" data-testid="trade-proposal"><h3>${esc(`${sideLabel(p.side)} ${p.amount} · ${p.asset}`)}</h3>
       ${rej ? `<div class="reject" data-testid="trade-reject"><strong>${esc(rej.title)}</strong><ul>${rej.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>` : ""}
       <dl><dt>${esc(T().tradeNetwork)}</dt><dd>${esc(p.chain)}</dd>
       <dt>${esc(T().tradeQuote)}</dt><dd>${esc(money(p.tradeValueUsd))}</dd>
