@@ -6,9 +6,8 @@ import {
   callScheduler, getSchedulerLangSetting, notifySchedulerChanged, openSchedulerPanel, type SchedulerRun, type SchedulerTaskView,
 } from './client';
 import { ensureSchedulerLangs, schedApprovalLabels, schedUi, schedulerUiLang, type ApprovalLabels } from './i18n';
-import {
-  SOCIAL_REMINDER_ONLY_MODEL_LINE, SOCIAL_REMINDER_ONLY_NOTE, isSocialPostSchedule, navLoginCardClientAllowed,
-} from '../../../supabase/functions/_shared/navLoginCard'; // NAV_LOGIN_CARD: lembrete de "postar" diz que não publica
+import { SOCIAL_REMINDER_ONLY_MODEL_LINE } from '../../../supabase/functions/_shared/navLoginCard'; // NAV_LOGIN_CARD
+import { socialReminderNote } from './socialNote'; // NAV_LOGIN_CARD: lembrete de "postar" diz que não publica
 
 type SchedulerAgentAction = Extract<AgentAction, { tool: 'agendador' }>;
 
@@ -21,15 +20,6 @@ export interface SchedulerActionContext {
   chatConversationId?: string | null;
   /** NAV_LOGIN_CARD: só para a conta liberada, o cartão avisa que um lembrete de "postar" não publica nada. */
   userId?: string | null;
-}
-
-/** NAV_LOGIN_CARD: tarefa agendada de "postar na rede" vira lembrete honesto (a postagem automática não está ligada). */
-export function socialReminderNote(spec: { title?: unknown; prompt?: unknown }, userId: string | null | undefined, lang: string,
-  flags: Record<string, string | boolean | undefined> = import.meta.env as Record<string, string | boolean | undefined>): string | null {
-  if (!navLoginCardClientAllowed(userId, flags)) return null;
-  if (!isSocialPostSchedule(`${String(spec.title ?? '')} ${String(spec.prompt ?? '')}`)) return null;
-  const k = lang.startsWith('en') ? 'en' : lang.startsWith('es') ? 'es' : 'pt';
-  return SOCIAL_REMINDER_ONLY_NOTE[k];
 }
 
 export interface SchedulerOutcome {

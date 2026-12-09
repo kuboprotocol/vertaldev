@@ -14,7 +14,7 @@ import {
   acceptsMime, newHandoffRecord, phoneView, rearmHandoff, wantsPhotoOnly, type KycDetection,
 } from "../../supabase/functions/_shared/kycHandoff";
 import { NAV_LOGIN_CARD_FLAGGED, NAV_LOGIN_CARD_LINE, checkEngine } from "../../scripts/vertal-code-ai/engine-guard.mjs";
-import { socialReminderNote } from "@/lib/chatScheduler/runScheduler";
+import { socialReminderNote } from "@/lib/chatScheduler/socialNote";
 
 const OWNER = NAV_LOGIN_CARD_OWNER_IDS[0];
 const OTHER = "11111111-2222-4333-8444-555555555555";
