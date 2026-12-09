@@ -185,7 +185,7 @@ function WalletTab({ lang, status, reload, onProposal }: { lang: TradeLang; stat
   const on = (k: TradeChainKey) => !!(status?.chains as Any[] | undefined)?.find((c) => c.key === k)?.enabled
   const [ckbInput, setCkbInput] = useState('')
   const loadBalances = () => { void callTrade<Any>('balances').then((r) => r.ok && setBalances(r.data.balances ?? {})) }
-  useEffect(loadBalances, [sol?.address, evm?.address, xlm?.address, ckb?.address]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(loadBalances, [sol?.address, evm?.address, xlm?.address, ckb?.address])
 
   const linkSolana = async () => {
     setBusy(true); setMsg(null)

@@ -324,6 +324,11 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       items: [
         'Optional alert notifications by email, besides the badge in the app.',
         'Simulated agents that run on a schedule, on the virtual account only.',
+        'Clear reasons when a proposal is refused, in plain words, on the Trade page too.',
+        'A step-by-step guide to link test wallets (Phantom or Solflare on devnet, MetaMask on Base Sepolia, Freighter), showing when you still need free test tokens for network fees, with links to the official faucets.',
+        'The 0.10% fee inside the same signed transaction on Mantle Sepolia too.',
+        'One history across every network, with the fee receipt status, CSV export and a check against the network itself.',
+        'Token permissions: see which contracts your wallet allowed to spend your test tokens and withdraw that permission with a transaction you sign, with warnings for addresses on public scam lists.',
       ],
     },
     disclaimer: {
@@ -590,6 +595,11 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       items: [
         'Avisos de alerta por e-mail, opcionais, além do número no app.',
         'Agentes simulados que rodam em horário agendado, só na conta virtual.',
+        'Motivo claro quando uma proposta é recusada, em palavras simples, também na página do Trade.',
+        'Guia passo a passo para vincular as carteiras de teste (Phantom ou Solflare na devnet, MetaMask na Base Sepolia, Freighter), mostrando quando ainda falta token de teste grátis para a taxa da rede, com links para os faucets oficiais.',
+        'A taxa de 0,10% dentro da mesma transação assinada também na Mantle Sepolia.',
+        'Um histórico só para todas as redes, com o status do recibo da taxa, exportação em CSV e conferência na própria rede.',
+        'Permissões de tokens: veja quais contratos a sua carteira autorizou a gastar os seus tokens de teste e tire essa permissão com uma transação que você assina, com aviso para endereços em listas públicas de golpe.',
       ],
     },
     disclaimer: {
@@ -856,6 +866,11 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       items: [
         'Avisos de alertas por correo electrónico, opcionales, además del número en la app.',
         'Agentes simulados que funcionan en un horario programado, solo en la cuenta virtual.',
+        'Motivo claro cuando una propuesta es rechazada, en palabras simples, también en la página de Trade.',
+        'Una guía paso a paso para vincular las billeteras de prueba (Phantom o Solflare en devnet, MetaMask en Base Sepolia, Freighter), que muestra cuándo todavía faltan tokens de prueba gratis para la comisión de la red, con enlaces a los faucets oficiales.',
+        'La comisión de 0,10 % dentro de la misma transacción firmada también en Mantle Sepolia.',
+        'Un solo historial para todas las redes, con el estado del recibo de la comisión, exportación a CSV y verificación en la propia red.',
+        'Permisos de tokens: mira qué contratos autorizó tu billetera a gastar tus tokens de prueba y quita ese permiso con una transacción que tú firmas, con avisos para direcciones en listas públicas de estafas.',
       ],
     },
     disclaimer: {
