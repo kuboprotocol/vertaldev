@@ -156,3 +156,19 @@ describe('Vertal Game Kit 3D: tipos do motor no Vibe rápido (2026-12-09)', () =
     expect(fastGroupInstruction({ ...plan, files: [{ path: 'src/App.tsx', purpose: 'app', size: 'm' as const }] }, [{ path: 'src/App.tsx', purpose: 'app', size: 'm' as const }])).not.toContain('WorldDef');
   });
 });
+
+describe('Vertal Game Kit 3D: escolha que continua em outro diálogo (2026-12-09)', () => {
+  it('then pode ser o id de outro diálogo; validate acusa id que falta e fala sem texto', async () => {
+    const types = GAME_KIT_FILES.find((f) => f.path === 'src/engine/types.ts')!.content;
+    expect(types).toContain('then?: Line[] | string;');
+    const game = GAME_KIT_FILES.find((f) => f.path === 'src/engine/game.ts')!.content;
+    expect(game).toContain('typeof o.then === "string"');
+    const v = GAME_KIT_FILES.find((f) => f.path === 'src/engine/validate.ts')!.content;
+    expect(v).toContain('choice continues with missing dialogue');
+    expect(v).toContain('a line has no text');
+  });
+  it('texto com "window." na história não vira falso problema', () => {
+    const files = new Map([['src/game/chapters/part4.ts', { content: 'import type { ChapterPart } from "../../engine/types";\nexport const part4: ChapterPart = { dialogues: { a: { lines: [{ who: "narrator", text: "He climbs out of the window. Quietly." }] } }, chapters: [] };' }]]);
+    expect(gameKitProblems(files)).toEqual({});
+  });
+});
