@@ -126,7 +126,20 @@ export class Game {
     rig.root.visible = false;
     this.actors.set(def.id, a);
   }
-  private place(a: Actor, at: Vec2) { a.pos.set(at[0], this.world.height(at[0], at[1]), at[1]); if (this.world.outside(a.pos)) console.warn(`[game] ${a.def.id} was placed inside a building; moved to its door.`); a.rig.root.position.copy(a.pos); a.rig.root.visible = true; }
+  private place(a: Actor, at: Vec2) {
+    a.pos.set(at[0], this.world.height(at[0], at[1]), at[1]);
+    if (this.world.outside(a.pos)) console.warn(`[game] ${a.def.id} was placed inside a building; moved to its door.`);
+    // v2.1: two people on the same spot (e.g. Mom and Dad both "at home") stand side by side instead of inside each other
+    const taken = (x: number, z: number) => [...this.actors.values()].some((o) => o !== a && o.rig.root.visible && Math.hypot(o.pos.x - x, o.pos.z - z) < 0.9);
+    if (taken(a.pos.x, a.pos.z)) {
+      const x0 = a.pos.x, z0 = a.pos.z;
+      for (let k = 1; k <= 8; k++) {
+        const ang = k * 2.4, r = 1.1 + Math.floor((k - 1) / 4) * 0.8, x = x0 + Math.cos(ang) * r, z = z0 + Math.sin(ang) * r, q = new THREE.Vector3(x, this.world.height(x, z) + 1, z);
+        if (!taken(x, z) && !this.world.insideAny(q, 0.3)) { a.pos.set(x, this.world.height(x, z), z); break; }
+      }
+    }
+    a.rig.root.position.copy(a.pos); a.rig.root.visible = true;
+  }
   private spot(name: string): Vec2 {
     const s = this.data.world.spots[name];
     if (s) return s;
