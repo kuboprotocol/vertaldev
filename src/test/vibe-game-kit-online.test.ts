@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+// buildGame imports the browser Supabase client; node has no WebSocket here, so stub it (nothing in this file talks to it).
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 import fs from 'node:fs';
 import path from 'node:path';
 import { GAME_KIT_FILES, gameKitPromptBlock } from '../../supabase/functions/_shared/vibeGameKit/index';
