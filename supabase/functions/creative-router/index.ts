@@ -130,8 +130,10 @@ import { navHumanCheckAccessResponse } from "../_shared/navHumanCheck.ts"; // NA
 import { KYC_CHAT_RULE, kycAccessResponse, kycAllowed, loadKycConfig, wantsKycHelp } from "../_shared/kycHandoff.ts"; // KYC_HANDOFF: "Continuar no celular" (flag VERTAL_KYC_HANDOFF_*)
 import { dnsToolsAllowed, loadDnsToolsConfig, wantsDns } from "../_shared/vertalDns/core.ts"; // DNS_TOOLS: DNS do cliente (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
 import { dnsToolsEdge } from "../_shared/vertalDns/edge.ts"; // DNS_TOOLS: chave vt_ só no Cofre, lida no servidor
+import { gamePublishAllowedFor, gamePublishEdge, gamePublishRunnerEdge } from "../_shared/gamePublish/edge.ts"; // GAME_PUBLISH: itch.io + Steam (padrão: só a conta do Laércio)
 import { camerasAllowedFor, camerasEdge } from "../_shared/vertalCameras/edge.ts"; // VERTAL_CAMERAS: flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG (desligada por padrão)
 import { wantsCameras } from "../_shared/vertalCameras/chatTool.ts"; // VERTAL_CAMERAS
+import { wantsGamePublish } from "../_shared/gamePublish/chatTool.ts"; // GAME_PUBLISH
 import { domainBuyChatTurn, domainBuyEdge, domainBuyRememberCountry } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: "compro o domínio pra você" (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
 import { domainBuyCountryFromHeaders } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: país do pedido pelos cabeçalhos (cf-ipcountry pode não chegar no Supabase → Accept-Language)
 import { socialPostsEdge, socialPostsServiceEdge, socialPostsTickEdge } from "../_shared/socialPosts/edge.ts"; // SOCIAL_POSTS: posts automáticos (flag SOCIAL_POSTS_*, desligada por padrão)
@@ -203,6 +205,8 @@ Deno.serve(withRefundOnFailure(async (req) => {
   if (req.headers.get("x-vertal-social-key")) return await socialPostsTickEdge(req);
   // Posts automáticos · ponte para a Dona Maria (mesmas conexões do Vertal Fluxos; chave de serviço; flag própria).
   if (req.headers.get("x-vertal-social-service")) return await socialPostsServiceEdge(req);
+  // GAME_PUBLISH: o executor (GitHub Actions, workflow game-publish.yml da main) se autentica com o token OIDC do GitHub.
+  if (req.headers.get("x-vertal-game-runner")) return await gamePublishRunnerEdge(req, { admin: supaAdmin(), json: jsonResponse }); // GAME_PUBLISH
 
   const user = await getUser(req.headers.get("Authorization"));
   if (!user) {
@@ -241,6 +245,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
       navigatorRead: webGrowthNavigatorRead((k) => Deno.env.get(k)), // WEB_GROWTH: sem NAVIGATOR_INTERNAL_TOKEN = sem Navigator (cai para a busca pública)
       socialPublish: async (args) => { const r = await socialPostsEdge(user, args); return { status: r.status, body: await r.json().catch(() => ({})) }; }, // WEB_GROWTH: post novo sai pela ferramenta social de sempre (approved:true só depois do cartão)
     }, idempotencyKey); // WEB_GROWTH
+    if (body?.tool === "game_publish") return await gamePublishEdge(user, body?.game ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // GAME_PUBLISH: fora da flag/allowlist → 404
     if (body?.tool === "cameras") return await camerasEdge(user, body?.cameras ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // VERTAL_CAMERAS: fora da flag/allowlist → 404
     if (body?.tool === "dns") return await dnsToolsEdge(user, body?.dns ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // DNS_TOOLS: fora da flag/allowlist → 404
     if (body?.tool === "domain_buy") domainBuyRememberCountry(user.id, domainBuyCountryFromHeaders(req.headers)); // DOMAIN_BUY: moeda do cartão do pedido quando o cf-ipcountry não vem (só guarda o país; flag off → nada usa)
@@ -874,6 +879,7 @@ async function handleAgentChat(
   const huginnOn = !delegated && wantsHuginn([...all.slice(-8), ...results.slice(-6)]);
   const dnsAllowed = !delegated && dnsToolsAllowed(loadDnsToolsConfig(Deno.env.toObject(), "chat"), user.id); // DNS_TOOLS
   const camerasOk = !delegated && camerasAllowedFor(Deno.env.toObject(), user.id); // VERTAL_CAMERAS (fora da allowlist nada muda)
+  const gamePublishOn = !delegated && wantsGamePublish(all.filter((m) => m.role === "user").map((m) => m.content).slice(-6)) && await gamePublishAllowedFor(Deno.env.toObject(), supaAdmin(), user.id).catch(() => false); // GAME_PUBLISH: só a conversa que fala de publicar jogo E conta liberada; senão o prompt é o mesmo
   const camerasOn = camerasOk && wantsCameras(all.filter((m) => m.role === "user").map((m) => m.content).slice(-6)); // VERTAL_CAMERAS: senão o prompt é o mesmo
   const dnsOn = dnsAllowed && wantsDns(all.filter((m) => m.role === "user").map((m) => m.content)); // DNS_TOOLS: senão o prompt é o mesmo
   // Login com Google gerenciado pelo Vertal: a oferta só entra quando o Dev fala de login.
@@ -948,6 +954,7 @@ async function handleAgentChat(
     huginn: huginnOn,
     ...(dnsOn ? { dns: true } : {}), // DNS_TOOLS
     ...(camerasOn ? { cameras: true } : {}), // VERTAL_CAMERAS
+    ...(gamePublishOn ? { gamePublish: true } : {}), // GAME_PUBLISH
     authKit: authKitOn,
     ...(vertalAiOn ? { vertalAi: true } : {}),
     ...(vertalAiChat ? { vertalAi: vertalAiOn || vertalAiChat.ctx.mode !== "off", vertalAiConnectors: vertalAiChat.block } : {}),
@@ -1170,6 +1177,7 @@ async function handleAgentChat(
     if (!webGrowthOk) actions = actions.filter((a) => a.tool !== "web_growth"); // WEB_GROWTH: conta fora da lista nunca recebe a ação
     { const squadFix = ensureMarketingSquadAction({ enabled: marketingSquadOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (squadFix.forced) { actions = squadFix.actions as typeof actions; console.warn("[creative-router] MARKETING_SQUAD: pedido explícito do esquadrão virou a ação squad"); } } // MARKETING_SQUAD
     if (!camerasOk) actions = actions.filter((a) => a.tool !== "cameras"); // VERTAL_CAMERAS: conta fora da lista nunca recebe a ação
+    if (!gamePublishOn) actions = actions.filter((a) => a.tool !== "game_publish"); // GAME_PUBLISH: idem
     if (!dnsAllowed) actions = actions.filter((a) => a.tool !== "dns"); // DNS_TOOLS: conta fora da lista nunca recebe a ação
     // Pedido do Vibe Code: só leitura/pesquisa/imagem, filtrado AQUI no servidor (nunca vibe_code).
     const originFilter = filterActionsForOrigin(actions, origin);
