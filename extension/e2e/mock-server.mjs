@@ -57,12 +57,14 @@ export function startMock() {
         return json(200, { step: steps[Math.min(n, 3)], verdict: { level: "safe", reason: "server" }, suspicious: false });
       }
       if (b.action === "trade_ai" && b.op === "chat_intent") {
-        const amt = /\b9 SOL\b/.test(String(b.text)) ? "9" : /\b7 SOL\b/.test(String(b.text)) ? "7" : "0.1";
+        const amt = /\b9 SOL\b/.test(String(b.text)) ? "9" : /\b7 SOL\b/.test(String(b.text)) ? "7" : /\b0\.2 ETH\b/.test(String(b.text)) ? "0.2" : /\b0\.3 SOL\b/.test(String(b.text)) ? "0.3" : "0.1";
         return json(200, { intent: { chain: "solana-devnet", side: "buy", asset: "USDC", amount: amt, slippageBps: 50 }, summary: `Comprar USDC com ${amt} SOL na devnet` });
       }
       // Cenários de erro: 9 = sem carteira conectada; 7 = recusada (vetos + simulação sem SOL para a taxa).
       if (b.action === "trade_ai" && b.op === "propose" && b.amount === "9") return json(409, { error: "wallet_not_connected", chain: "solana-devnet" });
       if (b.action === "trade_ai" && b.op === "propose" && b.amount === "7") return json(200, { proposal: { id: "prop_7", state: "rejected", chain: "solana-devnet", side: "buy", asset: "USDC", amount_in: "7", costs: { totalCostUsd: 0.04, tradeValueUsd: 980, estimatedReceived: "975 USDC" }, risk: { allowed: false, score: 40, vetoes: ["over_max_trade"], warnings: [] }, simulation: { ok: false, error: '"InsufficientFundsForFee"' } } });
+      if (b.action === "trade_ai" && b.op === "propose" && b.amount === "0.2") return json(200, { proposal: { id: "prop_fee", state: "awaiting_approval", chain: "base-sepolia", side: "buy", asset: "USDC", amount_in: "0.2", expires_at: new Date(Date.now() + 120000).toISOString(), costs: { totalCostUsd: 0.9, tradeValueUsd: 640, estimatedReceived: "639 USDC", vertalFeeBps: 10, vertalFeeUsd: 0.64, vertalFeeCollected: true, feeLeg: { recipient: "0x9b3ac4Ac787Da2FeeB2Dc6D70378970659f6Bc5A", amountBase: "200000000000000", bps: 10 }, feeOffReason: null }, risk: { allowed: true, score: 80, vetoes: [], warnings: [] } } });
+      if (b.action === "trade_ai" && b.op === "propose" && b.amount === "0.3") return json(200, { proposal: { id: "prop_nofee", state: "awaiting_approval", chain: "solana-devnet", side: "buy", asset: "USDC", amount_in: "0.3", expires_at: new Date(Date.now() + 120000).toISOString(), costs: { totalCostUsd: 0.05, tradeValueUsd: 64, estimatedReceived: "63.9 USDC", vertalFeeBps: 10, vertalFeeUsd: 0.06, vertalFeeCollected: false, feeLeg: null, feeOffReason: "recipient_not_activated" }, risk: { allowed: true, score: 80, vetoes: [], warnings: [] } } });
       if (b.action === "trade_ai" && b.op === "propose") return json(200, { proposal: { id: "prop_1", state: "awaiting_approval", chain: "solana-devnet", side: "buy", asset: "USDC", amount_in: "0.1", expires_at: new Date(Date.now() + 120000).toISOString(), costs: { totalCostUsd: 0.04, tradeValueUsd: 21.3, estimatedReceived: "21.2 USDC" }, risk: { allowed: true, score: 82, vetoes: [], warnings: [] } } });
       return json(400, { error: "unknown" });
     }

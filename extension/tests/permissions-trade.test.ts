@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decideAccess, loadPolicies, setPolicy } from "../src/lib/permissions";
-import { detectDexContext, MAINNET_REQUEST, proposalView, suggestionFromContext } from "../src/lib/trade";
+import { detectDexContext, feePercent, MAINNET_REQUEST, proposalView, shortAddress, suggestionFromContext } from "../src/lib/trade";
 import type { KV } from "../src/lib/auth";
 
 const memKV = (): KV => {
@@ -49,5 +49,18 @@ describe("trade a partir da página", () => {
     expect(v).toMatchObject({ id: "p1", amount: "0.1", totalCostUsd: 0.05, receive: "19.9 USDC", riskScore: 80, warnings: ["single_source"] });
     expect(proposalView({ id: "p2" })).toMatchObject({ totalCostUsd: null, riskScore: null, receive: null });
     expect(proposalView(null)).toBeNull();
+  });
+  it("taxa Vertal no cartão: 0,10%, cobrada nesta transação → carteira, ou o motivo (nada inventado)", () => {
+    const charged = proposalView({ id: "f1", state: "awaiting_approval", costs: { vertalFeeBps: 10, vertalFeeUsd: 0.02, vertalFeeCollected: true, feeLeg: { recipient: "0x9b3ac4Ac787Da2FeeB2Dc6D70378970659f6Bc5A", amountBase: "10000000000000", bps: 10 }, feeOffReason: null } });
+    expect(charged).toMatchObject({ feeBps: 10, feeUsd: 0.02, feeCharged: true, feeRecipient: "0x9b3ac4Ac787Da2FeeB2Dc6D70378970659f6Bc5A", feeOffReason: null });
+    const off = proposalView({ id: "f2", state: "awaiting_approval", costs: { vertalFeeBps: 10, vertalFeeUsd: 0.01, vertalFeeCollected: false, feeLeg: null, feeOffReason: "recipient_not_activated" } });
+    expect(off).toMatchObject({ feeCharged: false, feeRecipient: null, feeOffReason: "recipient_not_activated" });
+    // "cobrada" sem destinatário válido nunca aparece como cobrada
+    expect(proposalView({ id: "f3", costs: { vertalFeeCollected: true, feeLeg: { recipient: "<script>" } } })).toMatchObject({ feeCharged: false, feeRecipient: null });
+    expect(proposalView({ id: "f4" })).toMatchObject({ feeBps: null, feeUsd: null, feeCharged: false, feeOffReason: null });
+    expect(feePercent(10, "pt")).toBe("0,10%");
+    expect(feePercent(10, "en")).toBe("0.10%");
+    expect(feePercent(null, "es")).toBe("0,10%");
+    expect(shortAddress("0x9b3ac4Ac787Da2FeeB2Dc6D70378970659f6Bc5A")).toBe("0x9b3a…6Bc5A");
   });
 });
