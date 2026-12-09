@@ -1,0 +1,23 @@
+{
+  "strip": [
+    {
+      "in": "Abra https://x.com/home e poste o vídeo. Se aparecer tela de login ou captcha, parar e aguardar o usuário assumir o controle.",
+      "out": "Abra https://x.com/home e poste o vídeo. Se aparecer um captcha de quebra-cabeça que só uma pessoa resolve, pare e avise o usuário (ele pode abrir o navegador ao vivo).",
+      "removed": true
+    },
+    { "in": "Open x.com. If a login screen appears, stop and wait for the user to take over. Then post.", "out": "Open x.com. Then post.", "removed": true },
+    { "in": "Entre na conta do X. Caso peça login, pare.", "out": "Entre na conta do X.", "removed": true },
+    { "in": "Entre na conta do X. Se pedir senha ou código 2FA, aguarde o usuário.", "out": "Entre na conta do X.", "removed": true },
+    { "in": "Abre x.com. Si aparece la pantalla de inicio de sesión, detente y espera al usuario. Publica el video.", "out": "Abre x.com. Publica el video.", "removed": true },
+    { "in": "Leia o título da página. Não clique em anúncios.", "out": "Leia o título da página. Não clique em anúncios.", "removed": false },
+    { "in": "Faça login no X com a conta vertalkp e poste a cada 4 horas.", "out": "Faça login no X com a conta vertalkp e poste a cada 4 horas.", "removed": false },
+    { "in": "Se aparecer tela de login, pare.", "out": "Se aparecer tela de login, pare.", "removed": false }
+  ],
+  "giveup": [
+    { "text": "A tarefa foi interrompida porque uma tela de login foi detectada ao acessar https://x.com/home.", "login": true },
+    { "text": "I stopped because the site requires login.", "login": true },
+    { "text": "Não estou logado no X; faça login primeiro.", "login": true },
+    { "text": "Título: \"Example Domain\" (https://example.com).", "login": false },
+    { "text": "Post publicado com sucesso.", "login": false }
+  ]
+}

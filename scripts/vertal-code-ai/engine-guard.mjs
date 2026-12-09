@@ -202,6 +202,7 @@ export function checkEngine(base = 'origin/main') {
   webGrowthAllow(violations, mergeBase); // WEB_GROWTH: Crescer na internet (ferramenta web_growth + menu "+" + rota /crescer), só as próprias linhas novas (ver abaixo)
   vibeGameKitAllow(violations, mergeBase); // VIBE_GAME_KIT: Vertal Game Kit 3D (motor de jogo 3D pronto no Vibe Code + regra do Vertal Chat), só as próprias linhas novas (ver abaixo)
   navHumanCheckAllow(violations, mergeBase); // NAV_HUMAN_CHECK: caixinha "Não sou um robô" no Navigator, só a rota da flag (ver abaixo)
+  navLoginCardAllow(violations, mergeBase); // NAV_LOGIN_CARD: login no cartão seguro em vez de parar, só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -817,6 +818,46 @@ export function navHumanCheckAllow(violations, mergeBase) {
         if (l.startsWith('+++') || l.startsWith('---')) continue;
         if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
         else if (l.startsWith('+') && l.slice(1).trim() && !NAV_HUMAN_CHECK_LINE.test(l)) out.push(`${f}: linha nova fora da verificação humana: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...out);
+      continue;
+    }
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * NAV_LOGIN_CARD (09/12/2026, pedido + OK do Laércio): no Vertal Navigator, tela de login abre o cartão seguro de
+ * login/senha e depois o de código 2FA em vez de parar (caso X da Vertal Dev). A lógica fica em
+ * infra/vertal-browser/navd_login.py, _shared/navLoginCard.ts e worker/navLoginCard.ts; no motor entram só 4 linhas no
+ * creative-router (import, rota "nav_login_card_access" que só lê a flag, e a regra do chat atrás da flag). Nenhuma
+ * linha existente sai ou muda. Coberta por src/test/nav-login-card.test.ts ("engine guard").
+ */
+export const NAV_LOGIN_CARD_FLAGGED = ['supabase/functions/creative-router/index.ts'];
+export const NAV_LOGIN_CARD_LINE = /NAV_LOGIN_CARD|navLoginCard|nav_login_card|navLoginOn/;
+export function navLoginCardAllow(violations, mergeBase) {
+  if (!mergeBase) return violations;
+  const own = new Map();
+  for (const f of NAV_LOGIN_CARD_FLAGGED) {
+    const set = new Set();
+    let diff = '';
+    try { diff = git(['diff', '-U0', mergeBase, '--', f]); } catch { diff = ''; }
+    for (const l of diff.split('\n')) {
+      if (l.startsWith('+') && !l.startsWith('+++') && NAV_LOGIN_CARD_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+    }
+    own.set(f, set);
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && NAV_LOGIN_CARD_FLAGGED.includes(whole[1])) {
+      const f = whole[1];
+      const out = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !NAV_LOGIN_CARD_LINE.test(l)) out.push(`${f}: linha nova fora do login no cartão: ${l.slice(1).trim().slice(0, 120)}`);
       }
       violations.splice(i, 1, ...out);
       continue;

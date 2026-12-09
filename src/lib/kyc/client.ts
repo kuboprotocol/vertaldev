@@ -34,7 +34,7 @@ export type KycPhoneView = {
   vendor: { id: string; name: string } | null;
   vendorPhoneUrl: string | null;
   pageUrl: string | null;
-  uploadSlots: Array<{ slot: number; label: string; side: 'front' | 'back' | 'selfie' | 'any' }>;
+  uploadSlots: Array<{ slot: number; label: string; side: 'front' | 'back' | 'selfie' | 'any'; photoOnly?: boolean }>;
   liveCameraOnly: boolean;
   lang: KycLang;
   linkExpiresAt: number;
@@ -46,6 +46,8 @@ export interface KycPhoneResponse {
   error?: string;
   deviceKey?: string;
   view?: KycPhoneView;
+  /** page_changed: campos da página nova que aceitam o arquivo enviado (o celular reenvia sozinho se houver um só). */
+  mimeFits?: number[];
   /** Idioma da passagem (o da conversa) também nos erros sem `view` (ex.: aberto em outro aparelho). */
   lang?: KycLang;
 }

@@ -383,3 +383,41 @@ def decode_chunk(data: Any) -> bytes | None:
 
 def new_upload_id() -> str:
     return uuid.uuid4().hex[:16]
+
+
+# ── Página mudou depois do link (caso X 09/12) ──────────────────────────────
+# O link do celular não morre: no envio, se o campo do pedido sumiu, o navd procura o campo de arquivo da
+# página ATUAL que aceita o arquivo e coloca lá (re-arma). PDF num campo que só aceita imagem → "needs_photo"
+# (a página do celular converte a 1ª página do PDF em JPEG antes de mandar, ou pede uma foto).
+def accepts_mime(accept: Any, mime: str) -> bool:
+    a = normalize(accept)
+    if not a:
+        return True
+    m = str(mime or "").lower()
+    ext = ALLOWED_MIME.get(m, "")
+    for part in [x.strip() for x in a.split(",") if x.strip()]:
+        if part == m or part == "*/*":
+            return True
+        if part.endswith("/*") and m.startswith(part[:-1]):
+            return True
+        if part.startswith(".") and ext and (part[1:] == ext or (ext == "jpg" and part in (".jpeg", ".jpg"))):
+            return True
+    return False
+
+
+def wants_photo_only(accept: Any) -> bool:
+    """Campo que aceita imagem e NÃO aceita PDF (o X, por exemplo)."""
+    return bool(normalize(accept)) and accepts_mime(accept, "image/jpeg") and not accepts_mime(accept, "application/pdf")
+
+
+def rearm_slot(probe: dict | None, mime: str, side_label: str = "") -> int | None:
+    """Campo de arquivo da página atual para o arquivo que chegou. Um só candidato (ou o de mesmo rótulo) → índice."""
+    files = [f for f in ((probe or {}).get("fileInputs") or []) if isinstance(f, dict) and isinstance(f.get("slot"), int) and 0 <= f["slot"] < 50]
+    fit = [f for f in files if accepts_mime(f.get("accept"), mime)]
+    if not fit:
+        return None
+    if len(fit) == 1:
+        return int(fit[0]["slot"])
+    lab = normalize(side_label)
+    same = [f for f in fit if lab and normalize(f.get("label")) == lab]
+    return int(same[0]["slot"]) if len(same) == 1 else None
