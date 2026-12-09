@@ -76,6 +76,11 @@ Rollback:
 
 ## Limites conhecidos
 
+- Versões de PC: cada zip Electron tem ~100 MB. O limite **global** do Storage do projeto precisa ser ≥ 200 MB
+  (Supabase → Storage → Settings, ou Management API `PATCH /v1/projects/<ref>/config/storage {fileSizeLimit}`); com 50 MB o
+  envio falha em `upload windows 400 (... grande demais para o Storage)`. A migration `20261209050000_storage_explicit_limits`
+  fixa 50 MB nos buckets que não tinham limite próprio, para que subir o global só afete o `game-publish` (e o `office-files`, 100 MB).
+
 - itch.io OAuth não foi feito: o OAuth do itch.io só dá `profile:me` e não serve para enviar builds; e cadastrar o app
   OAuth exige a conta do itch.io do dono. O caminho por chave de API cobre o envio.
 - "Entrar com a Steam" (OpenID 2.0) não foi feito: não ajuda a publicar (o SteamPipe usa a conta de build).
