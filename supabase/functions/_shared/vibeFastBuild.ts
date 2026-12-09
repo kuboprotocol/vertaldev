@@ -151,8 +151,27 @@ export function fastPlanInstruction(excludedPaths: string[]): string {
       ? `- NÃO inclua estes arquivos (o Vertal gera sozinho; só importe deles conforme o bloco do sistema): ${excludedPaths.join(", ")}.`
       : "",
     "- Siga o guia de design e as regras de código que vieram antes. Nada de código aqui: só o plano.",
+    isGameKitPlan(excludedPaths) ? FAST_GAME_KIT_PLAN_RULE : "", // VIBE_GAME_KIT
     '- Só se for impossível construir sem uma resposta do usuário: devolva "question" com UMA pergunta e "files": [].',
   ].filter(Boolean).join("\n");
+}
+
+// VIBE_GAME_KIT (2026-12-09): jogo do Vertal Game Kit 3D. O motor (src/engine/*) é do Vertal; o plano rápido só
+// pode ter os arquivos de DADOS (src/game/*). Antes o plano inventava App.tsx/story.ts próprios, o kit descartava tudo
+// e o usuário recebia só o jogo de exemplo. Detectado pelo marcador do kit na lista de excluídos (flag do kit desligada → igual a antes).
+export const GAME_KIT_PLAN_MARKER = "src/engine/version.ts";
+export function isGameKitPlan(excluded: readonly string[]): boolean {
+  return excluded.includes(GAME_KIT_PLAN_MARKER);
+}
+export const FAST_GAME_KIT_PLAN_RULE = [
+  "- JOGO DO VERTAL GAME KIT 3D: o motor já existe. O plano tem SÓ arquivos de dados em src/game/, no formato do bloco \"Vertal Game Kit 3D\":",
+  "  src/game/config.ts (s), src/game/world.ts (l), src/game/story.ts (s) e src/game/chapters/part1.ts … partN.ts (l, no máximo 2 capítulos por parte; 12 capítulos = part1…part6).",
+  "  Nada de package.json, index.html, main, App, componentes, CSS ou lib: esses arquivos são do Vertal. Ignore a regra de 5 arquivos acima se precisar.",
+  "  No contract: ids de todos os personagens, props e spots do world, nomes das flags das escolhas e o export de cada parte (`export const partN: ChapterPart`).",
+].join("\n");
+/** VIBE_GAME_KIT: plano de jogo do kit fica só com src/game/*; vazio → o loop normal assume. */
+export function gameKitPlanFiles<T extends { path: string }>(files: T[]): T[] {
+  return files.filter((f) => /^src\/game\/[A-Za-z0-9_\-/]+\.ts$/.test(f.path));
 }
 
 const SAFE_PATH = /^(?!\/)(?!.*\.\.)[A-Za-z0-9._\-/]{1,200}$/;
@@ -688,6 +707,7 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
       planMaybe = parseFastPlan(again.content, deps.isExcluded);
     }
     const plan = planMaybe;
+    if (plan && isGameKitPlan(deps.excluded)) plan.files = gameKitPlanFiles(plan.files); // VIBE_GAME_KIT: só dados do jogo
     if (!plan || plan.question || !plan.files.length) throw new Error(plan?.question ? "fast_plan_question" : "fast_plan_unusable");
     deps.send({ kind: "thinking", status: "success", title: plan.thought || "Plano pronto", detail: fastStepDetail(timing.plan, plan.files.length) });
     deps.send({ kind: "plan", status: "success", title: plan.summary || plan.thought, detail: `${plan.files.length} arquivo(s), gerados em paralelo` });
