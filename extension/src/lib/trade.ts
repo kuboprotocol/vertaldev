@@ -102,6 +102,9 @@ export interface ProposalView {
   riskScore: number | null;
   vetoes: string[];
   warnings: string[];
+  /** Resultado da simulação antes de assinar (false = recusada na simulação). null = não informado. */
+  simulationOk: boolean | null;
+  simulationError: string | null;
 }
 
 /** Normaliza a proposta do trade_ai (publicProposal) para o cartão da extensão. Campo ausente = null, nada inventado. */
@@ -109,6 +112,7 @@ export function proposalView(p: Record<string, unknown> | null | undefined): Pro
   if (!p || typeof p !== "object" || !p.id) return null;
   const costs = (p.costs ?? {}) as Record<string, unknown>;
   const risk = (p.risk ?? {}) as Record<string, unknown>;
+  const sim = (p.simulation ?? {}) as Record<string, unknown>;
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
   const strs = (v: unknown) => (Array.isArray(v) ? v.map(String).slice(0, 6) : []);
   return {
@@ -126,5 +130,7 @@ export function proposalView(p: Record<string, unknown> | null | undefined): Pro
     riskScore: num(risk.score),
     vetoes: strs(risk.vetoes),
     warnings: strs(risk.warnings),
+    simulationOk: typeof sim.ok === "boolean" ? sim.ok : null,
+    simulationError: sim.error !== undefined && sim.error !== null ? String(sim.error).slice(0, 400) : null,
   };
 }

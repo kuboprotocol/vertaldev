@@ -3,7 +3,9 @@
 import { CONNECT_PATH, EXT_VERSION, SITE, TRADE_APPROVALS_PATH } from "../config";
 import { detectLang, type Lang, STRINGS, type Strings } from "../i18n";
 import { chromeKV, getSession, newNonce, PENDING_NONCE_KEY, type Session, SESSION_KEY, signOut } from "../lib/auth";
-import { chatAgent, type ChatTurn, createConversation, extensionOp, friendlyError, saveMessage, tradeOp } from "../lib/api";
+import { chatAgent, type ChatTurn, createConversation, extensionOp, saveMessage, tradeOp } from "../lib/api";
+import { humanError, type HumanError, rejectionReasons } from "../lib/messages";
+import { renderMarkdown } from "../lib/markdown";
 import { decideAccess, hostPattern, loadPolicies, originOf, POLICY_KEY, setPolicy, type SitePolicy } from "../lib/permissions";
 import { type HistoryItem, type LogEntry, runAgent } from "../lib/agentRunner";
 import { activeTab, addToVertalGroup, chromePort, inject } from "../lib/chromePort";
@@ -37,7 +39,7 @@ const state = {
   suspicious: false,
   approval: null as null | { entry: LogEntry; resolve: (ok: boolean) => void },
   permission: null as null | { origin: string; resolve: (ok: boolean) => void },
-  tradeNote: null as { kind: "info" | "error" | "warn"; text: string } | null,
+  tradeNote: null as { kind: "info" | "error" | "warn"; text: string; action?: HumanError["action"]; code?: string } | null,
   tradeIntent: null as null | { intent: Record<string, unknown>; summary: string },
   tradeProposal: null as ProposalView | null,
   tradeDraft: "",
@@ -143,8 +145,13 @@ async function releaseOnce() {
 
 // ─── Chat ───────────────────────────────────────────────────────────────────────────────────────────────────────
 function errorText(code: string | undefined): string {
-  const k = friendlyError(code);
-  return k === "session" ? T().errorSession : k === "credits" ? T().errorCredits : k === "rate" ? T().errorRate : T().errorGeneric;
+  return humanError(code, state.lang).text;
+}
+
+/** Erro do trade → cartão com frase clara e, quando houver, botão para resolver no vertal.dev. */
+function tradeError(code: string | undefined) {
+  const h = humanError(code, state.lang);
+  state.tradeNote = { kind: h.kind, text: h.text, action: h.action, code: code ?? undefined };
 }
 
 async function sendChat(text: string) {
@@ -269,7 +276,8 @@ async function tradeIntent(text: string) {
   if (r.ok && r.data.intent) state.tradeIntent = { intent: r.data.intent as Record<string, unknown>, summary: String(r.data.summary ?? "") };
   else if (r.status === 404) state.tradeNote = { kind: "info", text: T().tradeOff };
   else if (r.error === "mainnet_blocked") state.tradeNote = { kind: "warn", text: T().tradeTestnetOnly };
-  else state.tradeNote = { kind: "error", text: r.status === 422 ? T().tradeNoIntent : errorText(r.error) };
+  else if (r.status === 422) state.tradeNote = { kind: "error", text: T().tradeNoIntent };
+  else tradeError(r.error);
   render();
 }
 
@@ -281,8 +289,10 @@ async function tradePropose() {
   const r = await tradeOp(s, "propose", { chain: i.chain, side: i.side, asset: i.asset, amount: i.amount, slippageBps: i.slippageBps, idempotencyKey: newIdempotencyKey() });
   state.busy = false;
   const view = r.ok ? proposalView(r.data.proposal as Record<string, unknown>) : null;
-  if (view) { state.tradeProposal = view; state.tradeIntent = null; }
-  else state.tradeNote = { kind: "error", text: r.error === "mainnet_blocked" ? T().tradeTestnetOnly : r.status === 404 ? T().tradeOff : `${errorText(r.error)} (${esc(r.error ?? "")})` };
+  if (view) { state.tradeProposal = view; state.tradeIntent = null; state.tradeNote = null; }
+  else if (r.error === "mainnet_blocked") state.tradeNote = { kind: "warn", text: T().tradeTestnetOnly };
+  else if (r.status === 404 && !r.error?.startsWith("proposal")) state.tradeNote = { kind: "info", text: T().tradeOff };
+  else tradeError(r.error);
   render();
 }
 
@@ -327,7 +337,7 @@ function chatBody(): string {
   if (!state.chat.length) {
     return `<div class="empty">${esc(T().emptyChat)}<div class="chips"><button class="chip" data-act="quick" data-q="summarize">${esc(T().summarize)}</button><button class="chip" data-act="quick" data-q="explain">${esc(T().explain)}</button></div></div>`;
   }
-  return state.chat.map((m) => `<div class="msg ${m.role}${m.error ? " error" : ""}">${esc(m.text)}${m.siteOnly ? `<span class="meta">${esc(T().siteOnlyAction)} <a href="${esc(SITE)}/creative/chat" target="_blank" rel="noopener">${esc(T().openInSite)}</a></span>` : ""}</div>`).join("") + (state.busy ? `<div class="thinking">${esc(T().thinking)}</div>` : "");
+  return state.chat.map((m) => `<div class="msg ${m.role}${m.error ? " error" : ""}${m.role === "assistant" && !m.error ? " md" : ""}">${m.role === "assistant" && !m.error ? renderMarkdown(m.text) : esc(m.text)}${m.siteOnly ? `<span class="meta">${esc(T().siteOnlyAction)} <a href="${esc(SITE)}/creative/chat" target="_blank" rel="noopener">${esc(T().openInSite)}</a></span>` : ""}</div>`).join("") + (state.busy ? `<div class="thinking">${esc(T().thinking)}</div>` : "");
 }
 
 function agentBody(): string {
@@ -346,7 +356,7 @@ function agentBody(): string {
   if (state.agentNote) {
     const n = state.agentNote;
     const title = n.kind === "answer" ? T().answerFromAgent : n.kind === "ask" ? T().askFromAgent : "";
-    parts.push(`<div class="card${n.kind === "error" ? " bad" : ""}">${title ? `<h3>${esc(title)}</h3>` : ""}<div class="msg assistant">${esc(n.text)}</div></div>`);
+    parts.push(`<div class="card${n.kind === "error" ? " bad" : ""}">${title ? `<h3>${esc(title)}</h3>` : ""}<div class="msg assistant${n.kind === "answer" || n.kind === "ask" ? " md" : ""}">${n.kind === "answer" || n.kind === "ask" ? renderMarkdown(n.text) : esc(n.text)}</div></div>`);
   }
   if (state.busy && !state.approval && !state.permission) parts.push(`<div class="thinking">${esc(T().thinking)}</div>`);
   return parts.join("");
@@ -356,10 +366,15 @@ function money(n: number | null) {
   return n === null ? "—" : new Intl.NumberFormat(state.lang === "en" ? "en-US" : state.lang === "es" ? "es-ES" : "pt-BR", { style: "currency", currency: "USD" }).format(n);
 }
 
+const sideLabel = (side: string) => side === "buy" ? (state.lang === "en" ? "Buy" : state.lang === "es" ? "Comprar" : "Comprar") : side === "sell" ? (state.lang === "en" ? "Sell" : state.lang === "es" ? "Vender" : "Vender") : side;
+
 function tradeBody(): string {
   if (state.status && !state.status.trade) return `<div class="empty">${esc(T().tradeOff)}</div>`;
   const parts: string[] = [`<div class="empty">${esc(T().emptyTrade)}<div class="chips"><button class="chip" data-act="tradepage">${esc(T().tradeFromPage)}</button></div></div>`];
-  if (state.tradeNote) parts.push(`<div class="card ${state.tradeNote.kind === "error" ? "bad" : state.tradeNote.kind === "warn" ? "warn" : ""}"><div class="msg assistant">${esc(state.tradeNote.text)}</div></div>`);
+  if (state.tradeNote) {
+    const n = state.tradeNote;
+    parts.push(`<div class="card ${n.kind === "error" ? "bad" : n.kind === "warn" ? "warn" : ""}" data-testid="trade-note"${n.code ? ` data-code="${esc(n.code)}"` : ""}><div class="msg assistant">${esc(n.text)}</div>${n.action ? `<div class="row"><a class="btn primary" data-testid="trade-note-action" href="${esc(SITE + n.action.path)}" target="_blank" rel="noopener noreferrer">${esc(n.action.label)}</a></div>` : ""}</div>`);
+  }
   if (state.tradeIntent) {
     const i = state.tradeIntent.intent;
     parts.push(`<div class="card" data-testid="trade-intent"><h3>${esc(state.tradeIntent.summary || `${i.side} ${i.amount} ${i.asset}`)}</h3><p>${esc(T().tradeTestnetOnly)}</p>
@@ -369,14 +384,15 @@ function tradeBody(): string {
   const p = state.tradeProposal;
   if (p) {
     const ok = p.state === "awaiting_approval";
-    parts.push(`<div class="card ${ok ? "" : "warn"}" data-testid="trade-proposal"><h3>${esc(`${p.side} ${p.amount} · ${p.asset}`)}</h3>
+    const rej = rejectionReasons(p, state.lang);
+    parts.push(`<div class="card ${ok ? "" : "warn"}" data-testid="trade-proposal"><h3>${esc(`${sideLabel(p.side)} ${p.amount} · ${p.asset}`)}</h3>
+      ${rej ? `<div class="reject" data-testid="trade-reject"><strong>${esc(rej.title)}</strong><ul>${rej.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul></div>` : ""}
       <dl><dt>${esc(T().tradeNetwork)}</dt><dd>${esc(p.chain)}</dd>
       <dt>${esc(T().tradeQuote)}</dt><dd>${esc(money(p.tradeValueUsd))}</dd>
       <dt>${esc(T().tradeCosts)}</dt><dd>${esc(money(p.totalCostUsd))}</dd>
       <dt>${esc(T().tradeReceive)}</dt><dd>${esc(p.receive ?? "—")}</dd>
       <dt>${esc(T().tradeRisk)}</dt><dd>${esc(p.riskScore === null ? "—" : `${p.riskScore}/100`)}</dd>
       ${p.expiresAt ? `<dt>${esc(T().tradeExpires)}</dt><dd>${esc(new Date(p.expiresAt).toLocaleTimeString())}</dd>` : ""}</dl>
-      ${p.vetoes.length ? `<p style="margin-top:8px">${esc(p.vetoes.join(", "))}</p>` : ""}
       ${ok ? `<p style="margin-top:10px">${esc(T().tradeApproveHint)}</p><div class="row"><button class="btn primary" data-act="tradeapprove">${esc(T().tradeApproveSign)}</button></div>` : ""}</div>`);
   }
   if (state.busy) parts.push(`<div class="thinking">${esc(T().thinking)}</div>`);
