@@ -410,3 +410,22 @@ Limites por minuto (Fase 5) já cobrem as ops novas: `lab_v2` 2, `analyst_v2` 6,
 **Troca na devnet — o que foi provado e o que falta.** Em 09/12/2026 a transação montada por `buildSwapTx` foi SIMULADA na devnet contra o programa real da Orca, com uma conta da devnet que tem SOL como dona (sem assinatura, `sigVerify:false`): sucesso, 47.547 unidades de computação, saída de 223.039 devUSDC-base para 0,01 SOL (nossa estimativa 224.063, piso 221.822 com 1%). O ENVIO de verdade depende de uma carteira com SOL de devnet: o faucet por RPC da devnet está fechado (erro 410, "use faucet.solana.com") e o faucet web pede login no GitHub. Como a Vertal nunca guarda chave, o envio real fica para o Laércio fazer com a Phantom/Solflare dele em devnet, com o flag ligado só na conta dele.
 
 **Para ligar (só a conta dele, depois do OK):** pôr `"true"` no(s) flag(s) acima dentro do `VERTAL_GPU_CONFIG` (backup antes). Mainnet, Polymarket e cobrança de taxa continuam desligados.
+
+## Fase 8 (rascunho; tudo desligado; só testnet)
+
+Cada recurso com o PRÓPRIO flag no `VERTAL_GPU_CONFIG` (todos desligados por padrão). Nenhuma tabela nova (usa as da Fase 1 e a
+`trade_fee_receipts` da Fase 7). Nunca chave privada nem semente; mainnet continua impossível.
+
+| Flag | O que liga |
+|---|---|
+| `VERTAL_TRADE_HUMAN_REASONS` | proposta recusada na página /trade mostra o motivo em palavras simples (pt/en/es), mesma lógica da extensão (`src/lib/vertalTrade/humanReasons.ts`); o código cru fica só em `data-code` |
+| `VERTAL_TRADE_WALLET_GUIDE` | guia de vínculo (Phantom/Solflare devnet, MetaMask Base Sepolia, Freighter) com checklist e "falta SOL/ETH de teste para a taxa" + links de faucet oficiais |
+| `VERTAL_TRADE_MANTLE_FEE_LEG` | taxa 0,10% na MESMA transação na Mantle Sepolia (FusionX, SwapRouter v1): multicall troca→roteador + `sweepTokenWithFee` (compra) / `unwrapWETH9WithFee` (venda). A taxa sai da SAÍDA (`basis: "output_bips"`); funções conferidas por `eth_call` no roteador 0x9425…6307 em 09/12/2026 |
+| `VERTAL_TRADE_UNIFIED_HISTORY` | ops `history_unified`, `history_unified_csv`, `history_integrity` (até 10 tx por vez: registro × rede = ok/mismatch/behind/pending/not_found/unverifiable) |
+| `VERTAL_TRADE_APPROVALS_V2` | ops `allowances` (allowance da carteira EVM ligada para roteadores conhecidos + Permit2 + até 5 contratos informados) e `revoke_propose` (approve(spender, 0) SEM assinatura; a MetaMask assina) |
+| `VERTAL_TRADE_SUSPICIOUS_CONTRACTS` | aviso de contrato em lista pública (ScamSniffer `scam-database`, cache 6 h); lista fora do ar = "indisponível", nunca "seguro" |
+
+Limites honestos: Polygon Amoy e Linea Sepolia continuam com preço de REFERÊNCIA + transação de teste (nenhuma DEX de teste
+com liquidez documentada nessas redes em 09/12/2026). A lista ScamSniffer é quase toda de endereços de mainnet: na testnet um
+acerto é raro. A conciliação da taxa da Mantle (Fase 7) ainda não lê a perna v1 (recibo fica "não dá para provar").
+A revogação não é bloqueada pelo botão de emergência (é uma ação de segurança do próprio usuário).
