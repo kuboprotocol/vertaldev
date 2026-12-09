@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { transform } from 'esbuild';
+import ts from 'typescript';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -26,9 +26,10 @@ describe('Vertal Game Kit 3D', () => {
     expect(fs.readFileSync(file, 'utf8')).toBe(render(collect()));
   });
 
-  it('todo arquivo TS do motor compila', async () => {
+  it('todo arquivo TS do motor compila (sem erro de sintaxe)', () => {
     for (const f of GAME_KIT_FILES.filter((x) => x.path.endsWith('.ts'))) {
-      await expect(transform(f.content, { loader: 'ts', format: 'esm' })).resolves.toBeTruthy();
+      const out = ts.transpileModule(f.content, { reportDiagnostics: true, fileName: f.path, compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } });
+      expect(out.diagnostics ?? [], f.path).toEqual([]);
     }
   });
 
