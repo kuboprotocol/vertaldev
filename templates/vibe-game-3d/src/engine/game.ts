@@ -101,7 +101,9 @@ export class Game {
     this.save = new Save(`vgk:${slug(data.config.title)}`);
     // v3.2: interface language + online services (quiet in tests and the self-test: nothing over the network)
     setLang(data.config.lang);
-    this.online = new Online(data.config, `vgk:${slug(data.config.title)}`, /[?&](test|autoplay)=1/.test(location.search) || window.name === "vgk-selftest");
+    // ?test=1&online=1 → online on in the test API (live end-to-end check); the self-test never goes online
+    const quiet = (/[?&](test|autoplay)=1/.test(location.search) && !/[?&]online=1/.test(location.search)) || /[?&]autoplay=1/.test(location.search) || window.name === "vgk-selftest";
+    this.online = new Online(data.config, `vgk:${slug(data.config.title)}`, quiet);
     this.settings = this.save.loadSettings();
     this.cinematic = data.config.realism === "cinematic";
     if (this.cinematic) {
@@ -923,6 +925,9 @@ export class Game {
       get fps() { return g.fpsAvg; },
       get render() { const r = g.renderer.info.render; return { calls: r.calls, triangles: r.triangles }; },
       get speaker() { return g.dlgSpeaker; },
+      /** v3.4: live online round trip (needs ?online=1): unlock, cloud save + load, leaderboard score. */
+      onlineCheck: (achievement?: string) => g.online.selfCheck(achievement),
+      get onlinePlayer() { return { id: g.online.player, name: g.online.name, enabled: g.online.enabled }; },
       get actors() { return [...g.actors.values()].filter((a) => a.rig.root.visible).map((a) => ({ id: a.def.id, x: +a.pos.x.toFixed(2), z: +a.pos.z.toFixed(2), yaw: +a.yaw.toFixed(2), pose: a.pose })); },
       get player() { const p = g.actors.get(g.playerId)!; return { id: g.playerId, x: p.pos.x, z: p.pos.z, yaw: p.yaw }; },
       get camera() { return { yaw: g.cam.yaw, pitch: g.cam.pitch, dist: g.cam.dist, first: g.cam.first, pos: g.camPos.toArray().map((v) => +v.toFixed(2)), focus: g.cam.focus?.toArray().map((v) => +v.toFixed(2)) ?? null, shot: g.shot?.pos.toArray().map((v) => +v.toFixed(2)) ?? null }; },
@@ -941,8 +946,8 @@ export class Game {
         if (s.type === "interact") { const o = g.world.props.get(s.prop); at = o ? [o.position.x + 1, o.position.z] : g.spot(s.prop); }
         if (s.type === "carry") { const o = g.world.props.get(s.prop); at = g.carried ? g.spot(s.to) : o ? [o.position.x + 0.8, o.position.z] : null; }
         if (s.type === "collect") { const it = s.items.find((i) => g.items.get(i.id)?.visible); if (it) at = g.spot(it.at); }
-        // v3.3: never drop the player onto someone standing or sitting on that spot (as a real walk would stop short)
-        if (at) for (const a of g.actors.values()) if (a !== p && a.rig.root.visible && Math.hypot(a.pos.x - at[0], a.pos.z - at[1]) < 1.1) { at = [a.pos.x + Math.sin(a.yaw) * 1.6 + 0.5, a.pos.z + Math.cos(a.yaw) * 1.6]; break; }
+        // v3.3: a goto never drops the player onto someone standing or sitting on that spot (as a real walk would stop short)
+        if (at && s.type === "goto") for (const a of g.actors.values()) if (a !== p && a.rig.root.visible && Math.hypot(a.pos.x - at[0], a.pos.z - at[1]) < 1.1) { at = [a.pos.x + Math.sin(a.yaw) * 1.6 + 0.5, a.pos.z + Math.cos(a.yaw) * 1.6]; break; }
         if (at) { p.pos.set(at[0], g.world.height(at[0], at[1]), at[1]); }
       },
       /** Finish whatever is on screen: dialogue lines, choices (first option or index), minigames. */
@@ -999,6 +1004,8 @@ export function withAssets(config: GameConfig, a: GameAssets | undefined): GameC
     ...config,
     art: { ...art, textures: { ...(a.textures ?? {}), ...(art.textures ?? {}) }, voices: { ...(a.voices ?? {}), ...(art.voices ?? {}) }, cover: art.cover ?? a.cover, titleBackground: art.titleBackground, music: art.music ?? a.music, portraits: { ...(a.portraits ?? {}), ...(art.portraits ?? {}) }, chapters: { ...(a.chapters ?? {}), ...(art.chapters ?? {}) } },
     licenses: [...(config.licenses ?? []), ...(a.notes ?? [])],
+    // v3.4: Vertal turns online services on for published kit games (config.online always wins)
+    ...(config.online || !a.online ? {} : { online: a.online }),
   };
 }
 export function boot(data: GameData) {

@@ -224,7 +224,11 @@ export function dressRig(rig: Rig, def: CharacterDef, opts: { stylized?: boolean
     for (const n of ["clavicle_l", "clavicle_r"]) bones.get(n)?.scale.setScalar(0.94 / 0.88);
   }
   // v3.3 stylized: child-friendly storybook proportions for everyone (bigger head, a little shorter neck)
-  if (sty) { const hd = bones.get("Head"); if (hd) hd.scale.multiplyScalar(kid ? 1.12 : 1.22); }
+  if (sty) {
+    const hd = bones.get("Head"); if (hd) hd.scale.multiplyScalar(kid ? 1.12 : 1.22);
+    // kids: slimmer, shorter arms (the base body is athletic); hands get back to size
+    if (kid) for (const side of ["l", "r"]) { bones.get(`upperarm_${side}`)?.scale.setScalar(0.84); bones.get(`hand_${side}`)?.scale.setScalar(1 / 0.84); }
+  }
   else if (L.build === "sturdy") for (const n of ["spine_02", "spine_03"]) bones.get(n)?.scale.set(1.06, 1, 1.06);
   else if (L.build === "slim") for (const n of ["spine_02", "spine_03"]) bones.get(n)?.scale.set(0.95, 1, 0.95);
   // pose the body in its idle stance first (the bind pose is a T-pose), so things held or worn sit right while animating

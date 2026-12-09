@@ -1,4 +1,4 @@
-# Vertal Game Kit 3D · v3.3 (2026-12-09)
+# Vertal Game Kit 3D · v3.4 (2026-12-09)
 
 Laércio's ask (2026-12-09): make "The Old Man with the Big Sack" look much more realistic, and make game creation in
 Vertal Chat and Vibe Code significantly better. Everything here is behind the existing kit flag
@@ -75,6 +75,18 @@ Rollback: flag off (`VERTAL_VGK_ONLINE_ENABLED=false` → 404 and games play off
 | Test API | `__game.speaker`, `__game.actors`; `toObjective()` no longer drops the player onto someone sitting on the goal spot. |
 
 Rollback: `characterModels: "storybook"` in a game's config, or revert the template + `node scripts/game-kit/build-template.mjs`.
+
+## Engine v3.4 · Android export, online by default, live online check (2026-12-09, phase 3 · PR 2)
+
+| Area | What changed |
+| --- | --- |
+| Android export | New store **Android** in "Publicar jogo" (tab + **Exportar Android** button next to "Publicar jogo" in Vibe Code). The GitHub runner (`scripts/game-publish/android.mjs`, no Gradle, no Maven) wraps the offline zip in a minimal WebView app that serves the game from the APK's assets under `https://appassets.androidplatform.net/` (so modules, fetch and the online services work), immersive landscape, keep-screen-on, back = pause menu. Output: **APK** signed with a throwaway debug key (installs directly) + **unsigned AAB** for the creator to sign with their own Play upload key. Nothing is sent to Google Play. Migration `20261209210000_game_publish_android.sql` only widens the provider check. |
+| Mobile | `?mobile=1` (the Android app) or a phone/tablet user agent → touch controls on from the start. |
+| Online by default | The Asset Studio step writes `assets.online = { project, leaderboard: "Fastest Finish" (time) }` when `config.ts` has no `online` (flag `VERTAL_VGK_ONLINE_*`, project owner listed; default only Laércio); `withAssets` uses it, `config.online` always wins. The agent prompt says not to write `config.online`. |
+| Live check | Engine: `?test=1&online=1` keeps the test API online; `__game.onlineCheck()` runs unlock → cloud save → load (round trip) → score. Server: `game_publish` op **`online_check`** (owner's project) calls the public endpoint like a published game, with a fresh probe player that is deleted afterwards (leaderboard stays clean). |
+| Vertal Chat | `game_publish` gets `store: "android" \| "web"` and `op: "online_check"`; the brief interview confirms achievements / voiced dialogue / Android with defaults; GAME SPEC has `Achievements` and `Mobile Android`. |
+
+Rollback: remove the Android tab/button (frontend) and the `android` branch in the runner; `VERTAL_VGK_ONLINE_ENABLED=false` turns the online default off.
 
 ## Creation system
 

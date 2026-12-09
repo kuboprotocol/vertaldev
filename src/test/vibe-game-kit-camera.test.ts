@@ -21,6 +21,12 @@ describe('Vertal Game Kit 3.3 · dialogue camera + stylized library characters',
     expect(g).toMatch(/characterModels !== "storybook"/);
     expect(g).toMatch(/dressRig\(a\.rig, a\.def, \{ stylized \}\)/);
     expect(file('src/engine/types.ts')).toMatch(/characterModels\?: "library" \| "storybook"/);
-    expect(file('src/engine/version.ts')).toContain('"3.3.0"');
+    expect(file('src/engine/version.ts')).toContain('"3.4.0"');
+  });
+});
+
+describe('Game Kit 3.4 · test API', () => {
+  it('only a goto step avoids people on the spot (interact/talk keep their exact target, the self-test needs it)', () => {
+    expect(file('src/engine/game.ts')).toMatch(/if \(at && s\.type === "goto"\) for \(const a of g\.actors\.values\(\)\)/);
   });
 });

@@ -14,7 +14,7 @@ export interface GpText {
   project: string
   projectNone: string
   notGame: string
-  tabs: { itch: string; steam: string; desktop: string; web: string }
+  tabs: { itch: string; steam: string; desktop: string; web: string; android: string }
   itch: {
     intro: string
     keyLabel: string
@@ -54,6 +54,7 @@ export interface GpText {
     forget: string
   }
   desktop: { intro: string; build: string; download: (p: string) => string; note: string }
+  android: { intro: string; build: string; apk: string; aab: string; note: string }
   web: { intro: string; build: string; done: string; open: string } // PUBLISH_WEB_VAULT
   jobs: { title: string; empty: string; status: Record<string, string>; open: string; cancel: string; queuedSlow: string }
   steps: { building: string; uploading: string; queued: string }
@@ -66,7 +67,7 @@ const PT: GpText = {
   project: 'Projeto',
   projectNone: 'Escolha um projeto',
   notGame: 'Este projeto não parece um jogo. Dá para publicar mesmo assim.',
-  tabs: { itch: 'itch.io', steam: 'Steam', desktop: 'Versão para PC', web: 'Web' },
+  tabs: { itch: 'itch.io', steam: 'Steam', desktop: 'Versão para PC', web: 'Web', android: 'Android' },
   itch: {
     intro: 'Publica a versão HTML5 (joga no navegador) na página do seu jogo no itch.io.',
     keyLabel: 'Chave de API do itch.io',
@@ -116,6 +117,7 @@ const PT: GpText = {
     download: (p) => `Baixar ${p}`,
     note: 'O app de macOS não é assinado: no primeiro uso, clique com o botão direito → Abrir.',
   },
+  android: { intro: 'Exporta o jogo para Android: um APK para instalar direto no celular (controles de toque já ligados) e um AAB para a Google Play.', build: 'Exportar Android', apk: 'Baixar APK', aab: 'Baixar AAB', note: 'O APK é assinado com uma chave de teste (instale permitindo "fontes desconhecidas"). O AAB vai sem assinatura: para a Google Play, assine com a sua chave de upload no Play Console. Nada é enviado para a Play pelo Vertal.' },
   web: { intro: 'Publica o jogo num link público da Vertal (joga no navegador, sem instalar). Publicar de novo atualiza o mesmo link.', build: 'Publicar na web', done: 'Publicado:', open: 'Abrir o jogo' },
   jobs: {
     title: 'Envios',
@@ -161,7 +163,7 @@ const EN: GpText = {
   project: 'Project',
   projectNone: 'Choose a project',
   notGame: "This project doesn't look like a game. You can still publish it.",
-  tabs: { itch: 'itch.io', steam: 'Steam', desktop: 'Desktop build', web: 'Web' },
+  tabs: { itch: 'itch.io', steam: 'Steam', desktop: 'Desktop build', web: 'Web', android: 'Android' },
   itch: {
     intro: 'Publishes the HTML5 build (plays in the browser) to your game page on itch.io.',
     keyLabel: 'itch.io API key',
@@ -211,6 +213,7 @@ const EN: GpText = {
     download: (p) => `Download ${p}`,
     note: 'The macOS app is unsigned: the first time, right-click → Open.',
   },
+  android: { intro: 'Exports the game for Android: an APK to install straight on a phone (touch controls on) and an AAB for Google Play.', build: 'Export Android', apk: 'Download APK', aab: 'Download AAB', note: 'The APK is signed with a test key (allow "unknown sources" to install). The AAB is unsigned: for Google Play, sign it with your own upload key in Play Console. Vertal never uploads anything to Play.' },
   web: { intro: 'Publishes the game to a public Vertal link (plays in the browser, nothing to install). Publishing again updates the same link.', build: 'Publish on the web', done: 'Published:', open: 'Open the game' },
   jobs: {
     title: 'Uploads',
@@ -256,7 +259,7 @@ const ES: GpText = {
   project: 'Proyecto',
   projectNone: 'Elige un proyecto',
   notGame: 'Este proyecto no parece un juego. Puedes publicarlo igual.',
-  tabs: { itch: 'itch.io', steam: 'Steam', desktop: 'Versión para PC', web: 'Web' },
+  tabs: { itch: 'itch.io', steam: 'Steam', desktop: 'Versión para PC', web: 'Web', android: 'Android' },
   itch: {
     intro: 'Publica la versión HTML5 (se juega en el navegador) en la página de tu juego en itch.io.',
     keyLabel: 'Clave de API de itch.io',
@@ -306,6 +309,7 @@ const ES: GpText = {
     download: (p) => `Descargar ${p}`,
     note: 'La app de macOS no está firmada: la primera vez, clic derecho → Abrir.',
   },
+  android: { intro: 'Exporta el juego para Android: un APK para instalar directo en el celular (controles táctiles activados) y un AAB para Google Play.', build: 'Exportar Android', apk: 'Descargar APK', aab: 'Descargar AAB', note: 'El APK va firmado con una clave de prueba (permite "orígenes desconocidos" para instalar). El AAB va sin firmar: para Google Play, fírmalo con tu clave de subida en Play Console. Vertal no sube nada a Play.' },
   web: { intro: 'Publica el juego en un enlace público de Vertal (se juega en el navegador, sin instalar). Publicar de nuevo actualiza el mismo enlace.', build: 'Publicar en la web', done: 'Publicado:', open: 'Abrir el juego' },
   jobs: {
     title: 'Subidas',

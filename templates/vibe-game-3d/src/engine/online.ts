@@ -80,6 +80,24 @@ export class Online {
     return r?.top ? r.top.map((x) => ({ ...x, you: x.name === this.name })) : null;
   }
 
+  /**
+   * v3.4 live check (test API / Vertal Chat "online_check"): unlock → save_put → save_get (round trip) → score, each awaited.
+   * Uses this device's player key; returns what each call answered.
+   */
+  async selfCheck(achievement?: string): Promise<{ enabled: boolean; unlock: boolean; save: boolean; load: boolean; score: boolean; top: number }> {
+    const out = { enabled: this.enabled, unlock: false, save: false, load: false, score: false, top: 0 };
+    if (!this.enabled) return out;
+    const ach = achievement ?? this.achievements[0]?.id ?? "vgk-check";
+    out.unlock = !!(await this.post({ op: "unlock", achievement: ach }) as { ok?: boolean } | null)?.ok;
+    const probe = { chapter: "__vgk_check__", step: 0, flags: { check: Date.now() % 100000 }, played: 0 } as unknown as SaveData;
+    out.save = !!(await this.post({ op: "save_put", data: probe }) as { ok?: boolean } | null)?.ok;
+    const back = await this.post({ op: "save_get" }) as { data?: { flags?: Record<string, number> } } | null;
+    out.load = back?.data?.flags?.check === (probe as unknown as { flags: { check: number } }).flags.check;
+    const r = await this.post({ op: "score", score: 1, kind: this.cfg.online?.leaderboard?.score ?? "time", name: this.name }) as { top?: BoardRow[] } | null;
+    out.score = Array.isArray(r?.top); out.top = r?.top?.length ?? 0;
+    return out;
+  }
+
   private async post(body: Record<string, unknown>, timeout = 8000): Promise<unknown> {
     if (!this.enabled) return null;
     try {

@@ -15,7 +15,7 @@ export type CallGamePublish = typeof callGamePublish
 
 export interface GpJob {
   id: string
-  provider: 'itch' | 'steam' | 'desktop'
+  provider: 'itch' | 'steam' | 'desktop' | 'android'
   status: 'queued' | 'running' | 'needs_guard_code' | 'done' | 'failed' | 'canceled'
   title: string
   message: string | null

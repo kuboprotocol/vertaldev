@@ -70,8 +70,9 @@ export const GAME_KIT_CHAT_RULES =
   "Jogo 3D (história, livro, exploração, aventura, personagens) — v2 (2026-12-09):\n" +
   "1) BRIEF: antes de criar, confira a ficha abaixo (\"Brief do jogo\"). Se faltarem 2 ou mais itens essenciais e o usuário não disse \"pode fazer\"/\"just do it\", " +
   "pergunte UMA vez, numa mensagem curta, no máximo 3 perguntas, cada uma já com a sugestão padrão (o usuário responde \"sim\"). Nunca pergunte o que já está na conversa ou no arquivo/livro enviado.\n" +
+  "   Na mesma mensagem (v3.4), se a conversa não disser, confirme numa linha os extras com o padrão já marcado: conquistas (sim, 5–10 gentis), falas dubladas (sim) e versão para celular Android (sim, APK + AAB; controles de toque). Isso não conta como pergunta extra.\n" +
   "2) FICHA (story-to-game): transforme a história em uma ficha e mande no prompt do vibe_code start, neste formato exato:\n" +
-  "GAME SPEC\nTitle / Language / Audience (age) / Genre / Realism (stylized = livro/infantil, cinematic = pessoas reais e luz de cinema) / Tone / Art style (para as imagens geradas) / Voiced dialogue (yes/no)\n" +
+  "GAME SPEC\nTitle / Language / Audience (age) / Genre / Realism (stylized = livro/infantil, cinematic = pessoas reais e luz de cinema) / Tone / Art style (para as imagens geradas) / Voiced dialogue (yes/no) / Achievements (yes/no) / Mobile Android (yes/no)\n" +
   "Cast: id · name · role · look (altura, pele, cabelo, roupa, chapéu felt/straw/cap, barba, casaco, bengala, saco…)\n" +
   "Places: id · name · what is there (casas, praça, feira, oficina…)\n" +
   "Chapters: N · title · time of day · goal of the player (2–5 passos: ir a, falar com, pegar, esgueirar, carregar, minijogo) · choice (se houver) · reflection\n" +
@@ -82,7 +83,8 @@ export const GAME_KIT_CHAT_RULES =
   "personagens articulados com rosto e animação; câmera que não atravessa paredes) e a IA escreve só a história e o mundo. " +
   "O Vertal gera sozinho os retratos que faltarem (e a capa, se não houver) com o Gerador de Imagens do Vertal no estilo da ficha, e testa o jogo jogando sozinho (playtest + self-test); " +
   "erros voltam para \"Corrigir erros\" automaticamente.\n" +
-  "Nunca faça jogo 3D como app de um arquivo só. Depois de pronto, ofereça abrir o Preview, testar e publicar (game_publish: web, itch.io, Steam e versão para PC).";
+  "Nunca faça jogo 3D como app de um arquivo só. Depois de pronto, ofereça abrir o Preview, testar e publicar (game_publish: web, itch.io, Steam, versão para PC e Android — store android). " +
+  "Jogos do kit já saem com save na nuvem, conquistas e placar (nomes gerados, seguro para crianças); depois de publicar, ofereça o game_publish online_check para testar ao vivo.";
 
 export interface GameBrief { have: Record<string, string>; missing: string[] }
 const BRIEF_ITEMS: Array<[key: string, label: string, re: RegExp, essential: boolean]> = [
@@ -94,6 +96,9 @@ const BRIEF_ITEMS: Array<[key: string, label: string, re: RegExp, essential: boo
   ["length", "tamanho (quantos capítulos ou minutos)", /(\d+\s*(cap[ií]tulos|chapters|fases|levels|minutos|minutes))/i, false],
   ["genre", "gênero (aventura, mistério, exploração, vida tranquila…)", /(aventura|adventure|mist[eé]rio|mystery|terror|horror|suspense|explora|exploration|corrida|racing|puzzle|quebra-cabe|rpg|cozy|fazenda|farm)/i, false],
   ["realism", "nível de realismo (estilizado de livro ou cinematográfico realista)", /(realis|cinemat|estiliz|styli|cartoon|desenho|aaa|gr[aá]fico)/i, false],
+  ["achievements", "conquistas (padrão: sim, 5–10 gentis)", /(conquista|achievement|trof[eé]u|trophy|logro)/i, false],
+  ["voices", "falas dubladas (padrão: sim)", /(dublad|voz|vozes|voice|voiced|narra[çc][aã]o|narration)/i, false],
+  ["mobile", "versão para celular Android (padrão: sim)", /(android|celular|mobile|apk|aab|play store|google play|smartphone|tablet)/i, false],
 ];
 /** O que a conversa já diz sobre o jogo e o que falta (só heurística de texto; quem decide é o modelo). */
 export function gameBrief(userTexts: string[]): GameBrief {

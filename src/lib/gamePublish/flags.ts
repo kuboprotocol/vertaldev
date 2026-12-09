@@ -24,7 +24,7 @@ export function gamePublishAllowed(userId: string | null | undefined, env: Env =
   return ids.includes('*') || ids.includes(String(userId).toLowerCase())
 }
 
-export function gamePublishUrl(opts: { project?: string | null; store?: 'itch' | 'steam' | 'desktop' | null } = {}): string {
+export function gamePublishUrl(opts: { project?: string | null; store?: 'itch' | 'steam' | 'desktop' | 'android' | 'web' | null } = {}): string {
   const q = new URLSearchParams()
   if (opts.project) q.set('project', opts.project)
   if (opts.store) q.set('store', opts.store)
