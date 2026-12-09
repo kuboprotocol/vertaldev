@@ -24,12 +24,11 @@ export const TRUSTED_VERTAL_CLIENTS: Record<string, TrustedClient> = {
     ],
     scopes: ['openid', 'email', 'profile'],
   },
-  // Picucho (picucho.vertal.dev) — app próprio do Picucho, cliente OAuth público (PKCE) criado em 2026-12-09 no kubovibe.
+  // Picucho (picucho.vertal.dev) — app próprio do Picucho, cliente OAuth público (PKCE) criado em 2026-12-09 no kubovibe. Servido pelo Worker "picucho" (Cloudflare).
   '07842cf7-afc6-4501-9589-7d741fcfbf50': {
     name: 'Picucho',
     redirectUris: [
       'https://picucho.vertal.dev/auth/callback',
-      'https://picucho.pages.dev/auth/callback',
     ],
     scopes: ['openid', 'email', 'profile'],
   },
