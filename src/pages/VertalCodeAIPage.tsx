@@ -8,6 +8,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { VertalCodeAiGate } from '@/components/vertal-code-ai/VertalCodeAiGate';
 import { VertalProspectorEntryButton } from '@/components/vertal-prospector/VertalProspectorEntryButton';
 import { VertalGrowthEntryButton } from '@/components/vertal-growth/VertalGrowthEntryButton';
+import { PicuchoEntryButton } from '@/components/picucho/PicuchoParts'; // Picucho (desligado sem VITE_VERTAL_PICUCHO)
 import { VertalSensesPanel } from '@/components/vertal-code-ai/VertalSensesPanel';
 import { VertalTeamProgress } from '@/components/vertal-code-ai/VertalTeamProgress';
 import { VertalCodeAiMemoryPanel } from '@/components/vertal-code-ai/VertalCodeAiMemoryPanel';
@@ -334,6 +335,7 @@ function VertalCodeAIScreen() {
         <Sparkles className="h-5 w-5 text-primary" aria-hidden />
         <h1 className="flex-1 truncate text-sm font-semibold">{VERTAL_CODE_AI_NAME}</h1>
         <VertalProspectorEntryButton from="code" />
+        <PicuchoEntryButton />
         <VertalGrowthEntryButton from="code" projectId={projectId || null} />
         <button type="button" aria-label="Vision, Listen and Story" onClick={() => setSensesOpen(true)} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary">
           <Eye className="h-4 w-4" />
