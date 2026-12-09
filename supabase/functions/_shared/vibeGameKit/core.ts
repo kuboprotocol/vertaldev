@@ -44,6 +44,8 @@ export function gameKitConfig(env: Env, prefix = "VERTAL_VIBE_GAME_KIT"): GameKi
  * Flag própria, mesmo formato: VERTAL_VIBE_GAME_ASSETS_ENABLED / VERTAL_VIBE_GAME_ASSETS_USER_IDS (padrão: só o Laércio).
  */
 export function gameAssetsConfig(env: Env): GameKitConfig { return gameKitConfig(env, "VERTAL_VIBE_GAME_ASSETS"); }
+/** VIBE_GAME_VOICES (2026-12-09): falas gravadas com as vozes prontas do Vertal (créditos da conta). Mesmo formato; padrão: só o Laércio. */
+export function gameVoicesConfig(env: Env): GameKitConfig { return gameKitConfig(env, "VERTAL_VIBE_GAME_VOICES"); }
 
 export function gameKitAllowed(cfg: GameKitConfig, userId: string | null | undefined): boolean {
   if (!cfg.enabled || !userId) return false;

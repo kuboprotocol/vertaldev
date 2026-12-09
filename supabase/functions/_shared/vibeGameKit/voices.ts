@@ -1,0 +1,185 @@
+// Vertal Game Kit 3D · Asset Studio · voiced dialogue (VIBE_GAME_VOICES, 2026-12-09).
+//
+// After the agent writes the game, Vertal reads every spoken line ({ who, text } in src/game/**) without running it,
+// casts a Vertal preset voice per character (female/male × the game's language: en / pt / es) and records the lines
+// with the Vertal voice engine (creative-music voice_chat_* actions, as the user → normal credits: 1 credit per
+// 1,500 characters, the chat-voice price). Lines are grouped in "replies" of up to 60 lines / ~8,800 characters, so
+// a whole game costs about its character count / 1,500. Recordings are copied to the public bucket and written to
+// src/game/assets.ts → assets.voices[lineKey(who, text)]; the engine plays them under the subtitles.
+// Lines already recorded are kept; a run records at most `max` lines (the next run continues).
+// Flag: VERTAL_VIBE_GAME_VOICES_ENABLED / _USER_IDS (default only Laércio). Off = nothing changes.
+
+export type VoiceLang = "en" | "pt" | "es";
+export type VoiceGender = "female" | "male";
+export interface VoiceLine { key: string; who: string; text: string }
+export interface CastCharacter { id: string; name: string; role?: string; voice?: VoiceGender; look?: string }
+export interface VoiceJob extends VoiceLine { voice: string }
+export interface VoiceReply { lines: VoiceJob[]; totalChars: number }
+
+export const VOICE_MAX_REPLY_LINES = 60;
+export const VOICE_MAX_REPLY_CHARS = 8_800;
+export const VOICE_MAX_LINE_CHARS = 1_200;
+export const VOICE_PRESETS: Record<VoiceLang, Record<VoiceGender, string>> = {
+  en: { female: "en-female", male: "en-male" },
+  pt: { female: "pt-br-feminina", male: "pt-br-masculina" },
+  es: { female: "es-femenina", male: "es-masculina" },
+};
+
+const norm = (t: string) => t.replace(/\s+/g, " ").trim();
+
+/** Same key as the engine's lineKey() (templates/vibe-game-3d/src/engine/util.ts): FNV-1a 32-bit of "who|text", base 36. */
+export function lineKey(who: string, text: string): string {
+  const s = `${who}|${norm(text)}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36);
+}
+
+/** Source string literal → its value ("..." / '...' / `...` without ${}). null when it is not a plain literal. */
+function literal(q: string, body: string): string | null {
+  if (q === "`" && body.includes("${")) return null;
+  let out = "";
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c !== "\\") { out += c; continue; }
+    const n = body[++i];
+    if (n === "n") out += "\n"; else if (n === "t") out += "\t"; else if (n === "r") out += "";
+    else if (n === "u") { const hex = body.slice(i + 1, i + 5); if (/^[0-9a-f]{4}$/i.test(hex)) { out += String.fromCharCode(parseInt(hex, 16)); i += 4; } else out += "u"; }
+    else if (n === "x") { const hex = body.slice(i + 1, i + 3); if (/^[0-9a-f]{2}$/i.test(hex)) { out += String.fromCharCode(parseInt(hex, 16)); i += 2; } else out += "x"; }
+    else if (n !== undefined) out += n;
+  }
+  return out;
+}
+
+const LINE_RE = /\{\s*who\s*:\s*(["'`])([\w-]+)\1\s*,\s*text\s*:\s*(["'`])((?:\\.|(?!\3)[^\\])*)\3/g;
+
+/** Every spoken line in the game files (dialogue lines and lines inside choices), de-duplicated by key. */
+export function readVoiceLines(files: string[]): VoiceLine[] {
+  const seen = new Set<string>(); const out: VoiceLine[] = [];
+  for (const src of files) {
+    for (const m of src.matchAll(LINE_RE)) {
+      const text = literal(m[3], m[4]);
+      if (!text || norm(text).length < 2) continue;
+      const key = lineKey(m[2], text);
+      if (seen.has(key)) continue;
+      seen.add(key); out.push({ key, who: m[2], text: norm(text) });
+    }
+  }
+  return out;
+}
+
+const WORDS: Record<VoiceLang, RegExp> = {
+  en: /\b(the|and|you|is|are|what|with|this|that|was|his|her|not)\b/gi,
+  pt: /\b(que|não|você|está|com|uma|isso|ele|ela|para|mas|também|vó|avó)\b/gi,
+  es: /\b(que|el|los|las|está|usted|pero|con|una|esto|él|ella|también|abuela)\b/gi,
+};
+/** Language the lines are written in (en / pt / es; English when unsure). */
+export function detectVoiceLang(lines: Array<{ text: string }>): VoiceLang {
+  const sample = lines.slice(0, 120).map((l) => l.text).join(" ");
+  const score = (l: VoiceLang) => (sample.match(WORDS[l]) ?? []).length;
+  const en = score("en"), pt = score("pt"), es = score("es");
+  if (pt > en && pt >= es) return "pt";
+  if (es > en && es > pt) return "es";
+  return "en";
+}
+
+const FEMALE = /\b(she|her|girl|grandma|granny|grandmother|mother|mom|mum|mommy|aunt|auntie|woman|lady|queen|princess|daughter|sister|witch|avó|vó|vovó|mãe|mamãe|menina|garota|tia|mulher|senhora|dona|rainha|princesa|filha|irmã|abuela|madre|mamá|niña|chica|señora|reina|hija|hermana)\b/i;
+const MALE = /\b(he|his|him|boy|grandpa|granddad|grandfather|father|dad|daddy|uncle|man|king|prince|son|brother|baker|old man|avô|vô|vovô|pai|papai|menino|garoto|tio|homem|senhor|seu|rei|príncipe|filho|irmão|abuelo|padre|papá|niño|chico|señor|rey|hijo|hermano)\b/i;
+
+/** "female" | "male" for a character: explicit `voice`, else role/name words, else the look (dress/beard), else male. */
+export function guessGender(c: CastCharacter): VoiceGender {
+  if (c.voice === "female" || c.voice === "male") return c.voice;
+  const words = `${c.name} ${c.role ?? ""}`;
+  const f = FEMALE.test(words), m = MALE.test(words);
+  if (f && !m) return "female";
+  if (m && !f) return "male";
+  const look = c.look ?? "";
+  if (/\b(dress|skirt|bun)\b/i.test(look)) return "female";
+  return "male";
+}
+
+/** Character id → preset voice id. The narrator reads in the game language's female voice (storybook narrator). */
+export function castVoices(chars: CastCharacter[], lang: VoiceLang): Record<string, string> {
+  const p = VOICE_PRESETS[lang];
+  const cast: Record<string, string> = { narrator: p.female };
+  // children (look "a child of about …") get the lighter female preset unless the game says otherwise; the engine
+  // also plays kids' lines a touch faster/brighter and elders' a touch slower/deeper
+  for (const c of chars) cast[c.id] = p[c.voice ? c.voice : /\bchild\b/i.test(c.look ?? "") ? "female" : guessGender(c)];
+  return cast;
+}
+
+/** Lines still without a recording, grouped in paid replies (≤ 60 lines, ≤ 8,800 chars each), at most `max` lines. */
+export function planVoiceReplies(lines: VoiceLine[], have: Record<string, string> | undefined, cast: Record<string, string>, fallback: string, max = 120): VoiceReply[] {
+  const todo = lines.filter((l) => !have?.[l.key] && l.text.length <= VOICE_MAX_LINE_CHARS).slice(0, Math.max(0, max));
+  const replies: VoiceReply[] = [];
+  let cur: VoiceReply = { lines: [], totalChars: 0 };
+  for (const l of todo) {
+    if (cur.lines.length >= VOICE_MAX_REPLY_LINES || cur.totalChars + l.text.length > VOICE_MAX_REPLY_CHARS) { replies.push(cur); cur = { lines: [], totalChars: 0 }; }
+    cur.lines.push({ ...l, voice: cast[l.who] ?? (l.who === "player" ? cast.player ?? fallback : fallback) });
+    cur.totalChars += l.text.length;
+  }
+  if (cur.lines.length) replies.push(cur);
+  return replies;
+}
+
+/** Credits a plan costs at the chat-voice price (1 per 1,500 characters per reply, at least 1). */
+export function voicePlanCost(replies: VoiceReply[], costPerCharge = 1, charsPerCharge = 1500): number {
+  return replies.reduce((n, r) => n + Math.max(1, Math.ceil(r.totalChars / charsPerCharge)) * costPerCharge, 0);
+}
+
+export interface VoiceDeps {
+  /** creative-music voice_chat_speak → { status, job_id?, code? } */
+  speak: (body: Record<string, unknown>) => Promise<{ status: number; job_id?: string; code?: string }>;
+  /** creative-music voice_chat_status → audio_url when ready, failed when the engine gave up. */
+  status: (jobId: string) => Promise<{ audio_url?: string | null; failed?: boolean }>;
+  /** Copies a finished recording to a public URL (null = keep trying another time). */
+  host: (url: string, key: string) => Promise<string | null>;
+  uuid?: () => string;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  /** Stop starting new work after this time (ms epoch); lines not finished are left for the next run. */
+  deadline?: number;
+}
+
+/**
+ * Records the replies: chunk 0 of each reply pays the whole reply, the next lines ride on it (same reply_key).
+ * Each line is polled until its audio is ready, then hosted. Stops at the first refusal (no credits, flag off).
+ */
+export async function generateVoices(replies: VoiceReply[], deps: VoiceDeps): Promise<{ voices: Record<string, string>; made: string[]; failed: string[]; stopped?: string }> {
+  const sleep = deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
+  const now = deps.now ?? (() => Date.now());
+  const uuid = deps.uuid ?? (() => crypto.randomUUID());
+  const voices: Record<string, string> = {}; const made: string[] = []; const failed: string[] = [];
+  let stopped: string | undefined;
+  for (const reply of replies) {
+    if (stopped || (deps.deadline && now() > deps.deadline)) break;
+    const replyKey = uuid();
+    const jobs: Array<{ line: VoiceJob; job: string }> = [];
+    for (let i = 0; i < reply.lines.length; i++) {
+      if (deps.deadline && now() > deps.deadline) break;
+      const line = reply.lines[i];
+      const r = await deps.speak({ action: "voice_chat_speak", text: line.text, reply_key: replyKey, chunk_index: i, total_chars: reply.totalChars, voice: `preset:${line.voice}` }).catch(() => ({ status: 0 } as { status: number; job_id?: string; code?: string }));
+      if (r.status === 402 || r.status === 403 || r.status === 429 || r.status === 503) { stopped = r.code ?? String(r.status); break; }
+      if (r.status !== 200 || !r.job_id) { failed.push(line.key); if (i === 0) break; continue; }
+      jobs.push({ line, job: r.job_id });
+    }
+    // poll this reply's jobs (the engine renders them in order)
+    const open = [...jobs];
+    for (let round = 0; open.length && round < 90; round++) {
+      for (let k = open.length - 1; k >= 0; k--) {
+        const { line, job } = open[k];
+        const s = await deps.status(job).catch(() => ({} as { audio_url?: string | null; failed?: boolean }));
+        if (s.failed) { failed.push(line.key); open.splice(k, 1); continue; }
+        if (s.audio_url) {
+          const url = await deps.host(s.audio_url, line.key).catch(() => null);
+          if (url) { voices[line.key] = url; made.push(line.key); } else failed.push(line.key);
+          open.splice(k, 1);
+        }
+      }
+      if (open.length) await sleep(2_000);
+      if (deps.deadline && now() > deps.deadline + 120_000) break;
+    }
+    for (const o of open) failed.push(o.line.key);
+  }
+  return { voices, made, failed, stopped };
+}

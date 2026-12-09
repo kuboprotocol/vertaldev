@@ -173,6 +173,32 @@ export class Audio {
       o.connect(f).connect(g).connect(this.sfx); o.start(s); o.stop(s + 0.14);
     }
   }
+  // ---- v3.1 voiced dialogue: one recorded line at a time, music ducked while it plays ----
+  private lineEl: HTMLAudioElement | null = null;
+  /** Plays the recording of a dialogue line (rate < 1 deeper/slower for elders, > 1 brighter for kids). Needs unlock(). */
+  speakLine(url: string, rate = 1) {
+    this.stopLine();
+    if (!this.ctx) return;
+    const a = document.createElement("audio");
+    a.src = url; a.crossOrigin = "anonymous"; a.preload = "auto";
+    a.playbackRate = rate; (a as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = rate === 1;
+    a.volume = Math.max(0, Math.min(1, this.vol.master));
+    a.onended = () => { if (this.lineEl === a) this.stopLine(); };
+    this.lineEl = a;
+    this.duck(true);
+    void a.play().catch(() => { if (this.lineEl === a) this.stopLine(); });
+  }
+  stopLine() {
+    if (this.lineEl) { this.lineEl.onended = null; this.lineEl.pause(); this.lineEl.removeAttribute("src"); this.lineEl = null; }
+    this.duck(false);
+  }
+  get lineSpeaking() { return !!this.lineEl && !this.lineEl.paused; }
+  private duck(on: boolean) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.music.gain.cancelScheduledValues(t); this.music.gain.setTargetAtTime(this.vol.music * 0.35 * (on ? 0.35 : 1), t, 0.12);
+    if (this.themeEl) this.themeEl.volume = Math.max(0, Math.min(1, this.vol.master * this.vol.music * (on ? 0.35 : 1)));
+  }
   hover() { this.tone(88, 0.035, "sine", 0.025); }
   tone(m: number, dur = 0.25, type: OscillatorType = "sine", gain = 0.2) {
     const ctx = this.ctx; if (!ctx) return;

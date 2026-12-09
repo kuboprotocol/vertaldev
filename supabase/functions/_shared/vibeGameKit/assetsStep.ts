@@ -1,11 +1,21 @@
-// Vertal Game Kit 3D · VIBE_GAME_ASSETS step run by vibe-code-agent after the kit is applied (one call, flag-gated).
-// Generates the missing portraits/cover with the Vertal image generator (creative-image, as the user → normal credits)
-// and writes src/game/assets.ts into the proposal. Never throws: a failure is reported as an event and the game keeps
-// the 3D portrait fallback.
-import { gameAssetsConfig, gameKitAllowed } from "./core.ts";
-import { GAME_ASSETS_PATH, generateGameAssets, planGameAssets, readAssetsFile, renderAssetsFile } from "./assets.ts";
+// Vertal Game Kit 3D · Asset Studio step run by vibe-code-agent after the kit is applied (flag-gated).
+//   VIBE_GAME_ASSETS: missing portraits, the cover and (cinematic games) surface textures with the Vertal image generator,
+//                     plus a title/ending theme with the Vertal music generator when the game has none.
+//   VIBE_GAME_VOICES: every spoken line recorded with the Vertal preset voices (voices.ts).
+// All calls go out as the user (normal credits) and the results are written to src/game/assets.ts in the proposal.
+// Never throws: a failure is reported as an event and the game keeps its fallbacks (3D portraits, procedural
+// textures, generative music, subtitles with the soft murmur).
+import { gameAssetsConfig, gameKitAllowed, gameVoicesConfig } from "./core.ts";
+import { GAME_ASSETS_PATH, type GameAssetsData, generateGameAssets, planGameAssets, readAssetsFile, readCharacters, readConfigArt, renderAssetsFile } from "./assets.ts";
+import { castVoices, detectVoiceLang, generateVoices, planVoiceReplies, readVoiceLines, VOICE_PRESETS, voicePlanCost } from "./voices.ts";
 
 type Send = (e: Record<string, unknown>) => void;
+/** Existing public audio bucket (audio/mpeg allowed); recordings live under game-voices/<user>/<game>/<key>.mp3. */
+export const GAME_VOICES_BUCKET = "kubo-music";
+type PublicBucket = {
+  upload: (path: string, body: Uint8Array, o: { contentType: string; upsert: boolean }) => PromiseLike<{ error: { message?: string } | null }>;
+  getPublicUrl: (path: string) => { data: { publicUrl: string } };
+};
 export interface AssetsStepCtx {
   userId: string;
   token: string;
@@ -16,41 +26,131 @@ export interface AssetsStepCtx {
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   max?: number;
+  /** v3.1: folder name for the recordings (default: the game's title) and the public bucket (default: kubo-music, the public audio bucket). */
+  projectId?: string | null;
+  bucket?: PublicBucket;
+  /** v3.1: at most this many lines recorded per run (default 120) and this much time for them (default 150 s). */
+  maxVoiceLines?: number;
+  voiceBudgetMs?: number;
 }
 
-export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string[]; failed: string[] } | null> {
+export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string[]; failed: string[]; voices?: { made: number; failed: number; left: number; stopped?: string } } | null> {
   const env = ctx.env ?? Deno.env.toObject();
-  if (!gameKitAllowed(gameAssetsConfig(env), ctx.userId)) return null;
-  try {
-    const inTree = (p: string) => ctx.tree.some((t) => t.replace(/^\.?\//, "") === p);
-    const readF = async (p: string) => ctx.proposed.get(p)?.content ?? (inTree(p) ? await ctx.read(p).catch(() => null) : null);
-    const src = { world: (await readF("src/game/world.ts")) ?? "", config: (await readF("src/game/config.ts")) ?? "", assets: inTree(GAME_ASSETS_PATH) ? await ctx.read(GAME_ASSETS_PATH).catch(() => null) : null };
-    const jobs = planGameAssets(src, ctx.max ?? 8);
-    if (!jobs.length) return { made: [], failed: [] };
-    ctx.send({ kind: "game_assets", status: "running", title: `Vertal gerando ${jobs.length} imagem(ns) do jogo`, detail: jobs.map((j) => (j.kind === "cover" ? "capa" : `retrato ${j.id}`)).join(", ") });
-    const f = ctx.fetchImpl ?? fetch;
-    const image = async (prompt: string, size: string) => {
-      const r = await f(`${env.SUPABASE_URL}/functions/v1/creative-image`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${ctx.token}`, apikey: env.SUPABASE_ANON_KEY ?? "", "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, size }),
-        signal: AbortSignal.timeout(120_000),
-      });
-      if (!r.ok) return null;
-      const j = await r.json().catch(() => ({})) as { image_url?: unknown };
-      return typeof j.image_url === "string" ? j.image_url : null;
-    };
-    const res = await generateGameAssets(jobs, readAssetsFile(src.assets), image);
-    if (res.made.length) ctx.proposed.set(GAME_ASSETS_PATH, { content: renderAssetsFile(res.data), reason: "Vertal: imagens geradas para o jogo" });
-    ctx.send({
-      kind: "game_assets",
-      status: res.made.length ? "success" : "error",
-      title: res.made.length ? `Imagens do jogo prontas: ${res.made.length}` : "Não consegui gerar as imagens do jogo agora",
-      detail: res.failed.length ? `Sem imagem: ${res.failed.join(", ")} (o jogo usa o retrato 3D do personagem)` : undefined,
+  const artOn = gameKitAllowed(gameAssetsConfig(env), ctx.userId);
+  const voicesOn = gameKitAllowed(gameVoicesConfig(env), ctx.userId);
+  if (!artOn && !voicesOn) return null;
+  const f = ctx.fetchImpl ?? fetch;
+  const call = async (fn: string, body: Record<string, unknown>, ms = 120_000) => {
+    const r = await f(`${env.SUPABASE_URL}/functions/v1/${fn}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${ctx.token}`, apikey: env.SUPABASE_ANON_KEY ?? "", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(ms),
     });
-    return { made: res.made, failed: res.failed };
+    const j = await r.json().catch(() => ({})) as Record<string, unknown>;
+    return { status: r.status, body: j };
+  };
+  const inTree = (p: string) => ctx.tree.some((t) => t.replace(/^\.?\//, "") === p);
+  const readF = async (p: string) => ctx.proposed.get(p)?.content ?? (inTree(p) ? await ctx.read(p).catch(() => null) : null);
+  let made: string[] = [], failed: string[] = [];
+  let data: GameAssetsData = {};
+  let changed = false;
+  let voiceOut: { made: number; failed: number; left: number; stopped?: string } | undefined;
+  try {
+    const src = { world: (await readF("src/game/world.ts")) ?? "", config: (await readF("src/game/config.ts")) ?? "", assets: await readF(GAME_ASSETS_PATH) };
+    data = readAssetsFile(src.assets);
+
+    // ---- images (portraits, cover, textures) ----
+    if (artOn) {
+      const jobs = planGameAssets(src, ctx.max ?? 8);
+      if (jobs.length) {
+        ctx.send({ kind: "game_assets", status: "running", title: `Vertal gerando ${jobs.length} imagem(ns) do jogo`, detail: jobs.map((j) => (j.kind === "cover" ? "capa" : j.kind === "texture" ? `textura ${j.id}` : `retrato ${j.id}`)).join(", ") });
+        const image = async (prompt: string, size: string) => {
+          const r = await call("creative-image", { prompt, size });
+          return r.status === 200 && typeof r.body.image_url === "string" ? r.body.image_url : null;
+        };
+        const res = await generateGameAssets(jobs, data, image);
+        made = res.made; failed = res.failed;
+        if (res.made.length) { data = res.data; changed = true; }
+        ctx.send({
+          kind: "game_assets",
+          status: res.made.length ? "success" : "error",
+          title: res.made.length ? `Imagens do jogo prontas: ${res.made.length}` : "Não consegui gerar as imagens do jogo agora",
+          detail: res.failed.length ? `Sem imagem: ${res.failed.join(", ")} (o jogo usa o retrato 3D / a textura própria do motor)` : undefined,
+        });
+      }
+
+      // ---- theme (title/ending music) when the game has none ----
+      const cfg = readConfigArt(src.config);
+      if (!cfg.music && !data.music) {
+        ctx.send({ kind: "game_assets", status: "running", title: "Vertal compondo o tema do jogo", detail: "música instrumental para a tela de título e o final" });
+        const g = await call("creative-music", { action: "generate", instrumental: true, title: cfg.title ? `${cfg.title} · Theme` : "Game theme", prompt: `Warm instrumental theme for a ${cfg.genre ?? "story adventure"} game${cfg.title ? ` called "${cfg.title}"` : ""}: gentle, hopeful, memorable melody, family friendly, loopable.` }).catch(() => null);
+        const assetId = g && g.status === 200 && typeof g.body.asset_id === "string" ? g.body.asset_id : null;
+        let music: string | null = null;
+        for (let i = 0; assetId && i < 30 && !music; i++) {
+          await new Promise((r) => setTimeout(r, 5_000));
+          const s = await call("creative-music", { action: "status", asset_id: assetId }, 30_000).catch(() => null);
+          const items = (s?.body.items ?? []) as Array<{ audio_url?: string }>;
+          music = items.find((x) => typeof x.audio_url === "string" && /^https:\/\//.test(x.audio_url))?.audio_url ?? null;
+          if (s?.body.status === "failed") break;
+        }
+        if (music) { data.music = music; changed = true; data.notes = [...new Set([...(data.notes ?? []), "Theme music made with the Vertal Music Generator for this game."])]; }
+        ctx.send({ kind: "game_assets", status: music ? "success" : "error", title: music ? "Tema do jogo pronto" : "Tema do jogo: fica a música gerada pelo motor", detail: !assetId && g ? String(g.body.error ?? g.status).slice(0, 120) : undefined });
+      }
+    }
+
+    // ---- voiced dialogue ----
+    if (voicesOn) {
+      const gameFiles: string[] = [];
+      for (const p of new Set([...ctx.tree.map((t) => t.replace(/^\.?\//, "")), ...ctx.proposed.keys()])) {
+        if (!/^src\/game\/.*\.ts$/.test(p) || p === GAME_ASSETS_PATH) continue;
+        const c = await readF(p); if (c) gameFiles.push(c);
+      }
+      const lines = readVoiceLines(gameFiles);
+      const lang = detectVoiceLang(lines);
+      const chars = readCharacters(src.world);
+      const cast = castVoices(chars, lang);
+      const replies = planVoiceReplies(lines, data.voices, cast, VOICE_PRESETS[lang].male, ctx.maxVoiceLines ?? 120);
+      const todo = replies.reduce((n, r) => n + r.lines.length, 0);
+      const missing = lines.filter((l) => !data.voices?.[l.key]).length;
+      if (todo) {
+        ctx.send({ kind: "game_assets", status: "running", title: `Vertal gravando ${todo} fala(s) do jogo`, detail: `vozes prontas do Vertal (${lang}), ~${voicePlanCost(replies)} crédito(s)` });
+        const gameId = (ctx.projectId ?? readConfigArt(src.config).title ?? "game").toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "game";
+        const folder = `game-voices/${ctx.userId}/${gameId}`;
+        // the public audio bucket the recordings are copied to (service role; public-assets only takes images/video)
+        const bucket: PublicBucket | null = ctx.bucket ?? await import("../creative.ts").then((m) => m.supaAdmin().storage.from(GAME_VOICES_BUCKET) as unknown as PublicBucket).catch(() => null);
+        const res = await generateVoices(replies, {
+          speak: async (b) => { const r = await call("creative-music", b, 60_000); return { status: r.status, job_id: typeof r.body.job_id === "string" ? r.body.job_id : undefined, code: typeof r.body.code === "string" ? r.body.code : undefined }; },
+          status: async (job) => { const r = await call("creative-music", { action: "voice_chat_status", job_id: job }, 95_000); return { audio_url: typeof r.body.audio_url === "string" ? r.body.audio_url : null, failed: r.body.status === "failed" }; },
+          host: async (url, key) => {
+            if (!bucket) return null;
+            const r = await f(url); if (!r.ok) return null;
+            const bytes = new Uint8Array(await r.arrayBuffer());
+            const path = `${folder}/${key}.mp3`;
+            const up = await bucket.upload(path, bytes, { contentType: "audio/mpeg", upsert: true });
+            return up.error ? null : bucket.getPublicUrl(path).data.publicUrl || null;
+          },
+          deadline: Date.now() + (ctx.voiceBudgetMs ?? 150_000),
+        });
+        if (res.made.length) {
+          data.voices = { ...(data.voices ?? {}), ...res.voices }; changed = true;
+          data.notes = [...new Set([...(data.notes ?? []), "Voices: Vertal preset voices (synthetic; reference voices made with Kokoro-82M, Apache-2.0)."])];
+        }
+        voiceOut = { made: res.made.length, failed: res.failed.length, left: Math.max(0, missing - res.made.length), stopped: res.stopped };
+        ctx.send({
+          kind: "game_assets",
+          status: res.made.length ? "success" : "error",
+          title: res.made.length ? `Falas gravadas: ${res.made.length}` : "Não consegui gravar as falas agora",
+          detail: [res.stopped === "insufficient_credits" ? "créditos acabaram" : res.stopped ? `parou: ${res.stopped}` : "", voiceOut.left ? `${voiceOut.left} fala(s) ficam para a próxima rodada (o jogo mostra a legenda)` : ""].filter(Boolean).join(" · ") || undefined,
+        });
+      }
+    }
+
+    if (changed) ctx.proposed.set(GAME_ASSETS_PATH, { content: renderAssetsFile(data), reason: "Vertal: arte, tema e vozes gerados para o jogo" });
+    return { made, failed, ...(voiceOut ? { voices: voiceOut } : {}) };
   } catch (e) {
-    ctx.send({ kind: "game_assets", status: "error", title: "Imagens do jogo: falhou", detail: String((e as Error)?.message ?? e).slice(0, 200) });
+    if (changed) ctx.proposed.set(GAME_ASSETS_PATH, { content: renderAssetsFile(data), reason: "Vertal: arte, tema e vozes gerados para o jogo" });
+    ctx.send({ kind: "game_assets", status: "error", title: "Estúdio de assets do jogo: falhou", detail: String((e as Error)?.message ?? e).slice(0, 200) });
     return null;
   }
 }

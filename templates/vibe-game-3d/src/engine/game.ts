@@ -20,7 +20,7 @@ import { DEFAULT_SETTINGS, Save, type SaveData, type Settings } from "./save";
 import { CSS } from "./styles";
 import type { ChapterDef, CharacterDef, DialogueDef, GameAssets, GameConfig, Line, NpcBehavior, Step, StoryDef, Vec2, WorldDef } from "./types";
 import { UI } from "./ui";
-import { angleLerp, clamp, damp, el } from "./util";
+import { angleLerp, clamp, damp, el, lineKey } from "./util";
 import { glowTex, World } from "./world";
 import { validate } from "./validate";
 export { VGK_VERSION } from "./version";
@@ -412,6 +412,14 @@ export class Game {
   }
 
   // ---------------- dialogue ----------------
+  /** v3.1: plays the line's recording (assets.voices / config.art.voices) when there is one; false = no recording. */
+  private sayLine(line: { who: string; text: string }, rate: number): boolean {
+    const voices = this.data.config.art?.voices;
+    const url = voices && !this.selfTesting ? voices[lineKey(line.who, line.text)] : undefined;
+    if (!url) { this.audio.stopLine(); return false; }
+    this.audio.speakLine(url, rate); return true;
+  }
+
   private playDialogue(id: string, after: () => void) {
     const d = this.data.story.dialogues[id];
     if (!d) { console.warn(`[game] missing dialogue "${id}"`); after(); return; }
@@ -426,11 +434,12 @@ export class Game {
       const who = line.who === "narrator" ? null : this.actors.get(line.who === "player" ? this.playerId : line.who)?.def ?? null;
       this.ui.showLine(line, who);
       if (line.mood) this.audio.setMood(line.mood);
+      if (!who) this.sayLine(line, 1); else if (!this.actors.get(who.id)) this.sayLine(line, 1);
       this.dlgSpeaker = who ? who.id : null;
       const sp = who ? this.actors.get(who.id) : null;
       if (sp) {
         setExpression(sp.rig, line.mood ?? this.chapter?.mood ?? "calm");
-        this.audio.voice(sp.rig.kid ? 1.25 : sp.rig.hunch > 0.25 ? 0.7 : 0.9);
+        if (!this.sayLine(line, sp.rig.kid ? 1.07 : sp.rig.hunch > 0.25 ? 0.94 : 1)) this.audio.voice(sp.rig.kid ? 1.25 : sp.rig.hunch > 0.25 ? 0.7 : 0.9);
         // scene dialogues (no "talk" step) still get a two-shot when the speaker is close to the player
         const pl = this.actors.get(this.playerId)!;
         if (!this.cam.focus && sp !== pl && sp.rig.root.visible && sp.pos.distanceTo(pl.pos) < 7) this.cam.focus = sp.pos.clone().add(pl.pos).multiplyScalar(0.5);
@@ -451,7 +460,7 @@ export class Game {
       });
       return;
     }
-    this.ui.hideDialog(); this.dlgSpeaker = null; this.shot = null;
+    this.ui.hideDialog(); this.dlgSpeaker = null; this.shot = null; this.audio.stopLine();
     for (const a of this.actors.values()) setExpression(a.rig, this.chapter?.mood ?? "calm");
     this.state = "play"; this.input.setTouchVisible(true);
     this.audio.setMood(this.chapter.mood ?? "calm");
@@ -781,8 +790,12 @@ export class Game {
       pos.y = Math.max(pos.y, this.world.height(pos.x, pos.z) + 0.6);
       if (this.world.insideAny(pos, 0.7)) continue; // the speakers may stand right at a wall: never park the lens inside it
       const to = aim.clone().sub(pos); const len = to.length(); to.normalize();
-      const clear = this.world.rayHit(pos, to, len) >= len - 0.25;
-      const score = room - Math.abs(da) * 0.35 + (clear ? 0 : -3);
+      const body = new THREE.Vector3(f.x, f.y + 0.55, f.z).sub(pos); const blen = body.length(); body.normalize();
+      const clear = this.world.rayHit(pos, to, len) >= len - 0.25 && this.world.rayHit(pos, body, blen) >= blen - 0.6; // v3.1: bodies too (no shot from behind a low wall)
+      // v3.1: see the speaker's face, not their back (or the sack on their shoulder)
+      const sp = this.dlgSpeaker ? this.actors.get(this.dlgSpeaker) : null;
+      const front = sp && sp !== p ? Math.sin(sp.yaw) * (pos.x - sp.pos.x) + Math.cos(sp.yaw) * (pos.z - sp.pos.z) : 0;
+      const score = room - Math.abs(da) * 0.35 + (clear ? 0 : -3) + (front > 0 ? 1.2 : front < 0 ? -1.2 : 0);
       if (!best || score > best.score) best = { pos, score };
     }
     if (best) return best.pos;
@@ -882,7 +895,7 @@ export function withAssets(config: GameConfig, a: GameAssets | undefined): GameC
   const art = config.art ?? {};
   return {
     ...config,
-    art: { ...art, textures: { ...(a.textures ?? {}), ...(art.textures ?? {}) }, cover: art.cover ?? a.cover, titleBackground: art.titleBackground, music: art.music ?? a.music, portraits: { ...(a.portraits ?? {}), ...(art.portraits ?? {}) }, chapters: { ...(a.chapters ?? {}), ...(art.chapters ?? {}) } },
+    art: { ...art, textures: { ...(a.textures ?? {}), ...(art.textures ?? {}) }, voices: { ...(a.voices ?? {}), ...(art.voices ?? {}) }, cover: art.cover ?? a.cover, titleBackground: art.titleBackground, music: art.music ?? a.music, portraits: { ...(a.portraits ?? {}), ...(art.portraits ?? {}) }, chapters: { ...(a.chapters ?? {}), ...(art.chapters ?? {}) } },
     licenses: [...(config.licenses ?? []), ...(a.notes ?? [])],
   };
 }
