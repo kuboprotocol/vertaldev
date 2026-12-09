@@ -8,7 +8,7 @@ const { handleRequest, __setDeps, workerName, workerSource } = await import("./i
 const USER = "11111111-1111-1111-1111-111111111111";
 const PID = "abcdef12-3456-7890-abcd-ef1234567890";
 
-function setup(opts: { env?: Record<string, string>; project?: any; uploadStatus?: number; vault?: any } = {}) {
+function setup(opts: { env?: Record<string, string>; project?: any; uploadStatus?: number; vault?: any; vaultFile?: any; user?: string } = {}) {
   const updates: any[] = [];
   const calls: { method: string; url: string }[] = [];
   const project = opts.project === undefined
@@ -16,7 +16,7 @@ function setup(opts: { env?: Record<string, string>; project?: any; uploadStatus
     : opts.project;
   const admin = {
     from: () => ({
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: project }) }) }),
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: project }), limit: () => ({ maybeSingle: async () => ({ data: opts.vaultFile ?? null }) }) }) }),
       update: (patch: any) => ({ eq: async () => (updates.push(patch), { error: null }) }),
     }),
     rpc: async (name: string) =>
@@ -24,7 +24,7 @@ function setup(opts: { env?: Record<string, string>; project?: any; uploadStatus
   };
   const env = opts.env ?? { CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "acc" };
   __setDeps({
-    getUser: async (h: string | null) => (h === "Bearer ok" ? { id: USER } : null),
+    getUser: async (h: string | null) => (h === "Bearer ok" ? { id: opts.user ?? USER } : null),
     admin: () => admin,
     env: (k: string) => env[k],
     fetch: async (url: string, init?: RequestInit) => {
@@ -89,4 +89,37 @@ Deno.test("upload failure does not mark the project published", async () => {
   const t = setup({ uploadStatus: 403 });
   assertEquals((await t.call({ project_id: PID })).status, 502);
   assertEquals(t.updates.length, 0);
+});
+
+// PUBLISH_WEB_VAULT
+const OWNER = "5441b397-7be8-44fc-87e8-8057fdb79a0e";
+const vaultProject = (uid: string) => ({ id: PID, user_id: uid, title: "Jogo", generated_code: null });
+
+Deno.test("vault project: owner publishes body.html when the project has vault files", async () => {
+  const t = setup({ user: OWNER, project: vaultProject(OWNER), vaultFile: { path: "index.html" } });
+  const r = await t.call({ project_id: PID, html: "<h1>jogo</h1>" });
+  assertEquals(r.status, 200);
+  assertEquals(r.body.url, "https://vertal-jogo-abcdef12.kubo.workers.dev");
+});
+
+Deno.test("vault project: flag off or other user keeps no_code", async () => {
+  const off = setup({ user: OWNER, project: vaultProject(OWNER), vaultFile: { path: "a" }, env: { CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "acc", VERTAL_PUBLISH_WEB_VAULT_ENABLED: "false" } });
+  assertEquals((await off.call({ project_id: PID, html: "<p>" })).status, 400);
+  const other = setup({ project: vaultProject(USER), vaultFile: { path: "a" } });
+  assertEquals((await other.call({ project_id: PID, html: "<p>" })).status, 400);
+});
+
+Deno.test("vault project: no vault files → no_code; generated_code wins over body.html", async () => {
+  const none = setup({ user: OWNER, project: vaultProject(OWNER) });
+  assertEquals((await none.call({ project_id: PID, html: "<p>" })).status, 400);
+  const t = setup({ user: OWNER, project: { id: PID, user_id: OWNER, title: "x", generated_code: "<b>orig</b>" }, vaultFile: { path: "a" } });
+  assertEquals((await t.call({ project_id: PID, html: "<p>novo</p>" })).status, 200);
+});
+
+Deno.test("publishWebVaultAllowed reads env and VERTAL_GPU_CONFIG", async () => {
+  const { publishWebVaultAllowed } = await import("./index.ts");
+  assert(publishWebVaultAllowed(() => undefined, OWNER));
+  assert(!publishWebVaultAllowed(() => undefined, USER));
+  assert(publishWebVaultAllowed((k) => (k === "VERTAL_GPU_CONFIG" ? JSON.stringify({ VERTAL_PUBLISH_WEB_VAULT_ENABLED: "all" }) : undefined), USER));
+  assert(!publishWebVaultAllowed((k) => (k === "VERTAL_PUBLISH_WEB_VAULT_ENABLED" ? "false" : undefined), OWNER));
 });

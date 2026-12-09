@@ -14,8 +14,8 @@ import { callGamePublish, uploadGameZip, type GpJob, type GpStatus, type ItchGam
 import { buildGamePackage, zipGamePackage } from '@/lib/gamePublish/buildGame'
 import { exeBaseName, steamLaunchPaths } from '../../supabase/functions/_shared/gamePublish/core'
 
-type Store = 'itch' | 'steam' | 'desktop'
-const STORES: Store[] = ['itch', 'steam', 'desktop']
+type Store = 'itch' | 'steam' | 'desktop' | 'web' // web = PUBLISH_WEB_VAULT (cloudflare-publish com o HTML montado aqui)
+const STORES: Store[] = ['itch', 'steam', 'desktop', 'web']
 const ACTIVE = new Set(['queued', 'running', 'needs_guard_code'])
 const field = cn('w-full rounded-md border border-foreground/15 bg-background px-3 py-2 text-[15px] text-foreground placeholder:text-muted-foreground/70', focusRing)
 const label = 'mb-1.5 block text-[13px] font-medium text-muted-foreground'
@@ -67,6 +67,25 @@ function GamePublishView({ initialStore }: { initialStore?: Store }) {
   }, [active, refresh])
 
   const projectTitle = projects.find((p) => p.id === projectId)?.title ?? ''
+  const [webUrl, setWebUrl] = useState<string | null>(null)
+
+  /** PUBLISH_WEB_VAULT: monta o HTML como no Preview e publica no link da Vertal (workers.dev). */
+  const publishWeb = useCallback(async () => {
+    if (!projectId) return setError(t.projectNone)
+    setError(null); setNote(t.steps.building); setBusy('web'); setWebUrl(null)
+    try {
+      const pkg = await buildGamePackage(projectId)
+      setIsGame(pkg.isGame)
+      const { data, error: err } = await supabase.functions.invoke('cloudflare-publish', { body: { project_id: projectId, html: pkg.html } })
+      if (err || !data?.url) throw new Error((data as { error?: string } | null)?.error ?? 'publish_failed')
+      setWebUrl(String(data.url)); setNote(null)
+    } catch (e) {
+      setNote(null)
+      setError(gpErrorText(lang, e instanceof Error ? e.message : null))
+    } finally {
+      setBusy(null)
+    }
+  }, [projectId, t, lang])
 
   /** Monta o zip do projeto, sobe e cria o envio. */
   const publish = useCallback(async (provider: Store, extra: Record<string, unknown>) => {
@@ -133,6 +152,15 @@ function GamePublishView({ initialStore }: { initialStore?: Store }) {
                 {busy === 'desktop' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}{t.desktop.build}
               </button>
               <p className="text-[13px] text-muted-foreground">{t.desktop.note}</p>
+            </div>
+          )}
+          {store === 'web' && (
+            <div className="space-y-4">
+              <p className="text-[15px] text-muted-foreground">{t.web.intro}</p>
+              <button type="button" className={primaryButton} disabled={!!busy} onClick={() => void publishWeb()}>
+                {busy === 'web' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}{t.web.build}
+              </button>
+              {webUrl && <p className="text-[14px]">{t.web.done} <a className="underline underline-offset-2" href={webUrl} target="_blank" rel="noreferrer">{t.web.open} <ExternalLink className="inline h-3.5 w-3.5" aria-hidden /></a> <span className="text-muted-foreground">{webUrl}</span></p>}
             </div>
           )}
         </section>
