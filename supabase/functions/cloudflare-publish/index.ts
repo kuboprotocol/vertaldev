@@ -69,7 +69,13 @@ export async function handleRequest(req: Request): Promise<Response> {
       .maybeSingle();
     if (!project || project.user_id !== user.id) return j(404, { error: "not_found" });
 
-    const html: string = project.generated_code ?? "";
+    let html: string = project.generated_code ?? "";
+    // PUBLISH_WEB_VAULT: projeto do cofre (Vibe Code / jogos) não tem generated_code; a tela monta o HTML pelo
+    // mesmo caminho do Preview e manda em body.html. Flag própria (padrão: só a conta do Laércio); desligada = igual a antes.
+    if (!html.trim() && typeof body.html === "string" && body.html.trim() && publishWebVaultAllowed(deps.env, user.id)) {
+      const { data: vf } = await admin.from("vibe_project_files").select("path").eq("project_id", project.id).limit(1).maybeSingle();
+      if (vf) html = body.html; // PUBLISH_WEB_VAULT: só projeto que tem arquivos no cofre
+    }
     if (!html.trim()) return j(400, { error: "no_code" });
     if (new TextEncoder().encode(html).length > MAX_HTML_BYTES) return j(413, { error: "project_too_large" });
 
@@ -120,6 +126,29 @@ export async function handleRequest(req: Request): Promise<Response> {
 }
 
 Deno.serve(handleRequest);
+
+// PUBLISH_WEB_VAULT (2026-12-09): publicar na web projeto do cofre (body.html montado como o Preview).
+//   VERTAL_PUBLISH_WEB_VAULT_ENABLED   vazio = só o Laércio · "false" = ninguém · "all" = todos
+//   VERTAL_PUBLISH_WEB_VAULT_USER_IDS  uuids (vazio = só o Laércio; "*" = todos)
+// Lê o env avulso ou a chave no VERTAL_GPU_CONFIG.
+export const PUBLISH_WEB_VAULT_OWNER_IDS = ["5441b397-7be8-44fc-87e8-8057fdb79a0e"];
+export function publishWebVaultAllowed(env: (k: string) => string | undefined, userId: string): boolean {
+  const read = (k: string): string => {
+    const own = String(env(k) ?? "").trim();
+    if (own) return own;
+    try {
+      const v = (JSON.parse(String(env("VERTAL_GPU_CONFIG") ?? "").trim() || "{}") as Record<string, unknown>)?.[k];
+      return Array.isArray(v) ? v.map(String).join(",") : v == null ? "" : String(v);
+    } catch {
+      return "";
+    }
+  };
+  const en = read("VERTAL_PUBLISH_WEB_VAULT_ENABLED");
+  if (/^(0|false|no|off|nao|não)$/i.test(en)) return false;
+  const ids = read("VERTAL_PUBLISH_WEB_VAULT_USER_IDS").split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (/^(all|\*)$/i.test(en) || ids.includes("*")) return true;
+  return (ids.length ? ids : PUBLISH_WEB_VAULT_OWNER_IDS).includes(String(userId).toLowerCase());
+}
 
 /** Stable, DNS-safe Worker name: "vertal-<slug>-<id prefix>", at most 63 chars. */
 export function workerName(projectId: string, title: string | null | undefined): string {

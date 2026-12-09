@@ -81,3 +81,17 @@ Rollback:
 - "Entrar com a Steam" (OpenID 2.0) não foi feito: não ajuda a publicar (o SteamPipe usa a conta de build).
 - Imagens binárias do projeto (png/jpg no cofre) não entram no pacote, como no Preview; SVG/JSON entram.
 - macOS: app x64 sem assinatura/notarização.
+
+## Web (link público) · PUBLISH_WEB_VAULT (2026-12-09)
+
+Aba **Web** na tela /publicar-jogo: monta o HTML do projeto pelo mesmo caminho do Preview (`buildGamePackage`) e chama
+`cloudflare-publish` com `{ project_id, html }`. O servidor só aceita `html` quando o projeto **não tem** `generated_code`,
+**tem** arquivos no cofre (`vibe_project_files`) e a conta está liberada. Publica no Worker de sempre
+(`https://vertal-<slug>-<id8>.<conta>.workers.dev`); publicar de novo atualiza o mesmo link.
+
+| Chave (env/`VERTAL_GPU_CONFIG`) | Efeito |
+| --- | --- |
+| `VERTAL_PUBLISH_WEB_VAULT_ENABLED` | vazio = só o Laércio; `false` = ninguém; `all` = todos |
+| `VERTAL_PUBLISH_WEB_VAULT_USER_IDS` | uuids; vazio = só o Laércio; `*` = todos |
+
+Desligada = `cloudflare-publish` igual a antes (projeto sem `generated_code` → `no_code`).
