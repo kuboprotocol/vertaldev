@@ -41,7 +41,7 @@ export function assetDef(sym: unknown): AssetDef | null {
 const timeout = (ms: number): AbortSignal | undefined =>
   typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined;
 
-async function coingeckoGet(path: string, key: string | null, f: FetchLike): Promise<Response> {
+export async function coingeckoGet(path: string, key: string | null, f: FetchLike): Promise<Response> {
   if (!key) return f(`${COINGECKO_DEMO_BASE}${path}`, { signal: timeout(8000) });
   const demo = await f(`${COINGECKO_DEMO_BASE}${path}`, { headers: { "x-cg-demo-api-key": key }, signal: timeout(8000) });
   if (demo.status === 400 || demo.status === 401) {

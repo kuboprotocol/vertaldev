@@ -93,7 +93,7 @@ import { recoverPersonalSign, supabaseWalletStore } from "../_shared/vertalWalle
 // Vertal Trade AI (aditivo, desligado: VERTAL_TRADE_* no VERTAL_GPU_CONFIG). Ação "trade_ai". Nunca assina nada.
 import { expandTradeEnv } from "../_shared/vertalTrade/config.ts";
 import { handleTradeAi } from "../_shared/vertalTrade/handler.ts";
-import { supabaseTradeStore, verifyEd25519 } from "../_shared/vertalTrade/deno.ts";
+import { supabasePhase3Store, supabaseTradeStore, verifyEd25519 } from "../_shared/vertalTrade/deno.ts";
 // Picucho (aditivo, desligado: VERTAL_PICUCHO_* no VERTAL_GPU_CONFIG). Ação "picucho". Não cobra, não envia, não compra.
 import { expandPicuchoEnv } from "../_shared/picucho/config.ts";
 import { handlePicucho, type PicuchoTier } from "../_shared/picucho/handler.ts";
@@ -744,6 +744,7 @@ Deno.serve(async (req) => {
         env: expandTradeEnv(expandWalletEnv(env())),
         userId,
         store: supabaseTradeStore(admin),
+        phase3Store: supabasePhase3Store(admin), // Fase 3 (paper, alertas, laboratório, monitoramento; cada um com flag)
         evmWallet: supabaseWalletStore(admin),
         fetch,
         hmac: hmacHex,

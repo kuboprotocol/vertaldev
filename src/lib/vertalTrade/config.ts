@@ -10,12 +10,18 @@ export function isVertalTradeEnabled(env: Record<string, unknown> = import.meta.
   return v === 'true' || v === '1' || v === 'on'
 }
 
-export type TradeTab = 'wallet' | 'dashboard' | 'chat' | 'agents' | 'approvals' | 'history' | 'fees' | 'networks' | 'security'
-export const TRADE_TABS: TradeTab[] = ['wallet', 'dashboard', 'chat', 'agents', 'approvals', 'history', 'fees', 'networks', 'security']
+export type TradeBaseTab = 'wallet' | 'dashboard' | 'chat' | 'agents' | 'approvals' | 'history' | 'fees' | 'networks' | 'security'
+/** Fase 3: abas que só aparecem quando o servidor liga o recurso (status.phase3). */
+export type TradeP3Tab = 'paper' | 'lab' | 'portfolio' | 'alerts' | 'monitor'
+export type TradeTab = TradeBaseTab | TradeP3Tab
+export const TRADE_TABS: TradeBaseTab[] = ['wallet', 'dashboard', 'chat', 'agents', 'approvals', 'history', 'fees', 'networks', 'security']
+export const TRADE_P3_TABS: Array<{ tab: TradeP3Tab; flag: 'paper' | 'backtestLab' | 'portfolio' | 'alerts' | 'securityMonitor' }> = [
+  { tab: 'paper', flag: 'paper' }, { tab: 'lab', flag: 'backtestLab' }, { tab: 'portfolio', flag: 'portfolio' }, { tab: 'alerts', flag: 'alerts' }, { tab: 'monitor', flag: 'securityMonitor' },
+]
 
 export function tabFromSearch(search: string): TradeTab {
   const t = new URLSearchParams(search).get('tab') as TradeTab | null
-  return t && TRADE_TABS.includes(t) ? t : 'wallet'
+  return t && ((TRADE_TABS as string[]).includes(t) || TRADE_P3_TABS.some((x) => x.tab === t)) ? t : 'wallet'
 }
 
 /** Pedido de trade em linguagem natural (pt-BR, en, es) → intenção. Só monta a intenção: a ordem passa pelo pipeline. */

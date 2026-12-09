@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ShieldCheck } from 'lucide-react'
 import { preferredUiLang } from '@/lib/vertalUiLang'
-import { isVertalTradeEnabled, newIdempotencyKey, parseTradePrompt, TRADE_TABS, tabFromSearch, type TradeTab } from '@/lib/vertalTrade/config'
+import { isVertalTradeEnabled, newIdempotencyKey, parseTradePrompt, TRADE_P3_TABS, TRADE_TABS, tabFromSearch, type TradeTab } from '@/lib/vertalTrade/config'
 import { callTrade, ensureBaseSepolia, fmtPct, fmtUsd, useVertalTradeAccess } from '@/lib/vertalTrade/client'
 import { TRADE_UI, tradeError, tradeLang, type TradeLang } from '@/lib/vertalTrade/i18n'
 import { connectWallet, discoverSolanaWallets, kindOf, signAndSend, signLinkMessage, type StdWallet } from '@/lib/vertalTrade/solanaWallets'
@@ -13,6 +13,8 @@ import { findMetaMask } from '@/lib/vertalWallet/eip6963'
 import { CHAIN_ASSETS, CHAIN_NAMES, ensureEvmTestnet, isCkbTestnetAddress, type TradeChainKey } from '@/lib/vertalTrade/phase2'
 import { freighterAddress, freighterNetworkPassphrase, freighterSign, submitToHorizon } from '@/lib/vertalTrade/freighter'
 import { CandleChart, OrderBookView } from '@/components/vertal-trade/TradeCharts'
+import { AlertsTab, LabTab, MonitorTab, PaperTab, PortfolioTab } from '@/components/vertal-trade/Phase3Panels'
+import { TRADE_P3_UI } from '@/lib/vertalTrade/i18nPhase3'
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -69,6 +71,13 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
             {t.tabs[x]}
           </button>
         ))}
+        {/* Fase 3: cada aba só aparece se o servidor ligar o recurso (status.phase3) */}
+        {TRADE_P3_TABS.filter((x) => status?.phase3?.[x.flag]).map(({ tab: x }) => (
+          <button key={x} role="tab" aria-selected={tab === x} onClick={() => go(x)}
+            className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === x ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+            {TRADE_P3_UI[lang].tabs[x]}
+          </button>
+        ))}
       </nav>
       {tab === 'wallet' && <WalletTab lang={lang} status={status} reload={loadStatus} onProposal={(p) => { setPending(p); go('approvals') }} />}
       {tab === 'dashboard' && <DashboardTab lang={lang} />}
@@ -79,6 +88,11 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
       {tab === 'fees' && <FeesTab lang={lang} />}
       {tab === 'networks' && <NetworksTab lang={lang} status={status} />}
       {tab === 'security' && <SecurityTab lang={lang} status={status} />}
+      {tab === 'paper' && status?.phase3?.paper && <PaperTab lang={lang} />}
+      {tab === 'lab' && status?.phase3?.backtestLab && <LabTab lang={lang} />}
+      {tab === 'portfolio' && status?.phase3?.portfolio && <PortfolioTab lang={lang} />}
+      {tab === 'alerts' && status?.phase3?.alerts && <AlertsTab lang={lang} />}
+      {tab === 'monitor' && status?.phase3?.securityMonitor && <MonitorTab lang={lang} />}
       <p className="mt-10 text-xs text-muted-foreground">{t.disclaimer}</p>
     </div>
   )
