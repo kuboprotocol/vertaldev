@@ -49,6 +49,17 @@
 //   VERTAL_TRADE_SCHEDULED_PAPER  agentes do paper em horário agendado (opt-in por usuário; só a conta SIMULADA; pg_cron →
 //                                 ?app=trade_cron com o cabeçalho x-vertal-trade-cron = VERTAL_TRADE_CRON_KEY)
 //   VERTAL_TRADE_MOBILE_UI        acabamento mobile (Android/PWA) das abas do /trade e da Carteira
+//   Fase 6 (cada recurso com o PRÓPRIO flag, todos desligados por padrão; só testnet/paper, nada de dinheiro real):
+//   VERTAL_TRADE_AI_ANALYST_V2    analista pela Vertal AI Gateway com fontes citadas [n]; se a IA falhar, texto automático ROTULADO
+//   VERTAL_TRADE_LAB_V2           laboratório v2: reversão à média, tendência + filtro de volatilidade, DCA, multi-período,
+//                                 BTC/ETH/SOL/XLM/CKB, walk-forward + teste final fora da amostra; porta honesta ou "sem sinal"
+//   VERTAL_TRADE_RISK_ANALYTICS   risco do portfólio (paper + saldos on-chain só leitura): drawdown, volatilidade, VaR/CVaR,
+//                                 correlação e avisos de concentração
+//   VERTAL_TRADE_LEADERBOARD      ranking dos agentes no paper a partir do histórico verificável (cadeia de hashes), sem promessa
+//   VERTAL_TRADE_SOLANA_DEVNET_SWAP troca REAL na devnet (pool Orca Whirlpool SOL/devUSDC): o servidor monta a transação SEM
+//                                 assinatura; a carteira do usuário assina e envia. Nunca chave no servidor
+//   VERTAL_TRADE_DATA_SOURCES_V2  velas/preço de Coinbase, Binance (espelho público de dados) e Kraken, com ordem de reserva e
+//                                 saúde das fontes no Monitoramento
 //   VERTAL_TRADE_LEGAL_OK_<ITEM> marca um item do checklist jurídico da mainnet como aprovado (só leitura; a
 //                               execução em mainnet continua impossível nesta fase — ver mainnetReadiness.ts)
 
@@ -212,4 +223,19 @@ export function phase5Flags(env: TradeEnv): Phase5Flags {
 export function tradeCronKey(env: TradeEnv): string | null {
   const v = (env.VERTAL_TRADE_CRON_KEY ?? "").trim();
   return v.length >= 32 ? v : null;
+}
+
+/** Fase 6: cada recurso com o próprio interruptor (todos desligados por padrão). Só testnet/paper. */
+export interface Phase6Flags {
+  aiAnalystV2: boolean; labV2: boolean; riskAnalytics: boolean; leaderboard: boolean; solanaDevnetSwap: boolean; dataSourcesV2: boolean;
+}
+export function phase6Flags(env: TradeEnv): Phase6Flags {
+  return {
+    aiAnalystV2: truthy(env.VERTAL_TRADE_AI_ANALYST_V2),
+    labV2: truthy(env.VERTAL_TRADE_LAB_V2),
+    riskAnalytics: truthy(env.VERTAL_TRADE_RISK_ANALYTICS),
+    leaderboard: truthy(env.VERTAL_TRADE_LEADERBOARD),
+    solanaDevnetSwap: truthy(env.VERTAL_TRADE_SOLANA_DEVNET_SWAP),
+    dataSourcesV2: truthy(env.VERTAL_TRADE_DATA_SOURCES_V2),
+  };
 }

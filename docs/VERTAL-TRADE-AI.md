@@ -345,7 +345,7 @@ com TechArticle + FAQPage + BreadcrumbList, hreflang e sitemap; seção "Vertal 
 Selo fixo "Beta privado / em testes" até o módulo abrir para todas as contas. Desde 09/12/2026 os recursos da Fase 4
 aparecem como disponíveis no beta privado (seção "Novo no beta privado"); "Em breve" lista só o que está em construção. Interruptor das páginas: `VERTAL_TRADE_AI_SEO=false`.
 
-## 19. Fase 5 (PR rascunho — tudo desligado, nada de dinheiro real)
+## 19. Fase 5 (no ar desde 09/12/2026, só a conta do Laércio: limites, métricas, console de beta, tutorial, mobile; avisos por e-mail e agentes agendados seguem DESLIGADOS)
 
 Endurecimento + preparação do beta. Cada recurso tem o **próprio** interruptor no `VERTAL_GPU_CONFIG` (padrão: desligado).
 Com todos desligados o comportamento é exatamente o de antes (o núcleo `handleTradeAiCore` é o mesmo; a entrada
@@ -387,3 +387,26 @@ divulgação de riscos. Nada disso está publicado nem implementado.
 agentes agendados: também `VERTAL_TRADE_CRON_KEY` + mesma chave no Vault (`vertal_trade_cron_key`) + o job do pg_cron do
 passo opcional. Desligar: `"false"` ou apagar a chave. Observação: quem o console liberar também precisa passar pelo
 portão do VERTAL Code AI (`isVcaUserAllowed`) para chegar à ação `trade_ai`.
+
+
+## 20. Fase 6 (PR rascunho — tudo desligado por padrão, só testnet/paper, nada de dinheiro real)
+
+Cada recurso tem o PRÓPRIO flag dentro do `VERTAL_GPU_CONFIG` (nenhum segredo novo no Supabase). Com tudo desligado, nada muda.
+Nenhuma op nova aprova, assina ou envia sozinha; a troca na devnet é assinada pela carteira do usuário.
+
+| Flag | Op(s) | O que faz |
+|---|---|---|
+| `VERTAL_TRADE_AI_ANALYST_V2` | `analyst_v2` | Analista pela Vertal AI Gateway com fontes numeradas `[n]` (nome + endereço público). A IA tem de citar ao menos uma fonte válida; duas tentativas; se falhar, volta o texto automático com rótulo visível ("Texto automático: a IA não respondeu agora") — nunca disfarçado de IA. Sem promessa, sem "compre/venda". |
+| `VERTAL_TRADE_LAB_V2` | `lab_v2` | Laboratório v2: `bollinger_revert` (reversão à média), `trend_vol` (tendência + filtro de volatilidade), `mtf_trend` (multi-período, só velas maiores já fechadas), `dca`. BTC/ETH/SOL/XLM/CKB em 1 h/4 h/1 d (até 4 séries). Walk-forward em 4 janelas (parâmetro só no treino) + trecho final (20%) que nenhuma escolha viu. Porta: ganhar do buy-and-hold depois de taxas + deslizamento no walk-forward (≥ 3 de 4 janelas e no composto) E no trecho final, retorno final > 0, ≥ 6 operações, drawdown ≤ 40%, e estatística t do retorno excedente por vela ≥ 2,0. DCA aparece só como comparação (nunca vira sinal: ganhar do aporte único numa queda não é vantagem). Senão: "sem sinal". Em 80 passeios aleatórios sintéticos a porta final deixou passar 0 (sem a exigência de t e com DCA contando, passavam 10 de 60); uma série com padrão real (senoide + ruído, 2.000 velas) passa. Teste ao vivo em 09/12/2026 (Binance, 999 velas): BTC 1d, ETH 4h, SOL 1d, XLM 1d, CKB 1d → todos "sem sinal". |
+| `VERTAL_TRADE_RISK_ANALYTICS` | `risk_analytics` | Risco da carteira simulada + saldos de testnet (só leitura): volatilidade anual, VaR/CVaR históricos de 1 dia (95/99%), drawdown com os pesos de hoje, correlação, avisos (um ativo > 50%, HHI > 0,4, par com correlação ≥ 0,8 e ambos ≥ 20%). Rótulo: medidas do passado, não previsão. Token de teste sem preço de referência fica fora e é listado. |
+| `VERTAL_TRADE_LEADERBOARD` | `agent_leaderboard` | Ranking dos agentes no paper a partir da cadeia de hashes da Fase 4. Só ranqueia se a cadeia confere e com ≥ 10 operações fechadas; manuais ficam numa linha separada; mostra a ponta da cadeia e os `seq` de cada agente. |
+| `VERTAL_TRADE_SOLANA_DEVNET_SWAP` | `devnet_swap_quote`, `devnet_swap_build`, `devnet_swap_report` | Troca REAL na devnet no pool Orca Whirlpool SOL/devUSDC (`3KBZiL2g8C7tiJ32hTv5v3KM7aK9htpqTw4cTXz1HvPt`, programa `whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc`). O servidor lê o pool, cota dentro do tick atual (recusa se sair do tick), monta a transação SEM assinatura (wSOL temporário → swap com piso mínimo → fecha a conta), simula na devnet e devolve para a carteira vinculada assinar e enviar. `devnet_swap_report` confere na devnet (assinada pelo dono, pool certo, sem erro) e registra na auditoria. Teto 0,5 SOL de devnet; respeita o kill switch. |
+| `VERTAL_TRADE_DATA_SOURCES_V2` | `data_sources_health` (+ `security_overview.sourceHealth`) | Velas de Binance (espelho público `data-api.binance.vision`), Kraken e Coinbase, nessa ordem de reserva (só as que listam o ativo/intervalo; CKB só na Binance; Coinbase sem 4 h). Vela ainda aberta sempre fora. Saúde de cada tentativa (ok, ms, velas, erro) e conferência entre fontes na MESMA vela. |
+
+Limites por minuto (Fase 5) já cobrem as ops novas: `lab_v2` 2, `analyst_v2` 6, `risk_analytics` 6, `agent_leaderboard` 10, `devnet_swap_quote` 20, `devnet_swap_build` 6, `devnet_swap_report` 10, `data_sources_health` 6.
+
+**Banco:** a Fase 6 não precisa de tabela nova (usa os eventos de auditoria e o histórico verificável que já existem). Nenhum SQL para aplicar.
+
+**Troca na devnet — o que foi provado e o que falta.** Em 09/12/2026 a transação montada por `buildSwapTx` foi SIMULADA na devnet contra o programa real da Orca, com uma conta da devnet que tem SOL como dona (sem assinatura, `sigVerify:false`): sucesso, 47.547 unidades de computação, saída de 223.039 devUSDC-base para 0,01 SOL (nossa estimativa 224.063, piso 221.822 com 1%). O ENVIO de verdade depende de uma carteira com SOL de devnet: o faucet por RPC da devnet está fechado (erro 410, "use faucet.solana.com") e o faucet web pede login no GitHub. Como a Vertal nunca guarda chave, o envio real fica para o Laércio fazer com a Phantom/Solflare dele em devnet, com o flag ligado só na conta dele.
+
+**Para ligar (só a conta dele, depois do OK):** pôr `"true"` no(s) flag(s) acima dentro do `VERTAL_GPU_CONFIG` (backup antes). Mainnet, Polymarket e cobrança de taxa continuam desligados.

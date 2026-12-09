@@ -34,6 +34,8 @@ export const RATE_LIMITS: Record<string, number> = {
   wallet_link: 6, solana_nonce: 6, solana_verify: 6,
   notify_prefs_save: 10, paper_schedule_save: 10, onboarding_complete: 10,
   admin_beta_save: 20,
+  // Fase 6
+  analyst_v2: 6, lab_v2: 2, risk_analytics: 6, agent_leaderboard: 10, devnet_swap_quote: 20, devnet_swap_build: 6, devnet_swap_report: 10, data_sources_health: 6,
 };
 export const RATE_DEFAULT = 60;
 export const rateLimitFor = (op: string) => RATE_LIMITS[op] ?? RATE_DEFAULT;

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ShieldCheck } from 'lucide-react'
 import { preferredUiLang } from '@/lib/vertalUiLang'
-import { isVertalTradeEnabled, newIdempotencyKey, p4TabOn, p5TabOn, parseTradePrompt, TRADE_P3_TABS, TRADE_P4_TABS, TRADE_P5_TABS, TRADE_TABS, tabFromSearch, type TradeTab } from '@/lib/vertalTrade/config'
+import { isVertalTradeEnabled, newIdempotencyKey, p4TabOn, p5TabOn, p6TabOn, parseTradePrompt, TRADE_P3_TABS, TRADE_P4_TABS, TRADE_P5_TABS, TRADE_P6_TABS, TRADE_TABS, tabFromSearch, type TradeTab } from '@/lib/vertalTrade/config'
 import { callTrade, ensureBaseSepolia, fmtPct, fmtUsd, useVertalTradeAccess } from '@/lib/vertalTrade/client'
 import { TRADE_UI, tradeError, tradeLang, type TradeLang } from '@/lib/vertalTrade/i18n'
 import { connectWallet, discoverSolanaWallets, kindOf, signAndSend, signLinkMessage, type StdWallet } from '@/lib/vertalTrade/solanaWallets'
@@ -20,6 +20,8 @@ import { TRADE_P4_UI } from '@/lib/vertalTrade/i18nPhase4'
 import { AdminBetaConsole, MetricsTabSection, NotifySettings, PaperScheduleCard, TradeOnboarding } from '@/components/vertal-trade/Phase5Panels'
 import { useBrowserNotices } from '@/lib/vertalTrade/notices'
 import { TRADE_P5_UI } from '@/lib/vertalTrade/i18nPhase5'
+import { TRADE_P6_UI } from '@/lib/vertalTrade/i18nPhase6'
+import { DevnetSwapTab, LeaderboardTab, ResearchTab, RiskTab, SourceHealthSection } from '@/components/vertal-trade/Phase6Panels'
 import { TRADE_MOBILE_CSS } from '@/lib/vertalTrade/mobile'
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -110,6 +112,13 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
             {TRADE_P5_UI[lang].tabs[x]}
           </button>
         ))}
+        {/* Fase 6: cada aba com o próprio flag do servidor (status.phase6) */}
+        {TRADE_P6_TABS.filter((x) => p6TabOn(x.tab, status?.phase6)).map(({ tab: x }) => (
+          <button key={x} role="tab" aria-selected={tab === x} onClick={() => go(x)}
+            className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === x ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+            {TRADE_P6_UI[lang].tabs[x]}
+          </button>
+        ))}
       </nav>
       {tab === 'wallet' && <WalletTab lang={lang} status={status} reload={loadStatus} onProposal={(p) => { setPending(p); go('approvals') }} />}
       {tab === 'dashboard' && <DashboardTab lang={lang} />}
@@ -129,10 +138,15 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
       {tab === 'alerts' && status?.phase3?.alerts && <AlertsTab lang={lang} />}
       {tab === 'monitor' && status?.phase3?.securityMonitor && <MonitorTab lang={lang} />}
       {tab === 'monitor' && status?.phase3?.securityMonitor && status?.phase5?.metrics && <div className="mt-4"><MetricsTabSection lang={lang} /></div>}
+      {tab === 'monitor' && status?.phase3?.securityMonitor && status?.phase6?.dataSourcesV2 && <div className="mt-4"><SourceHealthSection lang={lang} /></div>}
       {tab === 'robust' && p4TabOn('robust', status?.phase4) && <RobustnessTab lang={lang} />}
       {tab === 'intel' && p4TabOn('intel', status?.phase4) && <IntelTab lang={lang} flags={status.phase4} />}
       {tab === 'record' && p4TabOn('record', status?.phase4) && <TrackRecordTab lang={lang} />}
       {tab === 'beta' && p5TabOn('beta', status) && <AdminBetaConsole lang={lang} />}
+      {tab === 'research' && p6TabOn('research', status?.phase6) && <ResearchTab lang={lang} flags={status.phase6} />}
+      {tab === 'risk' && p6TabOn('risk', status?.phase6) && <RiskTab lang={lang} />}
+      {tab === 'leaders' && p6TabOn('leaders', status?.phase6) && <LeaderboardTab lang={lang} />}
+      {tab === 'devswap' && p6TabOn('devswap', status?.phase6) && <DevnetSwapTab lang={lang} />}
       <p className="mt-10 text-xs text-muted-foreground">{t.disclaimer}</p>
     </div>
   )
