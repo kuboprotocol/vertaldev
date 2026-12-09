@@ -42,11 +42,13 @@ import { securityEvent, tradeBodyHasSecret } from "./security.ts";
 import type { ProposalRow, TradeStore } from "./store.ts";
 import { b58decode, isSolanaAddress } from "./b58.ts";
 import { isPolymarketVenueFlagOn } from "./polymarket.ts";
-import { phase3Flags, phase4Flags } from "./config.ts";
+import { phase3Flags, phase4Flags, phase6Flags } from "./config.ts";
 import { handlePhase3 } from "./phase3.ts";
 import type { Phase3Store } from "./phase3Store.ts";
 import { mainnetReadiness } from "./mainnetReadiness.ts";
 import { handlePhase4 } from "./phase4.ts";
+import { handlePhase6 } from "./phase6.ts";
+import { probeSources } from "./dataSources.ts";
 import type { Phase4Store } from "./trackRecord.ts";
 import { phase5Flags } from "./config.ts";
 import { checkRateLimit, dispatchAlertEmails, type EmailSender, handlePhase5, instrumentFetch, PHASE5_OPS, requestEnv, resolveAccess, summarizeMetrics } from "./phase5.ts";
@@ -142,6 +144,7 @@ async function handleTradeAiCore(body: Record<string, unknown>, deps: TradeDeps)
       migrationPending: sol === "missing_table",
       phase3: phase3Flags(env),
       phase4: phase4Flags(env),
+      phase6: phase6Flags(env),
       mainnetReadiness: (() => { const r = mainnetReadiness(env); return { approved: r.approvedCount, total: r.total, executionAllowed: r.executionAllowed }; })(),
     });
   }
@@ -502,6 +505,12 @@ async function handleTradeAiCore(body: Record<string, unknown>, deps: TradeDeps)
   });
   if (p4) return p4;
 
+  const p6 = await handlePhase6(op, body, {
+    env, userId, store, p3: deps.phase3Store, p4: deps.phase4Store, fetch: deps.fetch, now, keys, lim, kill, callModel: deps.callModel,
+    testnetBalances: collectBalances,
+  });
+  if (p6) return p6;
+
   return err(400, "unknown_op");
 }
 
@@ -642,6 +651,11 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
     const rows = await p5.listMetrics(new Date(now() - 86_400_000).toISOString(), 5000, deps.userId);
     const ev = await deps.store.listEvents(deps.userId, 500);
     res = { ...res, body: { ...res.body, metrics: rows === "missing_table" ? null : summarizeMetrics(rows, ev === "missing_table" ? [] : ev, now()) } };
+  }
+  // Fase 6: saúde das fontes públicas de velas (Coinbase/Binance/Kraken) no Monitoramento
+  if (op === "security_overview" && res.status === 200 && phase6Flags(env).dataSourcesV2) {
+    const health = await probeSources(deps.fetch, now).catch(() => []);
+    res = { ...res, body: { ...res.body, sourceHealth: { order: ["binance", "kraken", "coinbase"], health } } };
   }
   if (op === "alerts_check" && res.status === 200 && flags.alertEmail && p5) {
     const notes = (res.body.notifications ?? []) as AlertNotification[];
