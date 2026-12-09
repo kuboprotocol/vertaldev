@@ -34,7 +34,7 @@ function typesSource(): string {
 export function gameKitPromptBlock(opts: { existing: boolean }): string {
   return [
     "\n\n## Vertal Game Kit 3D (ligado neste pedido)",
-    "Este é um jogo 3D. O Vertal já entrega o MOTOR completo v2 (three.js, visual realista): texturas PBR (grama, terra, pedra, reboco, telha, madeira),",
+    "Este é um jogo 3D. O Vertal já entrega o MOTOR completo v2.1 (three.js, visual realista, rostos com expressão, sons ambiente e passos, transições suaves, tamanho de texto): texturas PBR (grama, terra, pedra, reboco, telha, madeira),",
     "sombras suaves, céu com nuvens e lua, neblina, pós-processamento (bloom, oclusão), casas com telhado de duas águas, janelas acesas e venezianas,",
     "personagens articulados (joelhos, cotovelos, rosto que pisca e fala), câmera livre que não atravessa paredes (arrastar o mouse, roda = zoom, V = 1ª/3ª pessoa),",
     "teclado + controle + toque, NPCs (parado, sentado, dormindo, patrulha, seguir), diálogos com retrato e ESCOLHAS que marcam flags,",
@@ -62,7 +62,11 @@ export function gameKitPromptBlock(opts: { existing: boolean }): string {
     "- Posições jogáveis (o playtest automático do Vertal confere e manda os erros para Corrigir erros): spots de goto/talk/sneak/collect e playerAt ficam em área livre,",
     "  2–3 m NA FRENTE da porta, nunca no centro de uma casa/muro/barraca; não use o id de uma casa como destino de goto — crie um spot \"frente_da_casa\".",
     "  Duas pessoas no mesmo capítulo nunca no mesmo spot (afaste 1–2 m). Tudo dentro de ±world.size.",
+    "- Prédios (v2.1): padaria, correio, loja, armazém = props kind \"house\" com label e size próprios (a porta e as janelas já vêm no prédio). Nunca uma porta",
+    "  (kind \"door\") ou janela (kind \"window\") solta no campo. Cenas \"dentro de casa\" (cozinha, quarto) acontecem num spot 2–3 m na frente da porta daquela casa.",
+    "- Rostos (v2.1): todo personagem muda de expressão pelo `mood` da fala (calm, curious, tense, warm, sad, joy): ponha mood nas falas com emoção.",
     "- Se o pedido trouxer uma ficha \"GAME SPEC\" (do Vertal Chat), siga-a item a item: elenco, lugares, capítulos, objetivos, escolhas, final.",
+    "- Entregue TODOS os arquivos que você planejar ou que o pedido mandar reescrever (ex.: todas as partes de capítulo); o Vertal confere e pede os que faltarem.",
     "- Interface em inglês se o jogo for em inglês: o motor já tem os textos de menu em inglês.",
     opts.existing ? "- O projeto já usa o kit: altere só os arquivos de src/game/ necessários para o pedido." : "- Projeto novo: crie os 7 arquivos de src/game/ (config, world, story, part1–part4; use menos partes se a história for curta).",
     "Formato exato dos dados (src/engine/types.ts, já no projeto):",

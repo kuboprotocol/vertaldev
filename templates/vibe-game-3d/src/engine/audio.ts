@@ -23,6 +23,8 @@ export class Audio {
   private step = 0;
   private ambSrc: AudioBufferSourceNode | null = null;
   private crickets = 0;
+  private birds = 0;
+  private wind = 0;
   vol = { master: 0.8, music: 0.6, sfx: 0.8 };
   private themeEl: HTMLAudioElement | null = null;
   private themeOn = false;
@@ -78,6 +80,8 @@ export class Audio {
     src.start();
     this.ambSrc = src;
     this.crickets = t === "night" || t === "moonless" || t === "dusk" ? 1 : 0;
+    this.birds = t === "morning" ? 1 : t === "noon" ? 0.6 : 0;
+    this.wind = t === "moonless" || t === "night" ? 1 : 0.6;
   }
 
   /** Called every frame: schedules the gentle generative music. */
@@ -95,6 +99,8 @@ export class Audio {
         this.pluck(n, this.nextNote);
       }
       if (this.crickets && Math.random() < 0.18) this.cricket(this.nextNote);
+      if (this.birds && Math.random() < 0.09 * this.birds) this.bird(this.nextNote);
+      if (this.wind && Math.random() < 0.02 * this.wind) this.gust(this.nextNote);
       this.nextNote += beat;
       this.step++;
     }
@@ -124,6 +130,24 @@ export class Audio {
       o.connect(g).connect(this.amb); o.start(s); o.stop(s + 0.05);
     }
   }
+  /** Little two- or three-note bird call (morning/noon ambience). */
+  private bird(t: number) {
+    const ctx = this.ctx!; const base = 2400 + Math.random() * 1400; const n = 2 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < n; i++) {
+      const o = ctx.createOscillator(); o.type = "sine"; const s = t + i * 0.11;
+      o.frequency.setValueAtTime(base * (1 + i * 0.12), s); o.frequency.exponentialRampToValueAtTime(base * (1.25 + i * 0.1), s + 0.07);
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.025, s + 0.015); g.gain.linearRampToValueAtTime(0, s + 0.09);
+      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null; if (pan) pan.pan.value = Math.random() * 1.6 - 0.8;
+      (pan ? o.connect(g).connect(pan) : o.connect(g)).connect(this.amb); o.start(s); o.stop(s + 0.1);
+    }
+  }
+  /** Slow swell of wind through the trees (night ambience). */
+  private gust(t: number) {
+    const ctx = this.ctx!; const s = ctx.createBufferSource(); s.buffer = this.noise; s.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.Q.value = 0.7; f.frequency.setValueAtTime(300, t); f.frequency.linearRampToValueAtTime(650, t + 1.8); f.frequency.linearRampToValueAtTime(280, t + 3.6);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.06, t + 1.6); g.gain.linearRampToValueAtTime(0, t + 3.8);
+    s.connect(f).connect(g).connect(this.amb); s.start(t, Math.random()); s.stop(t + 4);
+  }
   private noiseBurst(dur: number, freq: number, gain: number, q = 1) {
     const ctx = this.ctx; if (!ctx) return;
     const s = ctx.createBufferSource(); s.buffer = this.noise;
@@ -132,7 +156,24 @@ export class Audio {
     g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     s.connect(f).connect(g).connect(this.sfx); s.start(t, Math.random()); s.stop(t + dur);
   }
-  step_(quiet: boolean) { this.noiseBurst(0.09, quiet ? 500 : 900, quiet ? 0.05 : 0.14, 0.8); }
+  /** Footstep: left/right feet differ a little; stone paving is brighter and clickier than earth/grass. */
+  step_(quiet: boolean, left = false, surface: "stone" | "earth" = "earth") {
+    const f = (surface === "stone" ? 1500 : 750) * (left ? 0.9 : 1.08) * (0.94 + Math.random() * 0.12);
+    this.noiseBurst(surface === "stone" ? 0.06 : 0.1, quiet ? f * 0.6 : f, (quiet ? 0.05 : 0.13) * (surface === "stone" ? 1.1 : 1), surface === "stone" ? 1.6 : 0.8);
+    if (surface === "stone" && !quiet) this.tone(30 + Math.random() * 4, 0.05, "sine", 0.05);
+  }
+  /** Soft murmur when a character starts a line (pitch: kids high, elders low). Not speech, just a warm cue. */
+  voice(pitch = 1) {
+    const ctx = this.ctx; if (!ctx) return; const t = ctx.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const o = ctx.createOscillator(); o.type = "triangle"; const s = t + i * 0.07;
+      o.frequency.setValueAtTime(this.hz(60 + [0, 4, 2][i]) * pitch, s);
+      const f = ctx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 1200;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.035, s + 0.02); g.gain.exponentialRampToValueAtTime(0.001, s + 0.12);
+      o.connect(f).connect(g).connect(this.sfx); o.start(s); o.stop(s + 0.14);
+    }
+  }
+  hover() { this.tone(88, 0.035, "sine", 0.025); }
   tone(m: number, dur = 0.25, type: OscillatorType = "sine", gain = 0.2) {
     const ctx = this.ctx; if (!ctx) return;
     const o = ctx.createOscillator(); o.type = type; o.frequency.value = this.hz(m);

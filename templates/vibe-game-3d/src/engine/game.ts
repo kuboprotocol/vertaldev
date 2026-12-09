@@ -6,7 +6,7 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
-import { animate, buildCharacter, mat, portraitOf, type Rig } from "./characters";
+import { animate, buildCharacter, mat, portraitOf, setExpression, type Rig } from "./characters";
 import { playtest } from "./playtest";
 import { Input } from "./input";
 import { Minigame } from "./minigames";
@@ -19,7 +19,7 @@ import { glowTex, World } from "./world";
 import { validate } from "./validate";
 export { VGK_VERSION } from "./version";
 
-type State = "title" | "card" | "play" | "dialogue" | "mini" | "modal" | "ending";
+type State = "title" | "card" | "play" | "dialogue" | "mini" | "modal" | "ending" | "fade";
 
 interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3 }
 
@@ -70,6 +70,12 @@ export class Game {
   private portraits = new Map<string, string>();
   private slowT = 0;
   private camDist = 6;
+  // v2.1: chapter fade, dialogue camera shot and a soft key light on faces during conversations
+  private fadeT = 0;
+  private fadeFn: (() => void) | null = null;
+  private shot: { focus: THREE.Vector3; pos: THREE.Vector3; t: number } | null = null;
+  private faceLight!: THREE.PointLight;
+  private stepFoot = 0;
 
   constructor(private app: HTMLElement, private data: GameData) {
     const style = document.createElement("style"); style.textContent = CSS; document.head.appendChild(style);
@@ -98,6 +104,7 @@ export class Game {
     this.playerId = data.story.player;
     for (const c of data.world.characters) this.spawn(c);
     this.marker = this.buildMarker(); this.scene.add(this.marker);
+    this.faceLight = new THREE.PointLight("#ffd9a8", 0, 7, 1.8); this.faceLight.castShadow = false; this.scene.add(this.faceLight);
     this.applyQuality();
     addEventListener("resize", () => this.resize()); this.resize();
     const unlock = () => this.audio.unlock();
@@ -119,7 +126,7 @@ export class Game {
     rig.root.visible = false;
     this.actors.set(def.id, a);
   }
-  private place(a: Actor, at: Vec2) { a.pos.set(at[0], this.world.height(at[0], at[1]), at[1]); a.rig.root.position.copy(a.pos); a.rig.root.visible = true; }
+  private place(a: Actor, at: Vec2) { a.pos.set(at[0], this.world.height(at[0], at[1]), at[1]); if (this.world.outside(a.pos)) console.warn(`[game] ${a.def.id} was placed inside a building; moved to its door.`); a.rig.root.position.copy(a.pos); a.rig.root.visible = true; }
   private spot(name: string): Vec2 {
     const s = this.data.world.spots[name];
     if (s) return s;
@@ -163,6 +170,7 @@ export class Game {
     this.camera.fov = this.settings.fov; this.camera.updateProjectionMatrix();
     this.audio.setVolumes(this.settings);
     this.ui.textSpeed = this.settings.textSpeed;
+    this.ui.applyText(this.settings);
   }
   private buildMarker() {
     const g = new THREE.Group();
@@ -306,9 +314,15 @@ export class Game {
   private endChapter() {
     const ch = this.chapter;
     this.marker.visible = false;
-    const next = () => { if (this.chapterI + 1 < this.data.story.chapters.length) this.startChapter(this.chapterI + 1); else this.finishGame(); };
+    const go = () => { if (this.chapterI + 1 < this.data.story.chapters.length) this.startChapter(this.chapterI + 1); else this.finishGame(); };
+    // fade to black, swap the scene behind it, then the chapter card (or ending) fades in over it
+    const next = () => this.fadeThen(go);
     if (ch.reflection?.length) { this.state = "modal"; this.input.setTouchVisible(false); this.ui.reflection(`${ch.title}`, ch.reflection, null, next); }
     else next();
+  }
+  private fadeThen(fn: () => void) {
+    this.state = "fade"; this.ui.showHud(false); this.input.setTouchVisible(false); this.ui.fade(true);
+    this.fadeT = 0.7; this.fadeFn = () => { fn(); setTimeout(() => this.ui.fade(false), 80); };
   }
   private finishGame() {
     this.state = "ending"; this.ui.showHud(false); this.input.setTouchVisible(false);
@@ -341,6 +355,14 @@ export class Game {
       this.ui.showLine(line, who);
       if (line.mood) this.audio.setMood(line.mood);
       this.dlgSpeaker = who ? who.id : null;
+      const sp = who ? this.actors.get(who.id) : null;
+      if (sp) {
+        setExpression(sp.rig, line.mood ?? this.chapter?.mood ?? "calm");
+        this.audio.voice(sp.rig.kid ? 1.25 : sp.rig.hunch > 0.25 ? 0.7 : 0.9);
+        // scene dialogues (no "talk" step) still get a two-shot when the speaker is close to the player
+        const pl = this.actors.get(this.playerId)!;
+        if (!this.cam.focus && sp !== pl && sp.rig.root.visible && sp.pos.distanceTo(pl.pos) < 7) this.cam.focus = sp.pos.clone().add(pl.pos).multiplyScalar(0.5);
+      }
       return;
     }
     if (this.pendingChoice) {
@@ -357,7 +379,8 @@ export class Game {
       });
       return;
     }
-    this.ui.hideDialog(); this.dlgSpeaker = null;
+    this.ui.hideDialog(); this.dlgSpeaker = null; this.shot = null;
+    for (const a of this.actors.values()) setExpression(a.rig, this.chapter?.mood ?? "calm");
     this.state = "play"; this.input.setTouchVisible(true);
     this.audio.setMood(this.chapter.mood ?? "calm");
     const f = this.afterDialogue; this.afterDialogue = null; f?.();
@@ -386,7 +409,9 @@ export class Game {
         if (!this.ui.choosing && (this.input.hit("confirm") || this.input.hit("interact") || this.dlgClick)) { if (!this.ui.typing.done) this.ui.finishTyping(); else this.nextLine(); }
         break;
       case "mini": if (this.mini) { this.mini.update(dt); if (this.mini.done) this.completeStep(); } break;
+      case "fade": if ((this.fadeT -= dt) <= 0 && this.fadeFn) { const f = this.fadeFn; this.fadeFn = null; f(); } break;
     }
+    if (this.state !== "play") this.marker.visible = false; // the objective marker never shows during talks, cards or menus
     this.cardClick = false; this.dlgClick = false;
     if (this.state === "play" || this.state === "dialogue" || this.state === "mini") this.played += dt;
     this.updateActors(dt);
@@ -434,7 +459,7 @@ export class Game {
       for (const a of this.actors.values()) if (a !== p && a.rig.root.visible && a.pose !== "sleep") { const d = p.pos.distanceTo(a.pos); if (d < 0.6 && d > 0) p.pos.sub(a.pos).setLength(0.6).add(a.pos); }
       p.pos.y = this.world.height(p.pos.x, p.pos.z);
       this.stepT += dt * p.speed;
-      if (this.stepT > 1.1) { this.stepT = 0; this.audio.step_(sneak); }
+      if (this.stepT > 1.1) { this.stepT = 0; this.audio.step_(sneak, (this.stepFoot ^= 1) === 1, this.surfaceAt(p.pos)); }
     }
     p.pose = this.carried ? "carry" : sneak ? "crouch" : "stand";
     this.updateZone(p);
@@ -541,6 +566,11 @@ export class Game {
     this.ui.setPrompt(prompt);
   }
 
+  /** Rough surface under the player for footstep sounds: near a building or a stall = paving, otherwise earth/grass. */
+  private surfaceAt(pos: THREE.Vector3): "stone" | "earth" {
+    for (const c of this.world.colliders) if (c.hw !== undefined && Math.hypot(pos.x - c.x, pos.z - c.z) < Math.max(c.hw, c.hd ?? 0) + 2.2) return "stone";
+    return "earth";
+  }
   private faceEachOther(p: Actor, a: Actor) {
     p.yaw = Math.atan2(a.pos.x - p.pos.x, a.pos.z - p.pos.z);
     if (a.pose !== "sleep" && a.pose !== "sit") a.yaw = Math.atan2(p.pos.x - a.pos.x, p.pos.z - a.pos.z);
@@ -615,13 +645,19 @@ export class Game {
     }
     const head = new THREE.Vector3(p.pos.x, p.pos.y + p.rig.height * 0.92, p.pos.z);
     if (this.state === "dialogue" && this.cam.focus) {
-      const f = this.cam.focus; const side = new THREE.Vector3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
-      const want = new THREE.Vector3(f.x, f.y + 1.6, f.z).add(side.multiplyScalar(3.2)).add(new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw)).multiplyScalar(-1.4));
-      { // keep the dialogue camera on the near side of walls and stalls
-        const from = new THREE.Vector3(f.x, f.y + 1.3, f.z); const dir = want.clone().sub(from); const len = dir.length(); dir.normalize();
-        const hit = this.world.rayHit(from, dir, len + 0.4); if (hit < len + 0.4) want.copy(from).addScaledVector(dir, Math.max(0.9, hit - 0.4));
+      const f = this.cam.focus;
+      if (!this.shot || this.shot.focus.distanceToSquared(f) > 0.01 || (this.shot.t -= dt) < 0) {
+        const pos = this.dialogueShot(f, p);
+        // a big jump through a wall is a cut, not a slide
+        const jump = pos.distanceTo(this.camPos), d = pos.clone().sub(this.camPos).normalize();
+        if (!this.shot || (jump > 2.5 && this.world.rayHit(this.camPos, d, jump) < jump - 0.2)) this.camPos.copy(pos);
+        this.shot = { focus: f.clone(), pos, t: 1.2 };
       }
-      this.camPos.lerp(want, 1 - Math.exp(-4 * dt)); this.camTarget.lerp(new THREE.Vector3(f.x, f.y + 1.2, f.z), 1 - Math.exp(-4 * dt));
+      this.camPos.lerp(this.shot.pos, 1 - Math.exp(-4 * dt)); this.camTarget.lerp(new THREE.Vector3(f.x, f.y + 1.2, f.z), 1 - Math.exp(-4 * dt));
+      // soft key light from the camera side, slightly above, so faces read in dusk/night conversations
+      const night = this.world.time !== "noon" && this.world.time !== "morning";
+      this.faceLight.position.copy(this.camPos).lerp(new THREE.Vector3(f.x, f.y + 1.9, f.z), 0.45).add(new THREE.Vector3(0, 0.6, 0));
+      this.faceLight.intensity = damp(this.faceLight.intensity, night ? 4.5 : 1.2, 4, dt);
     } else if (this.cam.first) {
       this.camPos.copy(head).add(new THREE.Vector3(Math.sin(p.yaw) * 0.15, 0.05, Math.cos(p.yaw) * 0.15));
       p.yaw = this.cam.yaw + Math.PI;
@@ -629,6 +665,7 @@ export class Game {
       this.camTarget.copy(this.camPos).add(look);
     } else {
       if (this.state !== "dialogue") this.cam.focus = null;
+      this.faceLight.intensity = damp(this.faceLight.intensity, 0, 5, dt);
       const off = new THREE.Vector3(Math.sin(this.cam.yaw) * Math.cos(this.cam.pitch), Math.sin(this.cam.pitch), Math.cos(this.cam.yaw) * Math.cos(this.cam.pitch));
       // keep the camera out of houses, walls, stalls and trunks: ray from the head, pull in fast, ease back out
       const hit = this.world.rayHit(head, off, this.cam.dist + 0.35);
@@ -642,6 +679,35 @@ export class Game {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camTarget);
     this.world.fillFrom(this.camPos, this.camTarget);
+  }
+
+  /**
+   * Dialogue camera (v2.1): tries a ring of angles around the two speakers and keeps the shot with the most room,
+   * a clear view of both faces and the smallest turn from the usual side angle — so it never ends up inside a
+   * bakery wall, a kitchen or a stall.
+   */
+  private dialogueShot(f: THREE.Vector3, p: Actor): THREE.Vector3 {
+    const from = new THREE.Vector3(f.x, f.y + 1.35, f.z), aim = new THREE.Vector3(f.x, f.y + 1.2, f.z);
+    const base = Math.atan2(Math.cos(p.yaw), -Math.sin(p.yaw)); // the classic side angle
+    const want = 3.4; let best: { pos: THREE.Vector3; score: number } | null = null;
+    for (const da of [0, 0.4, -0.4, 0.8, -0.8, 1.25, -1.25, Math.PI, Math.PI - 0.6, Math.PI + 0.6, 1.9, -1.9]) {
+      const a = base + da; const dir = new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)).normalize();
+      const hit = this.world.rayHit(from, dir, want + 0.6);
+      let room = Math.min(want, hit - 0.55); if (room < 1.3) continue;
+      for (let k = 0.6; k < room; k += 0.5) if (this.world.insideAny(from.clone().addScaledVector(dir, k), 0.1)) { room = k - 0.5; break; }
+      if (room < 1.3) continue;
+      const pos = from.clone().addScaledVector(dir, room);
+      pos.y = Math.max(pos.y, this.world.height(pos.x, pos.z) + 0.6);
+      if (this.world.insideAny(pos, 0.7)) continue; // the speakers may stand right at a wall: never park the lens inside it
+      const to = aim.clone().sub(pos); const len = to.length(); to.normalize();
+      const clear = this.world.rayHit(pos, to, len) >= len - 0.25;
+      const score = room - Math.abs(da) * 0.35 + (clear ? 0 : -3);
+      if (!best || score > best.score) best = { pos, score };
+    }
+    if (best) return best.pos;
+    // nowhere roomy (tight alley): high over-the-shoulder shot behind the player
+    const back = new THREE.Vector3(-Math.sin(p.yaw), 0, -Math.cos(p.yaw));
+    return new THREE.Vector3(p.pos.x, p.pos.y + p.rig.height + 0.9, p.pos.z).addScaledVector(back, 1.6);
   }
 
   // ---------------- test API (only with ?test=1) ----------------
@@ -665,7 +731,7 @@ export class Game {
       get fps() { return g.fpsAvg; },
       get render() { const r = g.renderer.info.render; return { calls: r.calls, triangles: r.triangles }; },
       get player() { const p = g.actors.get(g.playerId)!; return { id: g.playerId, x: p.pos.x, z: p.pos.z, yaw: p.yaw }; },
-      get camera() { return { yaw: g.cam.yaw, pitch: g.cam.pitch, dist: g.cam.dist, first: g.cam.first }; },
+      get camera() { return { yaw: g.cam.yaw, pitch: g.cam.pitch, dist: g.cam.dist, first: g.cam.first, pos: g.camPos.toArray().map((v) => +v.toFixed(2)), focus: g.cam.focus?.toArray().map((v) => +v.toFixed(2)) ?? null, shot: g.shot?.pos.toArray().map((v) => +v.toFixed(2)) ?? null }; },
       perf: () => { const t0 = performance.now(); g.renderer.render(g.scene, g.camera); const t1 = performance.now(); g.updateCamera(0.016); g.updateActors(0.016); const t2 = performance.now(); g.ui.tick(0.016); const t3 = performance.now(); return { render: t1 - t0, sim: t2 - t1, ui: t3 - t2 }; },
       chapters: () => g.data.story.chapters.map((c) => c.id),
       newGame: () => g.newGame(),

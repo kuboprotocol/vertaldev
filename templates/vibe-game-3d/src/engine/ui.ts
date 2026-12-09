@@ -17,6 +17,7 @@ class MenuList {
       const b = el("button", cls, esc(it.label)) as HTMLButtonElement;
       b.disabled = !!it.disabled;
       b.addEventListener("click", () => { if (!it.disabled) { this.audio.click(); it.action(); } });
+      b.addEventListener("mouseenter", () => { if (!it.disabled) this.audio.hover(); });
       b.addEventListener("mouseenter", () => this.set(i));
       root.appendChild(b); this.buttons.push(b);
     });
@@ -71,6 +72,7 @@ export class UI {
     this.dialog = el("div", "vgk-dialog vgk-paper", `<div class="por"></div><div class="who"></div><div class="txt"></div><div class="vgk-choices"></div><div class="next"></div>`);
     this.root.appendChild(this.dialog);
     this.card = el("div", "vgk-card"); this.root.appendChild(this.card);
+    this.fadeEl = el("div", "vgk-fade"); this.root.appendChild(this.fadeEl);
     this.root.appendChild(this.toastEl);
     this.showHud(false);
     if (cfg.palette?.accent) document.documentElement.style.setProperty("--accent", cfg.palette.accent);
@@ -114,6 +116,14 @@ export class UI {
     if (this.input.hit("back") && this.onBack) { const f = this.onBack; f(); }
   }
   textSpeed = 1;
+  private fadeEl!: HTMLElement;
+  /** Full-screen fade to black (chapter changes). */
+  fade(on: boolean) { this.fadeEl.classList.toggle("on", on); }
+  /** Text size and bold/high-contrast text for dialogue, objectives and menus. */
+  applyText(s: Settings) {
+    this.root.style.setProperty("--vgk-ts", String(s.textSize === "large" ? 1.25 : s.textSize === "small" ? 0.88 : 1));
+    this.root.classList.toggle("vgk-bold", !!s.boldText);
+  }
 
   // ---------- dialogue ----------
   showLine(line: Line, who: CharacterDef | null) {
@@ -211,12 +221,15 @@ export class UI {
     this.openModal(`<h2>Settings</h2>
       ${row("Master volume", rng("master", 0, 1, 0.05))}${row("Music", rng("music", 0, 1, 0.05))}${row("Sound effects", rng("sfx", 0, 1, 0.05))}
       ${row("Camera sensitivity", rng("sensitivity", 0.3, 2.5, 0.1))}${row("Field of view", rng("fov", 45, 85, 1))}${row("Text speed", rng("textSpeed", 0.5, 3, 0.25))}
+      ${row("Text size", `<select data-k="textSize"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select>`)}
+      ${row("Bold, high-contrast text", `<input type="checkbox" data-k="boldText" ${s.boldText ? "checked" : ""}>`)}
       ${row("Invert camera Y", `<input type="checkbox" data-k="invertY" ${s.invertY ? "checked" : ""}>`)}
       ${row("Graphics", `<select data-k="quality"><option value="low">Low (fast)</option><option value="medium">Medium</option><option value="high">High</option></select>`)}
       ${row("Show FPS", `<input type="checkbox" data-k="showFps" ${s.showFps ? "checked" : ""}>`)}`,
       [{ label: "Back", action: () => { this.closeModal(); back(); } }], () => { this.closeModal(); back(); });
     const p = this.modal!;
-    (p.querySelector("select") as HTMLSelectElement).value = s.quality;
+    (p.querySelector('select[data-k="quality"]') as HTMLSelectElement).value = s.quality;
+    (p.querySelector('select[data-k="textSize"]') as HTMLSelectElement).value = s.textSize ?? "normal";
     p.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-k]").forEach((inp) => inp.addEventListener("input", () => {
       const k = inp.dataset.k as keyof Settings;
       const v = inp instanceof HTMLInputElement && inp.type === "checkbox" ? inp.checked : inp instanceof HTMLInputElement && inp.type === "range" ? Number(inp.value) : inp.value;
