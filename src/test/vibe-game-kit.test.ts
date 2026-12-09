@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { transform } from 'esbuild';
 import fs from 'node:fs';
@@ -98,5 +99,15 @@ describe('Vertal Chat: jogo 3D vai para o Vibe Code com o kit', () => {
     expect(wantsGameKitChat(['oi', 'quero um jogo 3D do meu livro em inglês'])).toBe(true);
     expect(wantsGameKitChat(['crie um site para a padaria'])).toBe(false);
     expect(GAME_KIT_CHAT_RULES).toMatch(/vibe_code/);
+  });
+});
+
+describe('engine guard (VIBE_GAME_KIT)', () => {
+  it('toda linha nova do kit no motor tem o marcador', async () => {
+    // @ts-expect-error módulo .mjs sem tipos
+    const { checkEngine } = await import('../../scripts/vertal-code-ai/engine-guard.mjs');
+    let res: string[] = [];
+    try { const r = checkEngine('origin/main'); res = Array.isArray(r) ? r : r.violations; } catch { return; } // sem origin/main (checkout raso): o teste do guard geral cobre
+    expect(res.filter((v: string) => /vibe-code-agent|creative-router|chatAgent/.test(v))).toEqual([]);
   });
 });
