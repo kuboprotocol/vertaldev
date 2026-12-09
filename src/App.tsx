@@ -65,6 +65,8 @@ const ConnectorAboutPage = lazy(() => import("./pages/ConnectorAboutPage"));
 const ConnectorSetupPage = lazy(() => import("./pages/ConnectorSetupPage"));
 const VertalTradePage = lazy(() => import("./pages/VertalTradePage")); // VERTAL Code AI · ação trade_ai (Vertal Trade AI, VITE_VERTAL_TRADE desligado)
 import { isVertalTradeEnabled } from "@/lib/vertalTrade/config"; // VERTAL Code AI · ação trade_ai
+const VertalChatExtensionConnectPage = lazy(() => import("./pages/VertalChatExtensionConnectPage")); // VERTAL Code AI · ação chat_extension (extensão Vertal Chat, VITE_VERTAL_CHAT_EXTENSION desligado)
+import { CHAT_EXTENSION_CONNECT_ROUTE, isVertalChatExtensionEnabled } from "@/lib/vertalChatExtension/config"; // VERTAL Code AI · ação chat_extension
 const PicuchoPage = lazy(() => import("./pages/PicuchoPage")); // VERTAL Code AI · ação picucho (Picucho, VITE_VERTAL_PICUCHO desligado)
 import { isPicuchoEnabled, PICUCHO_CODE_ROUTE, PICUCHO_ROUTE } from "@/lib/picucho/config"; // VERTAL Code AI · ação picucho
 const AgentKitPage = lazy(() => import("./pages/AgentKitPage")); // VERTAL Code AI · Agent Kit (VITE_VERTAL_AGENT_KIT desligado = sem rota)
@@ -321,6 +323,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/connectors/itchio/setup" element={<ProtectedRoute><GamePublishPage initialStore="itch" /></ProtectedRoute>} />{/* GAME_PUBLISH */}
                 <Route path="/publicar-jogo" element={<ProtectedRoute><GamePublishPage /></ProtectedRoute>} />{/* GAME_PUBLISH */}
                 <Route path="/connectors/:slug/setup" element={<ProtectedRoute><ConnectorSetupPage /></ProtectedRoute>} />
+                {isVertalChatExtensionEnabled() && <Route path={CHAT_EXTENSION_CONNECT_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="VertalChatExtension"><VertalChatExtensionConnectPage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação chat_extension: rota só com o flag; o servidor ainda decide quem pode */}
                 {isVertalTradeEnabled() && <Route path="/trade" element={<ProtectedRoute><ErrorBoundary resourceName="VertalTrade"><VertalTradePage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação trade_ai: rota só com o flag; a tela ainda pede liberação do servidor */}
                 {isPicuchoEnabled() && <Route path={PICUCHO_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="Picucho"><PicuchoPage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação picucho: rota só com o flag; a tela ainda pede liberação do servidor */}
                 {isPicuchoEnabled() && <Route path={PICUCHO_CODE_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="Picucho"><PicuchoPage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação picucho: entrada dentro do Vertal Code */}

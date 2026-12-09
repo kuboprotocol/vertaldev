@@ -100,6 +100,11 @@ import { safeFrom, sendViaResend, VERTAL_EMAIL_REPLY_TO } from "../_shared/verta
 // Picucho (aditivo, desligado: VERTAL_PICUCHO_* no VERTAL_GPU_CONFIG). Ação "picucho". Não cobra, não envia, não compra.
 import { expandPicuchoEnv } from "../_shared/picucho/config.ts";
 import { handlePicucho, type PicuchoTier } from "../_shared/picucho/handler.ts";
+// Vertal Chat · extensão do navegador (aditivo, desligado: VERTAL_CHAT_EXTENSION_* no VERTAL_GPU_CONFIG). Ação
+// "chat_extension": status, código de uso único para a extensão abrir a própria sessão, passo do agente nas abas do usuário.
+import { expandChatExtEnv } from "../_shared/vertalChatExtension/config.ts";
+import { handleChatExtension } from "../_shared/vertalChatExtension/handler.ts";
+import { isTradeEnabled as isTradeEnabledForChatExt } from "../_shared/vertalTrade/config.ts";
 // Vertal Agent Kit (aditivo, desligado: VERTAL_AGENT_KIT_* no VERTAL_GPU_CONFIG). Ação "agent_kit". Não cobra, não envia, não compra.
 import { expandAgentKitEnv } from "../_shared/agentKit/core.ts";
 import { handleAgentKit, type AgentKitStore } from "../_shared/agentKit/handler.ts";
@@ -802,6 +807,39 @@ Deno.serve(async (req) => {
     } catch (e) {
       console.error("[picucho] falhou:", e instanceof Error ? e.message : e);
       return json(502, { error: "picucho_failed" });
+    }
+  }
+  // Vertal Chat · extensão: 404 se VERTAL_CHAT_EXTENSION_ENABLED/lista não liberar este usuário. Não muda nada do resto.
+  if (action === "chat_extension") {
+    try {
+      const chatExtEnv = expandChatExtEnv(env());
+      const r = await handleChatExtension(body, {
+        env: chatExtEnv,
+        userId,
+        // Código de uso único (magic link gerado SEM enviar e-mail): a extensão troca por uma sessão PRÓPRIA dela,
+        // separada da sessão do site (sair na extensão não derruba o site e vice-versa). Nunca senha.
+        createPairToken: async () => {
+          const email = userRes.user.email as string | undefined;
+          if (!email) return null;
+          const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });
+          const tokenHash = data?.properties?.hashed_token as string | undefined;
+          if (error || !tokenHash) {
+            console.error("[chat-extension] pair falhou:", error?.message ?? "sem hashed_token");
+            return null;
+          }
+          return { tokenHash, email };
+        },
+        tradeAllowed: () => isTradeEnabledForChatExt(expandTradeEnv(env()), userId),
+        callModel: body.op === "agent_step" ? async (messages, o) => {
+          const chain = buildChain(env(), { effort: "low", liveFreeIds: await liveFreeIds() });
+          if (!chain.length) throw new Error("no_model_configured");
+          return callChain(chain, messages as VcaChatMessage[], { ...o, effort: "low", deadline: Date.now() + 40_000 });
+        } : undefined,
+      });
+      return json(r.status, r.body);
+    } catch (e) {
+      console.error("[chat-extension] falhou:", e instanceof Error ? e.message : e);
+      return json(500, { error: "chat_extension_failed" });
     }
   }
   // Vertal Agent Kit: 404 se VERTAL_AGENT_KIT_ENABLED/lista não liberar este usuário. Projeto novo pela sessão do usuário (RLS),
