@@ -8,13 +8,27 @@ import { PICUCHO_ROUTE } from '@/lib/picucho/config'
 import { AGENT_STATE_LABEL, type SwarmBoard as SwarmBoardState } from '@/lib/picucho/swarm'
 
 /**
- * Espaço do logo. Enquanto o logo oficial não chega, mostra a marca em texto.
- * Para trocar: defina VITE_PICUCHO_LOGO_URL (ex.: /picucho/logo.svg em public/) — nada mais muda.
+ * Logo oficial do Picucho (escolhido pelo Laércio em 09/12/2026: pássaro geométrico violeta com olho coral).
+ * Arquivos em public/picucho/. VITE_PICUCHO_LOGO_URL troca o arquivo do tema claro; no tema escuro usa a versão branca
+ * (VITE_PICUCHO_LOGO_DARK_URL, padrão /picucho/picucho-logo-white.svg). Sem URL nenhuma: marca em texto.
  */
-export function PicuchoLogo({ className, size = 'md' }: { className?: string; size?: 'sm' | 'md' | 'lg' }) {
-  const url = String((import.meta.env as Record<string, unknown>).VITE_PICUCHO_LOGO_URL ?? '').trim()
+export const PICUCHO_APP_URL = String((import.meta.env as Record<string, unknown>).VITE_PICUCHO_APP_URL ?? 'https://picucho.vertal.dev').trim()
+
+export function PicuchoLogo({ className, size = 'md', mark = false }: { className?: string; size?: 'sm' | 'md' | 'lg'; mark?: boolean }) {
+  const env = import.meta.env as Record<string, unknown>
+  const url = String(env.VITE_PICUCHO_LOGO_URL ?? '').trim()
+  const dark = String(env.VITE_PICUCHO_LOGO_DARK_URL ?? '/picucho/picucho-logo-white.svg').trim()
   const h = size === 'lg' ? 'h-9' : size === 'sm' ? 'h-5' : 'h-6'
-  if (url) return <img src={url} alt="Picucho" data-logo-slot="picucho" className={cn(h, 'w-auto', className)} />
+  if (url) {
+    const light = mark ? '/picucho/picucho-mark.svg' : url
+    const darkSrc = mark ? '/picucho/picucho-mark-white.svg' : dark
+    return (
+      <span data-logo-slot="picucho" className={cn('inline-flex items-center', className)}>
+        <img src={light} alt="Picucho" className={cn(h, 'w-auto', darkSrc && 'dark:hidden')} />
+        {darkSrc && <img src={darkSrc} alt="" aria-hidden className={cn(h, 'hidden w-auto dark:block')} />}
+      </span>
+    )
+  }
   return (
     <span data-logo-slot="picucho" translate="no" className={cn('font-medium tracking-[-0.03em] text-foreground', size === 'lg' ? 'text-3xl' : size === 'sm' ? 'text-base' : 'text-lg', className)}>
       picucho
@@ -124,6 +138,8 @@ export function PicuchoEntryButton({ enabledOverride }: { enabledOverride?: bool
       title="Picucho: agente pessoal e Vibe Design"
       className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border px-3 py-1.5 text-xs font-medium hover:bg-muted"
     >
+      <img src="/picucho/picucho-mark.svg" alt="" aria-hidden className="h-3.5 w-3.5 dark:hidden" />
+      <img src="/picucho/picucho-mark-white.svg" alt="" aria-hidden className="hidden h-3.5 w-3.5 dark:block" />
       <span translate="no">Picucho</span>
     </button>
   )

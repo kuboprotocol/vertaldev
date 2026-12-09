@@ -5,12 +5,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Download, Loader2, Mic, Monitor, Smartphone, Trash2 } from 'lucide-react'
 import { AppShell, AppTopBar, PanelHeader, primaryButton, secondaryButton, smallButton, surface, type } from '@/components/site'
-import { ChoiceCards, PicuchoLogo, SwarmBoardView } from '@/components/picucho/PicuchoParts'
+import { ChoiceCards, PICUCHO_APP_URL, PicuchoLogo, SwarmBoardView } from '@/components/picucho/PicuchoParts'
 import { useAuth } from '@/hooks/useAuth'
 import { useDictation } from '@/lib/voice/useDictation'
 import { cn } from '@/lib/utils'
 import { callPicucho, generateVertalImage, picuchoErrorText, usePicuchoAccess } from '@/lib/picucho/client'
-import { PICUCHO_TAB_LABEL, PICUCHO_TABS, type PicuchoTab, tabFromSearch } from '@/lib/picucho/config'
+import { PICUCHO_TAB_LABEL, PICUCHO_TABS, type PicuchoTab, tabFromSearch, vibeHandoffFromHash } from '@/lib/picucho/config'
 import {
   designToVibePrompt, elementByPid, exportZip, fillImages, GOTO_MESSAGE, imagePrompts, PICK_MESSAGE, type PicuchoDesign,
   replaceByPid, screenDocument, tagPids,
@@ -524,6 +524,34 @@ function ConnectorsTab() {
   )
 }
 
+// ─── Pedido vindo do app Picucho (picucho.vertal.dev) ───────────────────────
+// O app próprio não roda o Vibe Code: ele abre esta página com #vibe=<pedido>. Nada roda sozinho; um clique envia.
+
+function VibeHandoff({ uid, text, onDone }: { uid: string; text: string; onDone: () => void }) {
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState('')
+  const send = async () => {
+    setBusy('Enviando ao Vibe Code (pode levar alguns minutos)…'); setMsg('')
+    const r = await sendToVibeCode(text, uid, (l) => setBusy(l))
+    setBusy('')
+    if (!r.ok || !r.href) return setMsg(r.summary || 'O Vibe Code não respondeu agora.')
+    onDone()
+    window.open(r.href, '_self')
+  }
+  return (
+    <div className={cn(surface.card, 'mb-8 space-y-3 p-5')} data-testid="picucho-vibe-handoff">
+      <p className="font-medium">O app Picucho mandou um pedido para o Vibe Code</p>
+      <p className="line-clamp-3 whitespace-pre-wrap text-sm text-muted-foreground">{text.slice(0, 600)}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={primaryButton} disabled={!!busy} onClick={send}>{busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} Enviar ao Vibe Code</button>
+        <button type="button" className={secondaryButton} disabled={!!busy} onClick={onDone}>Agora não</button>
+        {busy && <span className="text-sm text-muted-foreground">{busy}</span>}
+      </div>
+      <Notice text={msg} tone="error" />
+    </div>
+  )
+}
+
 // ─── Página ─────────────────────────────────────────────────────────────────
 
 export default function PicuchoPage() {
@@ -533,6 +561,8 @@ export default function PicuchoPage() {
   const navigate = useNavigate()
   const [tab, setTab] = useState<PicuchoTab>(() => tabFromSearch(location.search))
   const [prefill, setPrefill] = useState<{ design: string; spaces: string }>({ design: '', spaces: '' })
+  const [handoff, setHandoff] = useState<string | null>(() => vibeHandoffFromHash(location.hash))
+  const clearHandoff = () => { setHandoff(null); navigate({ search: location.search, hash: '' }, { replace: true }) }
 
   const go = (t: PicuchoTab, text?: string) => {
     if (text && (t === 'design' || t === 'spaces')) setPrefill((p) => ({ ...p, [t]: text }))
@@ -552,12 +582,14 @@ export default function PicuchoPage() {
   }
 
   return (
-    <AppShell width="wide" topBar={<AppTopBar back={{ to: '/vertal-code-ai', label: 'Vertal Code' }} title={<PicuchoLogo size="sm" />} />}>
+    <AppShell width="wide" topBar={<AppTopBar back={{ to: '/vertal-code-ai', label: 'Vertal Code' }} />}>
       <PanelHeader
         title={<span className="sr-only">Picucho</span>}
         icon={<PicuchoLogo size="lg" />}
         description="Seu agente na nuvem: acompanha o que importa, monta painéis sobre os seus dados e desenha telas. Continua trabalhando com o app fechado."
+        actions={<a href={PICUCHO_APP_URL} target="_blank" rel="noopener" className={secondaryButton} data-testid="picucho-open-app">Abrir o app Picucho</a>}
       />
+      {handoff && <VibeHandoff uid={user.id} text={handoff} onDone={clearHandoff} />}
       <nav aria-label="Seções do Picucho" className="mb-8 flex gap-1 overflow-x-auto border-b border-border/60">
         {PICUCHO_TABS.map((t) => (
           <button key={t} type="button" onClick={() => go(t)} aria-current={tab === t ? 'page' : undefined}
