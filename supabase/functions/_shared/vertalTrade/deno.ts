@@ -8,6 +8,7 @@ import type { Phase3Store, SecurityEventRow, BacktestRunRow } from "./phase3Stor
 import type { PaperAccount, PaperFill } from "./paper.ts";
 import type { AlertNotification, AlertRow } from "./alerts.ts";
 import type { Phase4Store, TrackRow } from "./trackRecord.ts";
+import type { AdminAuditRow, BetaAccessRow, MetricRow, NotifyLogRow, NotifyPrefs, OnboardingRow, PaperSchedule, Phase5Store } from "./phase5Store.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Loose = any;
@@ -211,5 +212,49 @@ export function supabasePhase4Store(admin: Loose): Phase4Store {
       if (missing(error)) return "missing_table";
       return error.code === "23505" ? "conflict" : "error";
     },
+  };
+}
+
+/** Fase 5 · tabelas propostas em supabase/manual/20261213_vertal_trade_ai_phase5.sql (NÃO aplicadas). Sem tabela = "missing_table". */
+export function supabasePhase5Store(admin: Loose): Phase5Store {
+  const rows = <T>(r: { data: unknown; error: Loose }, empty: T[] = []): T[] | "missing_table" => (r.error ? (missing(r.error) ? "missing_table" : empty) : ((r.data ?? []) as T[]));
+  const one = <T>(r: { data: unknown; error: Loose }): T | null | "missing_table" => (r.error ? (missing(r.error) ? "missing_table" : null) : ((r.data as T | null) ?? null));
+  const wrote = (r: { error: Loose }): true | "missing_table" | "error" => (!r.error ? true : missing(r.error) ? "missing_table" : "error");
+  return {
+    async rateHit(u, op, w) {
+      const { data, error } = await admin.rpc("trade_rate_hit", { p_user_id: u, p_op: op, p_window_start: w });
+      if (error) { if (missing(error) || error.code === "42883" || error.code === "PGRST202") return "missing_table"; throw new Error("rate_store_error") }
+      return Number(data) || 0;
+    },
+    async addMetric(m: MetricRow) { await admin.from("trade_metrics").insert(m) },
+    async listMetrics(since, limit, u) {
+      let q = admin.from("trade_metrics").select("user_id, op, status, ms, error, sources_failed, scheduled, created_at").gte("created_at", since).order("created_at", { ascending: false }).limit(limit);
+      if (u) q = q.eq("user_id", u);
+      return rows<MetricRow>(await q);
+    },
+    async getBeta(u) { return one<BetaAccessRow>(await admin.from("trade_beta_access").select("*").eq("user_id", u).maybeSingle()) },
+    async listBeta(limit) { return rows<BetaAccessRow>(await admin.from("trade_beta_access").select("*").order("updated_at", { ascending: false }).limit(limit)) },
+    async upsertBeta(r) { return wrote(await admin.from("trade_beta_access").upsert(r, { onConflict: "user_id" })) },
+    async addAdminAudit(r: AdminAuditRow) { return wrote(await admin.from("trade_admin_audit").insert(r)) },
+    async listAdminAudit(limit) { return rows<AdminAuditRow>(await admin.from("trade_admin_audit").select("*").order("created_at", { ascending: false }).limit(limit)) },
+    async getNotifyPrefs(u) { return one<NotifyPrefs>(await admin.from("trade_notify_prefs").select("*").eq("user_id", u).maybeSingle()) },
+    async saveNotifyPrefs(p) { return wrote(await admin.from("trade_notify_prefs").upsert(p, { onConflict: "user_id" })) },
+    async listEmailOptIns(limit) {
+      const r = rows<{ user_id: string }>(await admin.from("trade_notify_prefs").select("user_id").eq("email", true).limit(limit));
+      return r === "missing_table" ? r : r.map((x) => x.user_id);
+    },
+    async listNotifyLog(u, since) { return rows<NotifyLogRow>(await admin.from("trade_notify_log").select("*").eq("user_id", u).gte("created_at", since).order("created_at", { ascending: false }).limit(200)) },
+    async addNotifyLog(r) { return wrote(await admin.from("trade_notify_log").insert(r)) },
+    async getOnboarding(u) { return one<OnboardingRow>(await admin.from("trade_onboarding").select("*").eq("user_id", u).maybeSingle()) },
+    async saveOnboarding(r) { return wrote(await admin.from("trade_onboarding").upsert(r, { onConflict: "user_id" })) },
+    async getSchedule(u) { return one<PaperSchedule>(await admin.from("trade_paper_schedules").select("*").eq("user_id", u).maybeSingle()) },
+    async saveSchedule(sc) { return wrote(await admin.from("trade_paper_schedules").upsert(sc, { onConflict: "user_id" })) },
+    async listDueSchedules(now, limit) { return rows<PaperSchedule>(await admin.from("trade_paper_schedules").select("*").eq("enabled", true).lte("next_run_at", now).order("next_run_at", { ascending: true }).limit(limit)) },
+    async claimSchedule(u, expected, next) {
+      const { data, error } = await admin.from("trade_paper_schedules").update({ next_run_at: next }).eq("user_id", u).eq("next_run_at", expected).eq("enabled", true).select("user_id");
+      if (error) return missing(error) ? "missing_table" : false;
+      return Array.isArray(data) && data.length === 1;
+    },
+    async finishSchedule(u, patch) { await admin.from("trade_paper_schedules").update(patch).eq("user_id", u) },
   };
 }

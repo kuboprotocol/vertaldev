@@ -15,7 +15,9 @@ export type TradeBaseTab = 'wallet' | 'dashboard' | 'chat' | 'agents' | 'approva
 export type TradeP3Tab = 'paper' | 'lab' | 'portfolio' | 'alerts' | 'monitor'
 /** Fase 4: idem (status.phase4). A aba 'intel' aparece se qualquer um dos três recursos estiver ligado. */
 export type TradeP4Tab = 'robust' | 'intel' | 'record'
-export type TradeTab = TradeBaseTab | TradeP3Tab | TradeP4Tab
+/** Fase 5: console de beta (só admin, status.phase5.adminConsole + status.isAdmin). */
+export type TradeP5Tab = 'beta'
+export type TradeTab = TradeBaseTab | TradeP3Tab | TradeP4Tab | TradeP5Tab
 export const TRADE_TABS: TradeBaseTab[] = ['wallet', 'dashboard', 'chat', 'agents', 'approvals', 'history', 'fees', 'networks', 'security']
 export const TRADE_P3_TABS: Array<{ tab: TradeP3Tab; flag: 'paper' | 'backtestLab' | 'portfolio' | 'alerts' | 'securityMonitor' }> = [
   { tab: 'paper', flag: 'paper' }, { tab: 'lab', flag: 'backtestLab' }, { tab: 'portfolio', flag: 'portfolio' }, { tab: 'alerts', flag: 'alerts' }, { tab: 'monitor', flag: 'securityMonitor' },
@@ -28,9 +30,13 @@ export const TRADE_P4_TABS: Array<{ tab: TradeP4Tab; flags: P4Flag[] }> = [
 export const p4TabOn = (tab: TradeP4Tab, phase4: Partial<Record<P4Flag, boolean>> | null | undefined): boolean =>
   !!phase4 && (TRADE_P4_TABS.find((x) => x.tab === tab)?.flags.some((f) => phase4[f] === true) ?? false)
 
+export const TRADE_P5_TABS: TradeP5Tab[] = ['beta']
+export const p5TabOn = (tab: TradeP5Tab, status: { phase5?: { adminConsole?: boolean } | null; isAdmin?: boolean } | null | undefined): boolean =>
+  tab === 'beta' && !!status?.phase5?.adminConsole && status?.isAdmin === true
+
 export function tabFromSearch(search: string): TradeTab {
   const t = new URLSearchParams(search).get('tab') as TradeTab | null
-  return t && ((TRADE_TABS as string[]).includes(t) || TRADE_P3_TABS.some((x) => x.tab === t) || TRADE_P4_TABS.some((x) => x.tab === t)) ? t : 'wallet'
+  return t && ((TRADE_TABS as string[]).includes(t) || TRADE_P3_TABS.some((x) => x.tab === t) || TRADE_P4_TABS.some((x) => x.tab === t) || (TRADE_P5_TABS as string[]).includes(t)) ? t : 'wallet'
 }
 
 /** Pedido de trade em linguagem natural (pt-BR, en, es) → intenção. Só monta a intenção: a ordem passa pelo pipeline. */
