@@ -6,9 +6,9 @@
 // Cost: the normal image price on the user's credits, at most `max` images per run; images already in assets.ts are kept.
 // Flag: VERTAL_VIBE_GAME_ASSETS_ENABLED / _USER_IDS (default only Laércio). Off = nothing changes.
 
-export interface AssetCharacter { id: string; name: string; look: string; role?: string }
-export interface AssetJob { kind: "portrait" | "cover"; id: string; prompt: string; size: string }
-export interface GameAssetsData { cover?: string; music?: string; portraits?: Record<string, string>; chapters?: Record<string, string>; notes?: string[] }
+export interface AssetCharacter { id: string; name: string; look: string; role?: string; voice?: "female" | "male" }
+export interface AssetJob { kind: "portrait" | "cover" | "texture"; id: string; prompt: string; size: string }
+export interface GameAssetsData { cover?: string; music?: string; portraits?: Record<string, string>; chapters?: Record<string, string>; textures?: Record<string, string>; voices?: Record<string, string>; notes?: string[] }
 
 export const GAME_ASSETS_PATH = "src/game/assets.ts";
 const DEFAULT_STYLE = "hand-inked storybook illustration with painterly colour, warm cozy lighting, soft textures, expressive faces, family friendly";
@@ -16,7 +16,7 @@ const NO_TEXT = "No text, no letters, no logo, no watermark.";
 
 function str(m: RegExpMatchArray | null) { return m ? m[1] : undefined; }
 /** Balanced {...} block starting at index i (the "{"). */
-function block(src: string, i: number): string {
+export function block(src: string, i: number): string {
   let d = 0;
   for (let k = i; k < src.length; k++) {
     const c = src[k];
@@ -41,7 +41,8 @@ export function readCharacters(world: string): AssetCharacter[] {
     const role = str(obj.match(/\brole\s*:\s*["'`]([^"'`]+)["'`]/));
     const li = obj.search(/\blook\s*:\s*\{/);
     const look = li >= 0 ? describeLook(block(obj, obj.indexOf("{", li))) : "";
-    out.push({ id: m[1], name, look, role });
+    const voice = str(obj.match(/\bvoice\s*:\s*["'`](female|male)["'`]/)) as AssetCharacter["voice"];
+    out.push({ id: m[1], name, look, role, ...(voice ? { voice } : {}) });
     re.lastIndex = m.index + obj.length;
   }
   return out;
@@ -84,7 +85,7 @@ export function describeLook(look: string): string {
   return parts.join(", ");
 }
 
-export function readConfigArt(config: string): { portraits: string[]; cover: boolean; style?: string; title?: string } {
+export function readConfigArt(config: string): { portraits: string[]; cover: boolean; style?: string; title?: string; music?: boolean; realism?: string; genre?: string; textures?: string[] } {
   const portraits: string[] = [];
   const pi = config.search(/portraits\s*:\s*\{/);
   if (pi >= 0) { const obj = block(config, config.indexOf("{", pi)); for (const m of obj.matchAll(/["'`]?([\w-]+)["'`]?\s*:/g)) portraits.push(m[1]); }
@@ -93,6 +94,10 @@ export function readConfigArt(config: string): { portraits: string[]; cover: boo
     cover: /\bcover\s*:\s*[`"'h]/.test(config),
     style: str(config.match(/\bartStyle\s*:\s*["'`]([^"'`]+)["'`]/)),
     title: str(config.match(/\btitle\s*:\s*["'`]([^"'`]+)["'`]/)),
+    music: /\bmusic\s*:\s*[\w`"']/.test(config),
+    realism: str(config.match(/\brealism\s*:\s*["'`](\w+)["'`]/)),
+    genre: str(config.match(/\bgenre\s*:\s*["'`]([^"'`]+)["'`]/)),
+    textures: (() => { const ti = config.search(/textures\s*:\s*\{/); return ti < 0 ? [] : [...block(config, config.indexOf("{", ti)).matchAll(/["'`]?(\w+)["'`]?\s*:/g)].map((m) => m[1]); })(),
   };
 }
 
@@ -123,8 +128,16 @@ export function planGameAssets(files: { world?: string; config?: string; assets?
     const lead = chars.slice(0, 5).map((c) => `${c.name} (${c.look})`).join("; ");
     jobs.push({ kind: "cover", id: "cover", size: "1024x1536", prompt: `Book-cover style key art for a cozy story game${cfg.title ? ` called "${cfg.title}"` : ""}: ${lead}. Evocative scene, room at the top. ${style}. ${NO_TEXT}` });
   }
+  // v3.1 Asset Studio: generated surface photos for cinematic games (the engine derives normal + roughness maps)
+  if (cfg.realism === "cinematic") {
+    for (const [id, what] of TEXTURE_JOBS) {
+      if (cfg.textures?.includes(id) || have.textures?.[id]) continue;
+      jobs.push({ kind: "texture", id, size: "1024x1024", prompt: `Seamless tileable texture, straight top-down photo of ${what}, even soft daylight, no shadows, no perspective, fills the whole frame. ${NO_TEXT}` });
+    }
+  }
   return jobs.slice(0, max);
 }
+const TEXTURE_JOBS: Array<[string, string]> = [["grass", "short green lawn grass with a few clover leaves"], ["plaster", "old painted lime plaster wall, slightly uneven"], ["cobble", "worn grey cobblestone street"]];
 
 /** Runs the jobs (4 at a time) and merges the URLs into the assets file data. Failed images are skipped. */
 export async function generateGameAssets(jobs: AssetJob[], existing: GameAssetsData, image: (prompt: string, size: string) => Promise<string | null>): Promise<{ data: GameAssetsData; made: string[]; failed: string[] }> {
@@ -135,11 +148,11 @@ export async function generateGameAssets(jobs: AssetJob[], existing: GameAssetsD
     for (let j = queue.shift(); j; j = queue.shift()) {
       const url = await image(j.prompt, j.size).catch(() => null);
       if (!url || !/^https:\/\//.test(url)) { failed.push(j.id); continue; }
-      if (j.kind === "cover") data.cover = url; else data.portraits![j.id] = url;
+      if (j.kind === "cover") data.cover = url; else if (j.kind === "texture") data.textures = { ...(data.textures ?? {}), [j.id]: url }; else data.portraits![j.id] = url;
       made.push(j.id);
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
-  if (made.length) data.notes = [...new Set([...(existing.notes ?? []), "Portraits and cover marked as generated were made with the Vertal Image Generator for this game."])];
+  if (made.length) data.notes = [...new Set([...(existing.notes ?? []), "Portraits, cover and surface textures marked as generated were made with the Vertal Image Generator for this game."])];
   return { data, made, failed };
 }

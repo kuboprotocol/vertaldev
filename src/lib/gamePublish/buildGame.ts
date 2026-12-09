@@ -87,14 +87,17 @@ export async function inlineFonts(html: string, f: typeof fetch): Promise<string
 const MEDIA_RE = /https:\/\/[a-z0-9.-]+\/[^"'`\s)\\]+?\.(?:png|jpe?g|webp|gif|mp3|ogg|wav)(?=["'`\s)\\])/gi
 /** Baixa as imagens/músicas que o jogo usa e devolve o HTML apontando para assets/ (zip offline). */
 export async function localizeMedia(html: string, f: typeof fetch): Promise<{ html: string; files: Array<{ path: string; data: Uint8Array }> }> {
-  const urls = [...new Set(html.match(MEDIA_RE) ?? [])].slice(0, 80)
+  // v3.1: voiced games carry one short mp3 per line → up to 600 files, 400 MB in total
+  const urls = [...new Set(html.match(MEDIA_RE) ?? [])].slice(0, 600)
+  let total = 0
   const files: Array<{ path: string; data: Uint8Array }> = []
   let out = html
   let i = 0
   for (const u of urls) {
     try {
       const r = await f(u); if (!r.ok) continue
-      const data = new Uint8Array(await r.arrayBuffer()); if (data.length > 25 * 1024 * 1024) continue
+      const data = new Uint8Array(await r.arrayBuffer()); if (data.length > 25 * 1024 * 1024 || total + data.length > 400 * 1024 * 1024) continue
+      total += data.length
       const ext = (u.match(/\.(png|jpe?g|webp|gif|mp3|ogg|wav)$/i)?.[1] ?? 'bin').toLowerCase()
       const path = `assets/m${String(++i).padStart(3, '0')}.${ext}`
       files.push({ path, data }); out = out.split(u).join(path)

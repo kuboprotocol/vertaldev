@@ -27,3 +27,14 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, 
   return e;
 };
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+
+/**
+ * v3.1 voiced dialogue: the key of a spoken line ("who|text", spaces collapsed) → FNV-1a 32-bit, base 36.
+ * Vertal's Asset Studio computes the same key on the server, so assets.voices[key] is the recording of that line.
+ */
+export function lineKey(who: string, text: string): string {
+  const s = `${who}|${text.replace(/\s+/g, " ").trim()}`;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(36);
+}

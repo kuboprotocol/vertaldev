@@ -18,7 +18,7 @@ export interface GameConfig {
   /** License notes shown in Credits (fonts, sounds, art). */
   licenses?: string[];
   /** https:// image URLs (cover art for the title screen, portraits, chapter art). */
-  art?: { cover?: string; titleBackground?: string; chapters?: Record<string, string>; portraits?: Record<string, string>; music?: string; textures?: GameAssets["textures"] };
+  art?: { cover?: string; titleBackground?: string; chapters?: Record<string, string>; portraits?: Record<string, string>; music?: string; textures?: GameAssets["textures"]; voices?: Record<string, string> };
   /** Visual style for art Vertal generates for this game (portraits, cover), e.g. "hand-inked storybook illustration, warm night palette". */
   artStyle?: string;
   palette?: { ink?: string; paper?: string; accent?: string };
@@ -41,6 +41,8 @@ export interface GameAssets {
   chapters?: Record<string, string>;
   /** Generated surface photos (albedo, tileable) per surface kind; the engine derives normal + roughness maps from them. */
   textures?: Partial<Record<"grass" | "dirt" | "cobble" | "asphalt" | "plaster" | "roof" | "wood" | "bark" | "leaves", string>>;
+  /** v3.1 voiced dialogue: recording per spoken line, keyed by lineKey(who, text) (engine/util.ts). Made by Vertal's Asset Studio. */
+  voices?: Record<string, string>;
   /** Image licences / generator notes shown in Credits. */
   notes?: string[];
 }
@@ -86,6 +88,8 @@ export interface CharacterDef {
   look: CharacterLook;
   /** Can the player switch to this character (companion)? */
   playable?: boolean;
+  /** Voice for spoken lines Vertal records ("female" | "male"); guessed from role/name when missing. */
+  voice?: "female" | "male";
 }
 
 export type PropKind =

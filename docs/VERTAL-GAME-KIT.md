@@ -41,6 +41,18 @@ Offline zips (PC/Steam/itch) copy the library into `assets/vgk-library/v1/` (`VG
 
 Rollback: remove `realism` from a game's config (or pick High in Settings); engine: revert the template + `node scripts/game-kit/build-template.mjs`.
 
+## Engine v3.1 · voiced dialogue + Asset Studio (2026-12-09, phase 2 · PR 2)
+
+| Area | What changed |
+| --- | --- |
+| Voices (engine) | `config.art.voices` / `assets.voices` map `lineKey(who, text)` (FNV-1a, `engine/util.ts`) → an mp3. The engine plays the recording under the subtitle (music ducked to 35%), stops it on the next line, and plays kids' lines a touch brighter (1.07×) and elders' a touch deeper (0.94×). No recording → the old soft murmur. The self-test never loads voices. |
+| Asset Studio (Vibe Code) | `assetsStep.ts` after the kit is applied: portraits + cover (as before), **surface textures** for cinematic games (grass, plaster, cobble), a **theme** (instrumental, Vertal Music Generator) when the game has none, and **voiced lines** (`voices.ts`): every `{ who, text }` in `src/game/**` is cast to a Vertal preset voice (female/male × en/pt/es; narrator and children = the female preset; `CharacterDef.voice` overrides), recorded through `creative-music` `voice_chat_*` as the user (chat-voice price: 1 credit per 1,500 characters; lines grouped in replies of ≤ 60 lines), copied to `public-assets/<user>/game-voices/<game>/<key>.mp3`. At most 120 lines / 150 s per run; the next run continues. |
+| Camera | Dialogue shots also need a clear view of the speakers' bodies (no more shot from behind a low wall) and prefer the speaker's front. |
+| Offline zips | Up to 600 media files / 400 MB are copied into `assets/` (one mp3 per line). |
+
+Flags: `VERTAL_VIBE_GAME_VOICES_ENABLED` / `VERTAL_VIBE_GAME_VOICES_USER_IDS` (empty = only Laércio; `false` = off). Textures/theme ride on `VERTAL_VIBE_GAME_ASSETS_*`.
+Rollback: flag off (nothing is recorded; games keep the voices they have) or remove `voices` from `src/game/assets.ts`.
+
 ## Creation system
 
 - **Vertal Chat · brief + GAME SPEC** (`GAME_KIT_CHAT_RULES` v2, `gameBriefBlock`): the chat reads what the conversation
