@@ -1,0 +1,56 @@
+// Vertal Game Kit 3D · automatic playtest of the game data against the built world (engine file, do not edit).
+// Runs on every boot. It walks every chapter (both sides of every `if`), and checks what a player would hit:
+// spots outside the map or inside a house/wall/stall, objectives you cannot get close enough to, people standing
+// inside walls. Each problem is logged as "[playtest] …" with a concrete fix, so the Vertal Preview sends it to
+// "Fix errors" and the agent repairs the data before anyone plays it.
+import type { GameData } from "./game";
+import type { Step, Vec2 } from "./types";
+import type { World } from "./world";
+
+export function playtest(d: GameData, world: World): string[] {
+  const out: string[] = [];
+  const w = d.world, s = d.story;
+  if (!w?.spots || !s?.chapters) return out;
+  const S = w.size;
+  const props = new Map(w.props.filter((p) => p.id).map((p) => [p.id!, p]));
+  const where = (name: string): Vec2 | null => w.spots[name] ?? props.get(name)?.at ?? null;
+  const fmt = (v: Vec2) => `[${v[0].toFixed(1)}, ${v[1].toFixed(1)}]`;
+  const inside = (v: Vec2, r = 0.3) => world.blocked(v[0], v[1], r);
+  /** Can the player stand somewhere within `reach` of v? */
+  const reachable = (v: Vec2, reach: number) => {
+    if (!inside(v)) return true;
+    for (let k = 1; k <= 3; k++) for (let a = 0; a < 16; a++) { const r = (reach * k) / 3.2, t = (a / 16) * Math.PI * 2; const x = v[0] + Math.cos(t) * r, z = v[1] + Math.sin(t) * r; if (Math.abs(x) < S && Math.abs(z) < S && !inside([x, z])) return true; }
+    return false;
+  };
+  const seen = new Set<string>();
+  const report = (msg: string) => { if (!seen.has(msg)) { seen.add(msg); out.push(msg); } };
+  const check = (ch: string, what: string, name: string, reach: number) => {
+    const v = where(name); if (!v) return; // unknown ids are reported by validate()
+    if (Math.abs(v[0]) > S || Math.abs(v[1]) > S) { report(`chapter "${ch}" ${what} "${name}" at ${fmt(v)} is outside the map (world.size ${S}). Move it inside ±${S}.`); return; }
+    if (!reachable(v, reach)) report(`chapter "${ch}" ${what} "${name}" at ${fmt(v)} is inside a house/wall/stall and the player cannot get within ${reach} m. Move that spot 2–3 m out, in front of the building.`);
+  };
+  const walk = (ch: string, steps: Step[]) => {
+    for (const st of steps) {
+      switch (st.type) {
+        case "goto": check(ch, "goto", st.at, st.radius ?? 2.2); break;
+        case "sneak": check(ch, "sneak target", st.to, 1.6); break;
+        case "interact": check(ch, "interact", st.prop, 2.2); break;
+        case "carry": check(ch, "carry prop", st.prop, 1.8); check(ch, "carry destination", st.to, 1.8); break;
+        case "collect": for (const it of st.items) check(ch, `collectible "${it.id}" at`, it.at, 1.2); break;
+        case "place": { const v = where(st.at); if (v && st.behavior?.type !== "sit" && st.behavior?.type !== "sleep" && inside(v, 0.25)) report(`chapter "${ch}" places "${st.who}" at "${st.at}" ${fmt(v)}, inside a solid prop. Move the spot out of it.`); break; }
+        case "if": walk(ch, st.then ?? []); walk(ch, st.else ?? []); break;
+      }
+    }
+  };
+  for (const ch of s.chapters) {
+    const p = where(ch.playerAt);
+    if (p && inside(p, 0.3)) report(`chapter "${ch.id}" starts the player at "${ch.playerAt}" ${fmt(p)}, inside a house/wall/stall. Move the spot into the open.`);
+    for (const c of ch.cast ?? []) {
+      const v = where(c.at); if (!v) continue;
+      if (c.behavior?.type !== "sit" && c.behavior?.type !== "sleep" && inside(v, 0.25)) report(`chapter "${ch.id}" puts "${c.who}" at "${c.at}" ${fmt(v)}, inside a solid prop (they would be stuck in a wall). Move the spot 1–2 m out.`);
+      if (Math.abs(v[0]) > S || Math.abs(v[1]) > S) report(`chapter "${ch.id}" puts "${c.who}" outside the map at ${fmt(v)}.`);
+    }
+    walk(ch.id, ch.steps ?? []);
+  }
+  return out.slice(0, 12);
+}

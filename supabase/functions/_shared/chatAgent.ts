@@ -364,6 +364,7 @@ export interface AgentPromptContext {
   vertalAiConnectors?: string;
   /** A conversa fala de Huginn: inclui a ferramenta huginn (ver wantsHuginn). */
   huginn?: boolean;
+  gameBrief?: string; // VIBE_GAME_KIT v2: o que a conversa já diz sobre o jogo e o que falta (gameBriefBlock). Só com gameKit.
   gameKit?: boolean; // VIBE_GAME_KIT: flag ligada para a conta E a conversa pedindo jogo 3D. Ausente = prompt igual ao de antes.
   gamePublish?: boolean; // GAME_PUBLISH: flag ligada para a conta E a conversa falando de publicar jogo/itch.io/Steam. Ausente = prompt igual ao de antes.
   cameras?: boolean; // VERTAL_CAMERAS: flag do servidor ligada para a conta E a conversa falando de câmera/gravar/vigiar (wantsCameras). Ausente = prompt igual ao de antes.
@@ -690,6 +691,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.cameras ? `${CAMERAS_RULES}\n` : "", // VERTAL_CAMERAS
     ctx.gamePublish ? `${GAME_PUBLISH_RULES}\n` : "", // GAME_PUBLISH
     ctx.gameKit ? `${GAME_KIT_CHAT_RULES}\n` : "", // VIBE_GAME_KIT
+    ctx.gameKit && ctx.gameBrief ? `${ctx.gameBrief}\n` : "", // VIBE_GAME_KIT v2: brief do jogo (o que falta perguntar)
     ctx.automatisch || ctx.huginn ? `${BRAND_RULES}\n` : "",
     ctx.authKit ? `${AUTH_KIT_RULES}\n` : "",
     ctx.vertalAi ? `${VERTAL_AI_RULES}\n` : "",

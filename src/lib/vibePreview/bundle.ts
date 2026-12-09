@@ -87,8 +87,12 @@ export interface BundleResult {
   tailwind: boolean;
 }
 
-/** opts.env (VIBE_PREVIEW_ENV): variáveis públicas do app em import.meta.env / process.env. Sem opts = igual a antes. */
-export async function bundleProject(files: PreviewFile[], entries: string[], esbuild?: Esbuild, opts?: { env?: Record<string, string> }): Promise<BundleResult> {
+/**
+ * opts.env (VIBE_PREVIEW_ENV): variáveis públicas do app em import.meta.env / process.env. Sem opts = igual a antes.
+ * opts.inlineCdn (GAME_OFFLINE, 2026-12-09): baixa os pacotes npm do esm.sh e põe DENTRO do bundle (jogo publicado roda sem
+ * internet: versão de PC/Steam/itch). Sem a opção, os imports continuam externos como no Preview.
+ */
+export async function bundleProject(files: PreviewFile[], entries: string[], esbuild?: Esbuild, opts?: { env?: Record<string, string>; inlineCdn?: boolean | { fetch?: typeof fetch } }): Promise<BundleResult> {
   const eb = esbuild ?? (await loadEsbuild());
   const byPath = new Map(files.map((f) => [f.path, f.content]));
   const versions = packageVersions(files);
@@ -99,12 +103,27 @@ export async function bundleProject(files: PreviewFile[], entries: string[], esb
     for (const e of EXTS) if (byPath.has(p + e)) return p + e;
     return null;
   };
+  const inline = !!opts?.inlineCdn;
+  const getText = (typeof opts?.inlineCdn === "object" && opts.inlineCdn.fetch) || fetch;
+  const httpCache = new Map<string, Promise<string>>();
+  const httpLoad = (url: string) => {
+    let p = httpCache.get(url);
+    if (!p) { p = getText(url).then((r) => { if (!r.ok) throw new Error(`offline: ${r.status} ${url}`); return r.text(); }); httpCache.set(url, p); }
+    return p;
+  };
+  const external = (url: string) => (inline ? { path: url, namespace: "http-url" } : { path: url, external: true });
   const vfs = {
     name: "vertal-vfs",
     setup(build: { onResolve: (o: { filter: RegExp; namespace?: string }, cb: (a: { path: string; importer: string; namespace: string }) => unknown) => void; onLoad: (o: { filter: RegExp; namespace?: string }, cb: (a: { path: string }) => unknown) => void }) {
       build.onResolve({ filter: /.*/ }, (a) => {
         const spec = a.path.split("?")[0];
-        if (/^(https?:)?\/\//.test(spec)) return { path: a.path, external: true };
+        if (inline && a.namespace === "http-url") {
+          // dentro de um módulo do CDN: caminhos absolutos/relativos são do próprio CDN
+          if (/^https?:\/\//.test(a.path)) return { path: a.path, namespace: "http-url" };
+          if (a.path.startsWith("/") || a.path.startsWith(".")) return { path: new URL(a.path, a.importer).toString(), namespace: "http-url" };
+          return { path: cdnUrl(a.path, versions), namespace: "http-url" };
+        }
+        if (/^(https?:)?\/\//.test(spec)) return inline && /^https:\/\/esm\.sh\//.test(a.path) ? { path: a.path, namespace: "http-url" } : { path: a.path, external: true };
         if (spec.startsWith("@/")) {
           const hit = find(`src/${spec.slice(2)}`) ?? find(spec.slice(2)); // VIBE_PREVIEW_ENV: estilo Next ("@/*" → raiz)
           return hit ? { path: hit, namespace: "vfs" } : { path: spec, namespace: "missing" };
@@ -120,10 +139,11 @@ export async function bundleProject(files: PreviewFile[], entries: string[], esb
             cssLinks.push(cdnUrl(spec, versions).split("?")[0]);
             return { path: spec, namespace: "empty" };
           }
-          return { path: cdnUrl(spec, versions), external: true };
+          return external(cdnUrl(spec, versions));
         }
-        return { path: cdnUrl(spec, versions), external: true };
+        return external(cdnUrl(spec, versions));
       });
+      build.onLoad({ filter: /.*/, namespace: "http-url" }, async (a) => ({ contents: await httpLoad(a.path), loader: "js" }));
       build.onLoad({ filter: /.*/, namespace: "vfs" }, (a) => {
         const contents = byPath.get(a.path) ?? "";
         const loader = loaderFor(a.path);
@@ -163,6 +183,7 @@ export async function bundleProject(files: PreviewFile[], entries: string[], esb
         "process.env.NODE_ENV": '"development"',
       },
     plugins: [vfs],
+    ...(inline ? { minify: true, legalComments: "none" } : {}),
     logLevel: "silent",
   });
   if (res.errors?.length) throw new Error(res.errors.map((e) => e.text).join("\n").slice(0, 600));

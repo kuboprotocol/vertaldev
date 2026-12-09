@@ -111,6 +111,7 @@ import {
 import { vertalHallmarkDesignMessages } from "../_shared/vertalHallmarkDesign.ts"; // VERTAL_HALLMARK_DESIGN: guia de design anti-clichê de IA (flag desligada por padrão)
 import { vertalKarpathyRulesMessages } from "../_shared/vertalKarpathyRules.ts"; // VERTAL_KARPATHY_RULES: coding rules for the agent (flag off by default)
 import { applyGameKit, GAME_KIT_ENGINE_PATHS, GAME_KIT_MARKER_PATH, gameKitAllowed, gameKitConfig, gameKitProblems, gameKitPromptBlock, wantsGameKit } from "../_shared/vibeGameKit/index.ts"; // VIBE_GAME_KIT: motor de jogo 3D pronto (flag própria; só a conta do Laércio por padrão)
+import { gameAssetsStep } from "../_shared/vibeGameKit/assetsStep.ts"; // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): retratos/capa que faltam, gerados pelo Vertal
 // Conector Vertal AI (flag VERTAL_AI_CONNECTOR_ENABLED, desligada por padrão; ver docs/VERTAL-AI-CONECTOR.md).
 import { applyVertalAiToRequirements, isVertalAiPath, vertalAiFilesFor, vertalAiPromptBlock, vertalAiSteps } from "../_shared/vertalAiConnector.ts";
 import { vertalAiRouteProblems } from "../_shared/vertalAiConnector.ts"; // Vertal AI: auto-revisão da rota própria
@@ -1672,6 +1673,7 @@ Deno.serve(async (req) => {
           }
         }
         if (gameKitOn) { const gameKitMarker = gameKitExisting ? await store.read(GAME_KIT_MARKER_PATH).then((r) => r.content).catch(() => null) : null; const kit = applyGameKit(proposed, tree, gameKitMarker); send({ kind: "game_kit", status: "success", title: kit.added.length ? `Motor 3D do Vertal: ${kit.added.length} arquivo(s)` : "Motor 3D do Vertal já atualizado", detail: kit.dropped.length ? `Arquivos do motor mantidos pelo Vertal: ${kit.dropped.join(", ")}` : undefined }); } // VIBE_GAME_KIT: motor determinístico (o agente não escreve esses paths); exemplo só se o projeto não tiver jogo
+        if (gameKitOn) await gameAssetsStep({ userId, token, proposed, tree, read: (p: string) => store.read(p).then((r) => r.content), send }); // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): flag própria; desligada = não faz nada
         // Kit de login: arquivos determinísticos (o agente não escreve esses paths).
         if (authKit.enabled) {
           for (const path of [...proposed.keys()]) if (isAuthKitPath(path)) proposed.delete(path);

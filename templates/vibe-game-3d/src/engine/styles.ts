@@ -48,6 +48,7 @@ canvas.vgk-canvas { position: absolute; inset: 0; width: 100%; height: 100%; dis
 
 /* HUD */
 .vgk-hud { position: absolute; inset: 0; pointer-events: none; }
+.vgk-hud.talking .vgk-help, .vgk-hud.talking .vgk-prompt, .vgk-hud.talking .vgk-meter { display: none !important; }
 .vgk-obj { position: absolute; left: 22px; top: 20px; max-width: min(420px, 70vw); color: #f8eed8; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
 .vgk-obj .ch { font: 700 11px "Nunito", sans-serif; letter-spacing: .14em; text-transform: uppercase; opacity: .75; }
 .vgk-obj .t { font: 600 18px/1.3 "Fraunces", Georgia, serif; margin-top: 3px; }

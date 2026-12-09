@@ -1,12 +1,18 @@
 // Vertal Game Kit 3D · game loop, camera, player, NPCs and the story runner (engine file, do not edit).
 import * as THREE from "three";
 import { Audio } from "./audio";
-import { animate, buildCharacter, mat, type Rig } from "./characters";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { animate, buildCharacter, mat, portraitOf, type Rig } from "./characters";
+import { playtest } from "./playtest";
 import { Input } from "./input";
 import { Minigame } from "./minigames";
 import { DEFAULT_SETTINGS, Save, type SaveData, type Settings } from "./save";
 import { CSS } from "./styles";
-import type { ChapterDef, CharacterDef, DialogueDef, GameConfig, Line, NpcBehavior, Step, StoryDef, Vec2, WorldDef } from "./types";
+import type { ChapterDef, CharacterDef, DialogueDef, GameAssets, GameConfig, Line, NpcBehavior, Step, StoryDef, Vec2, WorldDef } from "./types";
 import { UI } from "./ui";
 import { angleLerp, clamp, damp, el } from "./util";
 import { glowTex, World } from "./world";
@@ -58,10 +64,16 @@ export class Game {
   private lastZone = "";
   private stepT = 0;
   private dlgSpeaker: string | null = null;
+  private composer: EffectComposer | null = null;
+  private bloom: UnrealBloomPass | null = null;
+  private gtao: GTAOPass | null = null;
+  private portraits = new Map<string, string>();
+  private slowT = 0;
+  private camDist = 6;
 
   constructor(private app: HTMLElement, private data: GameData) {
     const style = document.createElement("style"); style.textContent = CSS; document.head.appendChild(style);
-    if (!document.querySelector("link[data-vgk-fonts]")) {
+    if (!document.querySelector("[data-vgk-fonts]") && navigator.onLine !== false) {
       const f = document.createElement("link"); f.rel = "stylesheet"; f.dataset.vgkFonts = "1";
       f.href = "https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,800;1,9..144,500;1,9..144,600&family=Nunito:wght@500;600;700;800&display=swap";
       document.head.appendChild(f);
@@ -71,14 +83,16 @@ export class Game {
     const qp = new URLSearchParams(location.search).get("q"); if (qp === "low" || qp === "medium" || qp === "high") this.settings.quality = qp;
     this.renderer = new THREE.WebGLRenderer({ antialias: this.settings.quality !== "low", powerPreference: "high-performance", preserveDrawingBuffer: /[?&]test=1/.test(location.search) });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.shadowMap.enabled = this.settings.quality !== "low";
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.className = "vgk-canvas"; this.renderer.domElement.tabIndex = 0;
     app.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(this.settings.fov, 1, 0.1, 900);
     this.input = new Input(this.renderer.domElement, app);
+    this.audio.themeUrl = data.config.art?.music ?? null;
     this.ui = new UI(app, data.config, this.audio, this.input);
+    this.ui.portraitFor = (id) => this.portraitFor(id);
     this.ui.textSpeed = this.settings.textSpeed;
     this.world = new World(this.scene, data.world, this.settings.quality);
     this.playerId = data.story.player;
@@ -91,6 +105,7 @@ export class Game {
     this.world.setTime("dusk", this.renderer);
     const p = this.actors.get(this.playerId);
     if (p) { const s = data.world.spots[data.story.chapters[0]?.playerAt]; if (s) this.place(p, s); }
+    for (const p of playtest(data, this.world)) console.error(`[playtest] ${p}`);
     this.showTitle();
     this.installTestApi();
     this.renderer.setAnimationLoop(() => this.frame());
@@ -115,11 +130,36 @@ export class Game {
   private resize() {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.composer?.setSize(w, h);
+  }
+  /** Quality presets: low = no shadows/post; medium = soft shadows + bloom; high = + ambient occlusion, sharper shadows, 2x pixels. */
+  private setupPost() {
+    const q = this.settings.quality;
+    this.composer?.dispose(); this.composer = null; this.bloom = null; this.gtao = null;
+    if (q === "low") return;
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: q === "high" ? 4 : 2 });
+    const c = new EffectComposer(this.renderer, rt);
+    c.addPass(new RenderPass(this.scene, this.camera));
+    if (q === "high") {
+      try { const ao = new GTAOPass(this.scene, this.camera, size.x, size.y); ao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 12 }); ao.blendIntensity = 0.85; c.addPass(ao); this.gtao = ao; } catch { /* AO is optional */ }
+    }
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.42, 0.55, 0.82);
+    c.addPass(this.bloom);
+    c.addPass(new OutputPass());
+    c.setPixelRatio(this.renderer.getPixelRatio()); c.setSize(innerWidth, innerHeight);
+    this.composer = c;
+  }
+  private portraitFor(id: string): string | undefined {
+    if (this.portraits.has(id)) return this.portraits.get(id);
+    const a = this.actors.get(id); if (!a) return undefined;
+    try { const url = portraitOf(this.renderer, a.def, "#e9dcc3"); this.portraits.set(id, url); return url; } catch { return undefined; }
   }
   private applyQuality() {
     const q = this.settings.quality;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, q === "high" ? 2 : q === "medium" ? 1.25 : 1));
     this.renderer.shadowMap.enabled = q !== "low";
+    this.setupPost();
     this.camera.fov = this.settings.fov; this.camera.updateProjectionMatrix();
     this.audio.setVolumes(this.settings);
     this.ui.textSpeed = this.settings.textSpeed;
@@ -140,6 +180,7 @@ export class Game {
     this.state = "title";
     this.ui.showHud(false); this.ui.hideDialog(); this.ui.hideCard(); this.ui.closeModal();
     this.input.setTouchVisible(false);
+    this.audio.theme(true);
     const has = !!this.save.load()?.chapter;
     this.ui.title(this.data.config.art?.cover, [
       { label: has ? "Continue" : "Begin the story", action: () => (has ? this.continueGame() : this.newGame()) },
@@ -188,6 +229,7 @@ export class Game {
   private startChapter(i: number, step = 0, player?: string) {
     const ch = this.data.story.chapters[i]; if (!ch) return this.finishGame();
     this.chapterI = i; this.stepI = 0; this.steps = [...ch.steps]; this.stepState = {};
+    this.audio.theme(false);
     for (const a of this.actors.values()) { a.rig.root.visible = false; a.pose = "stand"; a.behavior = { type: "idle" }; }
     for (const [id, o] of this.items) { this.scene.remove(o); this.items.delete(id); }
     this.carried = null;
@@ -275,7 +317,7 @@ export class Game {
     const kind = Object.entries(this.flags).filter(([, v]) => v === true).length;
     this.save.clear();
     this.ui.ending(e.title, e.lines, e.moral, `Played for ${mins} min · ${kind} choice${kind === 1 ? "" : "s"} that shaped your story.`, () => this.showTitle());
-    this.audio.setMood("joy");
+    this.audio.setMood("joy"); this.audio.theme(true);
   }
   private persist() {
     if (this.state === "title") return;
@@ -326,6 +368,13 @@ export class Game {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const t = this.clock.elapsedTime;
     this.fpsAvg = this.fpsAvg * 0.95 + (dt > 0 ? 1 / dt : 60) * 0.05;
+    this.update(dt, t);
+    if (this.composer) this.composer.render(dt); else this.renderer.render(this.scene, this.camera);
+    this.adaptQuality(dt);
+    this.input.endFrame();
+  }
+  /** One simulation tick (everything but drawing). The self-test calls it directly, so it also runs in a hidden frame. */
+  private update(dt: number, t: number) {
     this.input.update();
     this.audio.tick();
     if (this.input.device !== this.lastDevice) { this.lastDevice = this.input.device; this.ui.setHelp(this.input.device); }
@@ -348,8 +397,15 @@ export class Game {
     (this.marker.children[0] as THREE.Mesh).position.y = 2.4 + Math.sin(t * 2.4) * 0.12;
     this.ui.tick(dt);
     this.ui.setFps(this.settings.showFps ? this.fpsAvg : null);
-    this.renderer.render(this.scene, this.camera);
-    this.input.endFrame();
+  }
+  /** Steps the preset down once if the machine can't keep up (never in test mode). */
+  private adaptQuality(dt: number) {
+    if (/[?&]test=1/.test(location.search) || this.state === "title" || this.settings.quality === "low") { this.slowT = 0; return; }
+    this.slowT = this.fpsAvg < 26 ? this.slowT + dt : Math.max(0, this.slowT - dt * 2);
+    if (this.slowT > 6) {
+      this.slowT = 0; this.settings = { ...this.settings, quality: this.settings.quality === "high" ? "medium" : "low" };
+      this.save.saveSettings(this.settings); this.applyQuality(); this.ui.toast("Graphics adjusted for smoother play.", 2200);
+    }
   }
   private lastDevice = "";
   private cardClick = false;
@@ -511,11 +567,13 @@ export class Game {
       a.pos.y = this.world.height(a.pos.x, a.pos.z);
       a.rig.root.position.copy(a.pos);
       a.rig.root.rotation.y = a.yaw;
-      const talking = this.state === "dialogue" && this.dlgSpeaker === a.def.id;
+      const talking = this.state === "dialogue" && this.dlgSpeaker === a.def.id && !this.ui.typing.done;
+      a.rig.talking = talking;
       animate(a.rig, dt, a.speed, a.pose === "stand" && talking && Math.sin(a.t * 0.7) > 0.6 ? "wave" : a.pose);
       if (talking) a.rig.head.rotation.y = Math.sin(a.t * 2) * 0.08;
       a.rig.root.visible = !(this.cam.first && a.def.id === this.playerId && this.state === "play");
       if (this.cam.first && a.def.id === this.playerId && this.state !== "play") a.rig.root.visible = true;
+      if (a.def.id !== this.playerId && this.state !== "title" && this.camPos.distanceToSquared(a.pos.clone().setY(a.pos.y + a.rig.height * 0.6)) < 0.8) a.rig.root.visible = false; // never block the camera
     }
   }
   private npcThink(a: Actor, dt: number) {
@@ -559,6 +617,10 @@ export class Game {
     if (this.state === "dialogue" && this.cam.focus) {
       const f = this.cam.focus; const side = new THREE.Vector3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
       const want = new THREE.Vector3(f.x, f.y + 1.6, f.z).add(side.multiplyScalar(3.2)).add(new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw)).multiplyScalar(-1.4));
+      { // keep the dialogue camera on the near side of walls and stalls
+        const from = new THREE.Vector3(f.x, f.y + 1.3, f.z); const dir = want.clone().sub(from); const len = dir.length(); dir.normalize();
+        const hit = this.world.rayHit(from, dir, len + 0.4); if (hit < len + 0.4) want.copy(from).addScaledVector(dir, Math.max(0.9, hit - 0.4));
+      }
       this.camPos.lerp(want, 1 - Math.exp(-4 * dt)); this.camTarget.lerp(new THREE.Vector3(f.x, f.y + 1.2, f.z), 1 - Math.exp(-4 * dt));
     } else if (this.cam.first) {
       this.camPos.copy(head).add(new THREE.Vector3(Math.sin(p.yaw) * 0.15, 0.05, Math.cos(p.yaw) * 0.15));
@@ -568,14 +630,11 @@ export class Game {
     } else {
       if (this.state !== "dialogue") this.cam.focus = null;
       const off = new THREE.Vector3(Math.sin(this.cam.yaw) * Math.cos(this.cam.pitch), Math.sin(this.cam.pitch), Math.cos(this.cam.yaw) * Math.cos(this.cam.pitch));
-      let dist = this.cam.dist;
-      // keep the camera out of houses and walls
-      for (let k = 1; k <= 10; k++) {
-        const q = head.clone().addScaledVector(off, (dist * k) / 10);
-        const probe = q.clone(); this.world.resolve(probe, 0.2);
-        if (probe.distanceToSquared(q) > 1e-4 && q.y < this.world.height(q.x, q.z) + 5) { dist = Math.max(1.2, (dist * (k - 1)) / 10); break; }
-      }
-      const want = head.clone().addScaledVector(off, dist);
+      // keep the camera out of houses, walls, stalls and trunks: ray from the head, pull in fast, ease back out
+      const hit = this.world.rayHit(head, off, this.cam.dist + 0.35);
+      const safe = Math.max(0.9, Math.min(this.cam.dist, hit - 0.35));
+      this.camDist = safe < this.camDist ? safe : damp(this.camDist, safe, 3, dt);
+      const want = head.clone().addScaledVector(off, this.camDist);
       want.y = Math.max(want.y, this.world.height(want.x, want.z) + 0.4);
       this.camPos.lerp(want, 1 - Math.exp(-14 * dt));
       this.camTarget.lerp(head, 1 - Math.exp(-18 * dt));
@@ -592,8 +651,10 @@ export class Game {
       if (this.state === "card" && (e.target as HTMLElement).closest(".vgk-card")) this.cardClick = true;
       if (this.state === "dialogue" && (e.target as HTMLElement).closest(".vgk-dialog") && !(e.target as HTMLElement).closest(".vgk-choice")) this.dlgClick = true;
     });
-    if (!/[?&]test=1/.test(location.search)) return;
+    const selfTest = window.name === "vgk-selftest" || /[?&]autoplay=1/.test(location.search);
+    if (!/[?&]test=1/.test(location.search) && !selfTest) return;
     const g = this;
+    if (selfTest) setTimeout(() => void this.runSelfTest(), 300);
     (window as unknown as Record<string, unknown>).__game = {
       get state() { return g.state; },
       get chapter() { return g.chapter?.id; },
@@ -633,9 +694,50 @@ export class Game {
       },
     };
   }
+  /**
+   * Self-test playthrough: plays the whole story by itself (walks to every objective, reads every line, takes the
+   * first option of each choice, finishes minigames) and reports where it stops. Errors and the stuck step are logged
+   * as "[selftest] …" (→ Fix errors in the Vertal Preview) and posted to the parent window as { type: "vgk-selftest" }.
+   */
+  private async runSelfTest() {
+    const errors: string[] = []; const orig = console.error.bind(console);
+    console.error = (...a: unknown[]) => { const m = a.map(String).join(" "); if (!m.startsWith("[selftest]")) errors.push(m.slice(0, 300)); orig(...a); };
+    addEventListener("error", (e) => errors.push(String(e.message)));
+    const api = (window as unknown as { __game: Record<string, (...a: unknown[]) => unknown> }).__game;
+    const t0 = performance.now(); let guard = 0, stuck = 0, last = "", lastT = t0; const reached = new Set<number>();
+    api.newGame();
+    while (guard++ < 6000 && performance.now() - t0 < 120000) {
+      if (this.state === "ending" || this.state === "title") break;
+      if (this.state === "play") {
+        reached.add(this.chapterI); api.toObjective(); this.update(0.05, 0);
+        const ty = this.steps[this.stepI]?.type; if (ty === "talk" || ty === "interact" || ty === "sneak" || ty === "carry") api.advance();
+      } else api.advance();
+      this.update(0.05, 0); this.input.endFrame();
+      const key = `${this.chapterI}:${this.stepI}:${this.state}:${this.lineQueue.length}`;
+      if (key === last) { stuck++; if (performance.now() - lastT > 8000) break; } else { stuck = 0; last = key; lastT = performance.now(); }
+      if (guard % 20 === 0 || stuck > 3) await new Promise((r) => setTimeout(r, stuck > 3 ? 60 : 0));
+    }
+    const ok = this.state === "ending";
+    const step = this.steps[this.stepI];
+    if (!ok) console.error(`[selftest] the story stops at chapter "${this.chapter?.id}" step ${this.stepI + 1} (${step?.type ?? this.state}): ${step ? JSON.stringify(step).slice(0, 160) : ""}. Make sure this objective can be completed (ids exist, spot reachable, dialogue exists).`);
+    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10) };
+    (window as unknown as Record<string, unknown>).__vgkSelfTest = result;
+    try { parent.postMessage(result, "*"); } catch { /* not framed */ }
+    console.error = orig;
+  }
 }
 
 function slug(s: string) { return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "game"; }
+/** config.art wins; src/game/assets.ts (generated by Vertal) fills what is missing. */
+export function withAssets(config: GameConfig, a: GameAssets | undefined): GameConfig {
+  if (!a) return config;
+  const art = config.art ?? {};
+  return {
+    ...config,
+    art: { ...art, cover: art.cover ?? a.cover, titleBackground: art.titleBackground, music: art.music ?? a.music, portraits: { ...(a.portraits ?? {}), ...(art.portraits ?? {}) }, chapters: { ...(a.chapters ?? {}), ...(art.chapters ?? {}) } },
+    licenses: [...(config.licenses ?? []), ...(a.notes ?? [])],
+  };
+}
 export function boot(data: GameData) {
   const app = document.getElementById("app") ?? document.body.appendChild(el("div"));
   app.id = "app";

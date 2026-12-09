@@ -9,6 +9,7 @@ import { loadPublicEnvFromVault } from "@/lib/vibePreview/vaultEnv";
 import { loadProjectSnapshot } from "@/lib/vibePreview/loadProject";
 import { VibeLivePreview } from "@/components/vibe-code/VibeLivePreview";
 import { VIBE_INSTANT_PREVIEW_OFF, VibeInstantPreviewContext } from "@/lib/vibePreview/context";
+import { GameSelfTest, isKitGameHtml } from "./GameSelfTest"; // VIBE_GAME_KIT v2: self-test do jogo
 
 type State =
   | { kind: "no-project" }
@@ -227,6 +228,7 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
             allow="clipboard-write; fullscreen"
           />
         )}
+        {state.kind === "ready" && isKitGameHtml(state.html) && <GameSelfTest html={state.html} stamp={state.stamp} />}
       </div>
     </div>
   );

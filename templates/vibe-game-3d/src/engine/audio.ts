@@ -24,6 +24,18 @@ export class Audio {
   private ambSrc: AudioBufferSourceNode | null = null;
   private crickets = 0;
   vol = { master: 0.8, music: 0.6, sfx: 0.8 };
+  private themeEl: HTMLAudioElement | null = null;
+  private themeOn = false;
+  themeUrl: string | null = null;
+  /** Title/ending theme (a music file from config.art.music): plays instead of the generative music while on. */
+  theme(on: boolean) { this.themeOn = on; this.syncTheme(); }
+  private syncTheme() {
+    if (!this.themeUrl || !this.ctx) return;
+    if (!this.themeEl) { const a = document.createElement("audio"); a.src = this.themeUrl; a.loop = true; a.crossOrigin = "anonymous"; a.preload = "auto"; this.themeEl = a; }
+    this.themeEl.volume = Math.max(0, Math.min(1, this.vol.master * this.vol.music));
+    if (this.themeOn) void this.themeEl.play().catch(() => {}); else this.themeEl.pause();
+  }
+  private get themePlaying() { return !!(this.themeOn && this.themeEl && !this.themeEl.paused); }
 
   /** Must be called from a user gesture (click / key / tap). */
   unlock() {
@@ -43,8 +55,9 @@ export class Audio {
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     this.apply();
     this.nextNote = ctx.currentTime + 0.2;
+    this.syncTheme();
   }
-  setVolumes(v: { master: number; music: number; sfx: number }) { this.vol = v; this.apply(); }
+  setVolumes(v: { master: number; music: number; sfx: number }) { this.vol = v; this.apply(); this.syncTheme(); }
   private apply() {
     if (!this.ctx) return;
     this.master.gain.value = this.vol.master;
@@ -71,6 +84,7 @@ export class Audio {
   tick() {
     const ctx = this.ctx;
     if (!ctx) return;
+    if (this.themePlaying) { this.nextNote = ctx.currentTime + 0.3; return; }
     while (this.nextNote < ctx.currentTime + 0.3) {
       const scale = SCALES[this.mood];
       const beat = this.mood === "tense" ? 0.55 : this.mood === "joy" ? 0.32 : 0.45;

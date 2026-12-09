@@ -116,7 +116,7 @@ describe('engine guard (VIBE_GAME_KIT)', () => {
 describe('Vertal Game Kit 3D: plano rápido e exemplo (2026-12-09)', () => {
   it('exemplo entra inteiro em projeto novo (config, world, story e part1)', async () => {
     const r = applyGameKit(new Map(), [], null);
-    expect(r.added.filter((p) => p.startsWith('src/game/')).sort()).toEqual(['src/game/chapters/part1.ts', 'src/game/config.ts', 'src/game/story.ts', 'src/game/world.ts']);
+    expect(r.added.filter((p) => p.startsWith('src/game/')).sort()).toEqual(['src/game/assets.ts', 'src/game/chapters/part1.ts', 'src/game/config.ts', 'src/game/story.ts', 'src/game/world.ts']);
   });
   it('plano rápido do kit: regra de dados e só src/game/*', async () => {
     const { fastPlanInstruction, gameKitPlanFiles, isGameKitPlan } = await import('../../supabase/functions/_shared/vibeFastBuild');
@@ -170,5 +170,95 @@ describe('Vertal Game Kit 3D: escolha que continua em outro diálogo (2026-12-09
   it('texto com "window." na história não vira falso problema', () => {
     const files = new Map([['src/game/chapters/part4.ts', { content: 'import type { ChapterPart } from "../../engine/types";\nexport const part4: ChapterPart = { dialogues: { a: { lines: [{ who: "narrator", text: "He climbs out of the window. Quietly." }] } }, chapters: [] };' }]]);
     expect(gameKitProblems(files)).toEqual({});
+  });
+});
+
+describe('Vertal Game Kit 3D v2: visual realista, imagens geradas, playtest e brief (2026-12-09)', () => {
+  const WORLD = `import type { WorldDef } from "../engine/types";
+export const world: WorldDef = { size: 50, props: [
+  { id: "casa_joao", kind: "house", at: [10, 10], size: [8, 5, 7], rotation: 0 },
+  { kind: "tree", at: [0, 0] },
+], characters: [
+  { id: "joao", name: "Joãozinho", role: "Curious boy.", look: { height: 1.32, skin: "#c98a5a", hair: "#5a3a22", shirt: "#c8402a", pants: "#3a5a8a", hat: "cap", hatColor: "#c8402a", bandage: true } },
+  { id: "bento", name: "Seu Bento", look: { height: 1.82, skin: "#b07a52", hair: "#e8e4dc", hairStyle: "bald", shirt: "#c8bca0", pants: "#5a4a3a", hat: "felt", hatColor: "#6a4a32", beard: true, beardColor: "#eeeeee", coat: "#6b5a44", cane: true, sack: true, hunch: 0.5 } },
+], spots: { praca: [0, -10], frente_casa: [10, 15] } };`;
+
+  it('motor v2: texturas PBR, pós-processamento, playtest, self-test, retrato 3D e câmera com raio', () => {
+    const paths = GAME_KIT_FILES.map((f) => f.path);
+    expect(paths).toEqual(expect.arrayContaining(['src/engine/textures.ts', 'src/engine/playtest.ts', 'src/game/assets.ts']));
+    const game = GAME_KIT_FILES.find((f) => f.path === 'src/engine/game.ts')!.content;
+    expect(game).toContain('UnrealBloomPass'); expect(game).toContain('GTAOPass'); expect(game).toContain('rayHit'); expect(game).toContain('runSelfTest'); expect(game).toContain('portraitOf');
+    expect(GAME_KIT_FILES.find((f) => f.path === 'src/engine/version.ts')!.content).toContain('2.0.0');
+    const styles = GAME_KIT_FILES.find((f) => f.path === 'src/engine/styles.ts')!.content;
+    expect(styles).toContain('.vgk-hud.talking .vgk-help'); // dica de controles some durante o diálogo
+  });
+
+  it('assets.ts é do Vertal: o modelo não escreve; entra vazio em projeto que já tinha jogo', () => {
+    const tree = GAME_KIT_FILES.map((f) => f.path).filter((p) => p !== 'src/game/assets.ts');
+    const proposed = new Map<string, { content: string }>([['src/game/assets.ts', { content: 'hack' }]]);
+    const r = applyGameKit(proposed, tree, `export const VGK_TEMPLATE = "${GAME_KIT_HASH}";`);
+    expect(r.dropped).toContain('src/game/assets.ts');
+    expect(proposed.get('src/game/assets.ts')!.content).toContain('/*VGK_ASSETS*/');
+  });
+
+  it('lê os personagens sem rodar o código e planeja só os retratos/capa que faltam', async () => {
+    const { readCharacters, planGameAssets, describeLook } = await import('../../supabase/functions/_shared/vibeGameKit/assets');
+    const chars = readCharacters(WORLD);
+    expect(chars.map((c) => c.id)).toEqual(['joao', 'bento']);
+    expect(describeLook(WORLD.slice(WORLD.indexOf('{ height: 1.82')))).toMatch(/old man.*felt fedora.*cane.*sack/);
+    const cfg = 'export const config = { title: "X", artStyle: "ink storybook", art: { portraits: { joao: "https://a/b.jpg" } } }';
+    const jobs = planGameAssets({ world: WORLD, config: cfg, assets: null });
+    expect(jobs.map((j) => j.id)).toEqual(['bento', 'cover']);
+    expect(jobs[0].prompt).toContain('ink storybook');
+    expect(planGameAssets({ world: WORLD, config: cfg.replace('portraits: {', 'cover: "https://c/d.jpg", portraits: {'), assets: null }).map((j) => j.id)).toEqual(['bento']);
+  });
+
+  it('gera as imagens, grava assets.ts e mantém as que já existem', async () => {
+    const { generateGameAssets, readAssetsFile, renderAssetsFile, planGameAssets } = await import('../../supabase/functions/_shared/vibeGameKit/assets');
+    const jobs = planGameAssets({ world: WORLD, config: 'export const config = { title: "X" }', assets: renderAssetsFile({ portraits: { joao: 'https://x/j.jpg' } }) });
+    expect(jobs.map((j) => j.id)).toEqual(['bento', 'cover']);
+    const res = await generateGameAssets(jobs, { portraits: { joao: 'https://x/j.jpg' } }, async (_p, size) => (size === '768x768' ? 'https://img/bento.jpg' : null));
+    expect(res.made).toEqual(['bento']); expect(res.failed).toEqual(['cover']);
+    const file = renderAssetsFile(res.data);
+    expect(readAssetsFile(file).portraits).toEqual({ joao: 'https://x/j.jpg', bento: 'https://img/bento.jpg' });
+    const out = ts.transpileModule(file, { reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } });
+    expect(out.diagnostics ?? []).toEqual([]);
+  });
+
+  it('passo de imagens: flag desligada não faz nada; ligada chama o gerador como o usuário', async () => {
+    const { gameAssetsStep } = await import('../../supabase/functions/_shared/vibeGameKit/assetsStep');
+    const proposed = new Map<string, { content: string }>([['src/game/world.ts', { content: WORLD }], ['src/game/config.ts', { content: 'export const config = { title: "X", art: { cover: "https://c/c.jpg" } }' }]]);
+    const events: Array<Record<string, unknown>> = [];
+    const off = await gameAssetsStep({ userId: OTHER, token: 't', proposed, tree: [], read: async () => '', send: (e) => events.push(e), env: {} });
+    expect(off).toBeNull(); expect(events).toEqual([]);
+    const calls: string[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => { calls.push(`${url} ${(init?.headers as Record<string, string>).Authorization}`); return new Response(JSON.stringify({ image_url: 'https://img/p.jpg' })); }) as unknown as typeof fetch;
+    const on = await gameAssetsStep({ userId: LAERCIO, token: 'tok', proposed, tree: [], read: async () => '', send: (e) => events.push(e), env: { SUPABASE_URL: 'https://s' }, fetchImpl });
+    expect(on!.made.sort()).toEqual(['bento', 'joao']);
+    expect(calls[0]).toBe('https://s/functions/v1/creative-image Bearer tok');
+    expect(proposed.get('src/game/assets.ts')!.content).toContain('https://img/p.jpg');
+  });
+
+  it('playtest estático: destino dentro da casa vira pedido de correção; spot na frente passa', () => {
+    const bad = new Map<string, { content: string }>([
+      ['src/game/world.ts', { content: WORLD }],
+      ['src/game/chapters/part1.ts', { content: 'import type { ChapterPart } from "../../engine/types";\nexport const part1: ChapterPart = { dialogues: {}, chapters: [{ id: "c1", number: 1, title: "A", time: "dusk", playerAt: "casa_joao", cast: [{ who: "bento", at: "casa_joao" }], steps: [{ type: "goto", at: "casa_joao", objective: "Go home" }] }] };' }],
+    ]);
+    const msgs = (gameKitProblems(bad)['src/game/chapters/part1.ts'] ?? []).join(' | ');
+    expect(msgs).toMatch(/playtest: goto "casa_joao"/);
+    expect(msgs).toMatch(/playtest: "bento" começa/);
+    const good = new Map(bad); good.set('src/game/chapters/part1.ts', { content: bad.get('src/game/chapters/part1.ts')!.content.split('casa_joao').join('frente_casa') });
+    expect(gameKitProblems(good)['src/game/chapters/part1.ts'] ?? []).toEqual([]);
+  });
+
+  it('Vertal Chat v2: brief do jogo e ficha (story-to-game)', async () => {
+    const { gameBrief, gameBriefBlock, GAME_KIT_CHAT_RULES } = await import('../../supabase/functions/_shared/vibeGameKit/core');
+    expect(gameBrief(['faz um jogo 3D']).missing.length).toBeGreaterThanOrEqual(2);
+    expect(gameBriefBlock(['faz um jogo 3D'])).toMatch(/entrevista/);
+    const full = gameBrief(['Jogo 3D do meu livro infantil para crianças de 7 a 12 anos, em inglês, 12 capítulos']);
+    expect(full.missing).toEqual([]);
+    expect(GAME_KIT_CHAT_RULES).toContain('GAME SPEC');
+    expect(gameKitPromptBlock({ existing: false })).toContain('GAME SPEC');
+    expect(gameKitPromptBlock({ existing: false })).toContain('artStyle');
   });
 });

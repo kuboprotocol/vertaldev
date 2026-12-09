@@ -52,6 +52,8 @@ export class UI {
   typing = { full: "", shown: 0, done: true };
   private toastT = 0;
   onBack: (() => void) | null = null;
+  /** Fallback portrait (3D snapshot of the character) when the game has no portrait art. */
+  portraitFor: ((id: string) => string | undefined) | null = null;
 
   constructor(app: HTMLElement, private cfg: GameConfig, private audio: Audio, private input: Input) {
     this.root = el("div", "vgk-ui"); app.appendChild(this.root);
@@ -120,8 +122,9 @@ export class UI {
     this.dialog.style.display = "block";
     (this.dialog.querySelector(".who") as HTMLElement).textContent = narr ? "" : who!.name;
     const por = this.dialog.querySelector(".por") as HTMLElement;
-    const img = who ? this.cfg.art?.portraits?.[who.id] : undefined;
+    const img = who ? this.cfg.art?.portraits?.[who.id] ?? this.portraitFor?.(who.id) : undefined;
     por.style.backgroundImage = img ? `url("${img}")` : "";
+    this.hud.classList.add("talking");
     por.style.backgroundColor = who ? who.look.shirt : "";
     por.textContent = img || !who ? "" : who.name[0];
     (this.dialog.querySelector(".vgk-choices") as HTMLElement).innerHTML = "";
@@ -131,7 +134,7 @@ export class UI {
   }
   finishTyping() { this.typing.shown = (this.typing.full ?? "").length; }
   showChoices(prompt: string, options: Choice[], onPick: (i: number) => void) {
-    this.dialog.classList.add("narrator"); this.dialog.style.display = "block";
+    this.dialog.classList.add("narrator"); this.dialog.style.display = "block"; this.hud.classList.add("talking");
     (this.dialog.querySelector(".who") as HTMLElement).textContent = "Your choice";
     (this.dialog.querySelector(".txt") as HTMLElement).textContent = prompt;
     this.typing = { full: prompt, shown: prompt.length, done: true };
@@ -144,7 +147,7 @@ export class UI {
   }
   pickByKey: (() => boolean) | null = null;
   get choosing() { return !!this.choiceList; }
-  hideDialog() { this.dialog.style.display = "none"; this.choiceList = null; this.pickByKey = null; }
+  hideDialog() { this.hud.classList.remove("talking"); this.dialog.style.display = "none"; this.choiceList = null; this.pickByKey = null; }
 
   // ---------- cards ----------
   chapterCard(n: number, title: string, intro: string | undefined, art: string | undefined) {
