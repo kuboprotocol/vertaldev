@@ -10,6 +10,8 @@ import { GAME_ASSETS_PATH, type GameAssetsData, generateGameAssets, planGameAsse
 import { castVoices, detectVoiceLang, generateVoices, planVoiceReplies, readVoiceLines, VOICE_PRESETS, voicePlanCost } from "./voices.ts";
 
 type Send = (e: Record<string, unknown>) => void;
+/** Existing public audio bucket (audio/mpeg allowed); recordings live under game-voices/<user>/<game>/<key>.mp3. */
+export const GAME_VOICES_BUCKET = "kubo-music";
 type PublicBucket = {
   upload: (path: string, body: Uint8Array, o: { contentType: string; upsert: boolean }) => PromiseLike<{ error: { message?: string } | null }>;
   getPublicUrl: (path: string) => { data: { publicUrl: string } };
@@ -24,7 +26,7 @@ export interface AssetsStepCtx {
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   max?: number;
-  /** v3.1: folder name for the recordings (default: the game's title) and the public bucket (default: public-assets). */
+  /** v3.1: folder name for the recordings (default: the game's title) and the public bucket (default: kubo-music, the public audio bucket). */
   projectId?: string | null;
   bucket?: PublicBucket;
   /** v3.1: at most this many lines recorded per run (default 120) and this much time for them (default 150 s). */
@@ -114,9 +116,9 @@ export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string
       if (todo) {
         ctx.send({ kind: "game_assets", status: "running", title: `Vertal gravando ${todo} fala(s) do jogo`, detail: `vozes prontas do Vertal (${lang}), ~${voicePlanCost(replies)} crédito(s)` });
         const gameId = (ctx.projectId ?? readConfigArt(src.config).title ?? "game").toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "game";
-        const folder = `${ctx.userId}/game-voices/${gameId}`;
-        // the public bucket the recordings are copied to (service role, like the image generator's hosting)
-        const bucket: PublicBucket | null = ctx.bucket ?? await import("../creative.ts").then((m) => m.supaAdmin().storage.from("public-assets") as unknown as PublicBucket).catch(() => null);
+        const folder = `game-voices/${ctx.userId}/${gameId}`;
+        // the public audio bucket the recordings are copied to (service role; public-assets only takes images/video)
+        const bucket: PublicBucket | null = ctx.bucket ?? await import("../creative.ts").then((m) => m.supaAdmin().storage.from(GAME_VOICES_BUCKET) as unknown as PublicBucket).catch(() => null);
         const res = await generateVoices(replies, {
           speak: async (b) => { const r = await call("creative-music", b, 60_000); return { status: r.status, job_id: typeof r.body.job_id === "string" ? r.body.job_id : undefined, code: typeof r.body.code === "string" ? r.body.code : undefined }; },
           status: async (job) => { const r = await call("creative-music", { action: "voice_chat_status", job_id: job }, 95_000); return { audio_url: typeof r.body.audio_url === "string" ? r.body.audio_url : null, failed: r.body.status === "failed" }; },

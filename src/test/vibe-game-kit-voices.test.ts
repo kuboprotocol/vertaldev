@@ -87,9 +87,10 @@ describe('Vertal Game Kit 3D v3.1 · voiced dialogue (Asset Studio)', () => {
     expect(sty.some((j) => j.kind === 'texture')).toBe(false);
   });
 
-  it('the step hosts recordings in public-assets and offline zips take up to 600 media files', () => {
+  it('the step hosts recordings in the public audio bucket and offline zips take up to 600 media files', () => {
     const step = fs.readFileSync(path.resolve(__dirname, '../../supabase/functions/_shared/vibeGameKit/assetsStep.ts'), 'utf8');
-    expect(step).toMatch(/storage\.from\("public-assets"\)/);
+    expect(step).toMatch(/GAME_VOICES_BUCKET = "kubo-music"/);
+    expect(step).toMatch(/game-voices\/\$\{ctx\.userId\}/);
     expect(step).toMatch(/gameVoicesConfig/);
     const pub = fs.readFileSync(path.resolve(__dirname, '../lib/gamePublish/buildGame.ts'), 'utf8');
     expect(pub).toMatch(/slice\(0, 600\)/);
