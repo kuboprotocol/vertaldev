@@ -243,7 +243,12 @@ async function publishDesktop(job, gameDir) {
     if (!up) return { ok: false, message: 'upload_url_missing' }
     const size = statSync(zip).size
     const r = await fetch(up.signed_url, { method: 'PUT', headers: { 'content-type': 'application/zip', 'x-upsert': 'true' }, body: readFileSync(zip) })
-    if (!r.ok) return { ok: false, message: `upload ${p} ${r.status}${r.status === 413 ? ' (arquivo grande demais para o bucket)' : ''}` }
+    if (!r.ok) {
+      // O Storage responde 400 com statusCode "413" no corpo quando passa do limite global do projeto.
+      const body = await r.text().catch(() => '')
+      const tooBig = r.status === 413 || /EntityTooLarge|"413"|Payload too large/i.test(body)
+      return { ok: false, message: `upload ${p} ${r.status}${tooBig ? ` (arquivo de ${Math.round(size / 1e6)} MB grande demais para o Storage)` : ''}` }
+    }
     files.push({ platform: p, path: up.path, size })
     log(`PC · ${p}: ${Math.round(size / 1e6)} MB`)
   }
