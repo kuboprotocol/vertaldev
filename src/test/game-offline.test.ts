@@ -1,7 +1,8 @@
 // @vitest-environment node
 // GAME_OFFLINE (2026-12-09): jogo publicado (web, PC, itch) leva as bibliotecas, as fontes e (no zip) as imagens dentro do pacote.
 import { describe, expect, it } from 'vitest';
-import * as esbuild from 'esbuild';
+import path from 'node:path';
+import { createRequire } from 'node:module';
 import { bundleProject } from '@/lib/vibePreview/bundle';
 import { gameZip, inlineFonts, localizeMedia } from '@/lib/gamePublish/buildGame';
 
@@ -10,6 +11,10 @@ const CDN: Record<string, string> = {
   'https://esm.sh/three@0.170.0/es2022/three.mjs': 'export const REVISION = "170"; export class Scene {}',
   'https://esm.sh/three@0.170.0/examples/jsm/postprocessing/OutputPass.js': 'import { Scene } from "/three@0.170.0/es2022/three.mjs"; export class OutputPass { s = new Scene() }',
 };
+const ROOT = path.resolve(__dirname, '../..');
+const rootRequire = createRequire(path.join(ROOT, 'package.json'));
+function loadEsbuild() { try { return rootRequire('esbuild'); } catch { return createRequire(rootRequire.resolve('vite'))('esbuild'); } }
+const esbuild = loadEsbuild();
 const fakeFetch = (async (u: string) => (CDN[u] !== undefined ? new Response(CDN[u]) : new Response('nope', { status: 404 }))) as unknown as typeof fetch;
 
 describe('GAME_OFFLINE: pacote do jogo sem internet', () => {
