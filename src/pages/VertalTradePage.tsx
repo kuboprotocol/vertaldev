@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ShieldCheck } from 'lucide-react'
 import { preferredUiLang } from '@/lib/vertalUiLang'
-import { isVertalTradeEnabled, newIdempotencyKey, p4TabOn, p5TabOn, p6TabOn, p7TabOn, parseTradePrompt, TRADE_P3_TABS, TRADE_P4_TABS, TRADE_P5_TABS, TRADE_P6_TABS, TRADE_P7_TABS, TRADE_TABS, tabFromSearch, type TradeTab } from '@/lib/vertalTrade/config'
+import { isVertalTradeEnabled, newIdempotencyKey, p4TabOn, p5TabOn, p6TabOn, p7TabOn, p8TabOn, parseTradePrompt, TRADE_P3_TABS, TRADE_P4_TABS, TRADE_P5_TABS, TRADE_P6_TABS, TRADE_P7_TABS, TRADE_P8_TABS, TRADE_TABS, tabFromSearch, type TradeTab } from '@/lib/vertalTrade/config'
 import { callTrade, ensureBaseSepolia, fmtPct, fmtUsd, useVertalTradeAccess } from '@/lib/vertalTrade/client'
 import { feeLegText, TRADE_UI, tradeError, tradeLang, type TradeLang } from '@/lib/vertalTrade/i18n'
 import { connectWallet, discoverSolanaWallets, kindOf, signAndSend, signLinkMessage, type StdWallet } from '@/lib/vertalTrade/solanaWallets'
@@ -24,6 +24,8 @@ import { TRADE_P6_UI } from '@/lib/vertalTrade/i18nPhase6'
 import { DevnetSwapTab, LeaderboardTab, ResearchTab, RiskTab, SourceHealthSection } from '@/components/vertal-trade/Phase6Panels'
 import { AdminFeesTab, FeeReceiptsTab } from '@/components/vertal-trade/Phase7Panels'
 import { TRADE_P7_UI } from '@/lib/vertalTrade/i18nPhase7'
+import { HumanRejectionNote, PermissionsTab, UnifiedHistoryTab, WalletGuideCard } from '@/components/vertal-trade/Phase8Panels'
+import { TRADE_P8_UI } from '@/lib/vertalTrade/i18nPhase8'
 import { TRADE_MOBILE_CSS } from '@/lib/vertalTrade/mobile'
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -128,13 +130,20 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
             {TRADE_P7_UI[lang].tabs[x]}
           </button>
         ))}
+        {/* Fase 8: histórico unificado (status.phase8.unifiedHistory) e permissões de tokens (status.phase8.approvalsV2) */}
+        {TRADE_P8_TABS.filter((x) => p8TabOn(x, status)).map((x) => (
+          <button key={x} role="tab" aria-selected={tab === x} onClick={() => go(x)}
+            className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === x ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+            {TRADE_P8_UI[lang].tabs[x]}
+          </button>
+        ))}
       </nav>
       {tab === 'wallet' && <WalletTab lang={lang} status={status} reload={loadStatus} onProposal={(p) => { setPending(p); go('approvals') }} />}
       {tab === 'dashboard' && <DashboardTab lang={lang} />}
       {tab === 'chat' && status?.phase4?.tradeChat && <div className="mb-4"><TradeChatAi lang={lang} onProposal={(p) => { setPending(p); go('approvals') }} /></div>}
       {tab === 'chat' && <ChatTab lang={lang} onProposal={(p) => { setPending(p); go('approvals') }} />}
       {tab === 'agents' && <AgentsTab lang={lang} />}
-      {tab === 'approvals' && <ApprovalsTab lang={lang} initial={pending} />}
+      {tab === 'approvals' && <ApprovalsTab lang={lang} initial={pending} human={!!status?.phase8?.humanReasons} onGuide={status?.phase8?.walletGuide ? () => go('wallet') : undefined} />}
       {tab === 'history' && <HistoryTab lang={lang} />}
       {tab === 'fees' && <FeesTab lang={lang} />}
       {tab === 'networks' && <NetworksTab lang={lang} status={status} />}
@@ -158,6 +167,8 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
       {tab === 'devswap' && p6TabOn('devswap', status?.phase6) && <DevnetSwapTab lang={lang} />}
       {tab === 'receipts' && p7TabOn('receipts', status) && <FeeReceiptsTab lang={lang} />}
       {tab === 'feeadmin' && p7TabOn('feeadmin', status) && <AdminFeesTab lang={lang} />}
+      {tab === 'unified' && p8TabOn('unified', status) && <UnifiedHistoryTab lang={lang} />}
+      {tab === 'permissions' && p8TabOn('permissions', status) && <PermissionsTab lang={lang} />}
       <p className="mt-10 text-xs text-muted-foreground">{t.disclaimer}</p>
     </div>
   )
@@ -173,7 +184,8 @@ function WalletTab({ lang, status, reload, onProposal }: { lang: TradeLang; stat
   const sol = status?.wallets?.solana, evm = status?.wallets?.evm, xlm = status?.wallets?.stellar, ckb = status?.wallets?.ckb
   const on = (k: TradeChainKey) => !!(status?.chains as Any[] | undefined)?.find((c) => c.key === k)?.enabled
   const [ckbInput, setCkbInput] = useState('')
-  useEffect(() => { void callTrade<Any>('balances').then((r) => r.ok && setBalances(r.data.balances ?? {})) }, [sol?.address, evm?.address, xlm?.address, ckb?.address])
+  const loadBalances = () => { void callTrade<Any>('balances').then((r) => r.ok && setBalances(r.data.balances ?? {})) }
+  useEffect(loadBalances, [sol?.address, evm?.address, xlm?.address, ckb?.address]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const linkSolana = async () => {
     setBusy(true); setMsg(null)
@@ -223,6 +235,7 @@ function WalletTab({ lang, status, reload, onProposal }: { lang: TradeLang; stat
 
   return (
     <div className="grid gap-4 lg:grid-cols-3">
+      {status?.phase8?.walletGuide ? <div className="lg:col-span-3"><WalletGuideCard lang={lang} status={status} balances={balances} onRefresh={() => { reload(); loadBalances() }} /></div> : null}
       <section className={`${card} lg:col-span-2`}>
         <h2 className={label}>{t.wallet.balances}</h2>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -351,7 +364,7 @@ function CostTable({ lang, c }: { lang: TradeLang; c: Any }) {
   )
 }
 
-function ApprovalsTab({ lang, initial }: { lang: TradeLang; initial: Any }) {
+function ApprovalsTab({ lang, initial, human = false, onGuide }: { lang: TradeLang; initial: Any; human?: boolean; onGuide?: () => void }) {
   const t = TRADE_UI[lang]
   const [list, setList] = useState<Any[]>(initial ? [initial] : [])
   useEffect(() => {
@@ -362,10 +375,10 @@ function ApprovalsTab({ lang, initial }: { lang: TradeLang; initial: Any }) {
     })
   }, [])
   if (!list.length) return <p className="text-sm text-muted-foreground">{t.approve.pendingNone}</p>
-  return <div className="grid gap-4 md:grid-cols-2">{list.map((p) => <ProposalCard key={p.id} lang={lang} p={p} />)}</div>
+  return <div className="grid gap-4 md:grid-cols-2">{list.map((p) => <ProposalCard key={p.id} lang={lang} p={p} human={human} onGuide={onGuide} />)}</div>
 }
 
-function ProposalCard({ lang, p: initial }: { lang: TradeLang; p: Any }) {
+function ProposalCard({ lang, p: initial, human = false, onGuide }: { lang: TradeLang; p: Any; human?: boolean; onGuide?: () => void }) {
   const t = TRADE_UI[lang]
   const [p, setP] = useState<Any>(initial)
   const [ack, setAck] = useState(false)
@@ -441,7 +454,9 @@ function ProposalCard({ lang, p: initial }: { lang: TradeLang; p: Any }) {
       {p.chain === 'nervos-testnet' ? <p className="mt-2 text-xs text-muted-foreground">{t.p2.ckbNote}</p> : null}
       {['boba-sepolia', 'shibarium-puppynet', 'polygon-amoy', 'linea-sepolia', 'celo-sepolia', 'gnosis-chiado'].includes(p.chain) ? <p className="mt-2 text-xs text-muted-foreground">{t.p2.testTxNote}</p> : null}
       {p.risk?.referenceOnly && p.chain === 'solana-devnet' ? <p className="mt-2 text-xs text-muted-foreground">{lang === 'en' ? 'Reference price from Jupiter (mainnet). On devnet the signed transaction is a zero-value test memo — no swap happens.' : lang === 'es' ? 'Precio de referencia de Jupiter (mainnet). En devnet la transacción firmada es un memo de prueba sin valor — no hay swap.' : 'Preço de referência da Jupiter (mainnet). Na devnet a transação assinada é um memo de teste sem valor — nenhuma troca acontece.'}</p> : null}
-      {rejected ? <p className="mt-3 text-sm text-rose-600">{t.approve.rejected}: {(p.risk?.vetoes ?? []).join(', ') || p.simulation?.error}</p> : null}
+      {/* Fase 8 (VERTAL_TRADE_HUMAN_REASONS): motivo em palavras simples; sem o flag, o comportamento antigo */}
+      {rejected && human ? <HumanRejectionNote p={p} lang={lang} onGuide={onGuide} /> : null}
+      {rejected && !human ? <p className="mt-3 text-sm text-rose-600">{t.approve.rejected}: {(p.risk?.vetoes ?? []).join(', ') || p.simulation?.error}</p> : null}
       {phase === 'awaiting_approval' && !rejected ? (
         <>
           <label className="mt-4 flex items-start gap-2 text-sm"><input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} className="mt-1" />{t.approve.confirmText}</label>

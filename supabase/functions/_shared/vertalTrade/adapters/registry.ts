@@ -8,6 +8,7 @@ import { shibariumPuppynetAdapter } from "./shibarium.ts";
 import { solanaAdapter } from "./solana.ts";
 import { stellarTestnetAdapter } from "./stellar.ts";
 import { EVM_TESTNETS, evmTestnetAdapter, type Phase7EvmChain } from "./evmTestnet.ts";
+import { phase8Flags } from "../config.ts";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -22,7 +23,9 @@ export function buildRegistry(env: Record<string, string | undefined>, f: FetchL
   if (isChainUsable("shibarium-puppynet", env)) reg["shibarium-puppynet"] = shibariumPuppynetAdapter({ rpc: rpcFor(env, "shibarium-puppynet"), fetch: f, coingeckoKey });
   // Fase 7: cada testnet EVM só existe com o PRÓPRIO flag ligado (VERTAL_TRADE_CHAIN_<REDE>)
   for (const k of Object.keys(EVM_TESTNETS) as Phase7EvmChain[]) {
-    if (isChainUsable(k, env)) reg[k] = evmTestnetAdapter(EVM_TESTNETS[k], { rpc: rpcFor(env, k), fetch: f, now, coingeckoKey });
+    // Fase 8: perna da taxa no roteador v1 (só Mantle Sepolia) com o PRÓPRIO flag
+    const v1FeeLeg = k === "mantle-sepolia" && phase8Flags(env).mantleFeeLeg;
+    if (isChainUsable(k, env)) reg[k] = evmTestnetAdapter(EVM_TESTNETS[k], { rpc: rpcFor(env, k), fetch: f, now, coingeckoKey, v1FeeLeg });
   }
   return reg;
 }
