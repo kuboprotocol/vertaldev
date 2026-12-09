@@ -190,9 +190,41 @@ export function pbr(kind: keyof typeof tex, color: string, o: { rough?: number; 
   let m = mcache.get(key); if (m) return m;
   const t = tex[kind]();
   const rep = o.repeat ?? 1;
-  const clone = (x: THREE.Texture | undefined) => { if (!x) return undefined; if (rep === 1) return x; const c = x.clone(); c.repeat.set(rep, rep); c.needsUpdate = true; return c; };
+  const clone = (x: THREE.Texture | undefined) => { if (!x) return null; if (rep === 1) return x; const c = x.clone(); c.repeat.set(rep, rep); c.needsUpdate = true; return c; };
   m = new THREE.MeshStandardMaterial({ color, map: clone(t.map), normalMap: clone(t.normalMap), roughnessMap: clone(t.roughnessMap), roughness: o.rough ?? 0.9, metalness: o.metal ?? 0, side: o.side ?? THREE.FrontSide });
   m.normalScale.setScalar(o.normal ?? 1);
   if (o.emissive) { m.emissive = new THREE.Color(o.emissive); m.emissiveIntensity = 1; }
-  mcache.set(key, m); return m;
+  m.userData.vgkKind = kind; m.userData.vgkRepeat = rep;
+  mcache.set(key, m);
+  const g = generated.get(kind); if (g) useSet(m, g);
+  return m;
+}
+
+// ---------- generated surface photos (cinematic tier, src/game/assets.ts textures) ----------
+// Vertal's image generator paints a tileable albedo per surface; here we derive the normal map (from the image's
+// brightness, as a height field) and the roughness map, then swap them onto every material of that surface.
+const generated = new Map<string, PbrSet>();
+function useSet(m: THREE.MeshStandardMaterial, g: PbrSet) {
+  const rep = (m.userData.vgkRepeat as number) ?? 1;
+  const c = (t: THREE.Texture | undefined) => { if (!t) return null; if (rep === 1) return t; const x = t.clone(); x.repeat.set(rep, rep); x.needsUpdate = true; return x; };
+  m.map = c(g.map); m.normalMap = c(g.normalMap); m.roughnessMap = c(g.roughnessMap); m.roughness = 1;
+  m.color.lerp(new THREE.Color("#ffffff"), 0.7); m.needsUpdate = true;
+}
+export function applyGeneratedTextures(urls: Partial<Record<string, string>> | undefined) {
+  for (const [kind, url] of Object.entries(urls ?? {})) {
+    if (!url || !(kind in tex)) continue;
+    const img = new Image(); img.crossOrigin = "anonymous";
+    img.onload = () => {
+      const N = SIZE, c = document.createElement("canvas"); c.width = c.height = N; const x = c.getContext("2d")!; x.drawImage(img, 0, 0, N, N);
+      const d = x.getImageData(0, 0, N, N).data;
+      const set = paint(`gen:${kind}`, (u, v) => {
+        const i = (Math.floor(v * N) * N + Math.floor(u * N)) * 4, r = d[i], g = d[i + 1], b = d[i + 2], l = (r * 0.299 + g * 0.587 + b * 0.114) / 255;
+        return { c: [r, g, b], h: l, r: 0.55 + (1 - l) * 0.4 };
+      }, { strength: 2.2, rough: true, size: N });
+      generated.set(kind, set);
+      for (const m of mcache.values()) if (m.userData.vgkKind === kind) useSet(m, set);
+    };
+    img.onerror = () => console.warn(`[vgk] generated texture "${kind}" did not load; keeping the painted one`);
+    img.src = url;
+  }
 }

@@ -18,11 +18,19 @@ export interface GameConfig {
   /** License notes shown in Credits (fonts, sounds, art). */
   licenses?: string[];
   /** https:// image URLs (cover art for the title screen, portraits, chapter art). */
-  art?: { cover?: string; titleBackground?: string; chapters?: Record<string, string>; portraits?: Record<string, string>; music?: string };
+  art?: { cover?: string; titleBackground?: string; chapters?: Record<string, string>; portraits?: Record<string, string>; music?: string; textures?: GameAssets["textures"] };
   /** Visual style for art Vertal generates for this game (portraits, cover), e.g. "hand-inked storybook illustration, warm night palette". */
   artStyle?: string;
   palette?: { ink?: string; paper?: string; accent?: string };
   startChapter?: string;
+  /**
+   * Realism tier. "stylized" (default): the storybook look, best for kids and story games.
+   * "cinematic": realistic rigged and animated people from Vertal's CC0 library, real-sky HDRI lighting, colour grading,
+   * depth of field in conversations, water and denser foliage. Falls back to the stylized rig on slow devices or offline.
+   */
+  realism?: "stylized" | "cinematic";
+  /** Genre, e.g. "story adventure", "mystery", "exploration", "cozy life sim" (used by Vertal for art and music). */
+  genre?: string;
 }
 
 /** Art and music Vertal generated for the game (src/game/assets.ts, written by Vertal). config.art always wins. */
@@ -31,6 +39,8 @@ export interface GameAssets {
   music?: string;
   portraits?: Record<string, string>;
   chapters?: Record<string, string>;
+  /** Generated surface photos (albedo, tileable) per surface kind; the engine derives normal + roughness maps from them. */
+  textures?: Partial<Record<"grass" | "dirt" | "cobble" | "asphalt" | "plaster" | "roof" | "wood" | "bark" | "leaves", string>>;
   /** Image licences / generator notes shown in Credits. */
   notes?: string[];
 }
@@ -81,7 +91,7 @@ export interface CharacterDef {
 export type PropKind =
   | "house" | "tree" | "bigTree" | "bush" | "lamp" | "swing" | "goal" | "bench" | "wall" | "awning"
   | "stall" | "table" | "bin" | "crate" | "fence" | "sack" | "cardboard" | "sign" | "mailbox"
-  | "rock" | "flowers" | "toy" | "letters" | "workbench" | "stool" | "window" | "bed" | "door";
+  | "rock" | "flowers" | "toy" | "letters" | "workbench" | "stool" | "window" | "bed" | "door" | "pond";
 
 export interface PropDef {
   id?: string; // needed when a story step targets it
@@ -118,6 +128,8 @@ export interface WorldDef {
   ground?: string;
   roads?: Road[];
   zones?: Zone[];
+  /** Ponds, lakes, a river bend: water surfaces (size = [width, depth] in metres). Players walk around them. */
+  water?: Array<{ at: Vec2; size: [number, number]; rotation?: number }>;
   props: PropDef[];
   characters: CharacterDef[];
   /** Named spawn points: player start per chapter / NPC positions. */

@@ -113,6 +113,7 @@ import { vertalKarpathyRulesMessages } from "../_shared/vertalKarpathyRules.ts";
 import { applyGameKit, GAME_KIT_ENGINE_PATHS, GAME_KIT_MARKER_PATH, gameKitAllowed, gameKitConfig, gameKitProblems, gameKitPromptBlock, wantsGameKit } from "../_shared/vibeGameKit/index.ts"; // VIBE_GAME_KIT: motor de jogo 3D pronto (flag própria; só a conta do Laércio por padrão)
 import { completenessNudge, missingPromisedFiles } from "../_shared/vibeGameKit/completeness.ts"; // VIBE_GAME_KIT v2.1: entrega todos os arquivos pedidos/prometidos
 import { gameAssetsStep } from "../_shared/vibeGameKit/assetsStep.ts"; // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): retratos/capa que faltam, gerados pelo Vertal
+import { gameRealismBlock } from "../_shared/vibeGameKit/index.ts"; // VIBE_GAME_KIT v3: realismo escolhido pelo pedido
 // Conector Vertal AI (flag VERTAL_AI_CONNECTOR_ENABLED, desligada por padrão; ver docs/VERTAL-AI-CONECTOR.md).
 import { applyVertalAiToRequirements, isVertalAiPath, vertalAiFilesFor, vertalAiPromptBlock, vertalAiSteps } from "../_shared/vertalAiConnector.ts";
 import { vertalAiRouteProblems } from "../_shared/vertalAiConnector.ts"; // Vertal AI: auto-revisão da rota própria
@@ -1322,6 +1323,7 @@ Deno.serve(async (req) => {
           vertalAiAwareness +
           sniperpayPromptBlock(sniperpay.state, sniperpay.cfg) + // SNIPERPAY: off → ""
           (gameKitOn ? gameKitPromptBlock({ existing: gameKitExisting }) : "") + // VIBE_GAME_KIT: off → ""
+          (gameKitOn ? gameRealismBlock(prompt) : "") + // VIBE_GAME_KIT v3: pedido realista → config.realism "cinematic" (off → "")
           (design.enabled ? buildDesignPrompt(design.surface, { target: "react" }) : "") +
           formatMemoriesForPrompt(memories) +
           formatConnectorsForPrompt(connected) +
