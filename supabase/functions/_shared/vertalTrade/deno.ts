@@ -9,6 +9,8 @@ import type { PaperAccount, PaperFill } from "./paper.ts";
 import type { AlertNotification, AlertRow } from "./alerts.ts";
 import type { Phase4Store, TrackRow } from "./trackRecord.ts";
 import type { AdminAuditRow, BetaAccessRow, MetricRow, NotifyLogRow, NotifyPrefs, OnboardingRow, PaperSchedule, Phase5Store } from "./phase5Store.ts";
+import type { FeeRowWithDate, Phase7Store } from "./phase7Store.ts";
+import type { ReceiptRow } from "./feeReconcile.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Loose = any;
@@ -256,5 +258,36 @@ export function supabasePhase5Store(admin: Loose): Phase5Store {
       return Array.isArray(data) && data.length === 1;
     },
     async finishSchedule(u, patch) { await admin.from("trade_paper_schedules").update(patch).eq("user_id", u) },
+  };
+}
+
+/** Fase 7 · tabela trade_fee_receipts proposta em supabase/manual/20261214_vertal_trade_ai_phase7.sql (NÃO aplicada).
+ *  userId null = todas as contas (só o painel admin, depois do portão adminFeesAllowed). Sem tabela = "missing_table". */
+export function supabasePhase7Store(admin: Loose): Phase7Store {
+  const rows = <T>(r: { data: unknown; error: Loose }): T[] | "missing_table" => (r.error ? (missing(r.error) ? "missing_table" : []) : ((r.data ?? []) as T[]));
+  return {
+    async listCollectedFees(u, limit) {
+      let q = admin.from("trade_fees").select("proposal_id, user_id, chain, asset, traded_base, fee_base, fee_bps, fee_usd, status, created_at").eq("status", "collected").order("created_at", { ascending: false }).limit(limit);
+      if (u) q = q.eq("user_id", u);
+      return rows<FeeRowWithDate>(await q);
+    },
+    async getProposals(ids) {
+      if (!ids.length) return [];
+      return rows(await admin.from("trade_proposals").select("id, user_id, chain, tx_hash, costs, owner, side, asset").in("id", ids.slice(0, 50)));
+    },
+    async listDevnetSwapFeeEvents(u, limit) {
+      let q = admin.from("trade_events").select("proposal_id, user_id, step, data, created_at").eq("step", "devnet_swap_report").eq("data->>feeCollected", "true").order("created_at", { ascending: false }).limit(limit);
+      if (u) q = q.eq("user_id", u);
+      return rows<EventRow>(await q);
+    },
+    async listReceipts(u, limit) {
+      let q = admin.from("trade_fee_receipts").select("*").order("created_at", { ascending: false }).limit(limit);
+      if (u) q = q.eq("user_id", u);
+      return rows<ReceiptRow>(await q);
+    },
+    async upsertReceipt(r) {
+      const { error } = await admin.from("trade_fee_receipts").upsert(r, { onConflict: "proposal_id" });
+      return !error ? true : missing(error) ? "missing_table" : "error";
+    },
   };
 }

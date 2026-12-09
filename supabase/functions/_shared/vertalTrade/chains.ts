@@ -1,9 +1,13 @@
 // Vertal Trade AI · Multi-chain Manager. Cada rede é um adaptador INDEPENDENTE: nenhuma suposição de
 // compatibilidade entre elas (endereço, decimais, assinatura, taxa e confirmação são de cada adaptador).
+// Fase 7: Polygon Amoy, Linea Sepolia, Celo Sepolia, Mantle Sepolia, Gnosis Chiado e Kaia Kairos (ver adapters/evmTestnet.ts:
+// DEX real só onde existe e foi conferida na rede; nas outras, preço de REFERÊNCIA + transação de teste de valor zero).
 // Fase 1: Solana devnet e Base Sepolia (ligadas com o módulo). Fase 2: Stellar, Boba, Nervos e Shibarium — cada uma com
 // adaptador próprio e o SEU flag (VERTAL_TRADE_CHAIN_*), todos desligados por padrão. Só testnet; mainnet recusada.
 
-export type ChainKey = "solana-devnet" | "base-sepolia" | "stellar-testnet" | "boba-sepolia" | "nervos-testnet" | "shibarium-puppynet";
+export type ChainKey = "solana-devnet" | "base-sepolia" | "stellar-testnet" | "boba-sepolia" | "nervos-testnet" | "shibarium-puppynet"
+  // Fase 7 (cada uma com o PRÓPRIO flag, todas desligadas por padrão): redes EVM onde ele tem carteira de taxa
+  | "polygon-amoy" | "linea-sepolia" | "celo-sepolia" | "mantle-sepolia" | "gnosis-chiado" | "kaia-kairos";
 export type ChainFamily = "solana" | "evm" | "stellar" | "ckb";
 export type WalletKind = "phantom" | "solflare" | "metamask" | "freighter" | "joyid";
 
@@ -21,7 +25,7 @@ export interface ChainInfo {
   explorer: string;
   defaultRpc: string;
   wallets: WalletKind[];
-  phase: 1 | 2;
+  phase: 1 | 2 | 7;
   note?: string;
   /** Flag no VERTAL_GPU_CONFIG que liga a rede (só Fase 2). */
   flag?: string;
@@ -66,7 +70,46 @@ export const CHAINS: Record<ChainKey, ChainInfo> = {
     defaultRpc: "https://rpc.puppynet.shib.io", wallets: ["metamask"], phase: 2, flag: "VERTAL_TRADE_CHAIN_SHIBARIUM",
     execution: "test_tx", mainnetChainId: 109, note: "shibaswap_not_on_puppynet_reference_quote_and_test_tx",
   },
+  // ───── Fase 7 ─────
+  "polygon-amoy": {
+    key: "polygon-amoy", name: "Polygon Amoy", family: "evm", testnet: true, enabled: false, evmChainId: 80002,
+    nativeSymbol: "POL", nativeDecimals: 18, explorer: "https://amoy.polygonscan.com",
+    defaultRpc: "https://polygon-amoy-bor-rpc.publicnode.com", wallets: ["metamask"], phase: 7, flag: "VERTAL_TRADE_CHAIN_POLYGON_AMOY",
+    execution: "test_tx", mainnetChainId: 137, note: "no_dex_on_amoy_reference_quote_and_test_tx",
+  },
+  "linea-sepolia": {
+    key: "linea-sepolia", name: "Linea Sepolia", family: "evm", testnet: true, enabled: false, evmChainId: 59141,
+    nativeSymbol: "ETH", nativeDecimals: 18, explorer: "https://sepolia.lineascan.build",
+    defaultRpc: "https://rpc.sepolia.linea.build", wallets: ["metamask"], phase: 7, flag: "VERTAL_TRADE_CHAIN_LINEA_SEPOLIA",
+    execution: "test_tx", mainnetChainId: 59144, note: "no_official_testnet_dex_reference_quote_and_test_tx",
+  },
+  "celo-sepolia": {
+    key: "celo-sepolia", name: "Celo Sepolia", family: "evm", testnet: true, enabled: false, evmChainId: 11142220,
+    nativeSymbol: "CELO", nativeDecimals: 18, explorer: "https://celo-sepolia.blockscout.com",
+    defaultRpc: "https://forno.celo-sepolia.celo-testnet.org", wallets: ["metamask"], phase: 7, flag: "VERTAL_TRADE_CHAIN_CELO_SEPOLIA",
+    execution: "test_tx", mainnetChainId: 42220, note: "uniswap_v4_only_not_integrated_reference_quote_and_test_tx",
+  },
+  "mantle-sepolia": {
+    key: "mantle-sepolia", name: "Mantle Sepolia", family: "evm", testnet: true, enabled: false, evmChainId: 5003,
+    nativeSymbol: "MNT", nativeDecimals: 18, explorer: "https://sepolia.mantlescan.xyz",
+    defaultRpc: "https://rpc.sepolia.mantle.xyz", wallets: ["metamask"], phase: 7, flag: "VERTAL_TRADE_CHAIN_MANTLE_SEPOLIA",
+    execution: "dex_swap", mainnetChainId: 5000, note: "fusionx_v3_testnet_real_swap_no_fee_leg",
+  },
+  "gnosis-chiado": {
+    key: "gnosis-chiado", name: "Gnosis Chiado", family: "evm", testnet: true, enabled: false, evmChainId: 10200,
+    nativeSymbol: "XDAI", nativeDecimals: 18, explorer: "https://gnosis-chiado.blockscout.com",
+    defaultRpc: "https://rpc.chiadochain.net", wallets: ["metamask"], phase: 7, flag: "VERTAL_TRADE_CHAIN_GNOSIS_CHIADO",
+    execution: "test_tx", mainnetChainId: 100, note: "no_official_testnet_dex_reference_quote_and_test_tx",
+  },
+  "kaia-kairos": {
+    key: "kaia-kairos", name: "Kaia Kairos", family: "evm", testnet: true, enabled: false, evmChainId: 1001,
+    nativeSymbol: "KAIA", nativeDecimals: 18, explorer: "https://kairos.kaiascan.io",
+    defaultRpc: "https://public-en-kairos.node.kaia.io", wallets: ["metamask"], phase: 7, flag: "VERTAL_TRADE_CHAIN_KAIA_KAIROS",
+    execution: "dex_swap", mainnetChainId: 8217, note: "uniswap_v3_kairos_real_swap",
+  },
 };
+
+export const PHASE7_CHAINS: ChainKey[] = ["polygon-amoy", "linea-sepolia", "celo-sepolia", "mantle-sepolia", "gnosis-chiado", "kaia-kairos"];
 
 export const PHASE1_CHAINS: ChainKey[] = ["solana-devnet", "base-sepolia"];
 export const PHASE2_CHAINS: ChainKey[] = ["stellar-testnet", "boba-sepolia", "nervos-testnet", "shibarium-puppynet"];
@@ -77,7 +120,7 @@ export function chainInfo(key: unknown): ChainInfo | null {
 
 const on = (v: string | undefined) => /^(1|true|yes|on|sim)$/i.test((v ?? "").trim());
 
-/** Rede utilizável agora? Fase 1: sempre (o módulo já passou pelo allowlist). Fase 2: só com o flag próprio ligado. */
+/** Rede utilizável agora? Fase 1: sempre (o módulo já passou pelo allowlist). Fases 2 e 7: só com o flag próprio ligado. */
 export function isChainUsable(key: unknown, env: Record<string, string | undefined> = {}): boolean {
   const c = chainInfo(key);
   if (!c || !c.testnet) return false;

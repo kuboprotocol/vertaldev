@@ -19,7 +19,9 @@ export type TradeP4Tab = 'robust' | 'intel' | 'record'
 export type TradeP5Tab = 'beta'
 /** Fase 6: cada aba com o próprio flag do servidor (status.phase6). */
 export type TradeP6Tab = 'research' | 'risk' | 'leaders' | 'devswap'
-export type TradeTab = TradeBaseTab | TradeP3Tab | TradeP4Tab | TradeP5Tab | TradeP6Tab
+/** Fase 7: recibos da taxa (status.phase7.feeReconcile) e painel de taxas só para admin (status.phase7Admin). */
+export type TradeP7Tab = 'receipts' | 'feeadmin'
+export type TradeTab = TradeBaseTab | TradeP3Tab | TradeP4Tab | TradeP5Tab | TradeP6Tab | TradeP7Tab
 export const TRADE_TABS: TradeBaseTab[] = ['wallet', 'dashboard', 'chat', 'agents', 'approvals', 'history', 'fees', 'networks', 'security']
 export const TRADE_P3_TABS: Array<{ tab: TradeP3Tab; flag: 'paper' | 'backtestLab' | 'portfolio' | 'alerts' | 'securityMonitor' }> = [
   { tab: 'paper', flag: 'paper' }, { tab: 'lab', flag: 'backtestLab' }, { tab: 'portfolio', flag: 'portfolio' }, { tab: 'alerts', flag: 'alerts' }, { tab: 'monitor', flag: 'securityMonitor' },
@@ -45,7 +47,7 @@ export const p6TabOn = (tab: TradeP6Tab, phase6: Partial<Record<P6Flag, boolean>
 
 export function tabFromSearch(search: string): TradeTab {
   const t = new URLSearchParams(search).get('tab') as TradeTab | null
-  return t && ((TRADE_TABS as string[]).includes(t) || TRADE_P3_TABS.some((x) => x.tab === t) || TRADE_P4_TABS.some((x) => x.tab === t) || (TRADE_P5_TABS as string[]).includes(t) || TRADE_P6_TABS.some((x) => x.tab === t)) ? t : 'wallet'
+  return t && ((TRADE_TABS as string[]).includes(t) || TRADE_P3_TABS.some((x) => x.tab === t) || TRADE_P4_TABS.some((x) => x.tab === t) || (TRADE_P5_TABS as string[]).includes(t) || TRADE_P6_TABS.some((x) => x.tab === t) || (TRADE_P7_TABS as string[]).includes(t)) ? t : 'wallet'
 }
 
 /** Pedido de trade em linguagem natural (pt-BR, en, es) → intenção. Só monta a intenção: a ordem passa pelo pipeline. */
@@ -77,3 +79,7 @@ export function newIdempotencyKey(): string {
   const r = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`
   return `vt-${r.replace(/[^A-Za-z0-9]/g, '')}`.slice(0, 64)
 }
+
+export const TRADE_P7_TABS: TradeP7Tab[] = ['receipts', 'feeadmin']
+export const p7TabOn = (tab: TradeP7Tab, status: { phase7?: { feeReconcile?: boolean; adminFees?: boolean } | null; phase7Admin?: boolean } | null | undefined): boolean =>
+  tab === 'receipts' ? !!status?.phase7?.feeReconcile : !!status?.phase7?.adminFees && status?.phase7Admin === true

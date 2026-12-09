@@ -55,6 +55,9 @@ import { phase5Flags } from "./config.ts";
 import { checkRateLimit, dispatchAlertEmails, type EmailSender, handlePhase5, instrumentFetch, PHASE5_OPS, requestEnv, resolveAccess, summarizeMetrics } from "./phase5.ts";
 import type { Phase5Store } from "./phase5Store.ts";
 import type { AlertNotification } from "./alerts.ts";
+import { adminFeesAllowed, phase7Flags } from "./config.ts";
+import { handlePhase7, PHASE7_OPS } from "./phase7.ts";
+import type { Phase7Store } from "./phase7Store.ts";
 
 export interface EvmConnectionReader {
   get(userId: string): Promise<{ address: string; chain_id: number; connected_at: string } | null | "missing_table">;
@@ -88,6 +91,8 @@ export interface TradeDeps {
   sendEmail?: EmailSender;
   /** Fase 5: e-mail da conta (auth) para os avisos por e-mail. */
   userEmail?: () => Promise<string | null>;
+  /** Fase 7 (recibos da taxa conferidos na rede; painel admin). Ausente = "migration_pending". */
+  phase7Store?: Phase7Store;
 }
 
 export interface TradeResult { status: number; body: Record<string, unknown> }
@@ -149,6 +154,7 @@ async function handleTradeAiCore(body: Record<string, unknown>, deps: TradeDeps)
       phase3: phase3Flags(env),
       phase4: phase4Flags(env),
       phase6: phase6Flags(env),
+      phase7: phase7Flags(env),
       mainnetReadiness: (() => { const r = mainnetReadiness(env); return { approved: r.approvedCount, total: r.total, executionAllowed: r.executionAllowed }; })(),
     });
   }
@@ -651,7 +657,15 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
   const d: TradeDeps = { ...deps, env, fetch: inst ? (inst.fetch as FetchLike) : deps.fetch };
   let res: TradeResult;
   try {
-    if (PHASE5_OPS.includes(op)) {
+    if (PHASE7_OPS.includes(op)) {
+      // Fase 7: só leitura na rede + recibos; mesma varredura de segredo do núcleo
+      if (tradeBodyHasSecret(scanBodyForSecrets(body))) {
+        await deps.store.addSecurityEvent(deps.userId, securityEvent("secret_material_refused", { op }));
+        res = err(400, "secret_material_refused");
+      } else {
+        res = (await handlePhase7(op, body, { env, userId: deps.userId, p7: deps.phase7Store, fetch: d.fetch, now, isAdmin: deps.isAdmin })) ?? err(400, "unknown_op");
+      }
+    } else if (PHASE5_OPS.includes(op)) {
       // mesma varredura de segredo do núcleo (nenhuma op aceita chave/semente)
       if (tradeBodyHasSecret(scanBodyForSecrets(body))) {
         await deps.store.addSecurityEvent(deps.userId, securityEvent("secret_material_refused", { op }));
@@ -673,6 +687,11 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
   if (op === "status" && res.status === 200) {
     res = { ...res, body: { ...res.body, phase5: flags, isAdmin: flags.adminConsole && deps.isAdmin ? await deps.isAdmin().catch(() => false) : false } };
   }
+  // Fase 7: o painel de taxas só aparece para quem passa nos três portões (flag + is_admin + lista própria)
+  if (op === "status" && res.status === 200 && phase7Flags(env).adminFees) {
+    const adm = deps.isAdmin ? await deps.isAdmin().catch(() => false) : false;
+    res = { ...res, body: { ...res.body, phase7Admin: adminFeesAllowed(env, deps.userId, adm) } };
+  }
   if (op === "security_overview" && res.status === 200 && flags.metrics && p5) {
     const rows = await p5.listMetrics(new Date(now() - 86_400_000).toISOString(), 5000, deps.userId);
     const ev = await deps.store.listEvents(deps.userId, 500);
@@ -682,6 +701,11 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
   if (op === "security_overview" && res.status === 200 && phase6Flags(env).dataSourcesV2) {
     const health = await probeSources(deps.fetch, now).catch(() => []);
     res = { ...res, body: { ...res.body, sourceHealth: { order: ["binance", "kraken", "coinbase"], health } } };
+  }
+  // Fase 7: recibos da taxa (conferidos na rede) junto do histórico
+  if (op === "history" && res.status === 200 && phase7Flags(env).feeReconcile && deps.phase7Store) {
+    const r = await deps.phase7Store.listReceipts(deps.userId, 100).catch(() => "missing_table" as const);
+    res = { ...res, body: { ...res.body, feeReceipts: r === "missing_table" ? [] : r } };
   }
   if (op === "alerts_check" && res.status === 200 && flags.alertEmail && p5) {
     const notes = (res.body.notifications ?? []) as AlertNotification[];
