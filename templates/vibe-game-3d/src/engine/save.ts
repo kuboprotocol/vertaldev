@@ -1,0 +1,17 @@
+// Vertal Game Kit 3D · save data (engine file, do not edit). Falls back to memory when storage is blocked (sandboxed preview).
+export interface Settings { master: number; music: number; sfx: number; sensitivity: number; invertY: boolean; quality: "low" | "medium" | "high"; fov: number; textSpeed: number; showFps: boolean }
+export interface SaveData { chapter: string; step: number; flags: Record<string, boolean | number>; companions: string[]; player: string; playedSeconds: number; savedAt: number }
+export const DEFAULT_SETTINGS: Settings = { master: 0.8, music: 0.6, sfx: 0.8, sensitivity: 1, invertY: false, quality: "high", fov: 60, textSpeed: 1, showFps: false };
+const mem = new Map<string, string>();
+function store(): Storage | null { try { const k = "__vgk"; localStorage.setItem(k, "1"); localStorage.removeItem(k); return localStorage; } catch { return null; } }
+const S = store();
+const get = (k: string) => (S ? S.getItem(k) : mem.get(k) ?? null);
+const set = (k: string, v: string) => { try { S ? S.setItem(k, v) : mem.set(k, v); } catch { mem.set(k, v); } };
+export class Save {
+  constructor(private ns: string) {}
+  loadSettings(): Settings { try { return { ...DEFAULT_SETTINGS, ...JSON.parse(get(`${this.ns}:settings`) || "{}") }; } catch { return { ...DEFAULT_SETTINGS }; } }
+  saveSettings(s: Settings) { set(`${this.ns}:settings`, JSON.stringify(s)); }
+  load(): SaveData | null { try { const v = get(`${this.ns}:save`); return v ? (JSON.parse(v) as SaveData) : null; } catch { return null; } }
+  save(d: SaveData) { set(`${this.ns}:save`, JSON.stringify({ ...d, savedAt: Date.now() })); }
+  clear() { set(`${this.ns}:save`, ""); }
+}

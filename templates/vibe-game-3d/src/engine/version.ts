@@ -1,0 +1,2 @@
+// Vertal Game Kit 3D · engine version (engine file, do not edit).
+export const VGK_VERSION = "1.0.0";

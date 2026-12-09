@@ -49,6 +49,7 @@ import { YOUTUBE_LIMITS, youtubeVideoId } from "./youtubeCore.ts";
 import { AUTOMATISCH_SECRETS, parseAutomatischOp, type AutomatischOp } from "./automatischCore.ts";
 import { HUGINN_SECRETS, parseHuginnOp, type HuginnOp } from "./huginnCore.ts";
 import { DNS_CHAT_RULES, DNS_CHAT_TOOL_LINE, parseDnsAgentAction, type DnsToolName } from "./vertalDns/core.ts"; // DNS_TOOLS (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
+import { GAME_KIT_CHAT_RULES } from "./vibeGameKit/core.ts"; // VIBE_GAME_KIT: jogo 3D → Vibe Code com o motor do Vertal
 import { GAME_PUBLISH_PRICE_LABEL, GAME_PUBLISH_RULES, GAME_PUBLISH_TOOL_PROMPT, parseGamePublishAction, type GamePublishAction } from "./gamePublish/chatTool.ts"; // GAME_PUBLISH (padrão: só a conta do Laércio)
 import { CAMERAS_PRICE_LABEL, CAMERAS_RULES, CAMERAS_TOOL_PROMPT, parseCamerasAction, type CamerasAction } from "./vertalCameras/chatTool.ts"; // VERTAL_CAMERAS (flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG, desligada por padrão)
 // Agendador (tarefas agendadas): só entra no prompt com ctx.scheduler (flag VERTAL_CHAT_SCHEDULER_*, desligada por padrão).
@@ -363,6 +364,7 @@ export interface AgentPromptContext {
   vertalAiConnectors?: string;
   /** A conversa fala de Huginn: inclui a ferramenta huginn (ver wantsHuginn). */
   huginn?: boolean;
+  gameKit?: boolean; // VIBE_GAME_KIT: flag ligada para a conta E a conversa pedindo jogo 3D. Ausente = prompt igual ao de antes.
   gamePublish?: boolean; // GAME_PUBLISH: flag ligada para a conta E a conversa falando de publicar jogo/itch.io/Steam. Ausente = prompt igual ao de antes.
   cameras?: boolean; // VERTAL_CAMERAS: flag do servidor ligada para a conta E a conversa falando de câmera/gravar/vigiar (wantsCameras). Ausente = prompt igual ao de antes.
   dns?: boolean; // DNS_TOOLS: flag VERTAL_CHAT_DNS_TOOLS_* ligada para o usuário E a conversa falando de DNS/apontar domínio (wantsDns)
@@ -687,6 +689,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.dns ? `${DNS_CHAT_RULES}\n` : "", // DNS_TOOLS
     ctx.cameras ? `${CAMERAS_RULES}\n` : "", // VERTAL_CAMERAS
     ctx.gamePublish ? `${GAME_PUBLISH_RULES}\n` : "", // GAME_PUBLISH
+    ctx.gameKit ? `${GAME_KIT_CHAT_RULES}\n` : "", // VIBE_GAME_KIT
     ctx.automatisch || ctx.huginn ? `${BRAND_RULES}\n` : "",
     ctx.authKit ? `${AUTH_KIT_RULES}\n` : "",
     ctx.vertalAi ? `${VERTAL_AI_RULES}\n` : "",

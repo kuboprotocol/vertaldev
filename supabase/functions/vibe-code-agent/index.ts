@@ -110,6 +110,7 @@ import {
 } from "../_shared/vertalAuthKit.ts";
 import { vertalHallmarkDesignMessages } from "../_shared/vertalHallmarkDesign.ts"; // VERTAL_HALLMARK_DESIGN: guia de design anti-clichê de IA (flag desligada por padrão)
 import { vertalKarpathyRulesMessages } from "../_shared/vertalKarpathyRules.ts"; // VERTAL_KARPATHY_RULES: coding rules for the agent (flag off by default)
+import { applyGameKit, GAME_KIT_ENGINE_PATHS, GAME_KIT_MARKER_PATH, gameKitAllowed, gameKitConfig, gameKitProblems, gameKitPromptBlock, wantsGameKit } from "../_shared/vibeGameKit/index.ts"; // VIBE_GAME_KIT: motor de jogo 3D pronto (flag própria; só a conta do Laércio por padrão)
 // Conector Vertal AI (flag VERTAL_AI_CONNECTOR_ENABLED, desligada por padrão; ver docs/VERTAL-AI-CONECTOR.md).
 import { applyVertalAiToRequirements, isVertalAiPath, vertalAiFilesFor, vertalAiPromptBlock, vertalAiSteps } from "../_shared/vertalAiConnector.ts";
 import { vertalAiRouteProblems } from "../_shared/vertalAiConnector.ts"; // Vertal AI: auto-revisão da rota própria
@@ -1266,6 +1267,9 @@ Deno.serve(async (req) => {
           loadConnectedSlugs(admin, userId).catch(() => [] as string[]),
         ]);
         if (history.length) send({ kind: "memory", status: "success", title: `Lembrando ${history.length} mensagem(ns) desta conversa` });
+        const gameKitOn = gameKitAllowed(gameKitConfig(Deno.env.toObject()), userId) && wantsGameKit([prompt, ...history.filter((m) => m.role === "user").map((m) => m.content)].join("\n"), tree); // VIBE_GAME_KIT: off → false e nada muda
+        const gameKitExisting = gameKitOn && tree.some((p) => p.replace(/^\.?\//, "") === GAME_KIT_MARKER_PATH); // VIBE_GAME_KIT
+        if (gameKitOn) send({ kind: "game_kit", status: "success", title: "Vertal Game Kit 3D", detail: gameKitExisting ? "Jogo 3D com o motor do Vertal: só os dados do jogo mudam." : "Motor 3D pronto do Vertal (câmera livre, controles, NPCs, diálogos, capítulos, menus, salvar). A IA escreve a história e o mundo." }); // VIBE_GAME_KIT
 
         // Vertal Design Intelligence: regras de UI/UX, tokens e checklist no
         // prompt; a auditoria de design entra na auto-revisão abaixo.
@@ -1315,6 +1319,7 @@ Deno.serve(async (req) => {
           vertalAiPromptBlock(vertalAi.state) +
           vertalAiAwareness +
           sniperpayPromptBlock(sniperpay.state, sniperpay.cfg) + // SNIPERPAY: off → ""
+          (gameKitOn ? gameKitPromptBlock({ existing: gameKitExisting }) : "") + // VIBE_GAME_KIT: off → ""
           (design.enabled ? buildDesignPrompt(design.surface, { target: "react" }) : "") +
           formatMemoriesForPrompt(memories) +
           formatConnectorsForPrompt(connected) +
@@ -1395,6 +1400,7 @@ Deno.serve(async (req) => {
         let vibeFastDone = false; // VIBE_FAST
         const vibeFastCall = (extra: ChatMsg[], maxTokens: number) => runGateway({ kind: "code", tier: tier as AgentTier, ...vibeFastGatewayRoute(vibeFastCfg, Deno.env.get("DEEPSEEK_API_KEY"), routedProviders), json: true, maxTokens, temperature: 0.2, noCache: true, messages: [...messages, ...extra] }, { cache: supabaseGatewayCache(admin) }).then(async (res) => { await recordGatewayRun(admin, userId, projectId, res).catch(() => null); return res; }, async (err) => { await recordGatewayFailure(admin, userId, projectId, "code", err).catch(() => {}); throw err; }); // VIBE_FAST
         const vibeFastExcluded = [...vertalAiFilesFor(vertalAi.state), ...sniperpayFilesFor(sniperpay.state, sniperpay.cfg)].map((f) => f.path); // VIBE_FAST: o Vertal gera estes sozinho
+        if (gameKitOn) vibeFastExcluded.push(...GAME_KIT_ENGINE_PATHS); // VIBE_GAME_KIT: motor é do Vertal
         const vibeFastResult = vibeFastUser && isFastBuildCandidate({ treeLength: tree.length, hasChatSeed: !!chatAppSeed, prompt }) ? await runVibeFastBuild({ call: vibeFastCall, send, lint: lintGeneratedFile, audit: design.enabled ? (files) => auditGeneratedCode(files).findings : undefined, excluded: vibeFastExcluded, isExcluded: (p) => vibeFastExcluded.includes(p) || (authKit.enabled && isAuthKitPath(p)), concurrency: vibeFastCfg.concurrency, abort: abortIfRequested, log: (m) => console.log(m) }) : null; // VIBE_FAST
         if (vibeFastResult?.ok) { for (const [p, f] of vibeFastResult.files) proposed.set(p, f); reviewProblems = vibeFastResult.reviewProblems; repaired = vibeFastResult.repaired; firstProblems = vibeFastResult.firstProblems; finalTurn = vibeFastResult.finalTurn; vibeFastDone = true; } // VIBE_FAST: entregue → pula o loop
         const autoContinueVibeExtra = autoContinueAllowed(loadAutoContinueConfig(Deno.env.toObject()), userId); let autoContinueVibeUsed = false; // AUTO_CONTINUE (desligado = igual a antes)
@@ -1631,6 +1637,7 @@ Deno.serve(async (req) => {
             }
           }
           for (const [p, list] of Object.entries(vertalAiRouteProblems(vertalAi.state, proposed))) (designProblems[p] ??= []).push(...list); // Vertal AI: IA por rota própria → helper (funciona no Preview); só pede correção
+          if (gameKitOn) for (const [p, list] of Object.entries(gameKitProblems(proposed))) (designProblems[p] ??= []).push(...list.map((m) => `jogo: ${m}`)); // VIBE_GAME_KIT: dados do jogo; só pede correção
           const failing = [...new Set([...Object.keys(reviewProblems), ...Object.keys(designProblems)])];
           if (failing.length && !firstProblems.length) {
             firstProblems = failing.flatMap((p) => [...(reviewProblems[p] ?? []), ...(designProblems[p] ?? [])]);
@@ -1664,6 +1671,7 @@ Deno.serve(async (req) => {
             rejected.push(`${path}: ${problems.join("; ")}`);
           }
         }
+        if (gameKitOn) { const gameKitMarker = gameKitExisting ? await store.read(GAME_KIT_MARKER_PATH).then((r) => r.content).catch(() => null) : null; const kit = applyGameKit(proposed, tree, gameKitMarker); send({ kind: "game_kit", status: "success", title: kit.added.length ? `Motor 3D do Vertal: ${kit.added.length} arquivo(s)` : "Motor 3D do Vertal já atualizado", detail: kit.dropped.length ? `Arquivos do motor mantidos pelo Vertal: ${kit.dropped.join(", ")}` : undefined }); } // VIBE_GAME_KIT: motor determinístico (o agente não escreve esses paths); exemplo só se o projeto não tiver jogo
         // Kit de login: arquivos determinísticos (o agente não escreve esses paths).
         if (authKit.enabled) {
           for (const path of [...proposed.keys()]) if (isAuthKitPath(path)) proposed.delete(path);

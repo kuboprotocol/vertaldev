@@ -109,6 +109,49 @@ export const VERTAL_HALLMARK_DESIGN_LINE = /vertalHallmarkDesign|VertalHallmarkD
 export const VIBE_WEB_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
 export const VIBE_WEB_LINE = /vibeWebDocs|VibeWebDocs|VIBE_WEB_SEARCH/;
 
+/**
+ * VIBE_GAME_KIT (09/12/2026, pedido do Laércio: jogo 3D profissional pelo Vertal Chat/Vibe Code): o Vibe Code entrega o motor
+ * templates/vibe-game-3d e o modelo escreve só os dados do jogo; o Vertal Chat manda pedido de jogo 3D ao Vibe Code.
+ * Flag VERTAL_VIBE_GAME_KIT_* (vazio = só a conta do Laércio). Só linhas NOVAS nestes arquivos, todas com o marcador.
+ * Coberta por src/test/vibe-game-kit.test.ts ("engine guard").
+ */
+export const VIBE_GAME_KIT_FLAGGED = [
+  'supabase/functions/vibe-code-agent/index.ts',
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/chatAgent.ts',
+];
+export const VIBE_GAME_KIT_LINE = /VIBE_GAME_KIT/;
+export function vibeGameKitAllow(violations, mergeBase) {
+  if (!mergeBase) return violations;
+  const own = new Map();
+  for (const f of VIBE_GAME_KIT_FLAGGED) {
+    const set = new Set();
+    let diff = '';
+    try { diff = git(['diff', '-U0', mergeBase, '--', f]); } catch { diff = ''; }
+    for (const l of diff.split('\n')) {
+      if (l.startsWith('+') && !l.startsWith('+++') && VIBE_GAME_KIT_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+    }
+    own.set(f, set);
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && VIBE_GAME_KIT_FLAGGED.includes(whole[1])) {
+      const f = whole[1];
+      const out = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !VIBE_GAME_KIT_LINE.test(l)) out.push(`${f}: linha nova fora do Vertal Game Kit 3D: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...out);
+      continue;
+    }
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
 const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 export const isProtected = (f) => PROTECTED.some((p) => f === p || f.startsWith(`${p}/`));
@@ -157,6 +200,7 @@ export function checkEngine(base = 'origin/main') {
   vertalSingAllow(violations, mergeBase); // VERTAL_SING: desenho/foto cantando (ferramenta sing + artefato de vídeo), só as próprias linhas novas (ver abaixo)
   marketingSquadAllow(violations, mergeBase); // MARKETING_SQUAD: Esquadrão de Marketing (ferramenta squad + menu "+"), só as próprias linhas novas (ver abaixo)
   webGrowthAllow(violations, mergeBase); // WEB_GROWTH: Crescer na internet (ferramenta web_growth + menu "+" + rota /crescer), só as próprias linhas novas (ver abaixo)
+  vibeGameKitAllow(violations, mergeBase); // VIBE_GAME_KIT: Vertal Game Kit 3D (motor de jogo 3D pronto no Vibe Code + regra do Vertal Chat), só as próprias linhas novas (ver abaixo)
   navHumanCheckAllow(violations, mergeBase); // NAV_HUMAN_CHECK: caixinha "Não sou um robô" no Navigator, só a rota da flag (ver abaixo)
   return { mergeBase, changed, violations };
 }
@@ -793,3 +837,4 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   console.log(`motor intacto: ${changed.length} arquivo(s) mudados desde ${mergeBase.slice(0, 8)}, nenhum do motor (exceto linhas do VERTAL Code AI atrás do interruptor)`);
 }
+
