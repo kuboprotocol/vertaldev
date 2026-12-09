@@ -218,16 +218,59 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
         id: 'data-sources',
         h2: 'Where the data comes from',
         items: [
-          'Prices: CoinGecko, checked against CoinMarketCap when available. With one source only, Risk shows a warning.',
+          'Prices: CoinGecko, checked against CoinMarketCap when available. If neither answers, DefiLlama and Kraken are used as a labelled backup. With one source only, Risk shows a warning.',
           'Candles, order book, spread and depth: Kraken.',
           'Quotes: Jupiter (Solana), Uniswap v3 (Base), Stellar Horizon (Stellar).',
           'Reference prices and DEX volume: DefiLlama.',
           'Market mood: the Fear & Greed index from alternative.me.',
           'Network data: public network nodes (Solana throughput, Base gas price).',
+          'Executed liquidations: OKX public data, with Hyperliquid for open interest and funding.',
+          'Public sentiment: public Reddit pages and public previews of Telegram channels.',
+          'On-chain flows: public Base and Solana nodes, Jupiter quotes and DexScreener.',
         ],
         paragraphs: [
-          'When there is no real source for something, the screen says “unavailable”. Today that includes whale tracking, the liquidation map and social media sentiment. We do not fill gaps with made-up data.',
+          'When there is no real source for something, the screen says “unavailable”. Today that includes posts on X and news feeds that need paid keys, and any public source that refuses our servers at that moment. We do not fill gaps with made-up data.',
           'The AI analyst only puts numbers that were already measured into words. Text that promises returns or tells you to buy is discarded. Every analysis ends with “Not investment advice.”',
+        ],
+      },
+      {
+        id: 'new-in-beta',
+        h2: 'New in the private beta',
+        paragraphs: [
+          'These tools are now available to private beta accounts. Like everything else here, they only analyse, simulate or prepare. None of them can approve, sign or send a trade.',
+        ],
+      },
+      {
+        id: 'verifiable-track-record',
+        h2: 'Verifiable track record',
+        paragraphs: [
+          'Every simulated trade, and every testnet trade that was confirmed or failed, is added to a hash-chained history. Each entry carries the SHA-256 fingerprint of the one before it, so changing or deleting a past entry breaks the chain.',
+          'You can export the history as JSON or CSV, and anyone can check it. These are records of the past, not a promise of future results.',
+        ],
+      },
+      {
+        id: 'robustness-lab',
+        h2: 'Robustness Lab',
+        paragraphs: [
+          'It goes further than the Backtest Lab: walk-forward tests over several windows, across several assets and timeframes, parameter sensitivity, a Monte Carlo of the trades and a deflated Sharpe ratio that accounts for how many strategies were tried.',
+          'The bar can only get stricter. Often the honest answer is that no strategy passes: no signal.',
+        ],
+      },
+      {
+        id: 'market-signals',
+        h2: 'Liquidations, sentiment and on-chain flows',
+        paragraphs: [
+          'Executed liquidations: liquidations that already happened, grouped by price level, longs against shorts, with open interest and funding. They show the past, not a forecast.',
+          'Public sentiment: a simple word-based score of public posts, with the source, time and link of each one. It is a rough measure and is labelled as such.',
+          'On-chain flows: large stablecoin and ETH transfers on Base, movements of known exchange wallets on Solana, and real liquidity depth. Exchange wallet labels come from third parties and may be wrong.',
+        ],
+      },
+      {
+        id: 'trade-chat',
+        h2: 'Trade Chat',
+        paragraphs: [
+          'Describe a trade in plain words, in Portuguese, English or Spanish, and get a draft. A draft is not a trade: nothing happens until you tap Create proposal. Then the trade goes through the usual risk check, simulation, your approval and your signature in your wallet.',
+          'Requests for real money, leverage, short selling or automatic trading are refused.',
         ],
       },
       {
@@ -243,10 +286,9 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       h2: 'Coming soon',
       paragraphs: ['These are being built and tested. They are not available yet.'],
       items: [
-        'Verifiable track record: a hash-chained history of simulated and testnet trades that anyone can check.',
-        'Robustness Lab: walk-forward tests across several assets and periods, Monte Carlo and deflated Sharpe.',
-        'Executed liquidations, public sentiment and on-chain flows as extra signals.',
-        'Describe a trade in plain words and get a draft proposal.',
+        'A short guided introduction to how non-custody, approval, testnet and risk work.',
+        'Optional alert notifications by email, besides the badge in the app.',
+        'Simulated agents that run on a schedule, on the virtual account only.',
       ],
     },
     disclaimer: {
@@ -407,16 +449,59 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
         id: 'fontes-de-dados',
         h2: 'De onde vêm os dados',
         items: [
-          'Preços: CoinGecko, conferida com a CoinMarketCap quando disponível. Com uma fonte só, o Risco mostra um aviso.',
+          'Preços: CoinGecko, conferida com a CoinMarketCap quando disponível. Se nenhuma responder, DefiLlama e Kraken entram como reserva, com rótulo. Com uma fonte só, o Risco mostra um aviso.',
           'Velas, livro de ofertas, spread e profundidade: Kraken.',
           'Cotações: Jupiter (Solana), Uniswap v3 (Base), Horizon (Stellar).',
           'Preços de referência e volume em DEX: DefiLlama.',
           'Humor do mercado: índice Medo & Ganância da alternative.me.',
           'Dados de rede: nós públicos das redes (vazão da Solana, preço do gás na Base).',
+          'Liquidações executadas: dados públicos da OKX, com a Hyperliquid para contratos em aberto e financiamento.',
+          'Sentimento público: páginas públicas do Reddit e prévias públicas de canais do Telegram.',
+          'Fluxos on-chain: nós públicos da Base e da Solana, cotações da Jupiter e DexScreener.',
         ],
         paragraphs: [
-          'Quando não existe fonte real para alguma coisa, a tela mostra “indisponível”. Hoje isso vale para rastreio de baleias, mapa de liquidações e sentimento das redes sociais. Não inventamos dado para tapar buraco.',
+          'Quando não existe fonte real para alguma coisa, a tela mostra “indisponível”. Hoje isso vale para publicações do X e feeds de notícias que exigem chave paga, e para qualquer fonte pública que recuse nossos servidores naquele momento. Não inventamos dado para tapar buraco.',
           'O analista de IA só coloca em palavras números que já foram medidos. Texto que promete retorno ou manda comprar é descartado. Toda análise termina com “Não é recomendação de investimento.”',
+        ],
+      },
+      {
+        id: 'novo-no-beta',
+        h2: 'Novo no beta privado',
+        paragraphs: [
+          'Estas ferramentas já estão disponíveis para as contas do beta privado. Como todo o resto aqui, elas só analisam, simulam ou preparam. Nenhuma pode aprovar, assinar ou enviar uma operação.',
+        ],
+      },
+      {
+        id: 'historico-verificavel',
+        h2: 'Histórico verificável',
+        paragraphs: [
+          'Cada operação simulada, e cada operação de testnet confirmada ou que falhou, entra em um histórico encadeado por hash. Cada registro leva a impressão digital SHA-256 do anterior, então alterar ou apagar um registro antigo quebra a corrente.',
+          'Você pode exportar o histórico em JSON ou CSV, e qualquer pessoa pode conferir. São registros do passado, não promessa de resultado futuro.',
+        ],
+      },
+      {
+        id: 'laboratorio-de-robustez',
+        h2: 'Laboratório de robustez',
+        paragraphs: [
+          'Vai além do Backtest Lab: testes walk-forward em várias janelas, em vários ativos e tempos gráficos, sensibilidade de parâmetros, Monte Carlo das operações e Sharpe deflacionado, que leva em conta quantas estratégias foram testadas.',
+          'A régua só pode ficar mais rígida. Muitas vezes a resposta honesta é que nenhuma estratégia passa: sem sinal.',
+        ],
+      },
+      {
+        id: 'sinais-de-mercado',
+        h2: 'Liquidações, sentimento e fluxos on-chain',
+        paragraphs: [
+          'Liquidações executadas: liquidações que já aconteceram, agrupadas por faixa de preço, compradas contra vendidas, com contratos em aberto e taxa de financiamento. Mostram o passado, não uma previsão.',
+          'Sentimento público: uma nota simples, por palavras, de publicações públicas, com fonte, horário e link de cada uma. É uma medida grosseira e aparece rotulada assim.',
+          'Fluxos on-chain: grandes transferências de stablecoin e ETH na Base, movimentos de carteiras conhecidas de corretoras na Solana e a profundidade real de liquidez. Os rótulos de carteira de corretora vêm de terceiros e podem estar errados.',
+        ],
+      },
+      {
+        id: 'trade-chat',
+        h2: 'Trade Chat',
+        paragraphs: [
+          'Descreva uma operação em palavras simples, em português, inglês ou espanhol, e receba um rascunho. Rascunho não é operação: nada acontece até você tocar em Criar proposta. Aí a operação passa pela checagem de risco de sempre, pela simulação, pela sua aprovação e pela sua assinatura na carteira.',
+          'Pedidos com dinheiro real, alavancagem, venda a descoberto ou operação automática são recusados.',
         ],
       },
       {
@@ -432,10 +517,9 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       h2: 'Em breve',
       paragraphs: ['Estes recursos estão em construção e em teste. Ainda não estão disponíveis.'],
       items: [
-        'Histórico verificável: registro encadeado por hash das operações simuladas e de testnet, que qualquer pessoa pode conferir.',
-        'Laboratório de robustez: testes walk-forward em vários ativos e períodos, Monte Carlo e Sharpe deflacionado.',
-        'Liquidações executadas, sentimento público e fluxos on-chain como sinais extras.',
-        'Descrever uma operação em palavras simples e receber um rascunho de proposta.',
+        'Uma introdução guiada e curta sobre não custódia, aprovação, testnet e risco.',
+        'Avisos de alerta por e-mail, opcionais, além do número no app.',
+        'Agentes simulados que rodam em horário agendado, só na conta virtual.',
       ],
     },
     disclaimer: {
@@ -596,16 +680,59 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
         id: 'fuentes-de-datos',
         h2: 'De dónde vienen los datos',
         items: [
-          'Precios: CoinGecko, comparado con CoinMarketCap cuando está disponible. Con una sola fuente, Riesgo muestra un aviso.',
+          'Precios: CoinGecko, comparado con CoinMarketCap cuando está disponible. Si ninguno responde, DefiLlama y Kraken se usan como respaldo, con etiqueta. Con una sola fuente, Riesgo muestra un aviso.',
           'Velas, libro de órdenes, spread y profundidad: Kraken.',
           'Cotizaciones: Jupiter (Solana), Uniswap v3 (Base), Horizon (Stellar).',
           'Precios de referencia y volumen en DEX: DefiLlama.',
           'Ánimo del mercado: índice Miedo y Codicia de alternative.me.',
           'Datos de red: nodos públicos de las redes (rendimiento de Solana, precio del gas en Base).',
+          'Liquidaciones ejecutadas: datos públicos de OKX, con Hyperliquid para interés abierto y financiación.',
+          'Sentimiento público: páginas públicas de Reddit y vistas previas públicas de canales de Telegram.',
+          'Flujos on-chain: nodos públicos de Base y Solana, cotizaciones de Jupiter y DexScreener.',
         ],
         paragraphs: [
-          'Cuando no hay una fuente real para algo, la pantalla muestra “no disponible”. Hoy eso incluye el rastreo de ballenas, el mapa de liquidaciones y el sentimiento en redes sociales. No inventamos datos para llenar huecos.',
+          'Cuando no hay una fuente real para algo, la pantalla muestra “no disponible”. Hoy eso incluye las publicaciones de X y los feeds de noticias que requieren claves de pago, y cualquier fuente pública que rechace nuestros servidores en ese momento. No inventamos datos para llenar huecos.',
           'El analista de IA solo pone en palabras números que ya se midieron. Un texto que promete rendimientos o te dice que compres se descarta. Cada análisis termina con “No es asesoría de inversión.”',
+        ],
+      },
+      {
+        id: 'nuevo-en-la-beta',
+        h2: 'Nuevo en la beta privada',
+        paragraphs: [
+          'Estas herramientas ya están disponibles para las cuentas de la beta privada. Como todo lo demás aquí, solo analizan, simulan o preparan. Ninguna puede aprobar, firmar ni enviar una operación.',
+        ],
+      },
+      {
+        id: 'historial-verificable',
+        h2: 'Historial verificable',
+        paragraphs: [
+          'Cada operación simulada, y cada operación de testnet confirmada o fallida, entra en un historial encadenado por hash. Cada registro lleva la huella SHA-256 del anterior, así que cambiar o borrar un registro pasado rompe la cadena.',
+          'Puedes exportar el historial en JSON o CSV, y cualquiera puede comprobarlo. Son registros del pasado, no una promesa de resultados futuros.',
+        ],
+      },
+      {
+        id: 'laboratorio-de-robustez',
+        h2: 'Laboratorio de robustez',
+        paragraphs: [
+          'Va más allá del Backtest Lab: pruebas walk-forward en varias ventanas, en varios activos y temporalidades, sensibilidad de parámetros, Monte Carlo de las operaciones y Sharpe deflactado, que tiene en cuenta cuántas estrategias se probaron.',
+          'El listón solo puede subir. Muchas veces la respuesta honesta es que ninguna estrategia pasa: sin señal.',
+        ],
+      },
+      {
+        id: 'senales-de-mercado',
+        h2: 'Liquidaciones, sentimiento y flujos on-chain',
+        paragraphs: [
+          'Liquidaciones ejecutadas: liquidaciones que ya ocurrieron, agrupadas por nivel de precio, largos contra cortos, con interés abierto y financiación. Muestran el pasado, no un pronóstico.',
+          'Sentimiento público: una puntuación simple, por palabras, de publicaciones públicas, con la fuente, la hora y el enlace de cada una. Es una medida aproximada y aparece etiquetada así.',
+          'Flujos on-chain: grandes transferencias de stablecoins y ETH en Base, movimientos de billeteras conocidas de exchanges en Solana y la profundidad real de liquidez. Las etiquetas de billeteras de exchanges vienen de terceros y pueden estar mal.',
+        ],
+      },
+      {
+        id: 'trade-chat',
+        h2: 'Trade Chat',
+        paragraphs: [
+          'Describe una operación con palabras sencillas, en portugués, inglés o español, y recibe un borrador. Un borrador no es una operación: no pasa nada hasta que tocas Crear propuesta. Entonces la operación pasa por la revisión de riesgo de siempre, la simulación, tu aprobación y tu firma en la billetera.',
+          'Se rechazan las solicitudes con dinero real, apalancamiento, ventas en corto u operaciones automáticas.',
         ],
       },
       {
@@ -621,10 +748,9 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       h2: 'Próximamente',
       paragraphs: ['Estas funciones están en desarrollo y en pruebas. Todavía no están disponibles.'],
       items: [
-        'Historial verificable: un registro encadenado por hash de las operaciones simuladas y de testnet que cualquiera puede comprobar.',
-        'Laboratorio de robustez: pruebas walk-forward en varios activos y periodos, Monte Carlo y Sharpe deflactado.',
-        'Liquidaciones ejecutadas, sentimiento público y flujos on-chain como señales extra.',
-        'Describir una operación con palabras sencillas y recibir un borrador de propuesta.',
+        'Una introducción guiada y breve sobre no custodia, aprobación, testnet y riesgo.',
+        'Avisos de alertas por correo electrónico, opcionales, además del número en la app.',
+        'Agentes simulados que funcionan en un horario programado, solo en la cuenta virtual.',
       ],
     },
     disclaimer: {

@@ -58,6 +58,20 @@ describe('documentação do Vertal Trade AI (en / pt-BR / es)', () => {
     for (const html of [en, pt, es]) expect(html).toMatch(/Polymarket/)
   })
 
+  it('Fase 4 disponível no beta privado (não mais em "Em breve"); selo de beta continua', () => {
+    const ids: Record<string, string[]> = {
+      en: ['new-in-beta', 'verifiable-track-record', 'robustness-lab', 'market-signals', 'trade-chat'],
+      'pt-BR': ['novo-no-beta', 'historico-verificavel', 'laboratorio-de-robustez', 'sinais-de-mercado', 'trade-chat'],
+      es: ['nuevo-en-la-beta', 'historial-verificable', 'laboratorio-de-robustez', 'senales-de-mercado', 'trade-chat'],
+    }
+    for (const c of TRADE_AI_DOCS) {
+      expect(c.sections.map((s) => s.id)).toEqual(expect.arrayContaining(ids[c.lang]))
+      const soon = (c.soon.items ?? []).join(' ')
+      expect(soon).not.toMatch(/hash|walk-forward|Monte Carlo|liquida/i)
+      expect(c.status).toMatch(/beta/i)
+    }
+  })
+
   it('não publica nomes internos (flags, chaves de configuração, ids)', () => {
     for (const html of pages.values()) {
       expect(html).not.toMatch(/VERTAL_[A-Z_]+|VITE_[A-Z_]+|GPU_CONFIG|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/)
