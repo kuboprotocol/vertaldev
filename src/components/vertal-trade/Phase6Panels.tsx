@@ -2,7 +2,7 @@
 // só leem; a troca na devnet monta a transação no servidor e QUEM ASSINA É A CARTEIRA do usuário (nada de chave aqui).
 import { useState } from 'react'
 import { callTrade, fmtPct, fmtUsd } from '@/lib/vertalTrade/client'
-import type { TradeLang } from '@/lib/vertalTrade/i18n'
+import { feeLegText, TRADE_UI, type TradeLang } from '@/lib/vertalTrade/i18n'
 import { TRADE_P6_UI } from '@/lib/vertalTrade/i18nPhase6'
 import { connectWallet, discoverSolanaWallets, signAndSend, type StdWallet } from '@/lib/vertalTrade/solanaWallets'
 
@@ -170,6 +170,7 @@ export function DevnetSwapTab({ lang }: { lang: TradeLang }) {
         <dl className="mt-3 grid grid-cols-2 gap-2 text-sm">
           <dt className="text-muted-foreground">{t.est}</dt><dd>{(Number(q.quote.estimatedOutDevUsdc) / 1e6).toFixed(6)} devUSDC</dd>
           <dt className="text-muted-foreground">{t.minOut}</dt><dd>{(Number(q.quote.minOutDevUsdc) / 1e6).toFixed(6)} devUSDC</dd>
+          {q.vertalFee && (<><dt className="text-muted-foreground">{TRADE_UI[lang].costs.fee}</dt><dd data-testid="vt-p6-devswap-fee">{(Number(q.vertalFee.amountLamports) / 1e9).toFixed(9).replace(/0+$/, '').replace(/\.$/, '')} SOL · {feeLegText(lang, { vertalFeeCollected: q.vertalFee.collected, feeLeg: q.vertalFee.leg, feeOffReason: q.vertalFee.skipped })}</dd></>)}
           {q.simulation && (<><dt className="text-muted-foreground">{t.sim}</dt><dd>{q.simulation.ok ? t.ok : t.fail}</dd></>)}
         </dl>)}
       {msg && <p className="mt-3 text-sm" role="status">{msg}</p>}

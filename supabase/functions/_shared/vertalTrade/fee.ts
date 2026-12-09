@@ -1,6 +1,8 @@
 // Vertal Trade AI · Fee Engine. Taxa da plataforma = 0,10% (10 bps) do valor EFETIVAMENTE negociado.
 // Nunca cobrada em operação cancelada, recusada, expirada ou que falhou. Inteiros em unidades-base (bigint):
 // sem float em dinheiro. Na Fase 1 (testnet) a taxa é calculada, mostrada e registrada, mas NÃO é cobrada.
+// Desde 09/12/2026: com VERTAL_TRADE_FEE_COLLECT_TESTNET + allowlist + carteira válida da rede (feeRecipients.ts), a taxa
+// vira uma perna DENTRO da transação que o usuário assina (testnet apenas; mainnet nunca nesta fase).
 
 export const DEFAULT_FEE_BPS = 10;
 
@@ -28,7 +30,11 @@ export interface CostBreakdown {
   tradeValueUsd: number;
   vertalFeeUsd: number;
   vertalFeeBps: number;
-  vertalFeeCollected: boolean; // false na Fase 1
+  vertalFeeCollected: boolean; // true só quando a perna da taxa está DENTRO da transação a assinar (testnet)
+  /** A perna (destinatário, valor em unidades-base, ativo) quando cobrada. */
+  feeLeg?: import("./feeRecipients.ts").FeeLeg | null;
+  /** Por que NÃO é cobrada nesta operação (flag, rede sem carteira, valor zero, destinatário sem conta…). */
+  feeOffReason?: string | null;
   gasUsd: number;
   slippageBps: number;
   slippageUsd: number;

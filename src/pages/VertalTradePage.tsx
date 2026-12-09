@@ -6,7 +6,7 @@ import { ArrowLeft, ShieldCheck } from 'lucide-react'
 import { preferredUiLang } from '@/lib/vertalUiLang'
 import { isVertalTradeEnabled, newIdempotencyKey, p4TabOn, p5TabOn, p6TabOn, parseTradePrompt, TRADE_P3_TABS, TRADE_P4_TABS, TRADE_P5_TABS, TRADE_P6_TABS, TRADE_TABS, tabFromSearch, type TradeTab } from '@/lib/vertalTrade/config'
 import { callTrade, ensureBaseSepolia, fmtPct, fmtUsd, useVertalTradeAccess } from '@/lib/vertalTrade/client'
-import { TRADE_UI, tradeError, tradeLang, type TradeLang } from '@/lib/vertalTrade/i18n'
+import { feeLegText, TRADE_UI, tradeError, tradeLang, type TradeLang } from '@/lib/vertalTrade/i18n'
 import { connectWallet, discoverSolanaWallets, kindOf, signAndSend, signLinkMessage, type StdWallet } from '@/lib/vertalTrade/solanaWallets'
 import { connectWithSiwe } from '@/lib/vertalWallet/client'
 import { findMetaMask } from '@/lib/vertalWallet/eip6963'
@@ -304,11 +304,21 @@ function TradeForm({ lang, onProposal, preset, chains: chainsProp }: { lang: Tra
 
 // ───────────────────────────── Aprovações ─────────────────────────────
 
+function fmtLeg(l: Any): string {
+  try {
+    const d = Number(l.decimals) || 0
+    const v = BigInt(String(l.amountBase))
+    const base = 10n ** BigInt(d)
+    const frac = (v % base).toString().padStart(d, '0').replace(/0+$/, '')
+    return `${(v / base).toString()}${frac ? '.' + frac : ''} ${l.asset}`
+  } catch { return '' }
+}
+
 function CostTable({ lang, c }: { lang: TradeLang; c: Any }) {
   const t = TRADE_UI[lang].costs
   const rows: Array<[string, string]> = [
     [t.value, fmtUsd(c.tradeValueUsd)],
-    [`${t.fee} · ${t.feeNotCollected}`, fmtUsd(c.vertalFeeUsd)],
+    [`${t.fee} · ${feeLegText(lang, c)}`, c.vertalFeeCollected && c.feeLeg ? `${fmtLeg(c.feeLeg)} · ${fmtUsd(c.vertalFeeUsd)}` : fmtUsd(c.vertalFeeUsd)],
     [t.gas, fmtUsd(c.gasUsd)],
     [`${t.slippage} (${(c.slippageBps / 100).toFixed(2)}%)`, fmtUsd(c.slippageUsd)],
     [t.external, fmtUsd(c.externalCostsUsd)],

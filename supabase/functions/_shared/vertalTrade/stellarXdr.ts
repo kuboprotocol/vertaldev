@@ -169,7 +169,9 @@ function writeAsset(w: XdrWriter, a: StellarAsset) {
 
 export type StellarOp =
   | { type: "change_trust"; asset: Exclude<StellarAsset, { type: "native" }>; limit?: bigint }
-  | { type: "path_payment_strict_send"; sendAsset: StellarAsset; sendAmount: bigint; destination: string; destAsset: StellarAsset; destMin: bigint; path: StellarAsset[] };
+  | { type: "path_payment_strict_send"; sendAsset: StellarAsset; sendAmount: bigint; destination: string; destAsset: StellarAsset; destMin: bigint; path: StellarAsset[] }
+  /** Pagamento simples (usado pela perna da taxa Vertal, na MESMA transação: tudo ou nada). */
+  | { type: "payment"; destination: string; asset: StellarAsset; amount: bigint };
 
 export interface StellarTxParams {
   source: string;
@@ -200,6 +202,12 @@ function writeTransaction(w: XdrWriter, t: StellarTxParams) {
       w.i32(6); // CHANGE_TRUST
       writeAsset(w, op.asset); // ChangeTrustAsset: mesmos braços do Asset para alphanum4/12
       w.i64(op.limit ?? INT64_MAX);
+    } else if (op.type === "payment") {
+      if (op.amount <= 0n) throw new Error("invalid_amount");
+      w.i32(1); // PAYMENT
+      writeMuxed(w, op.destination);
+      writeAsset(w, op.asset);
+      w.i64(op.amount);
     } else {
       if (op.sendAmount <= 0n || op.destMin <= 0n) throw new Error("invalid_amount");
       if (op.path.length > 5) throw new Error("path_too_long");

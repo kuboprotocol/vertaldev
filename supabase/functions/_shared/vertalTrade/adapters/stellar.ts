@@ -13,7 +13,8 @@
 // Simulação: transação clássica da Stellar não tem "simulate" no Horizon → pré-checagens reais (conta, saldo, reserva,
 // trustline, rota ainda disponível ≥ mínimo). Rotulado como "preflight".
 
-import { type AdapterQuote, type AdapterQuoteRequest, type AdapterUnsignedTx, CHAINS, type ChainAdapter, type SimulationResult } from "../chains.ts";
+import { type AdapterQuote, type AdapterQuoteRequest, type AdapterUnsignedTx, CHAINS, type ChainAdapter, type FeeLegRequest, type SimulationResult } from "../chains.ts";
+import type { FeeLeg } from "../feeRecipients.ts";
 import {
   assetFromHorizon, assetKey, fromStroops, isStellarAccount, STELLAR_TESTNET_PASSPHRASE, type StellarAsset, type StellarOp,
   type StellarTxParams, toStroops, transactionHashHex, unsignedEnvelopeB64,
@@ -89,7 +90,7 @@ export function stellarTestnetAdapter(deps: { horizon: string; fetch: FetchLike;
         routes: recs.slice(0, 5).map((r) => ({ venue: r.path.length ? `path:${r.path.map((p) => p.asset_code ?? "XLM").join(">")}` : "direct", outputBaseUnits: r.out.toString() })),
       };
     },
-    async buildUnsignedTxs(q, owner, proposalId): Promise<AdapterUnsignedTx[]> {
+    async buildUnsignedTxs(q, owner, proposalId, feeReq?: FeeLegRequest | null): Promise<AdapterUnsignedTx[]> {
       if (!isStellarAccount(owner)) throw new Error("invalid_address");
       const acc = await get<HorizonAccount>(`/accounts/${owner}`);
       if (!acc) throw new Error("account_not_found");
@@ -105,6 +106,24 @@ export function stellarTestnetAdapter(deps: { horizon: string; fetch: FetchLike;
       const ops: StellarOp[] = [];
       if (dest.type !== "native" && balanceOf(acc, dest) === null) ops.push({ type: "change_trust", asset: dest as Exclude<StellarAsset, { type: "native" }> });
       ops.push({ type: "path_payment_strict_send", sendAsset: send, sendAmount: BigInt(q.inputBaseUnits), destination: owner, destAsset: dest, destMin: BigInt(q.minOutputBaseUnits), path });
+      // Perna da taxa: pagamento do MESMO ativo enviado, na MESMA transação (se a troca falhar, nada é pago).
+      // O destinatário precisa existir na testnet (e ter trustline, se o ativo não for XLM); senão, a perna fica de fora
+      // com o motivo na tela — nunca manda para outro endereço.
+      let feeLeg: FeeLeg | null = null;
+      let feeLegSkipped: string | null = null;
+      if (feeReq) {
+        if (feeReq.amountBase <= 0n) feeLegSkipped = "fee_rounds_to_zero";
+        else if (!isStellarAccount(feeReq.recipient) || feeReq.recipient === owner) feeLegSkipped = "invalid_recipient";
+        else {
+          const rec = await get<HorizonAccount>(`/accounts/${feeReq.recipient}`);
+          if (!rec) feeLegSkipped = "recipient_not_activated";
+          else if (send.type !== "native" && balanceOf(rec, send) === null) feeLegSkipped = `recipient_no_trustline:${sym(send)}`;
+          else {
+            ops.push({ type: "payment", destination: feeReq.recipient, asset: send, amount: feeReq.amountBase });
+            feeLeg = { recipient: feeReq.recipient, amountBase: feeReq.amountBase.toString(), asset: sym(send), decimals: 7, bps: feeReq.bps, basis: "exact_input", mode: "same_transaction" };
+          }
+        }
+      }
       const t: StellarTxParams = {
         source: owner, fee: STELLAR_TESTNET.baseFeePerOp * ops.length, seq: BigInt(acc.sequence) + 1n,
         minTime: 0n, maxTime: BigInt(Math.floor(now() / 1000) + STELLAR_TESTNET.maxValiditySec), memoText: stellarMemo(proposalId), ops,
@@ -114,15 +133,17 @@ export function stellarTestnetAdapter(deps: { horizon: string; fetch: FetchLike;
         chain: "stellar-testnet",
         payload: {
           kind: "stellar_tx", network: "TESTNET", networkPassphrase: STELLAR_TESTNET.passphrase, horizon: H, xdr: unsignedEnvelopeB64(t), hash,
-          source: owner, memo: t.memoText, ops: ops.map((o) => o.type), changeTrust: ops.length > 1, seq: t.seq.toString(), maxTime: t.maxTime.toString(),
-          sendAsset: assetKey(send), sendAmount: q.inputBaseUnits,
+          source: owner, memo: t.memoText, ops: ops.map((o) => o.type), changeTrust: ops.some((o) => o.type === "change_trust"), seq: t.seq.toString(), maxTime: t.maxTime.toString(),
+          sendAsset: assetKey(send), sendAmount: q.inputBaseUnits, ...(feeLeg ? { vertalFee: feeLeg } : {}),
         },
-        description: ops.length > 1 ? "stellar_trustline_and_path_payment" : "stellar_path_payment",
+        description: (ops.some((o) => o.type === "change_trust") ? "stellar_trustline_and_path_payment" : "stellar_path_payment") + (feeLeg ? "+vertal_fee" : ""),
         fingerprint: `stellar-testnet|${hash}`,
+        feeLeg,
+        feeLegSkipped,
       }];
     },
     async simulate(tx): Promise<SimulationResult> {
-      const p = tx.payload as { source: string; changeTrust: boolean; xdr: string; sendAsset: string; sendAmount: string };
+      const p = tx.payload as { source: string; changeTrust: boolean; xdr: string; sendAsset: string; sendAmount: string; vertalFee?: { amountBase: string } };
       try {
         await assertTestnet();
         const acc = await get<HorizonAccount>(`/accounts/${p.source}`);
@@ -131,8 +152,10 @@ export function stellarTestnetAdapter(deps: { horizon: string; fetch: FetchLike;
         const reserve = BigInt(2 + acc.subentry_count + (p.changeTrust ? 1 : 0)) * 5_000_000n;
         const xlm = balanceOf(acc, NATIVE) ?? 0n;
         const logs = [`preflight:reserve=${fromStroops(reserve)}`, `preflight:xlm=${fromStroops(xlm)}`];
-        const fee = BigInt(STELLAR_TESTNET.baseFeePerOp * 2);
-        const amt = BigInt(p.sendAmount || "0");
+        const fee = BigInt(STELLAR_TESTNET.baseFeePerOp * 3);
+        // a taxa Vertal sai do mesmo ativo enviado: o saldo precisa cobrir troca + taxa
+        const amt = BigInt(p.sendAmount || "0") + BigInt(p.vertalFee?.amountBase ?? "0");
+        if (p.vertalFee) logs.push(`preflight:vertal_fee=${fromStroops(BigInt(p.vertalFee.amountBase))}`);
         if (p.sendAsset === "native") {
           if (xlm < reserve + fee + amt) return { ok: false, error: "insufficient_balance", logs };
         } else {
@@ -141,7 +164,7 @@ export function stellarTestnetAdapter(deps: { horizon: string; fetch: FetchLike;
           if (sendBal === null || sendBal < amt) return { ok: false, error: "insufficient_balance", logs };
         }
         // A rota ≥ mínimo foi conferida ao montar (buildUnsignedTxs).
-        return { ok: true, gasNative: String(STELLAR_TESTNET.baseFeePerOp * (p.changeTrust ? 2 : 1)), logs: [...logs, "preflight_only:stellar_classic_has_no_simulation"] };
+        return { ok: true, gasNative: String(STELLAR_TESTNET.baseFeePerOp * (Array.isArray(tx.payload.ops) ? tx.payload.ops.length : (p.changeTrust ? 2 : 1))), logs: [...logs, "preflight_only:stellar_classic_has_no_simulation"] };
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : "simulation_failed" };
       }

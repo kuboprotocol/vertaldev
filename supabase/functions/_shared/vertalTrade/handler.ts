@@ -36,6 +36,7 @@ import { coingeckoKey, coinmarketcapKey, DISCLAIMER, isAiAnalystEnabled, isKillS
 import { analystWithAi, type AnalystModel } from "./analyst.ts";
 import { analystText } from "./agents.ts";
 import { costBreakdown, feeBaseUnits, feeForSettlement } from "./fee.ts";
+import { feePolicy, feeRecipientProblems, feeRecipientsSummary } from "./feeRecipients.ts";
 import { assetDef, krakenBook, krakenCandles, LIQUIDATION_HEATMAP, marketSnapshot } from "./market.ts";
 import { assessRisk, bookStats, simulateFill } from "./risk.ts";
 import { securityEvent, tradeBodyHasSecret } from "./security.ts";
@@ -124,7 +125,10 @@ async function handleTradeAiCore(body: Record<string, unknown>, deps: TradeDeps)
       mainnet: false,
       mainnetFlag: isMainnetFlagOn(env),
       feeBps: lim.feeBps,
-      feeCollected: false,
+      // cobrada (perna na transação do usuário) em alguma testnet para esta conta? Mainnet nunca.
+      feeCollected: feeRecipientsSummary(env, userId).some((r) => r.collect),
+      feeRecipients: feeRecipientsSummary(env, userId),
+      feeConfigProblems: feeRecipientProblems(env),
       limits: lim,
       chains: Object.values(CHAINS).map((c) => ({
         key: c.key, name: c.name, family: c.family, enabled: isChainUsable(c.key, env), phase: c.phase, explorer: c.explorer, wallets: c.wallets,
@@ -363,21 +367,40 @@ async function handleTradeAiCore(body: Record<string, unknown>, deps: TradeDeps)
       return ok({ proposal: publicProposal(base) });
     }
     // 4. Simulação (antes de qualquer assinatura)
+    // Taxa Vertal: 0,10% do valor de ENTRADA exato (troca de entrada exata), como perna na MESMA transação que o
+    // usuário assina — só testnet, só com a cobrança ligada para esta conta e carteira válida da rede. Senão: só mostrada.
+    const pol = feePolicy(env, userId, chain as ChainKey, info.testnet);
+    const zeroValue = info.execution === "test_tx" || info.execution === "manual_test_tx" || info.execution === "reference_memo";
+    const feeReq = pol.collect && pol.recipient && !zeroValue
+      ? { recipient: pol.recipient, amountBase: feeBaseUnits(BigInt(quote.inputBaseUnits), lim.feeBps), bps: lim.feeBps }
+      : null;
     let txs;
     try {
-      txs = await adapter.buildUnsignedTxs(quote, owner, id);
+      txs = await adapter.buildUnsignedTxs(quote, owner, id, feeReq);
     } catch (e) {
       return err(422, e instanceof Error ? e.message : "build_failed");
     }
+    const legTx = txs.find((t) => t.feeLeg);
+    base.costs.vertalFeeCollected = !!legTx;
+    base.costs.feeLeg = legTx?.feeLeg ?? null;
+    base.costs.feeOffReason = legTx ? null
+      : !pol.collect ? pol.reason
+      : zeroValue ? "zero_value_test_tx"
+      : (txs.find((t) => t.feeLegSkipped)?.feeLegSkipped ?? "fee_leg_not_supported");
     const sim = await adapter.simulate(txs[0], owner);
     if (!sim.ok) {
-      base.simulation = { ok: false, error: sim.error, step: txs[0].description };
+      base.simulation = { ok: false, error: sim.error, step: txs[0].description, vertalFee: txs[0].feeLeg ?? null };
       const ins = await store.insertProposal(base);
       if (ins === "missing_table") return err(503, "migration_pending");
       await logStep(store, base, "simulation_failed", base.simulation, now);
       return ok({ proposal: publicProposal(base) });
     }
-    base.simulation = { ok: true, gasNative: sim.gasNative ?? null, steps: txs.map((t, i) => ({ description: t.description, simulated: i === 0 })), note: txs.length > 1 ? "swap_simulated_after_approve" : null };
+    base.simulation = {
+      ok: true, gasNative: sim.gasNative ?? null, steps: txs.map((t, i) => ({ description: t.description, simulated: i === 0, vertalFee: t.feeLeg ?? null })),
+      note: txs.length > 1 ? "swap_simulated_after_approve" : null,
+      // a simulação acima já roda COM a perna da taxa quando ela está na primeira transação
+      vertalFeeInSimulation: !!txs[0]?.feeLeg,
+    };
     base.unsigned_txs = txs.map((t) => ({ ...t.payload, description: t.description, fingerprint: t.fingerprint }));
     base.fingerprint = txs.map((t) => t.fingerprint).join("||");
     base.state = "awaiting_approval";
@@ -462,16 +485,19 @@ async function handleTradeAiCore(body: Record<string, unknown>, deps: TradeDeps)
     const final = c.status === "confirmed" ? "confirmed" : "failed";
     const moved = await store.transition(userId, p.id, "submitted", { state: final });
     if (moved === true) {
-      // Taxa: só operação confirmada; Fase 1 registra e NÃO cobra. Falha = taxa zero.
+      // Taxa: só operação confirmada. Com a perna na transação (testnet, cobrança ligada) = "collected" (o valor da perna,
+      // que já foi conferido na rede como parte da transação aprovada). Sem perna = registrada e NÃO cobrada.
+      // Falha = taxa zero (a perna está na mesma transação: se a troca falha, a taxa também não sai).
       const traded = BigInt(p.amount_in_base);
-      const feeBase = feeForSettlement(final, traded, lim.feeBps);
+      const leg = p.costs?.vertalFeeCollected && p.costs.feeLeg ? p.costs.feeLeg : null;
+      const feeBase = final === "confirmed" && leg ? BigInt(leg.amountBase) : feeForSettlement(final, traded, leg?.bps ?? lim.feeBps);
       await store.addFee({
-        proposal_id: p.id, user_id: userId, chain: p.chain, asset: p.side === "buy" ? CHAINS[p.chain].nativeSymbol : p.asset,
-        traded_base: traded.toString(), fee_base: feeBase.toString(), fee_bps: lim.feeBps, fee_usd: final === "confirmed" ? p.costs.vertalFeeUsd : 0,
-        status: final === "confirmed" ? "recorded_not_collected" : "waived_failed",
+        proposal_id: p.id, user_id: userId, chain: p.chain, asset: leg ? leg.asset : p.side === "buy" ? CHAINS[p.chain].nativeSymbol : p.asset,
+        traded_base: traded.toString(), fee_base: feeBase.toString(), fee_bps: leg?.bps ?? lim.feeBps, fee_usd: final === "confirmed" ? p.costs.vertalFeeUsd : 0,
+        status: final === "confirmed" ? (leg ? "collected" : "recorded_not_collected") : "waived_failed",
       });
       await logStep(store, p, final === "confirmed" ? "confirmed" : "failed", { txHash: p.tx_hash }, now);
-      await logStep(store, p, "recorded", { fee_base: feeBase.toString() }, now);
+      await logStep(store, p, "recorded", { fee_base: feeBase.toString(), fee_collected: final === "confirmed" && !!leg, fee_recipient: final === "confirmed" && leg ? leg.recipient : null }, now);
     }
     return ok({ proposal: publicProposal({ ...p, state: final }) });
   }
