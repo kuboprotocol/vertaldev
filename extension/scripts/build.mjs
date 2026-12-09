@@ -2,11 +2,24 @@
 //   node extension/scripts/build.mjs            → extension/dist/{chrome,firefox} + extension/release/*.zip
 //   VERTAL_EXT_TEST=1 VERTAL_EXT_SUPABASE_URL=http://127.0.0.1:PORT VERTAL_EXT_SITE=http://127.0.0.1:PORT \
 //     node extension/scripts/build.mjs --out extension/dist-test --no-zip   → build de teste (Playwright, servidor falso)
-import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+// esbuild vem com o Vite (nem sempre fica na raiz do node_modules): tenta direto e, se não achar, pelo Vite.
+async function loadEsbuild() {
+  try {
+    return await import("esbuild");
+  } catch {
+    const req = createRequire(import.meta.url);
+    const viaVite = createRequire(req.resolve("vite/package.json")).resolve("esbuild");
+    return await import(pathToFileURL(viaVite).href);
+  }
+}
+const esbuild = await loadEsbuild();
+const build = esbuild.build ?? esbuild.default.build;
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
