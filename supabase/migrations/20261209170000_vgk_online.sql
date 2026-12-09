@@ -48,3 +48,8 @@ alter table public.vgk_scores enable row level security;
 alter table public.vgk_events enable row level security;
 
 revoke all on public.vgk_saves, public.vgk_unlocks, public.vgk_scores, public.vgk_events from anon, authenticated;
+-- Só a service role (get-games ?vgk=1) acessa; GRANT explícito exigido pelo lint de segurança.
+grant select, insert, update, delete on table public.vgk_saves to service_role;
+grant select, insert, update, delete on table public.vgk_unlocks to service_role;
+grant select, insert, update, delete on table public.vgk_scores to service_role;
+grant select, insert, update, delete on table public.vgk_events to service_role;
