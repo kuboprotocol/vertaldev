@@ -107,6 +107,14 @@ export function encodeExactInputSingleV1(p: { tokenIn: string; tokenOut: string;
 }
 /** unwrapWETH9(uint256 amountMinimum, address recipient) — 0x49404b7c. */
 export const encodeUnwrapV1 = (min: bigint, to: string) => "0x49404b7c" + u(min) + addr(to);
+/** unwrapWETH9WithFee(uint256 amountMinimum, address recipient, uint256 feeBips, address feeRecipient) — 0x9b2c0a37.
+ *  PeripheryPaymentsWithFee do Uniswap v3 original (FusionX herdou; conferido por eth_call na Mantle Sepolia em 09/12/2026). */
+export const encodeUnwrapWithFeeV1 = (min: bigint, to: string, feeBips: number, feeTo: string) => "0x9b2c0a37" + u(min) + addr(to) + u(feeBips) + addr(feeTo);
+/** sweepTokenWithFee(address token, uint256 amountMinimum, address recipient, uint256 feeBips, address feeRecipient) — 0xe0e189a0. */
+export const encodeSweepWithFeeV1 = (token: string, min: bigint, to: string, feeBips: number, feeTo: string) => "0xe0e189a0" + addr(token) + u(min) + addr(to) + u(feeBips) + addr(feeTo);
+/** O contrato aceita 1..100 bips (até 1%); fora disso (ou fracionário) a perna não é montada. */
+export const validFeeBips = (bps: number) => Number.isInteger(bps) && bps >= 1 && bps <= 100;
+
 /** multicall(bytes[]) — 0xac9650d8. */
 export function encodeMulticallV1(calls: string[]): string {
   const bodies = calls.map((c) => c.replace(/^0x/, ""));
@@ -122,7 +130,7 @@ export function encodeMulticallV1(calls: string[]): string {
   return "0xac9650d8" + u(32) + u(bodies.length) + head + tail;
 }
 
-export function evmTestnetAdapter(cfg: EvmTestnetConfig, deps: { rpc: string; fetch: FetchLike; now?: () => number; coingeckoKey?: string | null }): ChainAdapter {
+export function evmTestnetAdapter(cfg: EvmTestnetConfig, deps: { rpc: string; fetch: FetchLike; now?: () => number; coingeckoKey?: string | null; v1FeeLeg?: boolean }): ChainAdapter {
   const key: ChainKey = cfg.key;
   const info = CHAINS[key];
   const now = deps.now ?? Date.now;
@@ -232,9 +240,44 @@ export function evmTestnetAdapter(cfg: EvmTestnetConfig, deps: { rpc: string; fe
         const skipped = feeReq && !vfee ? (feeReq.amountBase <= 0n ? "fee_rounds_to_zero" : "invalid_recipient") : null;
         return txs.map((t) => describe(t, leg, skipped));
       }
-      // SwapRouter v1 (Mantle/FusionX): sem wrapETH/pull → a perna da taxa não cabe na mesma transação (motivo na tela)
-      const skipped = feeReq ? "fee_leg_not_supported" : null;
+      // SwapRouter v1 (Mantle/FusionX): sem wrapETH/pull. Fase 8 (flag VERTAL_TRADE_MANTLE_FEE_LEG): a taxa sai da SAÍDA da
+      // troca na MESMA transação (multicall: troca para o roteador + sweepTokenWithFee / unwrapWETH9WithFee). Sem o flag,
+      // a perna fica de fora com o motivo na tela (nunca vira uma segunda transação escondida).
       const minimum = minOut(amountOut, slippageBps);
+      const v1fee = deps.v1FeeLeg && feeReq && isValidEvmAddress(feeReq.recipient) && validFeeBips(feeReq.bps) ? feeReq : null;
+      if (v1fee) {
+        const outSym = buy ? cfg.asset.symbol : cfg.native;
+        const outDec = buy ? cfg.asset.decimals : 18;
+        const est = (amountOut * BigInt(v1fee.bps)) / 10_000n;
+        const leg = est > 0n
+          ? { recipient: v1fee.recipient, amountBase: est.toString(), asset: outSym, decimals: outDec, bps: v1fee.bps, basis: "output_bips" as const, mode: "same_transaction" as const }
+          : null;
+        if (leg) {
+          const out: Array<{ to: string; data: string; value: string; description: string }> = [];
+          if (buy) {
+            out.push({
+              to: dex.router, value: `0x${amountIn.toString(16)}`, description: `swap:buy:${cfg.asset.symbol}`,
+              data: encodeMulticallV1([
+                encodeExactInputSingleV1({ tokenIn: dex.wnative, tokenOut: cfg.asset.address, fee, recipient: dex.router, deadline, amountIn, amountOutMinimum: minimum }),
+                encodeSweepWithFeeV1(cfg.asset.address, minimum, from, v1fee.bps, v1fee.recipient),
+              ]),
+            });
+          } else {
+            if ((allowance ?? 0n) < amountIn) out.push({ to: cfg.asset.address, value: "0x0", description: `approve:${cfg.asset.symbol}`, data: encodeApprove(dex.router, amountIn) });
+            out.push({
+              to: dex.router, value: "0x0", description: `swap:sell:${cfg.asset.symbol}`,
+              data: encodeMulticallV1([
+                encodeExactInputSingleV1({ tokenIn: cfg.asset.address, tokenOut: dex.wnative, fee, recipient: dex.router, deadline, amountIn, amountOutMinimum: minimum }),
+                encodeUnwrapWithFeeV1(minimum, from, v1fee.bps, v1fee.recipient),
+              ]),
+            });
+          }
+          return out.map((t) => describe(t, leg, null));
+        }
+      }
+      const skipped = feeReq
+        ? (deps.v1FeeLeg ? (!isValidEvmAddress(feeReq.recipient) ? "invalid_recipient" : !validFeeBips(feeReq.bps) ? "fee_bps_not_supported" : "fee_rounds_to_zero") : "fee_leg_not_supported")
+        : null;
       const out: Array<{ to: string; data: string; value: string; description: string }> = [];
       if (buy) {
         out.push({

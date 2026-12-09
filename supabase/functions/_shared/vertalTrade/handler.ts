@@ -58,6 +58,8 @@ import type { AlertNotification } from "./alerts.ts";
 import { adminFeesAllowed, phase7Flags } from "./config.ts";
 import { handlePhase7, PHASE7_OPS } from "./phase7.ts";
 import type { Phase7Store } from "./phase7Store.ts";
+import { handlePhase8, PHASE8_OPS } from "./phase8.ts";
+import { phase8Flags } from "./config.ts";
 
 export interface EvmConnectionReader {
   get(userId: string): Promise<{ address: string; chain_id: number; connected_at: string } | null | "missing_table">;
@@ -657,7 +659,15 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
   const d: TradeDeps = { ...deps, env, fetch: inst ? (inst.fetch as FetchLike) : deps.fetch };
   let res: TradeResult;
   try {
-    if (PHASE7_OPS.includes(op)) {
+    if (PHASE8_OPS.includes(op)) {
+      // Fase 8: leitura na rede + transação de revogar SEM assinatura; mesma varredura de segredo do núcleo
+      if (tradeBodyHasSecret(scanBodyForSecrets(body))) {
+        await deps.store.addSecurityEvent(deps.userId, securityEvent("secret_material_refused", { op }));
+        res = err(400, "secret_material_refused");
+      } else {
+        res = (await handlePhase8(op, body, { env, userId: deps.userId, store: deps.store, p7: deps.phase7Store, fetch: d.fetch, now, evmWallet: deps.evmWallet })) ?? err(400, "unknown_op");
+      }
+    } else if (PHASE7_OPS.includes(op)) {
       // Fase 7: só leitura na rede + recibos; mesma varredura de segredo do núcleo
       if (tradeBodyHasSecret(scanBodyForSecrets(body))) {
         await deps.store.addSecurityEvent(deps.userId, securityEvent("secret_material_refused", { op }));
@@ -686,6 +696,10 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
   // pós-processamento (só com os flags da Fase 5)
   if (op === "status" && res.status === 200) {
     res = { ...res, body: { ...res.body, phase5: flags, isAdmin: flags.adminConsole && deps.isAdmin ? await deps.isAdmin().catch(() => false) : false } };
+  }
+  // Fase 8: os flags vão no status (cada recurso com o próprio interruptor)
+  if (op === "status" && res.status === 200) {
+    res = { ...res, body: { ...res.body, phase8: phase8Flags(env) } };
   }
   // Fase 7: o painel de taxas só aparece para quem passa nos três portões (flag + is_admin + lista própria)
   if (op === "status" && res.status === 200 && phase7Flags(env).adminFees) {

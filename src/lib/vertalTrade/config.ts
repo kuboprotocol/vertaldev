@@ -21,7 +21,9 @@ export type TradeP5Tab = 'beta'
 export type TradeP6Tab = 'research' | 'risk' | 'leaders' | 'devswap'
 /** Fase 7: recibos da taxa (status.phase7.feeReconcile) e painel de taxas só para admin (status.phase7Admin). */
 export type TradeP7Tab = 'receipts' | 'feeadmin'
-export type TradeTab = TradeBaseTab | TradeP3Tab | TradeP4Tab | TradeP5Tab | TradeP6Tab | TradeP7Tab
+/** Fase 8: histórico unificado (status.phase8.unifiedHistory) e permissões de tokens (status.phase8.approvalsV2). */
+export type TradeP8Tab = 'unified' | 'permissions'
+export type TradeTab = TradeBaseTab | TradeP3Tab | TradeP4Tab | TradeP5Tab | TradeP6Tab | TradeP7Tab | TradeP8Tab
 export const TRADE_TABS: TradeBaseTab[] = ['wallet', 'dashboard', 'chat', 'agents', 'approvals', 'history', 'fees', 'networks', 'security']
 export const TRADE_P3_TABS: Array<{ tab: TradeP3Tab; flag: 'paper' | 'backtestLab' | 'portfolio' | 'alerts' | 'securityMonitor' }> = [
   { tab: 'paper', flag: 'paper' }, { tab: 'lab', flag: 'backtestLab' }, { tab: 'portfolio', flag: 'portfolio' }, { tab: 'alerts', flag: 'alerts' }, { tab: 'monitor', flag: 'securityMonitor' },
@@ -47,7 +49,7 @@ export const p6TabOn = (tab: TradeP6Tab, phase6: Partial<Record<P6Flag, boolean>
 
 export function tabFromSearch(search: string): TradeTab {
   const t = new URLSearchParams(search).get('tab') as TradeTab | null
-  return t && ((TRADE_TABS as string[]).includes(t) || TRADE_P3_TABS.some((x) => x.tab === t) || TRADE_P4_TABS.some((x) => x.tab === t) || (TRADE_P5_TABS as string[]).includes(t) || TRADE_P6_TABS.some((x) => x.tab === t) || (TRADE_P7_TABS as string[]).includes(t)) ? t : 'wallet'
+  return t && ((TRADE_TABS as string[]).includes(t) || TRADE_P3_TABS.some((x) => x.tab === t) || TRADE_P4_TABS.some((x) => x.tab === t) || (TRADE_P5_TABS as string[]).includes(t) || TRADE_P6_TABS.some((x) => x.tab === t) || (TRADE_P7_TABS as string[]).includes(t) || (TRADE_P8_TABS as string[]).includes(t)) ? t : 'wallet'
 }
 
 /** Pedido de trade em linguagem natural (pt-BR, en, es) → intenção. Só monta a intenção: a ordem passa pelo pipeline. */
@@ -83,3 +85,8 @@ export function newIdempotencyKey(): string {
 export const TRADE_P7_TABS: TradeP7Tab[] = ['receipts', 'feeadmin']
 export const p7TabOn = (tab: TradeP7Tab, status: { phase7?: { feeReconcile?: boolean; adminFees?: boolean } | null; phase7Admin?: boolean } | null | undefined): boolean =>
   tab === 'receipts' ? !!status?.phase7?.feeReconcile : !!status?.phase7?.adminFees && status?.phase7Admin === true
+
+export const TRADE_P8_TABS: TradeP8Tab[] = ['unified', 'permissions']
+export interface Phase8Status { humanReasons?: boolean; walletGuide?: boolean; mantleFeeLeg?: boolean; unifiedHistory?: boolean; approvalsV2?: boolean; suspiciousContracts?: boolean }
+export const p8TabOn = (tab: TradeP8Tab, status: { phase8?: Phase8Status | null } | null | undefined): boolean =>
+  tab === 'unified' ? !!status?.phase8?.unifiedHistory : !!status?.phase8?.approvalsV2

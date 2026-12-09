@@ -68,6 +68,15 @@
 //   VERTAL_TRADE_CHAIN_POLYGON_AMOY / _LINEA_SEPOLIA / _CELO_SEPOLIA / _GNOSIS_CHIADO  referência + tx de teste (sem DEX)
 //   VERTAL_TRADE_CHAIN_MANTLE_SEPOLIA  troca real na FusionX v3 da testnet (sem perna de taxa: roteador v1)
 //   VERTAL_TRADE_CHAIN_KAIA_KAIROS     troca real no Uniswap v3 da Kairos (taxa na mesma transação, como na Base)
+//   Fase 8 (cada recurso com o PRÓPRIO flag, todos desligados por padrão; só testnet; mainnet continua impossível):
+//   VERTAL_TRADE_HUMAN_REASONS    proposta recusada mostra o motivo em palavras simples (pt/en/es), nunca o código cru
+//   VERTAL_TRADE_WALLET_GUIDE     guia de vínculo das carteiras de teste (Phantom/Solflare devnet, MetaMask Base Sepolia,
+//                                 Freighter) com checklist "falta saldo de teste para a taxa" e links de faucet; nunca chave
+//   VERTAL_TRADE_MANTLE_FEE_LEG   taxa na MESMA transação na Mantle Sepolia (FusionX v1: sweepTokenWithFee/unwrapWETH9WithFee,
+//                                 sobre a SAÍDA da troca); sem o flag a Mantle segue sem perna de taxa
+//   VERTAL_TRADE_UNIFIED_HISTORY  histórico único entre redes com status do recibo da taxa, CSV e conferência na rede
+//   VERTAL_TRADE_APPROVALS_V2     permissões de tokens (allowance) da carteira EVM ligada + proposta de revogar (o usuário assina)
+//   VERTAL_TRADE_SUSPICIOUS_CONTRACTS avisos de contrato suspeito a partir de lista pública (ScamSniffer) + lista local
 //   VERTAL_TRADE_LEGAL_OK_<ITEM> marca um item do checklist jurídico da mainnet como aprovado (só leitura; a
 //                               execução em mainnet continua impossível nesta fase — ver mainnetReadiness.ts)
 
@@ -273,4 +282,19 @@ export function adminFeesAllowed(env: TradeEnv, userId: string | null | undefine
   if (!truthy(env.VERTAL_TRADE_ADMIN_FEES) || !isAdminDb || !userId) return false;
   const ids = (env.VERTAL_TRADE_ADMIN_FEES_USER_IDS ?? "").split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter((x) => x && x !== "*");
   return ids.includes(userId.trim().toLowerCase());
+}
+
+/** Fase 8: cada recurso com o próprio interruptor (todos desligados por padrão). Só testnet; mainnet continua impossível. */
+export interface Phase8Flags {
+  humanReasons: boolean; walletGuide: boolean; mantleFeeLeg: boolean; unifiedHistory: boolean; approvalsV2: boolean; suspiciousContracts: boolean;
+}
+export function phase8Flags(env: TradeEnv): Phase8Flags {
+  return {
+    humanReasons: truthy(env.VERTAL_TRADE_HUMAN_REASONS),
+    walletGuide: truthy(env.VERTAL_TRADE_WALLET_GUIDE),
+    mantleFeeLeg: truthy(env.VERTAL_TRADE_MANTLE_FEE_LEG),
+    unifiedHistory: truthy(env.VERTAL_TRADE_UNIFIED_HISTORY),
+    approvalsV2: truthy(env.VERTAL_TRADE_APPROVALS_V2),
+    suspiciousContracts: truthy(env.VERTAL_TRADE_SUSPICIOUS_CONTRACTS),
+  };
 }

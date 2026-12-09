@@ -557,7 +557,9 @@ export interface FeeLeg {
   asset: string;
   decimals: number;
   bps: number;
-  /** Sobre o valor de ENTRADA exato (troca de entrada exata: o valor executado é exatamente esse, ou nada acontece). */
-  basis: "exact_input";
+  /** exact_input: sobre o valor de ENTRADA exato (troca de entrada exata: o valor executado é exatamente esse, ou nada
+   *  acontece). output_bips (Fase 8, só Mantle Sepolia): o roteador v1 tira `bps` da SAÍDA da troca na mesma transação
+   *  (sweepTokenWithFee / unwrapWETH9WithFee); amountBase é a estimativa sobre a saída cotada. */
+  basis: "exact_input" | "output_bips";
   mode: "same_transaction";
 }
