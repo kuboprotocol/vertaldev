@@ -131,3 +131,28 @@ describe('Vertal Game Kit 3D: plano rápido e exemplo (2026-12-09)', () => {
     expect(html).not.toMatch(/user-scalable=no|maximum-scale=1/);
   });
 });
+
+describe('Vertal Game Kit 3D: tipos do motor no Vibe rápido (2026-12-09)', () => {
+  it('exemplo do kit passa na checagem dos dados', () => {
+    const sample = new Map(GAME_KIT_FILES.filter((f) => f.path.startsWith('src/game/')).map((f) => [f.path, { content: f.content }]));
+    expect(gameKitProblems(sample)).toEqual({});
+  });
+  it('tipos próprios, funções e import faltando viram pedido de correção', () => {
+    const bad = new Map([
+      ['src/game/world.ts', { content: "export interface Spot { name: string }\nexport function art(n: number) { return `x${n}`; }\nexport const world = { spots: {} };" }],
+    ]);
+    const p = gameKitProblems(bad)['src/game/world.ts'].join(' | ');
+    expect(p).toMatch(/type\/interface/);
+    expect(p).toMatch(/funções/);
+    expect(p).toMatch(/engine\/types/);
+    expect(p).toMatch(/`props`/);
+  });
+  it('cada arquivo do plano rápido do kit recebe os tipos exatos', async () => {
+    const { fastGroupInstruction, isGameKitFiles } = await import('../../supabase/functions/_shared/vibeFastBuild');
+    const plan = { files: [{ path: 'src/game/world.ts', purpose: 'mundo', size: 'l' as const }], contract: '', thought: '', summary: '', requirements: [], memories: [] };
+    expect(isGameKitFiles(plan.files)).toBe(true);
+    expect(isGameKitFiles([{ path: 'src/App.tsx' }])).toBe(false);
+    expect(fastGroupInstruction(plan, plan.files)).toContain('export interface WorldDef');
+    expect(fastGroupInstruction({ ...plan, files: [{ path: 'src/App.tsx', purpose: 'app', size: 'm' as const }] }, [{ path: 'src/App.tsx', purpose: 'app', size: 'm' as const }])).not.toContain('WorldDef');
+  });
+});

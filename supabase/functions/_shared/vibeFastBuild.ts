@@ -28,6 +28,7 @@
 
 import { mapWithConcurrency, repairAgentJson } from "./chatOrchestrator.ts";
 import { type AgentTurn, type ChatMsg, parseAgentTurn } from "./vibeAgentCore.ts";
+import { GAME_KIT_FILES, gameKitProblems } from "./vibeGameKit/index.ts"; // VIBE_GAME_KIT: tipos e checagem dos dados do jogo
 
 type Env = Record<string, string | undefined>;
 
@@ -167,8 +168,23 @@ export const FAST_GAME_KIT_PLAN_RULE = [
   "- JOGO DO VERTAL GAME KIT 3D: o motor já existe. O plano tem SÓ arquivos de dados em src/game/, no formato do bloco \"Vertal Game Kit 3D\":",
   "  src/game/config.ts (s), src/game/world.ts (l), src/game/story.ts (s) e src/game/chapters/part1.ts … partN.ts (l, no máximo 2 capítulos por parte; 12 capítulos = part1…part6).",
   "  Nada de package.json, index.html, main, App, componentes, CSS ou lib: esses arquivos são do Vertal. Ignore a regra de 5 arquivos acima se precisar.",
-  "  No contract: ids de todos os personagens, props e spots do world, nomes das flags das escolhas e o export de cada parte (`export const partN: ChapterPart`).",
+  "  No contract: SÓ ids (personagens, props, spots, diálogos), flags das escolhas e o export de cada parte (`export const partN: ChapterPart`). NUNCA defina tipos/interfaces no contrato: os tipos são os de src/engine/types.ts (GameConfig, WorldDef, StoryDef, ChapterPart).",
 ].join("\n");
+/** VIBE_GAME_KIT: plano só com src/game/* = jogo do kit (cada arquivo recebe os tipos exatos do motor). */
+export function isGameKitFiles(files: ReadonlyArray<{ path: string }>): boolean {
+  return files.length > 0 && files.every((f) => /^src\/game\//.test(f.path));
+}
+export function fastGameKitGroupRule(): string {
+  const types = GAME_KIT_FILES.find((f) => f.path === "src/engine/types.ts")?.content ?? "";
+  return [
+    "JOGO DO VERTAL GAME KIT 3D: escreva só DADOS no formato EXATO de src/engine/types.ts abaixo.",
+    "- Primeira linha: `import type { … } from \"../engine/types\";` (em chapters/: \"../../engine/types\"). NUNCA declare type/interface próprios nem funções.",
+    "- config.ts → `export const config: GameConfig`; world.ts → `export const world: WorldDef`; chapters/partN.ts → `export const partN: ChapterPart`;",
+    "  story.ts importa as partes e monta `export const story: StoryDef` (player, dialogues, chapters, ending), como no exemplo do motor.",
+    "- Se o contrato conflitar com estes tipos, valem os tipos.",
+    "```ts", types, "```",
+  ].join("\n");
+}
 /** VIBE_GAME_KIT: plano de jogo do kit fica só com src/game/*; vazio → o loop normal assume. */
 export function gameKitPlanFiles<T extends { path: string }>(files: T[]): T[] {
   return files.filter((f) => /^src\/game\/[A-Za-z0-9_\-/]+\.ts$/.test(f.path));
@@ -246,6 +262,7 @@ export function fastGroupInstruction(plan: FastPlan, group: FastFile[]): string 
     ...group.map((f) => `- ${f.path}: ${f.purpose || "conforme o plano"}`),
     `Arquivos do app inteiro (para imports corretos): ${all}.`,
     plan.contract ? `Contrato compartilhado (siga à risca nomes, tipos, exports e props):\n${plan.contract}` : "",
+    isGameKitFiles(plan.files) ? fastGameKitGroupRule() : "", // VIBE_GAME_KIT
     'Responda APENAS o JSON {"thought":"...","actions":[{"type":"edit_file","path":"...","reason":"...","content":"ARQUIVO COMPLETO"}],"final":true}',
     "com um edit_file para CADA arquivo acima, conteúdo final completo (sem \"...\", sem TODO), e nada além deles. Código enxuto: sem comentários longos.",
     "Importe SÓ arquivos da lista acima (ou pacotes do package.json): nunca invente um componente ou módulo novo fora dela.",
@@ -819,6 +836,7 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
           (pr[f.path] ??= []).push(`design: ${f.message} Correção: ${f.fix}${f.line ? ` (linha ${f.line})` : ""}`);
         }
       }
+      if (isGameKitFiles(plan.files)) for (const [p, list] of Object.entries(gameKitProblems(out))) if (out.has(p)) (pr[p] ??= []).push(...list.map((m) => `jogo: ${m}`)); // VIBE_GAME_KIT
       return pr;
     };
     const toFix = problemsNow();
