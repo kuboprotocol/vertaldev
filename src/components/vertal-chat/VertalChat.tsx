@@ -53,6 +53,8 @@ import { VertalTradeEntryButton } from '@/components/vertal-trade/VertalTradeEnt
 import { ChatPlusSlot } from '@/components/picucho/ChatPlusSlot'; // VERTAL Code AI · ação picucho (melhorias do chat: escolhas, /btw, 10x, /swarm; desligado sem VITE_VERTAL_CHAT_PLUS)
 import { chatPlusIntercept } from '@/lib/picucho/chatPlus'; // VERTAL Code AI · ação picucho (/btw e /swarm)
 import { PicuchoEntryButton } from '@/components/picucho/PicuchoParts'; // VERTAL Code AI · ação picucho (botão Picucho)
+import { AgentKitSlot } from '@/components/agent-kit/AgentKitSlot'; // VERTAL Code AI · Agent Kit (botão Criar agente + janela; desligado sem VITE_VERTAL_AGENT_KIT)
+import { agentKitIntercept } from '@/lib/agentKit/client'; // VERTAL Code AI · Agent Kit ("crie um agente que…")
 // Preset do chat (marca, textos e contexto do agente): a mesma tela vira outro produto sem duplicar código (ex.: Dona Maria Pix).
 import type { VertalChatPreset } from './chatPreset';
 import { isVertalTraderCommand as isVertalWalletTraderCommand, useVertalWalletAccess, vertalTraderHrefFromChat as vertalWalletTraderHref } from '@/lib/vertalWallet/client'; // VERTAL Code AI · ação wallet
@@ -265,6 +267,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
 
   const submit = () => {
     if (chatPlusIntercept(input)) { setInput(''); return; } // VERTAL Code AI · ação picucho: /btw e /swarm (roda mesmo com o chat ocupado; desligado = false)
+    if (agentKitIntercept(input)) { setInput(''); return; } // VERTAL Code AI · Agent Kit: "crie um agente que…" abre os cartões do kit (desligado/sem liberação = false)
     if (!input.trim() || chat.busy) return;
     if (dictation.listening) dictation.stop();
     if (vertalGrowthAccess === 'allowed' && isVertalGrowthCommand(input)) return navigate(vertalGrowthHrefFromChat(input)); // Vertal Growth Team: "buscar clientes para meu app X" abre a equipe (só liberado)
@@ -452,6 +455,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
           <VertalWalletEntryButton />{/* VERTAL Code AI · ação wallet: não renderiza nada com VITE_VERTAL_METAMASK desligado */}
           <VertalTradeEntryButton />{/* VERTAL Code AI · ação trade_ai: não renderiza nada com VITE_VERTAL_TRADE desligado */}
           <PicuchoEntryButton />{/* VERTAL Code AI · ação picucho: não renderiza nada com VITE_VERTAL_PICUCHO desligado */}
+          <AgentKitSlot from="chat" />{/* VERTAL Code AI · Agent Kit: não renderiza nada com VITE_VERTAL_AGENT_KIT desligado */}
           <button
             type="button"
             onClick={() => setChatOnly(!chatOnly)}
