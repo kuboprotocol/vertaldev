@@ -46,12 +46,12 @@ Código: `supabase/functions/_shared/vertalChatExtension/safety.ts` (o mesmo arq
 
 ## Instalar sem loja (desktop)
 
-1. Baixe `extension/release/vertal-chat-extension-chrome-0.1.1.zip` (do PR ou do artefato do CI) e descompacte numa pasta.
+1. Baixe `extension/release/vertal-chat-extension-chrome-0.1.2.zip` (do PR ou do artefato do CI) e descompacte numa pasta.
 2. Chrome: abra `chrome://extensions` · Edge: `edge://extensions` · Brave: `brave://extensions`.
 3. Ligue **Modo do desenvolvedor** e clique **Carregar sem compactação** (Load unpacked); escolha a pasta.
 4. Fixe o ícone do Vertal Chat e clique nele: abre o painel lateral. Clique **Entrar** e depois **Conectar extensão** na aba do vertal.dev.
 
-Firefox (experimental, não testado ao vivo): `about:debugging#/runtime/this-firefox` → "Carregar extensão temporária" → `manifest.json` de `vertal-chat-extension-firefox-0.1.1.zip` descompactado. Firefox 128+. No Firefox não há grupos de abas; o painel abre como barra lateral.
+Firefox (experimental, não testado ao vivo): `about:debugging#/runtime/this-firefox` → "Carregar extensão temporária" → `manifest.json` de `vertal-chat-extension-firefox-0.1.2.zip` descompactado. Firefox 128+. No Firefox não há grupos de abas; o painel abre como barra lateral.
 
 **Celular:** o Chrome do Android não roda extensões. O Kiwi Browser foi descontinuado em janeiro de 2025. O Edge para Android só instala extensões de uma lista curada da Microsoft (e, no Edge Canary, por ID da loja Edge Add-ons) — ou seja, só funcionaria depois de publicar na loja da Microsoft, e isso não foi testado. O Firefox para Android aceita complementos marcados para Android, mas a própria Mozilla recomenda Manifest V2 lá e não tem barra lateral; não é suportado nesta versão. No celular, o caminho hoje é o próprio vertal.dev.
 
@@ -90,5 +90,6 @@ política de privacidade — nada disso foi feito; precisa do OK do Laércio.
 
 ## Versões
 
+- **0.1.2** — texto da taxa corrigido (antes dizia que a cobrança estava desligada): na testnet, a taxa de 0,10% entra na mesma transação que o usuário assina, só quando a cobrança está ligada para a conta. O cartão de aprovação mostra a linha "Taxa Vertal (0,10%)" com o valor e "cobrada nesta transação" + a carteira de destino (curta, completa no title), ou "não cobrada · motivo" (pt/en/es).
 - **0.1.1** — mensagens claras no lugar de códigos (ex.: sem carteira conectada → "Conecte a sua carteira…" com botão para `vertal.dev/trade?tab=wallet`); proposta recusada mostra o porquê (vetos do controle de risco e falha da simulação, como falta de SOL/ETH de teste para a taxa); respostas do chat em markdown renderizado com segurança (texto escapado, só tags conhecidas, links http(s) em nova aba, tabelas com rolagem horizontal). Código em `extension/src/lib/messages.ts` e `extension/src/lib/markdown.ts`.
 - **0.1.0** — primeira versão (só a conta do Laércio).

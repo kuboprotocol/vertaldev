@@ -57,6 +57,10 @@ const WALLETS: Record<string, string> = {
   VERTAL_TRADE_FEE_RECIPIENT_TON: 'UQDIE52aeCHvj6OQNMlF8Yhjm-YHqPFj0MLI838Md5ILrTSB',
   VERTAL_TRADE_FEE_RECIPIENT_TRON: 'TGu6yj3Nus9YVtJgddoeiAAdFF8cPGtaLW',
   VERTAL_TRADE_FEE_RECIPIENT_WAVES: '3P31dHJzJVFJZrbVKjhnJL6ZRCaL5TZMoze',
+  VERTAL_TRADE_FEE_RECIPIENT_POLKADOT: '1CwH5k3RwmU5p1bwLHfb7ucdFdUDx9fnRGu9cfj9i1eJSqF',
+  VERTAL_TRADE_FEE_RECIPIENT_RONIN: EVM_FEE,
+  VERTAL_TRADE_FEE_RECIPIENT_SEI: 'sei12hclzr0pf4sdjaqzl63s2t6ydu5nyw6h7xqgvx',
+  VERTAL_TRADE_FEE_RECIPIENT_TERRA: 'terra12hclzr0pf4sdjaqzl63s2t6ydu5nyw6h4wt7g8',
 }
 const COLLECT = { ...WALLETS, VERTAL_TRADE_FEE_COLLECT_TESTNET: 'true', VERTAL_TRADE_FEE_COLLECT_USER_IDS: UID }
 
@@ -122,6 +126,27 @@ describe('carteiras da taxa: validação por rede', () => {
     // endereço de uma rede na chave de outra = inválido (nunca manda para o lugar errado)
     expect(readFeeRecipients({ VERTAL_TRADE_FEE_RECIPIENT_SOLANA: EVM_FEE }).solana.status).toBe('invalid')
     expect(feeRecipientProblems({ VERTAL_TRADE_FEE_RECIPIENT_BASE: SOL_FEE })).toEqual(['VERTAL_TRADE_FEE_RECIPIENT_BASE:invalid'])
+  })
+  it('Polkadot (SS58 prefixo 0), Ronin (EVM), Sei e Terra (bech32): válidos, só guardados, nunca cobram', () => {
+    const P = WALLETS.VERTAL_TRADE_FEE_RECIPIENT_POLKADOT
+    expect(isValidSs58Address(P, 0)).toBe(true)
+    expect(isValidSs58Address(P, 2)).toBe(false) // não é Kusama
+    expect(validateAddress('ss58_polkadot', P.slice(0, -1) + 'G')).toBe(false)
+    expect(validateAddress('ss58_polkadot', WALLETS.VERTAL_TRADE_FEE_RECIPIENT_KUSAMA)).toBe(false)
+    expect(validateAddress('sei', WALLETS.VERTAL_TRADE_FEE_RECIPIENT_SEI)).toBe(true)
+    expect(validateAddress('sei', WALLETS.VERTAL_TRADE_FEE_RECIPIENT_TERRA)).toBe(false)
+    expect(validateAddress('terra', WALLETS.VERTAL_TRADE_FEE_RECIPIENT_TERRA)).toBe(true)
+    expect(validateAddress('terra', 'terra12hclzr0pf4sdjaqzl63s2t6ydu5nyw6h4wt7g9')).toBe(false)
+    // a mesma chave (20 bytes) do cosmos1 em Sei e Terra
+    const raw = (a: string) => Buffer.from(bech32Decode(a)!.bytes).toString('hex')
+    expect(raw(WALLETS.VERTAL_TRADE_FEE_RECIPIENT_SEI)).toBe(raw(WALLETS.VERTAL_TRADE_FEE_RECIPIENT_COSMOS))
+    expect(raw(WALLETS.VERTAL_TRADE_FEE_RECIPIENT_TERRA)).toBe(raw(WALLETS.VERTAL_TRADE_FEE_RECIPIENT_COSMOS))
+    // Ronin: só o formato 0x é aceito na config ("ronin:" é como a carteira Ronin mostra o mesmo endereço)
+    expect(readFeeRecipients({ VERTAL_TRADE_FEE_RECIPIENT_RONIN: 'ronin:9b3ac4Ac787Da2FeeB2Dc6D70378970659f6Bc5A' }).ronin.status).toBe('invalid')
+    const s = feeRecipientsSummary(COLLECT, UID)
+    for (const n of ['polkadot', 'ronin', 'sei', 'terra']) expect(s.find((r) => r.network === n)).toMatchObject({ status: 'ok', collect: false, reason: 'chain_not_in_trade_ai' })
+    // o endereço de chain desconhecida que chegou junto NÃO está em nenhuma chave
+    expect(Object.values(WALLETS)).not.toContain('0x4339C313381a42D62a297978F62cE3B29c128F6B')
   })
   it('hashes de referência (vetores oficiais)', () => {
     const hex = (u: Uint8Array) => Buffer.from(u).toString('hex')

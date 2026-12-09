@@ -58,6 +58,7 @@ button { cursor: pointer; }
 .card dl { margin: 10px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
 .card dt { color: var(--muted); }
 .card dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.card dd code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--text); }
 
 .btn { border: 0; border-radius: 999px; padding: 8px 14px; font-weight: 500; }
 .btn.primary { background: var(--text); color: var(--accent-ink); }

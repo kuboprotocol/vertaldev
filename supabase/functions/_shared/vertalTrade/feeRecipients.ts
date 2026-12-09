@@ -32,6 +32,10 @@
 //   VERTAL_TRADE_FEE_RECIPIENT_ZILLIQA    zil1… (bech32, 20 bytes; fora do Trade AI: só guardado)
 //   VERTAL_TRADE_FEE_RECIPIENT_WAVES      3P… (mainnet, checksum keccak(blake2b); fora do Trade AI: só guardado)
 //   VERTAL_TRADE_FEE_RECIPIENT_KUSAMA     SS58 prefixo 2 com checksum blake2b (fora do Trade AI: só guardado)
+//   VERTAL_TRADE_FEE_RECIPIENT_POLKADOT   SS58 prefixo 0 com checksum blake2b (rede deduzida do prefixo; fora do Trade AI: só guardado)
+//   VERTAL_TRADE_FEE_RECIPIENT_RONIN      0x… (Ronin é EVM; o "ronin:" da carteira Ronin = o mesmo 0x; fora do Trade AI: só guardado)
+//   VERTAL_TRADE_FEE_RECIPIENT_SEI        sei1… (bech32, lado Cosmos da Sei; fora do Trade AI: só guardado)
+//   VERTAL_TRADE_FEE_RECIPIENT_TERRA      terra1… (bech32; fora do Trade AI: só guardado)
 //   VERTAL_TRADE_FEE_COLLECT_TESTNET      "true" = a taxa vira uma perna DENTRO da transação que o usuário assina (só testnet)
 //   VERTAL_TRADE_FEE_COLLECT_USER_IDS     quem tem a cobrança ligada (vazio = ninguém; "*" é ignorado)
 //
@@ -42,8 +46,8 @@ import { b58decode } from "./b58.ts";
 import type { ChainKey } from "./chains.ts";
 import { crc16xmodem, decodeAccountId } from "./stellarXdr.ts";
 
-export type FeeRecipientNetwork = "base" | "boba" | "shibarium" | "polygon" | "celo" | "cronos" | "kaia" | "kava_evm" | "kcc" | "linea" | "manta" | "mantle" | "merlin" | "sonic" | "sui" | "ton" | "tron" | "vechain" | "viction" | "wanchain" | "gnosis" | "waves" | "zeta" | "zklink_nova" | "3ull" | "solana" | "stellar" | "nervos" | "cardano" | "cosmos" | "juno" | "kava" | "kusama" | "stride" | "stargaze" | "zilliqa" | "neutron" | "injective" | "multiversx" | "axelar" | "akash" | "algorand";
-export type AddressFormat = "evm" | "solana" | "stellar" | "ckb" | "cardano" | "cosmos" | "juno" | "kava" | "ss58_kusama" | "stride" | "stargaze" | "sui" | "ton" | "tron" | "waves" | "zilliqa" | "neutron" | "injective" | "multiversx" | "axelar" | "akash" | "algorand";
+export type FeeRecipientNetwork = "base" | "boba" | "shibarium" | "polygon" | "celo" | "cronos" | "kaia" | "kava_evm" | "kcc" | "linea" | "manta" | "mantle" | "merlin" | "sonic" | "sui" | "ton" | "tron" | "vechain" | "viction" | "wanchain" | "gnosis" | "waves" | "zeta" | "zklink_nova" | "3ull" | "solana" | "stellar" | "nervos" | "cardano" | "cosmos" | "juno" | "kava" | "kusama" | "stride" | "stargaze" | "zilliqa" | "neutron" | "injective" | "multiversx" | "axelar" | "akash" | "algorand" | "polkadot" | "ronin" | "sei" | "terra";
+export type AddressFormat = "evm" | "solana" | "stellar" | "ckb" | "cardano" | "cosmos" | "juno" | "kava" | "ss58_kusama" | "stride" | "stargaze" | "sui" | "ton" | "tron" | "waves" | "zilliqa" | "neutron" | "injective" | "multiversx" | "axelar" | "akash" | "algorand" | "ss58_polkadot" | "sei" | "terra";
 
 export const FEE_NETWORKS: Record<FeeRecipientNetwork, { key: string; format: AddressFormat; chain: ChainKey | null }> = {
   base: { key: "VERTAL_TRADE_FEE_RECIPIENT_BASE", format: "evm", chain: "base-sepolia" },
@@ -88,6 +92,10 @@ export const FEE_NETWORKS: Record<FeeRecipientNetwork, { key: string; format: Ad
   axelar: { key: "VERTAL_TRADE_FEE_RECIPIENT_AXELAR", format: "axelar", chain: null },
   akash: { key: "VERTAL_TRADE_FEE_RECIPIENT_AKASH", format: "akash", chain: null },
   algorand: { key: "VERTAL_TRADE_FEE_RECIPIENT_ALGORAND", format: "algorand", chain: null },
+  polkadot: { key: "VERTAL_TRADE_FEE_RECIPIENT_POLKADOT", format: "ss58_polkadot", chain: null },
+  ronin: { key: "VERTAL_TRADE_FEE_RECIPIENT_RONIN", format: "evm", chain: null },
+  sei: { key: "VERTAL_TRADE_FEE_RECIPIENT_SEI", format: "sei", chain: null },
+  terra: { key: "VERTAL_TRADE_FEE_RECIPIENT_TERRA", format: "terra", chain: null },
 };
 
 /** Cobrança em mainnet: desligada por CÓDIGO (não há flag que ligue nesta fase). */
@@ -464,6 +472,9 @@ export function validateAddress(format: AddressFormat, a: string): boolean {
     case "juno": return isValidJunoAddress(a);
     case "kava": return isValidCosmosAddress(a, "kava");
     case "ss58_kusama": return isValidSs58Address(a, 2);
+    case "ss58_polkadot": return isValidSs58Address(a, 0);
+    case "sei": return isValidCosmosAddress(a, "sei");
+    case "terra": return isValidCosmosAddress(a, "terra");
     case "stride": return isValidCosmosAddress(a, "stride");
     case "stargaze": return isValidCosmosAddress(a, "stars");
     case "neutron": return isValidCosmosAddress(a, "neutron");

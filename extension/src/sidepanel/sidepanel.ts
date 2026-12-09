@@ -9,7 +9,7 @@ import { renderMarkdown } from "../lib/markdown";
 import { decideAccess, hostPattern, loadPolicies, originOf, POLICY_KEY, setPolicy, type SitePolicy } from "../lib/permissions";
 import { type HistoryItem, type LogEntry, runAgent } from "../lib/agentRunner";
 import { activeTab, addToVertalGroup, chromePort, inject } from "../lib/chromePort";
-import { detectDexContext, MAINNET_REQUEST, newIdempotencyKey, proposalView, type ProposalView, suggestionFromContext } from "../lib/trade";
+import { detectDexContext, feePercent, MAINNET_REQUEST, newIdempotencyKey, proposalView, type ProposalView, shortAddress, suggestionFromContext } from "../lib/trade";
 import { scanForInjection, wrapUntrusted, type PageSnapshot } from "../../../supabase/functions/_shared/vertalChatExtension/safety";
 
 type Tab = "chat" | "agent" | "trade";
@@ -368,6 +368,20 @@ function money(n: number | null) {
 
 const sideLabel = (side: string) => side === "buy" ? (state.lang === "en" ? "Buy" : state.lang === "es" ? "Comprar" : "Comprar") : side === "sell" ? (state.lang === "en" ? "Sell" : state.lang === "es" ? "Vender" : "Vender") : side;
 
+/** Linha da taxa Vertal no cartão de aprovação: valor, se entra nesta transação e para qual carteira (ou o motivo). */
+function feeRows(p: ProposalView): string {
+  const label = T().tradeFee.replace("{pct}", feePercent(p.feeBps, state.lang));
+  const amount = p.feeUsd === null ? "" : p.feeUsd > 0 && p.feeUsd < 0.01 ? `< ${money(0.01)} · ` : `${money(p.feeUsd)} · `;
+  if (p.feeCharged && p.feeRecipient) {
+    return `<dt>${esc(label)}</dt><dd data-testid="trade-fee" data-charged="true">${esc(amount + T().tradeFeeCharged)}</dd>
+      <dt>${esc(T().tradeFeeTo)}</dt><dd data-testid="trade-fee-to" title="${esc(p.feeRecipient)}"><code>${esc(shortAddress(p.feeRecipient))}</code></dd>`;
+  }
+  const r = T().tradeFeeReasons as Record<string, string>;
+  const key = (p.feeOffReason ?? "").split(":")[0];
+  const why = key ? (r[key] ?? r.default) : r.default;
+  return `<dt>${esc(label)}</dt><dd data-testid="trade-fee" data-charged="false">${esc(`${amount}${key ? `${T().tradeFeeNotCharged} · ` : ""}${why}`)}</dd>`;
+}
+
 function tradeBody(): string {
   if (state.status && !state.status.trade) return `<div class="empty">${esc(T().tradeOff)}</div>`;
   const parts: string[] = [`<div class="empty">${esc(T().emptyTrade)}<div class="chips"><button class="chip" data-act="tradepage">${esc(T().tradeFromPage)}</button></div></div>`];
@@ -390,6 +404,7 @@ function tradeBody(): string {
       <dl><dt>${esc(T().tradeNetwork)}</dt><dd>${esc(p.chain)}</dd>
       <dt>${esc(T().tradeQuote)}</dt><dd>${esc(money(p.tradeValueUsd))}</dd>
       <dt>${esc(T().tradeCosts)}</dt><dd>${esc(money(p.totalCostUsd))}</dd>
+      ${feeRows(p)}
       <dt>${esc(T().tradeReceive)}</dt><dd>${esc(p.receive ?? "—")}</dd>
       <dt>${esc(T().tradeRisk)}</dt><dd>${esc(p.riskScore === null ? "—" : `${p.riskScore}/100`)}</dd>
       ${p.expiresAt ? `<dt>${esc(T().tradeExpires)}</dt><dd>${esc(new Date(p.expiresAt).toLocaleTimeString())}</dd>` : ""}</dl>
