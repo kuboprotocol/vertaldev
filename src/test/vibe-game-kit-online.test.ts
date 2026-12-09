@@ -82,7 +82,7 @@ describe('Vertal Game Kit 3D v3.2 · online services, i18n, Steam achievements',
     expect(o).toMatch(/vgk:achievement/);
     expect(t).toMatch(/achievements\?: AchievementDef\[\]/);
     expect(t).toMatch(/lang\?: "en" \| "pt" \| "es"/);
-    expect(file('src/engine/version.ts')).toContain('"3.2.0"');
+    expect(file('src/engine/version.ts')).toContain('"3.3.0"');
     expect(gameKitPromptBlock({ existing: false })).toMatch(/config\.achievements/);
   });
 

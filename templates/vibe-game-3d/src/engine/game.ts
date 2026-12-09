@@ -81,7 +81,7 @@ export class Game {
   // v2.1: chapter fade, dialogue camera shot and a soft key light on faces during conversations
   private fadeT = 0;
   private fadeFn: (() => void) | null = null;
-  private shot: { focus: THREE.Vector3; pos: THREE.Vector3; t: number } | null = null;
+  private shot: { focus: THREE.Vector3; pos: THREE.Vector3; t: number; who: string | null } | null = null;
   private faceLight!: THREE.PointLight;
   private stepFoot = 0;
   // cinematic tier (config.realism = "cinematic")
@@ -129,7 +129,15 @@ export class Game {
     applyGeneratedTextures(data.config.art?.textures);
     this.playerId = data.story.player;
     for (const c of data.world.characters) this.spawn(c);
-    if (this.cinematic && this.settings.quality !== "low") void loadHumanoidLibrary().then((ok) => { if (ok) for (const a of this.actors.values()) dressRig(a.rig, a.def); });
+    // v3.3: stylized games also get the CC0 rigged bodies, with storybook proportions and soft painted skin
+    // (config.characterModels = "storybook" keeps the procedural rig; ?chars=storybook|library to compare). Low preset / offline → procedural rig.
+    const cq = new URLSearchParams(location.search).get("chars");
+    const libChars = this.cinematic || (cq ? cq === "library" : data.config.characterModels !== "storybook");
+    if (libChars && this.settings.quality !== "low") {
+      if (!this.cinematic) data.config = { ...data.config, licenses: [...(data.config.licenses ?? []), ...LIBRARY_LICENSES] };
+      const stylized = !this.cinematic;
+      void loadHumanoidLibrary().then((ok) => { if (ok) for (const a of this.actors.values()) dressRig(a.rig, a.def, { stylized }); });
+    }
     this.marker = this.buildMarker(); this.scene.add(this.marker);
     this.faceLight = new THREE.PointLight("#ffd9a8", 0, 7, 1.8); this.faceLight.castShadow = false; this.scene.add(this.faceLight);
     this.applyQuality();
@@ -796,12 +804,12 @@ export class Game {
     const head = new THREE.Vector3(p.pos.x, p.pos.y + p.rig.height * 0.92, p.pos.z);
     if (this.state === "dialogue" && this.cam.focus) {
       const f = this.cam.focus;
-      if (!this.shot || this.shot.focus.distanceToSquared(f) > 0.01 || (this.shot.t -= dt) < 0) {
+      if (!this.shot || this.shot.focus.distanceToSquared(f) > 0.01 || this.shot.who !== this.dlgSpeaker || (this.shot.t -= dt) < 0) {
         const pos = this.dialogueShot(f, p);
         // a big jump through a wall is a cut, not a slide
         const jump = pos.distanceTo(this.camPos), d = pos.clone().sub(this.camPos).normalize();
         if (!this.shot || (jump > 2.5 && this.world.rayHit(this.camPos, d, jump) < jump - 0.2)) this.camPos.copy(pos);
-        this.shot = { focus: f.clone(), pos, t: 1.2 };
+        this.shot = { focus: f.clone(), pos, t: 1.2, who: this.dlgSpeaker };
       }
       this.camPos.lerp(this.shot.pos, 1 - Math.exp(-4 * dt)); this.camTarget.lerp(new THREE.Vector3(f.x, f.y + 1.2, f.z), 1 - Math.exp(-4 * dt));
       // soft key light from the camera side, slightly above, so faces read in dusk/night conversations
@@ -838,9 +846,24 @@ export class Game {
    */
   private dialogueShot(f: THREE.Vector3, p: Actor): THREE.Vector3 {
     const from = new THREE.Vector3(f.x, f.y + 1.35, f.z), aim = new THREE.Vector3(f.x, f.y + 1.2, f.z);
-    const base = Math.atan2(Math.cos(p.yaw), -Math.sin(p.yaw)); // the classic side angle
+    const sp = this.dlgSpeaker ? this.actors.get(this.dlgSpeaker) : null;
+    // v3.3: start from the speaker's front 3/4 (about 35° off their nose, on the player's side) instead of the side angle
+    let base = Math.atan2(Math.cos(p.yaw), -Math.sin(p.yaw)); // the classic side angle
+    if (sp && sp !== p) {
+      const side = Math.sin(sp.yaw) * (p.pos.z - sp.pos.z) - Math.cos(sp.yaw) * (p.pos.x - sp.pos.x) >= 0 ? 1 : -1;
+      base = sp.yaw + side * 0.6;
+    }
+    const face = sp ? new THREE.Vector3(sp.pos.x, sp.pos.y + sp.rig.height * 0.9, sp.pos.z) : null;
+    // carried props (sack, cane) and other people's bodies must not sit between the lens and the speaker's face
+    const blockers: THREE.Object3D[] = [];
+    for (const a of this.actors.values()) {
+      if (!a.rig.root.visible) continue;
+      blockers.push(...a.rig.props);
+      if (a !== sp) blockers.push(a.rig.root);
+    }
+    const ray = new THREE.Raycaster();
     const want = 3.4; let best: { pos: THREE.Vector3; score: number } | null = null;
-    for (const da of [0, 0.4, -0.4, 0.8, -0.8, 1.25, -1.25, Math.PI, Math.PI - 0.6, Math.PI + 0.6, 1.9, -1.9]) {
+    for (const da of [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6, Math.PI, Math.PI - 0.6, Math.PI + 0.6]) {
       const a = base + da; const dir = new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)).normalize();
       const hit = this.world.rayHit(from, dir, want + 0.6);
       let room = Math.min(want, hit - 0.55); if (room < 1.3) continue;
@@ -852,10 +875,25 @@ export class Game {
       const to = aim.clone().sub(pos); const len = to.length(); to.normalize();
       const body = new THREE.Vector3(f.x, f.y + 0.55, f.z).sub(pos); const blen = body.length(); body.normalize();
       const clear = this.world.rayHit(pos, to, len) >= len - 0.25 && this.world.rayHit(pos, body, blen) >= blen - 0.6; // v3.1: bodies too (no shot from behind a low wall)
-      // v3.1: see the speaker's face, not their back (or the sack on their shoulder)
-      const sp = this.dlgSpeaker ? this.actors.get(this.dlgSpeaker) : null;
-      const front = sp && sp !== p ? Math.sin(sp.yaw) * (pos.x - sp.pos.x) + Math.cos(sp.yaw) * (pos.z - sp.pos.z) : 0;
-      const score = room - Math.abs(da) * 0.35 + (clear ? 0 : -3) + (front > 0 ? 1.2 : front < 0 ? -1.2 : 0);
+      // v3.3: how frontal the shot is on the speaker (1 = straight on, 0 = profile, -1 = their back) and whether a prop hides the face
+      let front = 0, hidden = false;
+      if (sp && sp !== p && face) {
+        const dx = pos.x - sp.pos.x, dz = pos.z - sp.pos.z, dl = Math.hypot(dx, dz) || 1;
+        front = (Math.sin(sp.yaw) * dx + Math.cos(sp.yaw) * dz) / dl;
+        const fd = face.clone().sub(pos); const fl = fd.length(); fd.normalize();
+        ray.set(pos, fd); ray.far = fl - 0.15;
+        hidden = blockers.length > 0 && ray.intersectObjects(blockers, true).some((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
+        // people standing in the line of sight (cheap cylinder test, works for every body type)
+        if (!hidden) for (const o of this.actors.values()) {
+          if (o === sp || !o.rig.root.visible) continue;
+          const t = THREE.MathUtils.clamp(((o.pos.x - pos.x) * fd.x + (o.pos.z - pos.z) * fd.z) / Math.max(1e-4, fd.x * fd.x + fd.z * fd.z), 0, fl);
+          const qx = pos.x + fd.x * t, qz = pos.z + fd.z * t, qy = pos.y + fd.y * t;
+          if (t > 0.3 && t < fl - 0.3 && Math.hypot(o.pos.x - qx, o.pos.z - qz) < 0.38 && qy < o.pos.y + o.rig.height + 0.05) { hidden = true; break; }
+        }
+      }
+      // best around 3/4 front (front ≈ 0.82), still fine straight on; profiles and backs lose
+      const frontScore = front > 0 ? 2.2 - Math.abs(front - 0.82) * 1.6 : front * 2.5;
+      const score = room * 0.5 - Math.abs(da) * 0.25 + (clear ? 0 : -3) + frontScore + (hidden ? -5 : 0);
       if (!best || score > best.score) best = { pos, score };
     }
     if (best) return best.pos;
@@ -884,6 +922,8 @@ export class Game {
       get flags() { return { ...g.flags }; },
       get fps() { return g.fpsAvg; },
       get render() { const r = g.renderer.info.render; return { calls: r.calls, triangles: r.triangles }; },
+      get speaker() { return g.dlgSpeaker; },
+      get actors() { return [...g.actors.values()].filter((a) => a.rig.root.visible).map((a) => ({ id: a.def.id, x: +a.pos.x.toFixed(2), z: +a.pos.z.toFixed(2), yaw: +a.yaw.toFixed(2), pose: a.pose })); },
       get player() { const p = g.actors.get(g.playerId)!; return { id: g.playerId, x: p.pos.x, z: p.pos.z, yaw: p.yaw }; },
       get camera() { return { yaw: g.cam.yaw, pitch: g.cam.pitch, dist: g.cam.dist, first: g.cam.first, pos: g.camPos.toArray().map((v) => +v.toFixed(2)), focus: g.cam.focus?.toArray().map((v) => +v.toFixed(2)) ?? null, shot: g.shot?.pos.toArray().map((v) => +v.toFixed(2)) ?? null }; },
       perf: () => { const t0 = performance.now(); g.renderer.render(g.scene, g.camera); const t1 = performance.now(); g.updateCamera(0.016); g.updateActors(0.016); const t2 = performance.now(); g.ui.tick(0.016); const t3 = performance.now(); return { render: t1 - t0, sim: t2 - t1, ui: t3 - t2 }; },
@@ -901,6 +941,8 @@ export class Game {
         if (s.type === "interact") { const o = g.world.props.get(s.prop); at = o ? [o.position.x + 1, o.position.z] : g.spot(s.prop); }
         if (s.type === "carry") { const o = g.world.props.get(s.prop); at = g.carried ? g.spot(s.to) : o ? [o.position.x + 0.8, o.position.z] : null; }
         if (s.type === "collect") { const it = s.items.find((i) => g.items.get(i.id)?.visible); if (it) at = g.spot(it.at); }
+        // v3.3: never drop the player onto someone standing or sitting on that spot (as a real walk would stop short)
+        if (at) for (const a of g.actors.values()) if (a !== p && a.rig.root.visible && Math.hypot(a.pos.x - at[0], a.pos.z - at[1]) < 1.1) { at = [a.pos.x + Math.sin(a.yaw) * 1.6 + 0.5, a.pos.z + Math.cos(a.yaw) * 1.6]; break; }
         if (at) { p.pos.set(at[0], g.world.height(at[0], at[1]), at[1]); }
       },
       /** Finish whatever is on screen: dialogue lines, choices (first option or index), minigames. */

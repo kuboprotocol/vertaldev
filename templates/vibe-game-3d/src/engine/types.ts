@@ -29,6 +29,8 @@ export interface GameConfig {
    * depth of field in conversations, water and denser foliage. Falls back to the stylized rig on slow devices or offline.
    */
   realism?: "stylized" | "cinematic";
+  /** v3.3: "library" (default) = rigged CC0 bodies (storybook proportions, soft painted skin) also in the stylized tier; "storybook" = the procedural rig. */
+  characterModels?: "library" | "storybook";
   /** Genre, e.g. "story adventure", "mystery", "exploration", "cozy life sim" (used by Vertal for art and music). */
   genre?: string;
   /** v3.2: interface language — the language the story is written in ("en" | "pt" | "es"; default "en"). */
