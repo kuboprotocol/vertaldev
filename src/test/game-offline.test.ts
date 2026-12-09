@@ -1,6 +1,9 @@
 // @vitest-environment node
 // GAME_OFFLINE (2026-12-09): jogo publicado (web, PC, itch) leva as bibliotecas, as fontes e (no zip) as imagens dentro do pacote.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+// O cliente Supabase abre WebSocket ao importar; no ambiente node do CI (Node 20) não existe. O teste não usa a rede.
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
+vi.mock('@/lib/vibePreview/loadProject', () => ({ loadProjectSnapshot: async () => [] }));
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { bundleProject } from '@/lib/vibePreview/bundle';
