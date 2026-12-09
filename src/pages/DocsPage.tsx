@@ -3,6 +3,7 @@ import { VERTAL_DEV_EMBED_SNIPPET } from '@/lib/ecosystem'
 import { INTEGRATIONS, INTEGRATIONS_PATH, integrationGroups, integrationPath } from '@/config/integrations'
 import SitePage from '@/components/site/SitePage'
 import { AGENT_DOCS_PATHS, agentCommandsLive } from '@/config/agentCommandsDocs'
+import { TRADE_AI_DOCS_PATHS } from '@/config/tradeAiDocs'
 import { useState, useMemo, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -28,6 +29,7 @@ import {
   Users,
   Terminal,
   Megaphone,
+  TrendingUp,
 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -466,6 +468,66 @@ testimonials and a waitlist form.`}</Pre>
           <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS.en}>English</a>,{' '}
           <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS['pt-BR']} hrefLang="pt-BR" lang="pt-BR">Português</a>,{' '}
           <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS.es} hrefLang="es" lang="es">Español</a>
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'trade-ai',
+    title: 'Vertal Trade AI',
+    icon: TrendingUp,
+    group: 'Core Features',
+    content: (
+      <>
+        {/* Beta privado: selo fixo até o módulo abrir para todas as contas (src/config/tradeAiDocs.ts). */}
+        <p className="mb-3 inline-block rounded border border-amber-500/40 px-2.5 py-0.5 text-sm text-amber-300">
+          Private beta, in testing. Not yet available to all accounts.
+        </p>
+        <H2>Vertal Trade AI</H2>
+        <P>
+          A non-custodial trading module inside Vertal Chat. Eight specialised agents (Market, Sentiment, On-chain,
+          Strategy, Backtest, Risk, Execution and Audit), coordinated by an orchestrator, study the market and prepare
+          a trade. You see every cost, approve it, and sign it in your own wallet. Vertal never holds your keys and
+          the AI never signs.
+        </P>
+        <Callout type="warn">
+          Not investment advice. No returns are promised. Past and simulated results do not guarantee future
+          results. Crypto assets are volatile and you can lose all the money you put in.
+        </Callout>
+        <H3>How a trade works</H3>
+        <P>
+          Intent → Quote → Analysis → Risk → Simulation → Approval → Signature in your wallet → Broadcast →
+          Confirmation → Record. Every trade goes through every step, on every network.
+        </P>
+        <H3>Security</H3>
+        <UL>
+          <li>No seed phrases or private keys on our servers; anything that looks like one is refused.</li>
+          <li>The AI never signs or sends. Your approval is required for every trade.</li>
+          <li>Simulation before signing, anti-replay, per-trade and daily limits, an emergency stop and an audit log.</li>
+        </UL>
+        <H3>Wallets and networks (testnet only)</H3>
+        <UL>
+          <li>Solana Devnet (Phantom, Solflare) and Base Sepolia (MetaMask)</li>
+          <li>Stellar Testnet (Freighter), Boba Sepolia and Shibarium Puppynet (MetaMask), Nervos CKB Testnet (JoyID)</li>
+        </UL>
+        <P>Mainnet and real money are not available.</P>
+        <H3>Fees</H3>
+        <P>
+          0.10% of the value actually traded, never on cancelled or failed trades. During testnet the fee is shown
+          and recorded but not charged. Before you approve you see the trade value, the Vertal fee, gas, maximum
+          slippage, exchange fees and the estimated amount you receive.
+        </P>
+        <H3>Practice and research</H3>
+        <P>
+          Paper trading with a virtual balance at real prices, a Backtest Lab on real historical data, a portfolio
+          with CSV export, and alerts that only notify. A strategy is shown only if it beats buy-and-hold on data it
+          never saw, after fees and slippage. Polymarket is not available.
+        </P>
+        <P>
+          Full guide:{' '}
+          <a className="text-primary hover:underline" href={TRADE_AI_DOCS_PATHS.en}>English</a>,{' '}
+          <a className="text-primary hover:underline" href={TRADE_AI_DOCS_PATHS['pt-BR']} hrefLang="pt-BR" lang="pt-BR">Português</a>,{' '}
+          <a className="text-primary hover:underline" href={TRADE_AI_DOCS_PATHS.es} hrefLang="es" lang="es">Español</a>
         </P>
       </>
     ),

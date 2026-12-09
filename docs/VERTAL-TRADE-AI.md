@@ -332,3 +332,11 @@ lê; escrita só service role; `at`/hashes como texto para o hash não mudar). O
 
 **Ligar (só a conta do Laércio, depois do OK):** aplicar o SQL; no `VERTAL_GPU_CONFIG` pôr `"true"` nos flags desejados
 (backup antes). Desligar: `"false"` ou apagar a chave.
+
+## 18. Documentação pública (SEO)
+
+Páginas estáticas `/docs/trade-ai` (en, x-default), `/docs/trade-ai-cripto` (pt-BR) e `/es/docs/trade-ai-cripto` (es),
+com TechArticle + FAQPage + BreadcrumbList, hreflang e sitemap; seção "Vertal Trade AI" em `/docs`. Textos em
+`src/config/tradeAiDocs.ts` (sem nomes de flags, chaves ou ids), páginas geradas por `vite-plugins/tradeAiDocs.ts`.
+Selo fixo "Beta privado / em testes" até o módulo abrir para todas as contas; recursos da Fase 4 ficam em "Em breve"
+até serem ligados. Interruptor das páginas: `VERTAL_TRADE_AI_SEO=false`.

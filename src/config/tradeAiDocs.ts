@@ -1,0 +1,658 @@
+/**
+ * Documentação pública (SEO) do Vertal Trade AI: módulo de negociação não custodial dentro do Vertal Chat.
+ * Inglês (x-default), português (Brasil) e espanhol. HTML estático com o texto inteiro, gerado no build por
+ * vite-plugins/tradeAiDocs.ts (mesmo padrão de src/config/agentCommandsDocs.ts), e resumo na seção
+ * "Vertal Trade AI" de src/pages/DocsPage.tsx.
+ *
+ * Honestidade: o módulo está em beta privado, só em testnet. O selo "Beta privado / em testes" é fixo
+ * (não depende de flag de build: o botão do front pode estar ligado e o servidor ainda liberar só algumas contas).
+ * Quando o módulo abrir para todas as contas, troque `status` aqui. Só documente como disponível o que está
+ * ligado em produção; o resto fica em "Em breve". Nada de nomes de flags, chaves de configuração ou ids aqui.
+ * Interruptor das páginas: VERTAL_TRADE_AI_SEO=false tira as páginas e as entradas do sitemap.
+ */
+export type TradeAiDocsLang = 'en' | 'pt-BR' | 'es'
+
+export interface TradeAiDocsSection {
+  id: string
+  h2: string
+  paragraphs?: string[]
+  items?: string[]
+}
+
+export interface TradeAiDocsCopy {
+  lang: TradeAiDocsLang
+  ogLocale: string
+  path: string
+  title: string
+  description: string
+  h1: string
+  lead: string
+  status: string
+  disclaimerShort: string
+  intro: TradeAiDocsSection
+  flow: { id: string; h2: string; intro: string; steps: Array<[string, string]> }
+  security: TradeAiDocsSection
+  networks: { id: string; h2: string; intro: string; head: [string, string, string]; rows: Array<[string, string, string]>; note: string }
+  fees: TradeAiDocsSection
+  costs: TradeAiDocsSection
+  sections: TradeAiDocsSection[]
+  soon: TradeAiDocsSection
+  disclaimer: { id: string; h2: string; paragraphs: string[] }
+  faqTitle: string
+  faq: Array<{ q: string; a: string }>
+  docsLink: string
+  languages: string
+  keywords: string[]
+}
+
+export const TRADE_AI_DOCS_PATHS: Record<TradeAiDocsLang, string> = {
+  en: '/docs/trade-ai',
+  'pt-BR': '/docs/trade-ai-cripto',
+  es: '/es/docs/trade-ai-cripto',
+}
+
+const AGENTS_EN = [
+  'Market: prices, order book, spread and liquidity.',
+  'Sentiment: public market mood (Fear & Greed index).',
+  'On-chain: public network data such as DEX volume and network fees.',
+  'Strategy: reads the market regime (trending, mean-reverting or unclear) and writes the reasoning behind each signal.',
+  'Backtest: tests every strategy on past data, with costs, before anything reaches you.',
+  'Risk: sizes the trade, sets limits and can veto it.',
+  'Execution: builds the transaction and finds the route. It never signs.',
+  'Audit: records every step and keeps score of hits and misses, after costs.',
+]
+const AGENTS_PT = [
+  'Mercado: preço, livro de ofertas, spread e liquidez.',
+  'Sentimento: humor público do mercado (índice Medo & Ganância).',
+  'On-chain: dados públicos da rede, como volume em DEX e custo de gás.',
+  'Estratégia: lê o regime do mercado (tendência, reversão ou indefinido) e explica o motivo de cada sinal.',
+  'Backtest: testa cada estratégia no passado, com custos, antes de qualquer coisa chegar até você.',
+  'Risco: define o tamanho, aplica os limites e pode vetar a operação.',
+  'Execução: monta a transação e escolhe a rota. Nunca assina.',
+  'Auditoria: registra cada passo e mantém o placar de acertos e erros, já descontados os custos.',
+]
+const AGENTS_ES = [
+  'Mercado: precio, libro de órdenes, spread y liquidez.',
+  'Sentimiento: el ánimo público del mercado (índice Miedo y Codicia).',
+  'On-chain: datos públicos de la red, como volumen en DEX y costo de gas.',
+  'Estrategia: lee el régimen del mercado (tendencia, reversión o indefinido) y explica el motivo de cada señal.',
+  'Backtest: prueba cada estrategia con datos pasados, con costos, antes de que algo llegue a ti.',
+  'Riesgo: define el tamaño, aplica los límites y puede vetar la operación.',
+  'Ejecución: arma la transacción y elige la ruta. Nunca firma.',
+  'Auditoría: registra cada paso y lleva el marcador de aciertos y errores, ya descontados los costos.',
+]
+
+export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
+  {
+    lang: 'en',
+    ogLocale: 'en_US',
+    path: TRADE_AI_DOCS_PATHS.en,
+    title: 'Vertal Trade AI: non-custodial crypto trading',
+    description:
+      'Vertal Trade AI: eight AI agents analyse, you approve every trade and sign it in your own wallet. Testnet only, private beta. Not investment advice.',
+    h1: 'Vertal Trade AI',
+    lead:
+      'A trading module inside Vertal Chat. Eight specialised agents study the market and prepare a trade. You see every cost, approve it, and sign it in your own wallet. Vertal never holds your keys and the AI never signs.',
+    status: 'Private beta, in testing. Not yet available to all accounts.',
+    disclaimerShort:
+      'Not investment advice. No returns are promised. Past and simulated results do not guarantee future results. Crypto assets are volatile and you can lose all the money you put in.',
+    intro: {
+      id: 'what-it-is',
+      h2: 'What it is',
+      paragraphs: [
+        'Vertal Trade AI is non-custodial. Your funds stay in your wallet. Vertal never asks for, sees or stores your private key or seed phrase.',
+        'It is semi-automatic. The agents do the analysis and build the transaction. You decide, you approve, and your wallet signs. An orchestrator coordinates eight agents, each with one job:',
+      ],
+      items: AGENTS_EN,
+    },
+    flow: {
+      id: 'how-a-trade-works',
+      h2: 'How a trade works',
+      intro: 'Every trade goes through the same ten steps, on every network. Nothing skips a step.',
+      steps: [
+        ['Intent', 'You say what you want to do: asset, amount and network. A signal from the agents can also start a proposal, but it is only a proposal.'],
+        ['Quote', 'The network adapter gets a real quote from the exchange or pool on that network.'],
+        ['Analysis', 'The agents check the price against more than one source, the order book and the market regime.'],
+        ['Risk', 'The Risk agent checks limits, slippage, spread, depth and source disagreement. It can stop the trade here.'],
+        ['Simulation', 'The transaction is simulated before you can sign it. If the simulation fails, there is nothing to sign.'],
+        ['Approval', 'You review every cost and confirm. A quote is valid for two minutes; if the price or the cost changes, you get a new quote.'],
+        ['Signature in your wallet', 'Your wallet (MetaMask, Phantom, Solflare, Freighter or JoyID) shows the transaction and you sign it there.'],
+        ['Broadcast', 'Your wallet or your browser sends the transaction to the network. Vertal servers never send it.'],
+        ['Confirmation', 'Vertal reads the transaction from the network and checks it matches what you approved. If it does not match, it is marked as failed.'],
+        ['Record', 'The result, the costs and every agent decision go into your history and the audit log.'],
+      ],
+    },
+    security: {
+      id: 'security',
+      h2: 'Security',
+      items: [
+        'No seed phrases or private keys on our servers. Any message that looks like one is refused and logged.',
+        'The AI never signs and never sends a transaction. Only you can, in your wallet.',
+        'Your approval is required for every single trade. There is no auto-trading with real funds.',
+        'Every transaction is simulated before you sign it.',
+        'Anti-replay: each approval works once, and each transaction hash is accepted once.',
+        'Limits per trade, per day and on the number of trades, plus a cap on slippage. Limits are checked again at approval.',
+        'An emergency stop can pause all trading at once.',
+        'An audit log keeps every step, every agent decision and every security event.',
+        'Each account can only read its own data.',
+      ],
+    },
+    networks: {
+      id: 'wallets-and-networks',
+      h2: 'Wallets and networks',
+      intro: 'Each network has its own adapter. Today every network runs on testnet only. Mainnet is not available.',
+      head: ['Network', 'Wallet', 'What happens today'],
+      rows: [
+        ['Solana Devnet', 'Phantom, Solflare', 'Devnet has no liquidity. You sign a zero-value test transaction, with a Jupiter quote as the reference price.'],
+        ['Base Sepolia', 'MetaMask', 'Real swap of test tokens on Uniswap v3.'],
+        ['Stellar Testnet', 'Freighter', 'Real swap on the Stellar testnet exchange.'],
+        ['Boba Sepolia', 'MetaMask', 'No official exchange on this testnet. Reference price and a zero-value test transaction.'],
+        ['Shibarium Puppynet', 'MetaMask', 'No official exchange on this testnet. Reference price and a zero-value test transaction.'],
+        ['Nervos CKB Testnet', 'JoyID', 'Reference price and a test transfer to yourself. You send it from JoyID and paste the transaction hash.'],
+      ],
+      note: 'Testnet tokens have no real value. Mainnet and real money are not available, and will only open after legal review.',
+    },
+    fees: {
+      id: 'fees',
+      h2: 'Fees',
+      items: [
+        'Vertal fee: 0.10% of the value actually traded.',
+        'No fee on trades that are cancelled, refused, expired or failed.',
+        'During testnet the fee is calculated, shown and recorded, but not charged.',
+        'Network fees (gas) and exchange or pool fees are separate. They go to the network and the exchange, not to Vertal.',
+      ],
+    },
+    costs: {
+      id: 'costs-before-approval',
+      h2: 'What you see before you approve',
+      items: [
+        'Trade value',
+        'Vertal fee',
+        'Network fee (gas)',
+        'Maximum slippage',
+        'Exchange or pool fees',
+        'Estimated amount you receive',
+      ],
+      paragraphs: ['If any of these change before you sign, you get a new quote and approve again.'],
+    },
+    sections: [
+      {
+        id: 'paper-trading',
+        h2: 'Paper trading',
+        paragraphs: [
+          'Practise with a virtual balance of US$10,000, at real market prices. Every simulated trade pays the 0.10% fee, an estimated network fee and real slippage, so the numbers are not flattered. Everything is labelled as simulated.',
+          'If the price sources disagree too much, or there is no source, the order does not run. The agents trade the virtual account only when you tap to run them, only on signals that passed the backtest gate, and they never touch a position you opened yourself.',
+        ],
+      },
+      {
+        id: 'backtest-lab',
+        h2: 'Backtest Lab',
+        paragraphs: [
+          'Test strategies on real historical candles (1 hour, 4 hours or 1 day). Parameters are chosen on the first part of the data, and the result that counts is measured on the part the strategy never saw.',
+          'Costs are charged on both sides of every trade. You see return, maximum drawdown, win rate, Sharpe ratio, number of trades and the equity curve, next to buy-and-hold, which also pays costs. You can make costs stricter, never cheaper.',
+        ],
+      },
+      {
+        id: 'robustness-gate',
+        h2: 'The robustness gate',
+        paragraphs: [
+          'A strategy reaches you only if, on data it never saw and after fees and slippage, it beats simply buying and holding. It must also make money, trade enough times and stay within a drawdown limit. If no strategy passes, the screen says so: no signal.',
+          'Price forecasts are shown only as labelled estimates, with their measured hit rate.',
+        ],
+      },
+      {
+        id: 'portfolio',
+        h2: 'Portfolio and history',
+        paragraphs: [
+          'See your testnet balances, clearly marked as having no real value, and your simulated account with realised and unrealised profit and loss. The two are never added together. One history shows both, newest first, and you can export it to CSV.',
+        ],
+      },
+      {
+        id: 'alerts',
+        h2: 'Alerts',
+        paragraphs: [
+          'Set alerts on price, market regime or risk (source disagreement, spread, Fear & Greed). Alerts only notify you. They never create, approve, sign or send a trade. New alerts show as a badge on the Trade AI button in Vertal Chat.',
+        ],
+      },
+      {
+        id: 'data-sources',
+        h2: 'Where the data comes from',
+        items: [
+          'Prices: CoinGecko, checked against CoinMarketCap when available. With one source only, Risk shows a warning.',
+          'Candles, order book, spread and depth: Kraken.',
+          'Quotes: Jupiter (Solana), Uniswap v3 (Base), Stellar Horizon (Stellar).',
+          'Reference prices and DEX volume: DefiLlama.',
+          'Market mood: the Fear & Greed index from alternative.me.',
+          'Network data: public network nodes (Solana throughput, Base gas price).',
+        ],
+        paragraphs: [
+          'When there is no real source for something, the screen says “unavailable”. Today that includes whale tracking, the liquidation map and social media sentiment. We do not fill gaps with made-up data.',
+          'The AI analyst only puts numbers that were already measured into words. Text that promises returns or tells you to buy is discarded. Every analysis ends with “Not investment advice.”',
+        ],
+      },
+      {
+        id: 'polymarket',
+        h2: 'Polymarket',
+        paragraphs: [
+          'Polymarket is not available in Vertal Trade AI. It is blocked in Brazil, the United States and other restricted countries, and Vertal will never suggest a way around that.',
+        ],
+      },
+    ],
+    soon: {
+      id: 'coming-soon',
+      h2: 'Coming soon',
+      paragraphs: ['These are being built and tested. They are not available yet.'],
+      items: [
+        'Verifiable track record: a hash-chained history of simulated and testnet trades that anyone can check.',
+        'Robustness Lab: walk-forward tests across several assets and periods, Monte Carlo and deflated Sharpe.',
+        'Executed liquidations, public sentiment and on-chain flows as extra signals.',
+        'Describe a trade in plain words and get a draft proposal.',
+      ],
+    },
+    disclaimer: {
+      id: 'risk-disclaimer',
+      h2: 'Important',
+      paragraphs: [
+        'Vertal Trade AI is a tool. It is not investment advice and it is not a recommendation to buy or sell anything.',
+        'No returns are promised. Past, backtested and simulated results do not guarantee future results.',
+        'Crypto assets are volatile and risky. You can lose all the money you put in. Only use money you can afford to lose, and make your own decisions.',
+      ],
+    },
+    faqTitle: 'Questions',
+    faq: [
+      { q: 'Does Vertal hold my crypto or my keys?', a: 'No. Vertal Trade AI is non-custodial. Your funds stay in your wallet, and Vertal never asks for, sees or stores your private key or seed phrase.' },
+      { q: 'Can the AI trade on its own?', a: 'No. The agents analyse and prepare the trade. Every trade needs your approval and your signature in your own wallet. The AI never signs.' },
+      { q: 'How much does it cost?', a: 'A Vertal fee of 0.10% of the value actually traded, never on cancelled or failed trades. While it runs on testnet, the fee is shown but not charged.' },
+      { q: 'Can I trade with real money?', a: 'Not yet. Today it runs only on testnets, where tokens have no real value. Mainnet will only open after legal review.' },
+      { q: 'Who can use it?', a: 'It is in private beta, being tested, and not yet available to all accounts.' },
+      { q: 'Does it promise returns?', a: 'No. It shows measured numbers, after costs, and only shows a strategy if it beat buy-and-hold on data it never saw. Past and simulated results do not guarantee future results.' },
+      { q: 'Is Polymarket available?', a: 'No. Polymarket is blocked in Brazil, the United States and other restricted countries, and Vertal does not offer ways around that.' },
+    ],
+    docsLink: 'All docs',
+    languages: 'Languages',
+    keywords: ['Vertal Trade AI', 'non-custodial crypto trading', 'AI trading agents', 'crypto backtest', 'paper trading', 'testnet trading'],
+  },
+  {
+    lang: 'pt-BR',
+    ogLocale: 'pt_BR',
+    path: TRADE_AI_DOCS_PATHS['pt-BR'],
+    title: 'Vertal Trade AI: negociação cripto não custodial',
+    description:
+      'Vertal Trade AI: oito agentes de IA analisam, você aprova cada operação e assina na sua carteira. Só testnet, beta privado. Não é recomendação.',
+    h1: 'Vertal Trade AI',
+    lead:
+      'Um módulo de negociação dentro do Vertal Chat. Oito agentes especializados estudam o mercado e preparam a operação. Você vê todos os custos, aprova e assina na sua própria carteira. A Vertal nunca guarda as suas chaves e a IA nunca assina.',
+    status: 'Beta privado / em testes — ainda não disponível para todas as contas.',
+    disclaimerShort:
+      'Não é recomendação de investimento. Nenhum retorno é prometido. Resultados passados ou simulados não garantem resultados futuros. Criptoativos oscilam muito e você pode perder todo o valor aplicado.',
+    intro: {
+      id: 'o-que-e',
+      h2: 'O que é',
+      paragraphs: [
+        'O Vertal Trade AI é não custodial. O seu dinheiro fica na sua carteira. A Vertal nunca pede, vê ou guarda a sua chave privada ou frase-semente.',
+        'Ele é semiautomático. Os agentes fazem a análise e montam a transação. Você decide, aprova, e a sua carteira assina. Um orquestrador coordena oito agentes, cada um com uma função:',
+      ],
+      items: AGENTS_PT,
+    },
+    flow: {
+      id: 'como-funciona-uma-operacao',
+      h2: 'Como funciona uma operação',
+      intro: 'Toda operação passa pelas mesmas dez etapas, em qualquer rede. Nenhuma etapa é pulada.',
+      steps: [
+        ['Intenção', 'Você diz o que quer fazer: ativo, valor e rede. Um sinal dos agentes também pode abrir uma proposta, mas é só uma proposta.'],
+        ['Cotação', 'O adaptador da rede busca uma cotação real na corretora descentralizada ou no pool daquela rede.'],
+        ['Análise', 'Os agentes conferem o preço em mais de uma fonte, o livro de ofertas e o regime do mercado.'],
+        ['Risco', 'O agente de Risco confere limites, deslizamento, spread, profundidade e divergência entre fontes. Ele pode barrar a operação aqui.'],
+        ['Simulação', 'A transação é simulada antes de você poder assinar. Se a simulação falha, não há nada para assinar.'],
+        ['Aprovação', 'Você revisa todos os custos e confirma. A cotação vale dois minutos; se o preço ou o custo mudar, sai uma cotação nova.'],
+        ['Assinatura na sua carteira', 'A sua carteira (MetaMask, Phantom, Solflare, Freighter ou JoyID) mostra a transação e você assina lá.'],
+        ['Transmissão', 'A sua carteira ou o seu navegador envia a transação para a rede. Os servidores da Vertal nunca enviam.'],
+        ['Confirmação', 'A Vertal lê a transação na rede e confere se ela é igual à que você aprovou. Se não for, ela é marcada como falha.'],
+        ['Registro', 'O resultado, os custos e cada decisão dos agentes vão para o seu histórico e para o registro de auditoria.'],
+      ],
+    },
+    security: {
+      id: 'seguranca',
+      h2: 'Segurança',
+      items: [
+        'Nenhuma frase-semente ou chave privada nos nossos servidores. Qualquer mensagem que pareça uma é recusada e registrada.',
+        'A IA nunca assina e nunca envia transação. Só você pode, na sua carteira.',
+        'A sua aprovação é exigida em toda operação, uma por uma. Não existe negociação automática com dinheiro.',
+        'Toda transação é simulada antes de você assinar.',
+        'Anti-replay: cada aprovação vale uma vez, e cada hash de transação é aceito uma vez.',
+        'Limites por operação, por dia e de quantidade de operações, além de um teto de deslizamento. Os limites são conferidos de novo na aprovação.',
+        'Um botão de emergência pode pausar toda a negociação de uma vez.',
+        'O registro de auditoria guarda cada etapa, cada decisão dos agentes e cada evento de segurança.',
+        'Cada conta só lê os próprios dados.',
+      ],
+    },
+    networks: {
+      id: 'carteiras-e-redes',
+      h2: 'Carteiras e redes',
+      intro: 'Cada rede tem um adaptador próprio. Hoje todas funcionam só em testnet. A mainnet não está disponível.',
+      head: ['Rede', 'Carteira', 'O que acontece hoje'],
+      rows: [
+        ['Solana Devnet', 'Phantom, Solflare', 'A devnet não tem liquidez. Você assina uma transação de teste sem valor, com a cotação da Jupiter como preço de referência.'],
+        ['Base Sepolia', 'MetaMask', 'Troca real de tokens de teste na Uniswap v3.'],
+        ['Stellar Testnet', 'Freighter', 'Troca real na corretora da testnet Stellar.'],
+        ['Boba Sepolia', 'MetaMask', 'Sem corretora oficial nessa testnet. Preço de referência e transação de teste de valor zero.'],
+        ['Shibarium Puppynet', 'MetaMask', 'Sem corretora oficial nessa testnet. Preço de referência e transação de teste de valor zero.'],
+        ['Nervos CKB Testnet', 'JoyID', 'Preço de referência e transferência de teste para você mesmo. Você envia pela JoyID e cola o hash da transação.'],
+      ],
+      note: 'Tokens de testnet não têm valor real. Mainnet e dinheiro real não estão disponíveis e só serão abertos depois de revisão jurídica.',
+    },
+    fees: {
+      id: 'taxas',
+      h2: 'Taxas',
+      items: [
+        'Taxa da Vertal: 0,10% do valor efetivamente negociado.',
+        'Sem taxa em operação cancelada, recusada, expirada ou que falhou.',
+        'Durante a fase de testnet a taxa é calculada, mostrada e registrada, mas não é cobrada.',
+        'A taxa da rede (gás) e as taxas da corretora ou do pool são à parte. Vão para a rede e para a corretora, não para a Vertal.',
+      ],
+    },
+    costs: {
+      id: 'custos-antes-da-aprovacao',
+      h2: 'O que você vê antes de aprovar',
+      items: [
+        'Valor da operação',
+        'Taxa da Vertal',
+        'Taxa da rede (gás)',
+        'Deslizamento máximo',
+        'Taxas da corretora ou do pool',
+        'Estimativa do valor que você recebe',
+      ],
+      paragraphs: ['Se algum desses valores mudar antes da assinatura, sai uma cotação nova e você aprova de novo.'],
+    },
+    sections: [
+      {
+        id: 'paper-trading',
+        h2: 'Paper trading (simulado)',
+        paragraphs: [
+          'Treine com um saldo virtual de US$ 10.000, com preços reais de mercado. Toda operação simulada paga a taxa de 0,10%, uma estimativa do gás e o deslizamento real, para os números não ficarem bonitos demais. Tudo aparece marcado como simulado.',
+          'Se as fontes de preço discordarem demais, ou se não houver fonte, a ordem não roda. Os agentes só operam a conta virtual quando você toca para rodá-los, só com sinais que passaram na porta do backtest, e nunca mexem numa posição que você abriu.',
+        ],
+      },
+      {
+        id: 'backtest-lab',
+        h2: 'Backtest Lab',
+        paragraphs: [
+          'Teste estratégias em velas históricas reais (1 hora, 4 horas ou 1 dia). Os parâmetros são escolhidos na primeira parte dos dados, e o resultado que vale é medido na parte que a estratégia nunca viu.',
+          'Os custos entram nos dois lados de cada operação. Você vê retorno, queda máxima, taxa de acerto, índice de Sharpe, número de operações e a curva de capital, ao lado do comprar e segurar, que também paga custos. Dá para deixar os custos mais rígidos, nunca mais baratos.',
+        ],
+      },
+      {
+        id: 'porta-de-robustez',
+        h2: 'A porta de robustez',
+        paragraphs: [
+          'Uma estratégia só chega até você se, em dados que ela nunca viu e depois de taxas e deslizamento, ganhar de simplesmente comprar e segurar. Ela também precisa dar lucro, operar o bastante e ficar dentro de um limite de queda. Se nenhuma passar, a tela diz isso: sem sinal.',
+          'Previsão de preço só aparece como estimativa, com rótulo e com a taxa de acerto medida.',
+        ],
+      },
+      {
+        id: 'portfolio',
+        h2: 'Portfólio e histórico',
+        paragraphs: [
+          'Veja os saldos de testnet, marcados como sem valor real, e a conta simulada com lucro e prejuízo realizados e não realizados. As duas nunca são somadas. Um histórico só mostra as duas, da mais recente para a mais antiga, e você pode exportar em CSV.',
+        ],
+      },
+      {
+        id: 'alertas',
+        h2: 'Alertas',
+        paragraphs: [
+          'Crie alertas de preço, de regime do mercado ou de risco (divergência entre fontes, spread, Medo & Ganância). Alertas só avisam. Nunca criam, aprovam, assinam ou enviam uma operação. Os avisos novos aparecem como um número no botão Trade AI do Vertal Chat.',
+        ],
+      },
+      {
+        id: 'fontes-de-dados',
+        h2: 'De onde vêm os dados',
+        items: [
+          'Preços: CoinGecko, conferida com a CoinMarketCap quando disponível. Com uma fonte só, o Risco mostra um aviso.',
+          'Velas, livro de ofertas, spread e profundidade: Kraken.',
+          'Cotações: Jupiter (Solana), Uniswap v3 (Base), Horizon (Stellar).',
+          'Preços de referência e volume em DEX: DefiLlama.',
+          'Humor do mercado: índice Medo & Ganância da alternative.me.',
+          'Dados de rede: nós públicos das redes (vazão da Solana, preço do gás na Base).',
+        ],
+        paragraphs: [
+          'Quando não existe fonte real para alguma coisa, a tela mostra “indisponível”. Hoje isso vale para rastreio de baleias, mapa de liquidações e sentimento das redes sociais. Não inventamos dado para tapar buraco.',
+          'O analista de IA só coloca em palavras números que já foram medidos. Texto que promete retorno ou manda comprar é descartado. Toda análise termina com “Não é recomendação de investimento.”',
+        ],
+      },
+      {
+        id: 'polymarket',
+        h2: 'Polymarket',
+        paragraphs: [
+          'O Polymarket não está disponível no Vertal Trade AI. Ele é bloqueado no Brasil, nos Estados Unidos e em outros países com restrição, e a Vertal nunca vai sugerir um jeito de contornar isso.',
+        ],
+      },
+    ],
+    soon: {
+      id: 'em-breve',
+      h2: 'Em breve',
+      paragraphs: ['Estes recursos estão em construção e em teste. Ainda não estão disponíveis.'],
+      items: [
+        'Histórico verificável: registro encadeado por hash das operações simuladas e de testnet, que qualquer pessoa pode conferir.',
+        'Laboratório de robustez: testes walk-forward em vários ativos e períodos, Monte Carlo e Sharpe deflacionado.',
+        'Liquidações executadas, sentimento público e fluxos on-chain como sinais extras.',
+        'Descrever uma operação em palavras simples e receber um rascunho de proposta.',
+      ],
+    },
+    disclaimer: {
+      id: 'aviso-de-risco',
+      h2: 'Importante',
+      paragraphs: [
+        'O Vertal Trade AI é uma ferramenta. Não é recomendação de investimento e não é indicação para comprar ou vender nada.',
+        'Nenhum retorno é prometido. Resultados passados, de backtest ou simulados não garantem resultados futuros.',
+        'Criptoativos são voláteis e arriscados. Você pode perder todo o valor aplicado. Use só dinheiro que pode perder e tome as suas próprias decisões.',
+      ],
+    },
+    faqTitle: 'Perguntas',
+    faq: [
+      { q: 'A Vertal guarda as minhas criptos ou as minhas chaves?', a: 'Não. O Vertal Trade AI é não custodial. O seu dinheiro fica na sua carteira, e a Vertal nunca pede, vê ou guarda a sua chave privada ou frase-semente.' },
+      { q: 'A IA negocia sozinha?', a: 'Não. Os agentes analisam e preparam a operação. Toda operação precisa da sua aprovação e da sua assinatura na sua própria carteira. A IA nunca assina.' },
+      { q: 'Quanto custa?', a: 'Uma taxa da Vertal de 0,10% do valor efetivamente negociado, nunca em operação cancelada ou que falhou. Enquanto roda em testnet, a taxa é mostrada mas não é cobrada.' },
+      { q: 'Dá para negociar com dinheiro real?', a: 'Ainda não. Hoje funciona só em testnets, onde os tokens não têm valor real. A mainnet só abre depois de revisão jurídica.' },
+      { q: 'Quem pode usar?', a: 'Está em beta privado, em testes, e ainda não está disponível para todas as contas.' },
+      { q: 'Promete retorno?', a: 'Não. Mostra números medidos, depois dos custos, e só mostra uma estratégia se ela ganhou do comprar e segurar em dados que nunca viu. Resultados passados ou simulados não garantem resultados futuros.' },
+      { q: 'O Polymarket está disponível?', a: 'Não. O Polymarket é bloqueado no Brasil, nos Estados Unidos e em outros países com restrição, e a Vertal não oferece jeito de contornar isso.' },
+    ],
+    docsLink: 'Toda a documentação',
+    languages: 'Idiomas',
+    keywords: ['Vertal Trade AI', 'negociação cripto não custodial', 'agentes de IA para cripto', 'backtest cripto', 'paper trading', 'testnet'],
+  },
+  {
+    lang: 'es',
+    ogLocale: 'es_ES',
+    path: TRADE_AI_DOCS_PATHS.es,
+    title: 'Vertal Trade AI: trading cripto no custodial',
+    description:
+      'Vertal Trade AI: ocho agentes de IA analizan, tú apruebas cada operación y la firmas en tu billetera. Solo testnet, beta privada. No es asesoría.',
+    h1: 'Vertal Trade AI',
+    lead:
+      'Un módulo de trading dentro de Vertal Chat. Ocho agentes especializados estudian el mercado y preparan la operación. Ves todos los costos, la apruebas y la firmas en tu propia billetera. Vertal nunca guarda tus claves y la IA nunca firma.',
+    status: 'Beta privada / en pruebas — todavía no disponible para todas las cuentas.',
+    disclaimerShort:
+      'No es asesoría de inversión. No se promete ningún rendimiento. Los resultados pasados o simulados no garantizan resultados futuros. Los criptoactivos son volátiles y puedes perder todo lo que inviertas.',
+    intro: {
+      id: 'que-es',
+      h2: 'Qué es',
+      paragraphs: [
+        'Vertal Trade AI es no custodial. Tus fondos se quedan en tu billetera. Vertal nunca pide, ve ni guarda tu clave privada o frase semilla.',
+        'Es semiautomático. Los agentes hacen el análisis y arman la transacción. Tú decides, apruebas y tu billetera firma. Un orquestador coordina ocho agentes, cada uno con una función:',
+      ],
+      items: AGENTS_ES,
+    },
+    flow: {
+      id: 'como-funciona-una-operacion',
+      h2: 'Cómo funciona una operación',
+      intro: 'Toda operación pasa por las mismas diez etapas, en cualquier red. Ninguna etapa se salta.',
+      steps: [
+        ['Intención', 'Dices qué quieres hacer: activo, monto y red. Una señal de los agentes también puede abrir una propuesta, pero es solo una propuesta.'],
+        ['Cotización', 'El adaptador de la red obtiene una cotización real del exchange descentralizado o del pool de esa red.'],
+        ['Análisis', 'Los agentes comparan el precio en más de una fuente, el libro de órdenes y el régimen del mercado.'],
+        ['Riesgo', 'El agente de Riesgo revisa límites, deslizamiento, spread, profundidad y diferencias entre fuentes. Puede detener la operación aquí.'],
+        ['Simulación', 'La transacción se simula antes de que puedas firmarla. Si la simulación falla, no hay nada que firmar.'],
+        ['Aprobación', 'Revisas todos los costos y confirmas. La cotización vale dos minutos; si el precio o el costo cambian, recibes una nueva.'],
+        ['Firma en tu billetera', 'Tu billetera (MetaMask, Phantom, Solflare, Freighter o JoyID) muestra la transacción y la firmas allí.'],
+        ['Transmisión', 'Tu billetera o tu navegador envían la transacción a la red. Los servidores de Vertal nunca la envían.'],
+        ['Confirmación', 'Vertal lee la transacción en la red y comprueba que coincide con lo que aprobaste. Si no coincide, se marca como fallida.'],
+        ['Registro', 'El resultado, los costos y cada decisión de los agentes quedan en tu historial y en el registro de auditoría.'],
+      ],
+    },
+    security: {
+      id: 'seguridad',
+      h2: 'Seguridad',
+      items: [
+        'Ninguna frase semilla ni clave privada en nuestros servidores. Cualquier mensaje que parezca una se rechaza y se registra.',
+        'La IA nunca firma ni envía transacciones. Solo tú puedes, en tu billetera.',
+        'Tu aprobación es obligatoria en cada operación, una por una. No hay trading automático con dinero.',
+        'Toda transacción se simula antes de que la firmes.',
+        'Anti-replay: cada aprobación sirve una sola vez y cada hash de transacción se acepta una sola vez.',
+        'Límites por operación, por día y de cantidad de operaciones, además de un tope de deslizamiento. Los límites se vuelven a revisar al aprobar.',
+        'Un botón de emergencia puede pausar todo el trading de una vez.',
+        'El registro de auditoría guarda cada etapa, cada decisión de los agentes y cada evento de seguridad.',
+        'Cada cuenta solo puede leer sus propios datos.',
+      ],
+    },
+    networks: {
+      id: 'billeteras-y-redes',
+      h2: 'Billeteras y redes',
+      intro: 'Cada red tiene su propio adaptador. Hoy todas funcionan solo en testnet. La mainnet no está disponible.',
+      head: ['Red', 'Billetera', 'Qué pasa hoy'],
+      rows: [
+        ['Solana Devnet', 'Phantom, Solflare', 'La devnet no tiene liquidez. Firmas una transacción de prueba sin valor, con la cotización de Jupiter como precio de referencia.'],
+        ['Base Sepolia', 'MetaMask', 'Intercambio real de tokens de prueba en Uniswap v3.'],
+        ['Stellar Testnet', 'Freighter', 'Intercambio real en el exchange de la testnet de Stellar.'],
+        ['Boba Sepolia', 'MetaMask', 'Sin exchange oficial en esta testnet. Precio de referencia y transacción de prueba de valor cero.'],
+        ['Shibarium Puppynet', 'MetaMask', 'Sin exchange oficial en esta testnet. Precio de referencia y transacción de prueba de valor cero.'],
+        ['Nervos CKB Testnet', 'JoyID', 'Precio de referencia y transferencia de prueba a ti mismo. La envías desde JoyID y pegas el hash de la transacción.'],
+      ],
+      note: 'Los tokens de testnet no tienen valor real. La mainnet y el dinero real no están disponibles y solo se abrirán tras una revisión legal.',
+    },
+    fees: {
+      id: 'comisiones',
+      h2: 'Comisiones',
+      items: [
+        'Comisión de Vertal: 0,10 % del valor efectivamente negociado.',
+        'Sin comisión en operaciones canceladas, rechazadas, vencidas o fallidas.',
+        'Durante la fase de testnet la comisión se calcula, se muestra y se registra, pero no se cobra.',
+        'La comisión de red (gas) y las comisiones del exchange o del pool son aparte. Van a la red y al exchange, no a Vertal.',
+      ],
+    },
+    costs: {
+      id: 'costos-antes-de-aprobar',
+      h2: 'Lo que ves antes de aprobar',
+      items: [
+        'Valor de la operación',
+        'Comisión de Vertal',
+        'Comisión de red (gas)',
+        'Deslizamiento máximo',
+        'Comisiones del exchange o del pool',
+        'Monto estimado que recibes',
+      ],
+      paragraphs: ['Si alguno de estos valores cambia antes de firmar, recibes una nueva cotización y apruebas otra vez.'],
+    },
+    sections: [
+      {
+        id: 'paper-trading',
+        h2: 'Paper trading (simulado)',
+        paragraphs: [
+          'Practica con un saldo virtual de US$10.000, a precios reales de mercado. Cada operación simulada paga la comisión de 0,10 %, una estimación del gas y el deslizamiento real, para que los números no se vean mejores de lo que son. Todo aparece marcado como simulado.',
+          'Si las fuentes de precio difieren demasiado, o no hay fuente, la orden no se ejecuta. Los agentes operan la cuenta virtual solo cuando tú los activas, solo con señales que pasaron el filtro del backtest, y nunca tocan una posición que abriste tú.',
+        ],
+      },
+      {
+        id: 'backtest-lab',
+        h2: 'Backtest Lab',
+        paragraphs: [
+          'Prueba estrategias con velas históricas reales (1 hora, 4 horas o 1 día). Los parámetros se eligen con la primera parte de los datos, y el resultado que cuenta se mide en la parte que la estrategia nunca vio.',
+          'Los costos se cobran en ambos lados de cada operación. Ves rendimiento, caída máxima, tasa de acierto, ratio de Sharpe, número de operaciones y la curva de capital, junto a comprar y mantener, que también paga costos. Puedes endurecer los costos, nunca abaratarlos.',
+        ],
+      },
+      {
+        id: 'filtro-de-robustez',
+        h2: 'El filtro de robustez',
+        paragraphs: [
+          'Una estrategia solo llega a ti si, con datos que nunca vio y después de comisiones y deslizamiento, le gana a simplemente comprar y mantener. También debe ganar dinero, operar lo suficiente y quedarse dentro de un límite de caída. Si ninguna pasa, la pantalla lo dice: sin señal.',
+          'Las previsiones de precio solo aparecen como estimaciones, con etiqueta y con su tasa de acierto medida.',
+        ],
+      },
+      {
+        id: 'portafolio',
+        h2: 'Portafolio e historial',
+        paragraphs: [
+          'Ve tus saldos de testnet, marcados como sin valor real, y tu cuenta simulada con ganancias y pérdidas realizadas y no realizadas. Las dos nunca se suman. Un solo historial muestra ambas, de la más reciente a la más antigua, y puedes exportarlo a CSV.',
+        ],
+      },
+      {
+        id: 'alertas',
+        h2: 'Alertas',
+        paragraphs: [
+          'Crea alertas de precio, de régimen del mercado o de riesgo (diferencias entre fuentes, spread, Miedo y Codicia). Las alertas solo avisan. Nunca crean, aprueban, firman ni envían una operación. Los avisos nuevos aparecen como un número en el botón Trade AI de Vertal Chat.',
+        ],
+      },
+      {
+        id: 'fuentes-de-datos',
+        h2: 'De dónde vienen los datos',
+        items: [
+          'Precios: CoinGecko, comparado con CoinMarketCap cuando está disponible. Con una sola fuente, Riesgo muestra un aviso.',
+          'Velas, libro de órdenes, spread y profundidad: Kraken.',
+          'Cotizaciones: Jupiter (Solana), Uniswap v3 (Base), Horizon (Stellar).',
+          'Precios de referencia y volumen en DEX: DefiLlama.',
+          'Ánimo del mercado: índice Miedo y Codicia de alternative.me.',
+          'Datos de red: nodos públicos de las redes (rendimiento de Solana, precio del gas en Base).',
+        ],
+        paragraphs: [
+          'Cuando no hay una fuente real para algo, la pantalla muestra “no disponible”. Hoy eso incluye el rastreo de ballenas, el mapa de liquidaciones y el sentimiento en redes sociales. No inventamos datos para llenar huecos.',
+          'El analista de IA solo pone en palabras números que ya se midieron. Un texto que promete rendimientos o te dice que compres se descarta. Cada análisis termina con “No es asesoría de inversión.”',
+        ],
+      },
+      {
+        id: 'polymarket',
+        h2: 'Polymarket',
+        paragraphs: [
+          'Polymarket no está disponible en Vertal Trade AI. Está bloqueado en Brasil, Estados Unidos y otros países con restricciones, y Vertal nunca sugerirá una forma de evitarlo.',
+        ],
+      },
+    ],
+    soon: {
+      id: 'proximamente',
+      h2: 'Próximamente',
+      paragraphs: ['Estas funciones están en desarrollo y en pruebas. Todavía no están disponibles.'],
+      items: [
+        'Historial verificable: un registro encadenado por hash de las operaciones simuladas y de testnet que cualquiera puede comprobar.',
+        'Laboratorio de robustez: pruebas walk-forward en varios activos y periodos, Monte Carlo y Sharpe deflactado.',
+        'Liquidaciones ejecutadas, sentimiento público y flujos on-chain como señales extra.',
+        'Describir una operación con palabras sencillas y recibir un borrador de propuesta.',
+      ],
+    },
+    disclaimer: {
+      id: 'aviso-de-riesgo',
+      h2: 'Importante',
+      paragraphs: [
+        'Vertal Trade AI es una herramienta. No es asesoría de inversión ni una recomendación para comprar o vender nada.',
+        'No se promete ningún rendimiento. Los resultados pasados, de backtest o simulados no garantizan resultados futuros.',
+        'Los criptoactivos son volátiles y riesgosos. Puedes perder todo lo que inviertas. Usa solo dinero que puedas perder y toma tus propias decisiones.',
+      ],
+    },
+    faqTitle: 'Preguntas',
+    faq: [
+      { q: '¿Vertal guarda mis criptos o mis claves?', a: 'No. Vertal Trade AI es no custodial. Tus fondos se quedan en tu billetera y Vertal nunca pide, ve ni guarda tu clave privada o frase semilla.' },
+      { q: '¿La IA opera sola?', a: 'No. Los agentes analizan y preparan la operación. Cada operación necesita tu aprobación y tu firma en tu propia billetera. La IA nunca firma.' },
+      { q: '¿Cuánto cuesta?', a: 'Una comisión de Vertal de 0,10 % del valor efectivamente negociado, nunca en operaciones canceladas o fallidas. Mientras funciona en testnet, la comisión se muestra pero no se cobra.' },
+      { q: '¿Puedo operar con dinero real?', a: 'Todavía no. Hoy funciona solo en testnets, donde los tokens no tienen valor real. La mainnet solo se abrirá tras una revisión legal.' },
+      { q: '¿Quién puede usarlo?', a: 'Está en beta privada, en pruebas, y todavía no está disponible para todas las cuentas.' },
+      { q: '¿Promete rendimientos?', a: 'No. Muestra números medidos, después de costos, y solo muestra una estrategia si le ganó a comprar y mantener con datos que nunca vio. Los resultados pasados o simulados no garantizan resultados futuros.' },
+      { q: '¿Polymarket está disponible?', a: 'No. Polymarket está bloqueado en Brasil, Estados Unidos y otros países con restricciones, y Vertal no ofrece formas de evitarlo.' },
+    ],
+    docsLink: 'Toda la documentación',
+    languages: 'Idiomas',
+    keywords: ['Vertal Trade AI', 'trading cripto no custodial', 'agentes de IA para cripto', 'backtest cripto', 'paper trading', 'testnet'],
+  },
+]
+
+/** Páginas publicadas no build? (padrão sim). VERTAL_TRADE_AI_SEO=false tira páginas e sitemap. */
+export function isTradeAiSeoEnabled(env: Record<string, string | undefined> = typeof process !== 'undefined' ? process.env : {}): boolean {
+  return String(env.VERTAL_TRADE_AI_SEO ?? '').trim().toLowerCase() !== 'false'
+}
