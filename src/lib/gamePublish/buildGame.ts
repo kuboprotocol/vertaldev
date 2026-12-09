@@ -44,11 +44,16 @@ export async function buildGamePackage(projectId: string, deps: { load?: typeof 
   return { title: snap.title, html, isGame, assets: plan.kind === 'html' && plan.source === 'generated_code' ? [] : gameAssets(snap.files) }
 }
 
-export async function zipGamePackage(pkg: GamePackage): Promise<Blob> {
+/** Monta o zip (index.html na raiz; assets de public/ vão para a raiz, como no Vite). */
+export function gameZip(pkg: GamePackage): JSZip {
   const zip = new JSZip()
   zip.file('index.html', pkg.html)
   for (const a of pkg.assets) if (a.path !== 'index.html') zip.file(a.path.replace(/^\/+/, '').replace(/^public\//, ''), a.content)
-  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } })
+  return zip
+}
+
+export async function zipGamePackage(pkg: GamePackage): Promise<Blob> {
+  return gameZip(pkg).generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } })
 }
 
 function escapeHtml(s: string): string {

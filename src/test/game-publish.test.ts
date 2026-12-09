@@ -8,7 +8,7 @@ import { parseGamePublishAction, wantsGamePublish } from '../../supabase/functio
 import { gamePublishAllowed as clientAllowed, gamePublishUrl } from '@/lib/gamePublish/flags'
 import { GP_UI, gpErrorText, gpLang } from '@/lib/gamePublish/i18n'
 import { runGamePublish } from '@/lib/gamePublish/runGamePublish'
-import { gameAssets, stripPreviewRuntime, zipGamePackage } from '@/lib/gamePublish/buildGame'
+import { gameAssets, gameZip, stripPreviewRuntime } from '@/lib/gamePublish/buildGame'
 import { injectRuntime } from '@/lib/vibePreview/buildPreview'
 
 const LAERCIO = '5441b397-7be8-44fc-87e8-8057fdb79a0e'
@@ -155,8 +155,8 @@ describe('gamePublish · tela e pacote', () => {
     expect(clean).not.toContain('data-vibe-runtime')
     const assets = gameAssets([{ path: 'public/levels.json', content: '{}' }, { path: 'src/App.tsx', content: 'x' }, { path: 'package.json', content: '{}' }])
     expect(assets.map((a) => a.path)).toEqual(['public/levels.json'])
-    const blob = await zipGamePackage({ title: 'x', html: clean, isGame: true, assets })
-    const zip = await JSZip.loadAsync(await blob.arrayBuffer())
+    const bytes = await gameZip({ title: 'x', html: clean, isGame: true, assets }).generateAsync({ type: 'uint8array' })
+    const zip = await JSZip.loadAsync(bytes)
     expect(Object.keys(zip.files).sort()).toEqual(['index.html', 'levels.json'])
   })
 })
