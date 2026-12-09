@@ -84,6 +84,19 @@ describe('documentação do Vertal Trade AI (en / pt-BR / es)', () => {
     }
   })
 
+  it('Fase 6 disponível no beta privado: análise com fontes, lab v2, risco, ranking, troca na devnet, fontes com saúde', () => {
+    const ids: Record<string, string[]> = { en: ['analysis-and-risk', 'solana-devnet-swap'], 'pt-BR': ['analise-e-risco', 'troca-solana-devnet'], es: ['analisis-y-riesgo', 'swap-solana-devnet'] }
+    for (const c of TRADE_AI_DOCS) {
+      expect(c.sections.map((s) => s.id)).toEqual(expect.arrayContaining(ids[c.lang]))
+      const body = JSON.stringify(c.sections)
+      expect(body).toMatch(/Orca/)
+      expect(body).toMatch(/Binance/)
+      expect(body).toMatch(/\[1\]/)
+      expect((c.soon.items ?? []).join(' ')).not.toMatch(/Orca|VaR|ranking/i)
+      expect(c.status).toMatch(/beta/i)
+    }
+  })
+
   it('não publica nomes internos (flags, chaves de configuração, ids)', () => {
     for (const html of pages.values()) {
       expect(html).not.toMatch(/VERTAL_[A-Z_]+|VITE_[A-Z_]+|GPU_CONFIG|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/)

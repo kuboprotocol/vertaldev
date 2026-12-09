@@ -143,7 +143,7 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       intro: 'Each network has its own adapter. Today every network runs on testnet only. Mainnet is not available.',
       head: ['Network', 'Wallet', 'What happens today'],
       rows: [
-        ['Solana Devnet', 'Phantom, Solflare', 'Devnet has no liquidity. You sign a zero-value test transaction, with a Jupiter quote as the reference price.'],
+        ['Solana Devnet', 'Phantom, Solflare', 'Jupiter only routes on mainnet, so it gives the reference price. In the private beta you can also make a real swap of test SOL for test USDC in an Orca devnet pool, signed in your wallet.'],
         ['Base Sepolia', 'MetaMask', 'Real swap of test tokens on Uniswap v3.'],
         ['Stellar Testnet', 'Freighter', 'Real swap on the Stellar testnet exchange.'],
         ['Boba Sepolia', 'MetaMask', 'No official exchange on this testnet. Reference price and a zero-value test transaction.'],
@@ -220,7 +220,7 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
         items: [
           'Prices: CoinGecko, checked against CoinMarketCap when available. If neither answers, DefiLlama and Kraken are used as a labelled backup. With one source only, Risk shows a warning.',
           'Candles, order book, spread and depth: Kraken.',
-          'Quotes: Jupiter (Solana), Uniswap v3 (Base), Stellar Horizon (Stellar).',
+          'Quotes: Jupiter (Solana), Orca (Solana devnet swap), Uniswap v3 (Base), Stellar Horizon (Stellar).',
           'Reference prices and DEX volume: DefiLlama.',
           'Market mood: the Fear & Greed index from alternative.me.',
           'Network data: public network nodes (Solana throughput, Base gas price).',
@@ -280,6 +280,24 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
           'The first time you open Vertal Trade AI, a short guided introduction explains non-custody, approval, testnet and paper trading, risk, and where to get free test tokens from the official faucets of each network. You can skip it and open it again later.',
           'Each account has per-minute usage limits on every action, so a stuck page or a script cannot flood the service. If you hit one, wait a few seconds and try again. The Monitoring tab shows your own request counts, response times and errors, and which public data sources failed.',
           'On phones, the tabs stay at the top and scroll sideways, and buttons and fields are sized for touch.',
+        ],
+      },
+      {
+        id: 'analysis-and-risk',
+        h2: 'Cited analysis, Lab v2, portfolio risk and agent ranking',
+        paragraphs: [
+          'AI analyst with sources: every number in the analysis is followed by the number of its source, like [1], and the list of sources with their public addresses is shown below the text. If the AI does not answer, you get an automatic text that is clearly labelled as automatic, never dressed up as AI.',
+          'Lab v2: each strategy is tested window by window (walk-forward) and then on a final stretch of history it never saw, after fees and slippage, against simply holding the asset. It also has to clear a statistical bar. Most of the time the honest result is “no signal”.',
+          'Portfolio risk: volatility, value at risk (VaR and CVaR), maximum drawdown, correlation between assets and concentration, measured on past prices for your simulated account and your testnet balances. It describes the past, not a forecast.',
+          'Agent ranking: the simulated agents are ranked from the verifiable track record. An agent only gets a rank after enough closed trades; until then it is marked as a small sample.',
+        ],
+      },
+      {
+        id: 'solana-devnet-swap',
+        h2: 'Real swap on Solana devnet and price sources with health',
+        paragraphs: [
+          'Solana devnet: a real swap of test SOL for test USDC in a public Orca pool on devnet. Vertal builds the transaction without any signature and shows the quote and a simulation; you sign it in your own wallet (Phantom or Solflare on devnet). Test tokens have no value.',
+          'Price sources: price history comes from the public data of Binance, Kraken and Coinbase, with automatic fallback when one of them fails. The Monitoring tab shows whether each source is answering and how fast.',
         ],
       },
       {
@@ -382,7 +400,7 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       intro: 'Cada rede tem um adaptador próprio. Hoje todas funcionam só em testnet. A mainnet não está disponível.',
       head: ['Rede', 'Carteira', 'O que acontece hoje'],
       rows: [
-        ['Solana Devnet', 'Phantom, Solflare', 'A devnet não tem liquidez. Você assina uma transação de teste sem valor, com a cotação da Jupiter como preço de referência.'],
+        ['Solana Devnet', 'Phantom, Solflare', 'A Jupiter só roteia na mainnet, então dá o preço de referência. No beta privado você também pode fazer uma troca real de SOL de teste por USDC de teste num pool da Orca na devnet, assinada na sua carteira.'],
         ['Base Sepolia', 'MetaMask', 'Troca real de tokens de teste na Uniswap v3.'],
         ['Stellar Testnet', 'Freighter', 'Troca real na corretora da testnet Stellar.'],
         ['Boba Sepolia', 'MetaMask', 'Sem corretora oficial nessa testnet. Preço de referência e transação de teste de valor zero.'],
@@ -459,7 +477,7 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
         items: [
           'Preços: CoinGecko, conferida com a CoinMarketCap quando disponível. Se nenhuma responder, DefiLlama e Kraken entram como reserva, com rótulo. Com uma fonte só, o Risco mostra um aviso.',
           'Velas, livro de ofertas, spread e profundidade: Kraken.',
-          'Cotações: Jupiter (Solana), Uniswap v3 (Base), Horizon (Stellar).',
+          'Cotações: Jupiter (Solana), Orca (troca na Solana devnet), Uniswap v3 (Base), Horizon (Stellar).',
           'Preços de referência e volume em DEX: DefiLlama.',
           'Humor do mercado: índice Medo & Ganância da alternative.me.',
           'Dados de rede: nós públicos das redes (vazão da Solana, preço do gás na Base).',
@@ -519,6 +537,24 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
           'Na primeira vez que você abre o Vertal Trade AI, uma introdução guiada e curta explica a não custódia, a aprovação, a testnet e a conta simulada, o risco e onde pegar tokens de teste grátis nos faucets oficiais de cada rede. Você pode pular e abrir de novo depois.',
           'Cada conta tem limites de uso por minuto em cada ação, para que uma página travada ou um script não sobrecarregue o serviço. Se chegar ao limite, espere alguns segundos e tente de novo. A aba Monitoramento mostra as suas próprias chamadas, tempos de resposta e erros, e quais fontes públicas de dados falharam.',
           'No celular, as abas ficam no topo e rolam para o lado, e botões e campos têm tamanho para o toque.',
+        ],
+      },
+      {
+        id: 'analise-e-risco',
+        h2: 'Análise com fontes, Laboratório v2, risco da carteira e ranking dos agentes',
+        paragraphs: [
+          'Analista com fontes: cada número da análise vem com o número da fonte, como [1], e a lista de fontes com o endereço público aparece abaixo do texto. Se a IA não responder, aparece um texto automático com aviso claro de que é automático, nunca disfarçado de IA.',
+          'Laboratório v2: cada estratégia é testada janela por janela (walk-forward) e depois num trecho final do histórico que ela nunca viu, já com taxas e slippage, contra simplesmente segurar o ativo. Ela ainda precisa passar numa régua estatística. Na maioria das vezes o resultado honesto é “sem sinal”.',
+          'Risco da carteira: volatilidade, valor em risco (VaR e CVaR), queda máxima, correlação entre ativos e concentração, medidos com preços passados na sua conta simulada e nos seus saldos de testnet. Mostra o passado, não é previsão.',
+          'Ranking dos agentes: os agentes simulados são ordenados pelo histórico verificável. Um agente só ganha posição depois de operações fechadas suficientes; antes disso aparece como amostra pequena.',
+        ],
+      },
+      {
+        id: 'troca-solana-devnet',
+        h2: 'Troca real na Solana devnet e fontes de preço com saúde',
+        paragraphs: [
+          'Solana devnet: uma troca real de SOL de teste por USDC de teste num pool público da Orca na devnet. A Vertal monta a transação sem nenhuma assinatura e mostra a cotação e uma simulação; você assina na sua própria carteira (Phantom ou Solflare na devnet). Tokens de teste não valem nada.',
+          'Fontes de preço: o histórico de preços vem dos dados públicos da Binance, da Kraken e da Coinbase, com troca automática quando uma delas falha. A aba Monitoramento mostra se cada fonte está respondendo e com que rapidez.',
         ],
       },
       {
@@ -621,7 +657,7 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       intro: 'Cada red tiene su propio adaptador. Hoy todas funcionan solo en testnet. La mainnet no está disponible.',
       head: ['Red', 'Billetera', 'Qué pasa hoy'],
       rows: [
-        ['Solana Devnet', 'Phantom, Solflare', 'La devnet no tiene liquidez. Firmas una transacción de prueba sin valor, con la cotización de Jupiter como precio de referencia.'],
+        ['Solana Devnet', 'Phantom, Solflare', 'Jupiter solo enruta en mainnet, así que da el precio de referencia. En la beta privada también puedes hacer un swap real de SOL de prueba por USDC de prueba en un pool de Orca en devnet, firmado en tu billetera.'],
         ['Base Sepolia', 'MetaMask', 'Intercambio real de tokens de prueba en Uniswap v3.'],
         ['Stellar Testnet', 'Freighter', 'Intercambio real en el exchange de la testnet de Stellar.'],
         ['Boba Sepolia', 'MetaMask', 'Sin exchange oficial en esta testnet. Precio de referencia y transacción de prueba de valor cero.'],
@@ -698,7 +734,7 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
         items: [
           'Precios: CoinGecko, comparado con CoinMarketCap cuando está disponible. Si ninguno responde, DefiLlama y Kraken se usan como respaldo, con etiqueta. Con una sola fuente, Riesgo muestra un aviso.',
           'Velas, libro de órdenes, spread y profundidad: Kraken.',
-          'Cotizaciones: Jupiter (Solana), Uniswap v3 (Base), Horizon (Stellar).',
+          'Cotizaciones: Jupiter (Solana), Orca (swap en Solana devnet), Uniswap v3 (Base), Horizon (Stellar).',
           'Precios de referencia y volumen en DEX: DefiLlama.',
           'Ánimo del mercado: índice Miedo y Codicia de alternative.me.',
           'Datos de red: nodos públicos de las redes (rendimiento de Solana, precio del gas en Base).',
@@ -758,6 +794,24 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
           'La primera vez que abres Vertal Trade AI, una introducción guiada y breve explica la no custodia, la aprobación, la testnet y la cuenta simulada, el riesgo y dónde conseguir tokens de prueba gratis en los faucets oficiales de cada red. Puedes saltarla y abrirla de nuevo más tarde.',
           'Cada cuenta tiene límites de uso por minuto en cada acción, para que una página trabada o un script no sobrecargue el servicio. Si llegas al límite, espera unos segundos y vuelve a intentarlo. La pestaña Monitoreo muestra tus propias llamadas, tiempos de respuesta y errores, y qué fuentes públicas de datos fallaron.',
           'En el móvil, las pestañas quedan arriba y se desplazan hacia el lado, y los botones y campos tienen tamaño para el toque.',
+        ],
+      },
+      {
+        id: 'analisis-y-riesgo',
+        h2: 'Análisis con fuentes, Laboratorio v2, riesgo de la cartera y ranking de los agentes',
+        paragraphs: [
+          'Analista con fuentes: cada número del análisis lleva el número de su fuente, como [1], y la lista de fuentes con su dirección pública aparece debajo del texto. Si la IA no responde, aparece un texto automático con un aviso claro de que es automático, nunca disfrazado de IA.',
+          'Laboratorio v2: cada estrategia se prueba ventana por ventana (walk-forward) y después en un tramo final del historial que nunca vio, ya con comisiones y slippage, contra simplemente mantener el activo. Además tiene que pasar una vara estadística. Casi siempre el resultado honesto es “sin señal”.',
+          'Riesgo de la cartera: volatilidad, valor en riesgo (VaR y CVaR), caída máxima, correlación entre activos y concentración, medidos con precios pasados en tu cuenta simulada y en tus saldos de testnet. Muestra el pasado, no es un pronóstico.',
+          'Ranking de los agentes: los agentes simulados se ordenan según el historial verificable. Un agente solo obtiene posición después de suficientes operaciones cerradas; antes aparece como muestra pequeña.',
+        ],
+      },
+      {
+        id: 'swap-solana-devnet',
+        h2: 'Swap real en Solana devnet y fuentes de precio con salud',
+        paragraphs: [
+          'Solana devnet: un swap real de SOL de prueba por USDC de prueba en un pool público de Orca en devnet. Vertal arma la transacción sin ninguna firma y muestra la cotización y una simulación; tú la firmas en tu propia billetera (Phantom o Solflare en devnet). Los tokens de prueba no valen nada.',
+          'Fuentes de precio: el historial de precios viene de los datos públicos de Binance, Kraken y Coinbase, con cambio automático cuando una falla. La pestaña Monitoreo muestra si cada fuente responde y con qué rapidez.',
         ],
       },
       {
