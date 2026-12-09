@@ -114,6 +114,7 @@ const DonaMariaPixPage = lazy(() => import("./pages/creative/DonaMariaPixPage"))
 // Vigia de Mesas (flag VITE_VERTAL_VIGIA_MESAS; desligada, a rota volta para /creative).
 const VigiaMesasPage = lazy(() => import("./pages/creative/VigiaMesasPage"));
 const CamerasPage = lazy(() => import("./pages/creative/CamerasPage")); // VERTAL_CAMERAS (VITE_VERTAL_CAMERAS, desligada por padrão)
+const GamePublishPage = lazy(() => import("./pages/GamePublishPage")); // GAME_PUBLISH (VITE_GAME_PUBLISH; só contas liberadas)
 const TransmitPage = lazy(() => import("./pages/cameras/TransmitPage")); // VERTAL_CAMERAS
 const AgentsHubPage = lazy(() => import("./pages/AgentsHubPage"));
 const VibeAgentsPage = lazy(() => import("./pages/VibeAgentsPage"));
@@ -311,6 +312,8 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/connectors/whatsapp" element={<ProtectedRoute><ConnectorChannelPage channel="whatsapp" /></ProtectedRoute>} />
                 <Route path="/connectors/render" element={<ProtectedRoute><ConnectorRenderPage /></ProtectedRoute>} />
                 <Route path="/connectors/ecosystem/:product" element={<ProtectedRoute><ConnectorEcosystemPage /></ProtectedRoute>} />
+                <Route path="/connectors/itchio/setup" element={<ProtectedRoute><GamePublishPage initialStore="itch" /></ProtectedRoute>} />{/* GAME_PUBLISH */}
+                <Route path="/publicar-jogo" element={<ProtectedRoute><GamePublishPage /></ProtectedRoute>} />{/* GAME_PUBLISH */}
                 <Route path="/connectors/:slug/setup" element={<ProtectedRoute><ConnectorSetupPage /></ProtectedRoute>} />
                 <Route path="/fluxos/oauth/:app" element={<ProtectedRoute><FluxosOAuthCallbackPage /></ProtectedRoute>} />
                 <Route path="/connectors/:slug/about" element={<ProtectedRoute><ConnectorAboutPage /></ProtectedRoute>} />

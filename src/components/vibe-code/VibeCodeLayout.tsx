@@ -38,6 +38,7 @@ import type { VibeConversationsApi } from "@/hooks/useVibeConversations";
 import { cn } from "@/lib/utils";
 import { vibeConversationFromSearch } from "@/lib/chatAgent/vibeBridge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { PublishGameButton } from "@/components/game-publish/PublishGameButton"; // GAME_PUBLISH: some fora da flag/allowlist
 
 export default function VibeCodeLayout() {
   const [activeTab, setActiveTab] = useState("agent");
@@ -204,12 +205,15 @@ function DesktopView({
         />
         <div className="flex flex-col gap-6 min-w-0">
           <Tabs value={centerTab} onValueChange={setCenterTab} className="flex-1 flex flex-col min-h-0">
+            <div className="flex flex-wrap items-center justify-between gap-2">{/* GAME_PUBLISH: linha das abas + botão Publicar jogo */}
             <TabsList className="bg-white/5 border border-white/10">
               <TabsTrigger value="code">Código</TabsTrigger>
               <TabsTrigger value="preview">Live Preview</TabsTrigger>
               <TabsTrigger value="console">Console</TabsTrigger>
               <TabsTrigger value="network">Network</TabsTrigger>
             </TabsList>
+            <PublishGameButton projectId={projectId} />{/* GAME_PUBLISH */}
+            </div>
             <TabsContent value="code" className="mt-4 min-h-0 flex-1 overflow-hidden rounded-2xl border border-border/40 bg-card/20">
               <VibeCodeViewer file={openedFile} />
             </TabsContent>
