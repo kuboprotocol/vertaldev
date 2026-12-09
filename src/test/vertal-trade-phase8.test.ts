@@ -458,14 +458,21 @@ describe('Fase 8 · abas e textos', () => {
     expect(keys(GUIDE_UI.en)).toEqual(keys(GUIDE_UI.pt))
     expect(keys(GUIDE_UI.es)).toEqual(keys(GUIDE_UI.pt))
   })
-  it('docs públicas: Fase 8 só em "Em breve", sem nome de flag', () => {
+  it('docs públicas: Fase 8 disponível no beta privado, sem nome de flag; taxa de testnet descrita como cobrável no beta', () => {
     expect(TRADE_AI_DOCS).toHaveLength(3)
+    const ids: Record<string, string> = { en: 'wallets-history-permissions', 'pt-BR': 'carteiras-historico-permissoes', es: 'billeteras-historial-permisos' }
     for (const c of TRADE_AI_DOCS) {
       const soon = (c.soon.items ?? []).join(' ')
-      expect(soon).toMatch(/permiss|permis/i)
+      expect(soon).not.toMatch(/permiss|permis|Mantle|faucet/i)
+      expect(soon).toMatch(/e-?mail|correo/i)
+      expect(c.sections.map((s) => s.id)).toContain(ids[c.lang])
       const all = JSON.stringify(c)
       expect(all).not.toMatch(/VERTAL_TRADE_|APPROVALS_V2|UNIFIED_HISTORY/)
-      expect(c.sections.map((s) => JSON.stringify(s)).join(' ')).not.toMatch(/revog|revok|revoc/i)
+      const fees = (c.fees.items ?? []).join(' ')
+      expect(fees).toMatch(/0[.,]10/)
+      expect(fees).toMatch(/mainnet/i)
+      expect(fees).not.toMatch(/but not charged|shown but not|mas não é cobrada|pero no se cobra|se muestra pero no/i)
+      expect(JSON.stringify(c.faq)).not.toMatch(/but not charged|shown but not|mas não é cobrada|pero no se cobra|se muestra pero no/i)
     }
   })
 })
