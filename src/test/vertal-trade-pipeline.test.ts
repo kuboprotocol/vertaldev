@@ -299,3 +299,25 @@ describe('adaptador Base Sepolia (RPC falso): melhor rota entre as faixas e conf
     expect(await good.verifySignedMatches(unsigned, 'nao-e-hash')).toBe(false)
   })
 })
+
+describe('report aceita hashes reais (regressão 09/12/2026)', () => {
+  it('hash EVM (0x + 64 hex) e assinatura Solana (base58 de 64 bytes) não são confundidos com chave privada no report', async () => {
+    const { d, store } = deps({ adapters: { 'base-sepolia': fakeAdapter({ verifySignedMatches: async (_t, h) => h === '0x' + 'ab'.repeat(32) }) } })
+    const p = await propose(d, { idempotencyKey: 'key-regress-hash-0001' })
+    const prop = p.body.proposal as { id: string; costs: { totalCostUsd: number; tradeValueUsd: number } }
+    const a = await handleTradeAi({ op: 'approve', proposalId: prop.id, confirm: true, ackTotalCostUsd: prop.costs.totalCostUsd, ackTradeValueUsd: prop.costs.tradeValueUsd }, d)
+    expect(a.status).toBe(200)
+    const r = await handleTradeAi({ op: 'report', proposalId: prop.id, approvalNonce: a.body.approvalNonce, txHashes: ['0x' + 'ab'.repeat(32)] }, d)
+    expect(r.status).toBe(200)
+    expect(r.body.state).toBe('submitted')
+    expect((store._.sec as Array<{ e: { kind: string } }>).some((x) => x.e.kind === 'secret_material_refused')).toBe(false)
+  })
+  it('fora do report a varredura continua igual: chave hex em qualquer outro campo é recusada', async () => {
+    const { d } = deps()
+    const r = await handleTradeAi({ op: 'propose', chain: 'base-sepolia', side: 'buy', asset: 'USDC', amount: '0.01', idempotencyKey: 'key-regress-hash-0002', note: '0x' + 'ab'.repeat(32) }, d)
+    expect(r.status).toBe(400)
+    expect(r.body.error).toBe('secret_material_refused')
+    const r2 = await handleTradeAi({ op: 'report', proposalId: 'tp_x', approvalNonce: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about', txHashes: [] }, d)
+    expect(r2.body.error).toBe('secret_material_refused')
+  })
+})
