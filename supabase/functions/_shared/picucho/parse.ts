@@ -113,7 +113,7 @@ const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice
 
 export interface PicuchoQuestion { q: string; options: string[]; recommended: number }
 export interface PicuchoPlan {
-  kind: "vigilia" | "space" | "design" | "answer";
+  kind: "vigilia" | "space" | "design" | "studio" | "swarm" | "answer";
   title: string;
   when: string;
   prompt: string;
@@ -122,7 +122,7 @@ export interface PicuchoPlan {
 }
 
 export function normalizePlan(v: Record<string, unknown> | null, fallbackPrompt: string): PicuchoPlan {
-  const kinds = ["vigilia", "space", "design", "answer"] as const;
+  const kinds = ["vigilia", "space", "design", "studio", "swarm", "answer"] as const;
   const kind = kinds.includes(v?.kind as never) ? (v!.kind as PicuchoPlan["kind"]) : "answer";
   const questions = (Array.isArray(v?.questions) ? v!.questions : [])
     .map((q) => {
@@ -138,7 +138,7 @@ export function normalizePlan(v: Record<string, unknown> | null, fallbackPrompt:
     title: str(v?.title, 80) || fallbackPrompt.slice(0, 60),
     when: kind === "vigilia" ? str(v?.when, 120) || "todo dia às 8h" : "",
     prompt: str(v?.prompt, 2000) || fallbackPrompt.slice(0, 2000),
-    reply: str(v?.reply, 600),
+    reply: str(v?.reply, 1600),
     questions,
   };
 }
