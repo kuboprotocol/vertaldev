@@ -56,11 +56,20 @@ export function startMock() {
         ];
         return json(200, { step: steps[Math.min(n, 3)], verdict: { level: "safe", reason: "server" }, suspicious: false });
       }
-      if (b.action === "trade_ai" && b.op === "chat_intent") return json(200, { intent: { chain: "solana-devnet", side: "buy", asset: "USDC", amount: "0.1", slippageBps: 50 }, summary: "Comprar USDC com 0.1 SOL na devnet" });
+      if (b.action === "trade_ai" && b.op === "chat_intent") {
+        const amt = /\b9 SOL\b/.test(String(b.text)) ? "9" : /\b7 SOL\b/.test(String(b.text)) ? "7" : "0.1";
+        return json(200, { intent: { chain: "solana-devnet", side: "buy", asset: "USDC", amount: amt, slippageBps: 50 }, summary: `Comprar USDC com ${amt} SOL na devnet` });
+      }
+      // Cenários de erro: 9 = sem carteira conectada; 7 = recusada (vetos + simulação sem SOL para a taxa).
+      if (b.action === "trade_ai" && b.op === "propose" && b.amount === "9") return json(409, { error: "wallet_not_connected", chain: "solana-devnet" });
+      if (b.action === "trade_ai" && b.op === "propose" && b.amount === "7") return json(200, { proposal: { id: "prop_7", state: "rejected", chain: "solana-devnet", side: "buy", asset: "USDC", amount_in: "7", costs: { totalCostUsd: 0.04, tradeValueUsd: 980, estimatedReceived: "975 USDC" }, risk: { allowed: false, score: 40, vetoes: ["over_max_trade"], warnings: [] }, simulation: { ok: false, error: '"InsufficientFundsForFee"' } } });
       if (b.action === "trade_ai" && b.op === "propose") return json(200, { proposal: { id: "prop_1", state: "awaiting_approval", chain: "solana-devnet", side: "buy", asset: "USDC", amount_in: "0.1", expires_at: new Date(Date.now() + 120000).toISOString(), costs: { totalCostUsd: 0.04, tradeValueUsd: 21.3, estimatedReceived: "21.2 USDC" }, risk: { allowed: true, score: 82, vetoes: [], warnings: [] } } });
       return json(400, { error: "unknown" });
     }
-    if (url.pathname === "/functions/v1/creative-router") return json(200, { reply: "Esta página é um cadastro de cliente com nome e senha.", actions: [] });
+    if (url.pathname === "/functions/v1/creative-router") {
+      if (JSON.stringify(b.messages ?? []).includes("tabela markdown")) return json(200, { reply: "## Preços\n**SOL** sobe.\n\n| Ativo | Preço |\n|---|---:|\n| SOL | **US$ 140** |\n\n- [Fonte](https://example.com/p)\n- <img src=x onerror=alert(1)>", actions: [] });
+      return json(200, { reply: "Esta página é um cadastro de cliente com nome e senha.", actions: [] });
+    }
     if (url.pathname === "/rest/v1/creative_conversations") return json(201, [{ id: "11111111-1111-4111-8111-111111111111" }]);
     if (url.pathname === "/rest/v1/creative_messages") return json(201, [{ id: "m" }]);
     return json(404, { error: "not_found" });

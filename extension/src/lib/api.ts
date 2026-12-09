@@ -82,10 +82,4 @@ export async function saveMessage(s: Session, conversationId: string, role: "use
   }
 }
 
-export function friendlyError(code: string | undefined): "session" | "credits" | "rate" | "generic" {
-  if (!code) return "generic";
-  if (code === "invalid_token" || code === "missing_authorization" || code === "Unauthorized" || code === "not_signed_in") return "session";
-  if (code === "deduction_failed" || code === "insufficient_credits") return "credits";
-  if (code.startsWith("rate_limit")) return "rate";
-  return "generic";
-}
+export { errorKind as friendlyError } from "./messages";

@@ -142,6 +142,48 @@ test("trade: lê a DEX aberta (só leitura), monta proposta na devnet e manda ap
   await site.close();
 });
 
+test("0.1.1: sem carteira → frase clara + botão para conectar; recusa mostra o porquê", async () => {
+  const panel = await openPanel();
+  await panel.getByRole("tab", { name: "Trade" }).click();
+  await panel.locator("#input").fill("comprar USDC com 9 SOL na devnet");
+  await panel.locator("#input").press("Enter");
+  await panel.getByRole("button", { name: "Montar proposta" }).click();
+  const note = panel.getByTestId("trade-note");
+  await expect(note).toContainText("Conecte a sua carteira");
+  await expect(note).not.toContainText("wallet_not_connected");
+  await expect(note).not.toContainText("Tente de novo");
+  await expect(panel.getByTestId("trade-note-action")).toHaveAttribute("href", /\/trade\?tab=wallet$/);
+  await expect(panel.getByTestId("trade-note-action")).toHaveAttribute("target", "_blank");
+  await panel.locator("#input").fill("comprar USDC com 7 SOL na devnet");
+  await panel.locator("#input").press("Enter");
+  await panel.getByRole("button", { name: "Montar proposta" }).click();
+  const rej = panel.getByTestId("trade-reject");
+  await expect(rej).toContainText("Proposta recusada");
+  await expect(rej).toContainText("máximo por operação");
+  await expect(rej).toContainText("taxa da rede");
+  await expect(panel.getByTestId("trade-proposal")).not.toContainText("over_max_trade");
+  await expect(panel.getByRole("button", { name: "Aprovar e assinar na carteira" })).toHaveCount(0);
+  await panel.close();
+});
+
+test("0.1.1: chat mostra markdown formatado (tabela, negrito, link em nova aba) sem injetar HTML", async () => {
+  const panel = await openPanel();
+  await panel.locator('[data-act="usepage"]').uncheck();
+  await panel.locator("#input").fill("me mostre uma tabela markdown");
+  await panel.locator("#input").press("Enter");
+  const md = panel.locator(".msg.assistant.md").last();
+  await expect(md.locator("table")).toBeVisible();
+  await expect(md.locator("strong").first()).toHaveText("SOL");
+  await expect(md).not.toContainText("**");
+  await expect(md).not.toContainText("|---");
+  await expect(md.locator("a")).toHaveAttribute("target", "_blank");
+  await expect(md.locator("a")).toHaveAttribute("rel", /noopener/);
+  await expect(md.locator("img")).toHaveCount(0);
+  const box = await panel.locator(".md-table").evaluate((el) => getComputedStyle(el).overflowX);
+  expect(box).toBe("auto");
+  await panel.close();
+});
+
 test("conexão: o painel abre o vertal.dev, a página entrega um código de uso único e a extensão abre a própria sessão", async () => {
   let [sw] = ctx.serviceWorkers();
   await sw.evaluate(() => chrome.storage.local.remove("vertal.session"));
