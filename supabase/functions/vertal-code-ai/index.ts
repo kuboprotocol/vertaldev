@@ -93,7 +93,7 @@ import { recoverPersonalSign, supabaseWalletStore } from "../_shared/vertalWalle
 // Vertal Trade AI (aditivo, desligado: VERTAL_TRADE_* no VERTAL_GPU_CONFIG). Ação "trade_ai". Nunca assina nada.
 import { expandTradeEnv } from "../_shared/vertalTrade/config.ts";
 import { handleTradeAi } from "../_shared/vertalTrade/handler.ts";
-import { supabasePhase3Store, supabasePhase4Store, supabasePhase5Store, supabaseTradeStore, verifyEd25519 } from "../_shared/vertalTrade/deno.ts";
+import { supabasePhase3Store, supabasePhase4Store, supabasePhase5Store, supabasePhase7Store, supabaseTradeStore, verifyEd25519 } from "../_shared/vertalTrade/deno.ts";
 import { cronAuthorized, runScheduledTick } from "../_shared/vertalTrade/phase5.ts";
 import type { TradeDeps } from "../_shared/vertalTrade/handler.ts";
 import { safeFrom, sendViaResend, VERTAL_EMAIL_REPLY_TO } from "../_shared/vertalEmail/resend.ts";
@@ -757,6 +757,7 @@ Deno.serve(async (req) => {
         store: supabaseTradeStore(admin),
         phase3Store: supabasePhase3Store(admin), // Fase 3 (paper, alertas, laboratório, monitoramento; cada um com flag)
         phase4Store: supabasePhase4Store(admin), // Fase 4 (histórico verificável; flag VERTAL_TRADE_TRACK_RECORD)
+        phase7Store: supabasePhase7Store(admin), // Fase 7 (recibos da taxa na rede + painel admin; flags VERTAL_TRADE_FEE_RECONCILE / _ADMIN_FEES)
         evmWallet: supabaseWalletStore(admin),
         fetch,
         hmac: hmacHex,

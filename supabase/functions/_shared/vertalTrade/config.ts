@@ -60,6 +60,14 @@
 //                                 assinatura; a carteira do usuário assina e envia. Nunca chave no servidor
 //   VERTAL_TRADE_DATA_SOURCES_V2  velas/preço de Coinbase, Binance (espelho público de dados) e Kraken, com ordem de reserva e
 //                                 saúde das fontes no Monitoramento
+//   Fase 7 (cada recurso com o PRÓPRIO flag, todos desligados por padrão; só testnet; mainnet continua impossível):
+//   VERTAL_TRADE_FEE_RECONCILE    confere NA REDE que a taxa (perna na transação) chegou à carteira da Vertal e guarda o recibo
+//                                 (Base Sepolia, Stellar testnet, Solana devnet; Kaia Kairos quando ligada). Falha/cancelada = 0
+//   VERTAL_TRADE_ADMIN_FEES       painel de taxas só para admin: por rede/ativo, verificada × pendente, exportação CSV
+//   VERTAL_TRADE_ADMIN_FEES_USER_IDS quem pode abrir o painel (além de is_admin no banco; vazio = ninguém; "*" é ignorado)
+//   VERTAL_TRADE_CHAIN_POLYGON_AMOY / _LINEA_SEPOLIA / _CELO_SEPOLIA / _GNOSIS_CHIADO  referência + tx de teste (sem DEX)
+//   VERTAL_TRADE_CHAIN_MANTLE_SEPOLIA  troca real na FusionX v3 da testnet (sem perna de taxa: roteador v1)
+//   VERTAL_TRADE_CHAIN_KAIA_KAIROS     troca real no Uniswap v3 da Kairos (taxa na mesma transação, como na Base)
 //   VERTAL_TRADE_LEGAL_OK_<ITEM> marca um item do checklist jurídico da mainnet como aprovado (só leitura; a
 //                               execução em mainnet continua impossível nesta fase — ver mainnetReadiness.ts)
 
@@ -238,4 +246,31 @@ export function phase6Flags(env: TradeEnv): Phase6Flags {
     solanaDevnetSwap: truthy(env.VERTAL_TRADE_SOLANA_DEVNET_SWAP),
     dataSourcesV2: truthy(env.VERTAL_TRADE_DATA_SOURCES_V2),
   };
+}
+
+/** Fase 7: cada recurso com o próprio interruptor (todos desligados por padrão). Só testnet; mainnet continua impossível. */
+export interface Phase7Flags {
+  feeReconcile: boolean; adminFees: boolean;
+  chains: { polygonAmoy: boolean; lineaSepolia: boolean; celoSepolia: boolean; mantleSepolia: boolean; gnosisChiado: boolean; kaiaKairos: boolean };
+}
+export function phase7Flags(env: TradeEnv): Phase7Flags {
+  return {
+    feeReconcile: truthy(env.VERTAL_TRADE_FEE_RECONCILE),
+    adminFees: truthy(env.VERTAL_TRADE_ADMIN_FEES),
+    chains: {
+      polygonAmoy: truthy(env.VERTAL_TRADE_CHAIN_POLYGON_AMOY),
+      lineaSepolia: truthy(env.VERTAL_TRADE_CHAIN_LINEA_SEPOLIA),
+      celoSepolia: truthy(env.VERTAL_TRADE_CHAIN_CELO_SEPOLIA),
+      mantleSepolia: truthy(env.VERTAL_TRADE_CHAIN_MANTLE_SEPOLIA),
+      gnosisChiado: truthy(env.VERTAL_TRADE_CHAIN_GNOSIS_CHIADO),
+      kaiaKairos: truthy(env.VERTAL_TRADE_CHAIN_KAIA_KAIROS),
+    },
+  };
+}
+
+/** Painel de taxas: precisa do flag, de is_admin no banco E do id na lista própria (falha fechada). */
+export function adminFeesAllowed(env: TradeEnv, userId: string | null | undefined, isAdminDb: boolean): boolean {
+  if (!truthy(env.VERTAL_TRADE_ADMIN_FEES) || !isAdminDb || !userId) return false;
+  const ids = (env.VERTAL_TRADE_ADMIN_FEES_USER_IDS ?? "").split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter((x) => x && x !== "*");
+  return ids.includes(userId.trim().toLowerCase());
 }

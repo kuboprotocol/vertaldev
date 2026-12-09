@@ -4,13 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ShieldCheck } from 'lucide-react'
 import { preferredUiLang } from '@/lib/vertalUiLang'
-import { isVertalTradeEnabled, newIdempotencyKey, p4TabOn, p5TabOn, p6TabOn, parseTradePrompt, TRADE_P3_TABS, TRADE_P4_TABS, TRADE_P5_TABS, TRADE_P6_TABS, TRADE_TABS, tabFromSearch, type TradeTab } from '@/lib/vertalTrade/config'
+import { isVertalTradeEnabled, newIdempotencyKey, p4TabOn, p5TabOn, p6TabOn, p7TabOn, parseTradePrompt, TRADE_P3_TABS, TRADE_P4_TABS, TRADE_P5_TABS, TRADE_P6_TABS, TRADE_P7_TABS, TRADE_TABS, tabFromSearch, type TradeTab } from '@/lib/vertalTrade/config'
 import { callTrade, ensureBaseSepolia, fmtPct, fmtUsd, useVertalTradeAccess } from '@/lib/vertalTrade/client'
 import { feeLegText, TRADE_UI, tradeError, tradeLang, type TradeLang } from '@/lib/vertalTrade/i18n'
 import { connectWallet, discoverSolanaWallets, kindOf, signAndSend, signLinkMessage, type StdWallet } from '@/lib/vertalTrade/solanaWallets'
 import { connectWithSiwe } from '@/lib/vertalWallet/client'
 import { findMetaMask } from '@/lib/vertalWallet/eip6963'
-import { CHAIN_ASSETS, CHAIN_NAMES, ensureEvmTestnet, isCkbTestnetAddress, type TradeChainKey } from '@/lib/vertalTrade/phase2'
+import { CHAIN_ASSETS, CHAIN_NAMES, ensureEvmTestnet, isCkbTestnetAddress, PHASE7_EVM_CHAINS, type TradeChainKey } from '@/lib/vertalTrade/phase2'
 import { freighterAddress, freighterNetworkPassphrase, freighterSign, submitToHorizon } from '@/lib/vertalTrade/freighter'
 import { CandleChart, OrderBookView } from '@/components/vertal-trade/TradeCharts'
 import { AlertsTab, LabTab, MonitorTab, PaperTab, PortfolioTab } from '@/components/vertal-trade/Phase3Panels'
@@ -22,6 +22,8 @@ import { useBrowserNotices } from '@/lib/vertalTrade/notices'
 import { TRADE_P5_UI } from '@/lib/vertalTrade/i18nPhase5'
 import { TRADE_P6_UI } from '@/lib/vertalTrade/i18nPhase6'
 import { DevnetSwapTab, LeaderboardTab, ResearchTab, RiskTab, SourceHealthSection } from '@/components/vertal-trade/Phase6Panels'
+import { AdminFeesTab, FeeReceiptsTab } from '@/components/vertal-trade/Phase7Panels'
+import { TRADE_P7_UI } from '@/lib/vertalTrade/i18nPhase7'
 import { TRADE_MOBILE_CSS } from '@/lib/vertalTrade/mobile'
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -119,6 +121,13 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
             {TRADE_P6_UI[lang].tabs[x]}
           </button>
         ))}
+        {/* Fase 7: recibos (status.phase7.feeReconcile) e painel de taxas (só admin: status.phase7Admin) */}
+        {TRADE_P7_TABS.filter((x) => p7TabOn(x, status)).map((x) => (
+          <button key={x} role="tab" aria-selected={tab === x} onClick={() => go(x)}
+            className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === x ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+            {TRADE_P7_UI[lang].tabs[x]}
+          </button>
+        ))}
       </nav>
       {tab === 'wallet' && <WalletTab lang={lang} status={status} reload={loadStatus} onProposal={(p) => { setPending(p); go('approvals') }} />}
       {tab === 'dashboard' && <DashboardTab lang={lang} />}
@@ -147,6 +156,8 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
       {tab === 'risk' && p6TabOn('risk', status?.phase6) && <RiskTab lang={lang} />}
       {tab === 'leaders' && p6TabOn('leaders', status?.phase6) && <LeaderboardTab lang={lang} />}
       {tab === 'devswap' && p6TabOn('devswap', status?.phase6) && <DevnetSwapTab lang={lang} />}
+      {tab === 'receipts' && p7TabOn('receipts', status) && <FeeReceiptsTab lang={lang} />}
+      {tab === 'feeadmin' && p7TabOn('feeadmin', status) && <AdminFeesTab lang={lang} />}
       <p className="mt-10 text-xs text-muted-foreground">{t.disclaimer}</p>
     </div>
   )
@@ -223,6 +234,14 @@ function WalletTab({ lang, status, reload, onProposal }: { lang: TradeLang; stat
             <ChainWallet key={k} title={CHAIN_NAMES[k]} sub={evm ? `${short(evm.address)} · MetaMask` : t.wallet.none} items={(balances[k] ?? []).map(fmtBal)}
               action={evm ? <span className="text-xs text-muted-foreground">{t.p2.execution.test_tx}</span> : <button className={btnPrimary} disabled={busy} onClick={linkMetaMask}>{t.wallet.connect} · MetaMask</button>} />
           ))}
+          {/* Fase 7: cada rede só com o flag dela ligado no servidor; o modo (troca real ou teste) vem do servidor */}
+          {PHASE7_EVM_CHAINS.filter(on).map((k) => {
+            const mode = (status?.chains as Any[] | undefined)?.find((c) => c.key === k)?.execution as 'dex_swap' | 'test_tx' | undefined
+            return (
+              <ChainWallet key={k} title={CHAIN_NAMES[k]} sub={evm ? `${short(evm.address)} · MetaMask` : t.wallet.none} items={(balances[k] ?? []).map(fmtBal)}
+                action={evm ? <span className="text-xs text-muted-foreground">{mode === 'dex_swap' ? TRADE_P7_UI[lang].realSwap : t.p2.execution.test_tx}</span> : <button className={btnPrimary} disabled={busy} onClick={linkMetaMask}>{t.wallet.connect} · MetaMask</button>} />
+            )
+          })}
           {on('stellar-testnet') ? (
             <ChainWallet title={CHAIN_NAMES['stellar-testnet']} sub={xlm ? `${short(xlm.address)} · Freighter` : t.wallet.none} items={(balances['stellar-testnet'] ?? []).map(fmtBal)}
               action={xlm ? <button className={btnGhost} onClick={() => unlink('stellar')}>{t.wallet.disconnect}</button> : <button className={btnPrimary} disabled={busy} onClick={linkFreighter}>{t.wallet.connect} · {t.p2.freighter}</button>} />
@@ -420,7 +439,7 @@ function ProposalCard({ lang, p: initial }: { lang: TradeLang; p: Any }) {
       <CostTable lang={lang} c={p.costs} />
       {p.chain === 'stellar-testnet' ? <p className="mt-2 text-xs text-muted-foreground">{t.p2.stellarNote}</p> : null}
       {p.chain === 'nervos-testnet' ? <p className="mt-2 text-xs text-muted-foreground">{t.p2.ckbNote}</p> : null}
-      {p.chain === 'boba-sepolia' || p.chain === 'shibarium-puppynet' ? <p className="mt-2 text-xs text-muted-foreground">{t.p2.testTxNote}</p> : null}
+      {['boba-sepolia', 'shibarium-puppynet', 'polygon-amoy', 'linea-sepolia', 'celo-sepolia', 'gnosis-chiado'].includes(p.chain) ? <p className="mt-2 text-xs text-muted-foreground">{t.p2.testTxNote}</p> : null}
       {p.risk?.referenceOnly && p.chain === 'solana-devnet' ? <p className="mt-2 text-xs text-muted-foreground">{lang === 'en' ? 'Reference price from Jupiter (mainnet). On devnet the signed transaction is a zero-value test memo — no swap happens.' : lang === 'es' ? 'Precio de referencia de Jupiter (mainnet). En devnet la transacción firmada es un memo de prueba sin valor — no hay swap.' : 'Preço de referência da Jupiter (mainnet). Na devnet a transação assinada é um memo de teste sem valor — nenhuma troca acontece.'}</p> : null}
       {rejected ? <p className="mt-3 text-sm text-rose-600">{t.approve.rejected}: {(p.risk?.vetoes ?? []).join(', ') || p.simulation?.error}</p> : null}
       {phase === 'awaiting_approval' && !rejected ? (

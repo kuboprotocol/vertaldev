@@ -7,6 +7,7 @@ import { nervosTestnetAdapter } from "./nervos.ts";
 import { shibariumPuppynetAdapter } from "./shibarium.ts";
 import { solanaAdapter } from "./solana.ts";
 import { stellarTestnetAdapter } from "./stellar.ts";
+import { EVM_TESTNETS, evmTestnetAdapter, type Phase7EvmChain } from "./evmTestnet.ts";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -19,5 +20,9 @@ export function buildRegistry(env: Record<string, string | undefined>, f: FetchL
   if (isChainUsable("boba-sepolia", env)) reg["boba-sepolia"] = bobaSepoliaAdapter({ rpc: rpcFor(env, "boba-sepolia"), fetch: f, coingeckoKey });
   if (isChainUsable("nervos-testnet", env)) reg["nervos-testnet"] = nervosTestnetAdapter({ rpc: rpcFor(env, "nervos-testnet"), fetch: f, coingeckoKey, now });
   if (isChainUsable("shibarium-puppynet", env)) reg["shibarium-puppynet"] = shibariumPuppynetAdapter({ rpc: rpcFor(env, "shibarium-puppynet"), fetch: f, coingeckoKey });
+  // Fase 7: cada testnet EVM só existe com o PRÓPRIO flag ligado (VERTAL_TRADE_CHAIN_<REDE>)
+  for (const k of Object.keys(EVM_TESTNETS) as Phase7EvmChain[]) {
+    if (isChainUsable(k, env)) reg[k] = evmTestnetAdapter(EVM_TESTNETS[k], { rpc: rpcFor(env, k), fetch: f, now, coingeckoKey });
+  }
   return reg;
 }

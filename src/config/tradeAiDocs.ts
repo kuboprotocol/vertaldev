@@ -315,6 +315,9 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       items: [
         'Optional alert notifications by email, besides the badge in the app.',
         'Simulated agents that run on a schedule, on the virtual account only.',
+        'Fee receipts: after a test trade, Vertal checks on the network itself that the 0.10% fee reached the Vertal wallet in that same transaction, and shows each receipt as verified, pending or with a problem.',
+        'More test networks, each one switched on separately: Polygon Amoy, Linea Sepolia, Celo Sepolia, Mantle Sepolia, Gnosis Chiado and Kaia Kairos (testnet only, tokens with no real value).',
+        'A fee report for the Vertal team, per network and asset, with CSV export.',
       ],
     },
     disclaimer: {
@@ -572,6 +575,9 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       items: [
         'Avisos de alerta por e-mail, opcionais, além do número no app.',
         'Agentes simulados que rodam em horário agendado, só na conta virtual.',
+        'Recibos da taxa: depois de uma operação de teste, a Vertal confere na própria rede que a taxa de 0,10% chegou à carteira da Vertal na mesma transação, e mostra cada recibo como verificado, pendente ou com problema.',
+        'Mais redes de teste, cada uma ligada separadamente: Polygon Amoy, Linea Sepolia, Celo Sepolia, Mantle Sepolia, Gnosis Chiado e Kaia Kairos (só testnet, tokens sem valor real).',
+        'Relatório de taxas para a equipe da Vertal, por rede e ativo, com exportação em CSV.',
       ],
     },
     disclaimer: {
@@ -829,6 +835,9 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       items: [
         'Avisos de alertas por correo electrónico, opcionales, además del número en la app.',
         'Agentes simulados que funcionan en un horario programado, solo en la cuenta virtual.',
+        'Recibos de la comisión: después de una operación de prueba, Vertal comprueba en la propia red que la comisión de 0,10 % llegó a la billetera de Vertal en la misma transacción, y muestra cada recibo como verificado, pendiente o con problema.',
+        'Más redes de prueba, cada una activada por separado: Polygon Amoy, Linea Sepolia, Celo Sepolia, Mantle Sepolia, Gnosis Chiado y Kaia Kairos (solo testnet, tokens sin valor real).',
+        'Informe de comisiones para el equipo de Vertal, por red y activo, con exportación a CSV.',
       ],
     },
     disclaimer: {

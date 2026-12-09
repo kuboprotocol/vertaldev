@@ -43,7 +43,7 @@
 // IMPOSSÍVEL por código nesta fase (parecer jurídico pendente — Lei 14.478/2022, Res. BCB 519/520/521), mesmo com flag.
 
 import { b58decode } from "./b58.ts";
-import type { ChainKey } from "./chains.ts";
+import { CHAINS, type ChainKey, isChainUsable } from "./chains.ts";
 import { crc16xmodem, decodeAccountId } from "./stellarXdr.ts";
 
 export type FeeRecipientNetwork = "base" | "boba" | "shibarium" | "polygon" | "celo" | "cronos" | "kaia" | "kava_evm" | "kcc" | "linea" | "manta" | "mantle" | "merlin" | "sonic" | "sui" | "ton" | "tron" | "vechain" | "viction" | "wanchain" | "gnosis" | "waves" | "zeta" | "zklink_nova" | "3ull" | "solana" | "stellar" | "nervos" | "cardano" | "cosmos" | "juno" | "kava" | "kusama" | "stride" | "stargaze" | "zilliqa" | "neutron" | "injective" | "multiversx" | "axelar" | "akash" | "algorand" | "polkadot" | "ronin" | "sei" | "terra";
@@ -53,15 +53,15 @@ export const FEE_NETWORKS: Record<FeeRecipientNetwork, { key: string; format: Ad
   base: { key: "VERTAL_TRADE_FEE_RECIPIENT_BASE", format: "evm", chain: "base-sepolia" },
   boba: { key: "VERTAL_TRADE_FEE_RECIPIENT_BOBA", format: "evm", chain: "boba-sepolia" },
   shibarium: { key: "VERTAL_TRADE_FEE_RECIPIENT_SHIBARIUM", format: "evm", chain: "shibarium-puppynet" },
-  polygon: { key: "VERTAL_TRADE_FEE_RECIPIENT_POLYGON", format: "evm", chain: null },
-  celo: { key: "VERTAL_TRADE_FEE_RECIPIENT_CELO", format: "evm", chain: null },
+  polygon: { key: "VERTAL_TRADE_FEE_RECIPIENT_POLYGON", format: "evm", chain: "polygon-amoy" }, // Fase 7: só com o flag da rede ligado
+  celo: { key: "VERTAL_TRADE_FEE_RECIPIENT_CELO", format: "evm", chain: "celo-sepolia" }, // Fase 7: só com o flag da rede ligado
   cronos: { key: "VERTAL_TRADE_FEE_RECIPIENT_CRONOS", format: "evm", chain: null },
-  kaia: { key: "VERTAL_TRADE_FEE_RECIPIENT_KAIA", format: "evm", chain: null },
+  kaia: { key: "VERTAL_TRADE_FEE_RECIPIENT_KAIA", format: "evm", chain: "kaia-kairos" }, // Fase 7: só com o flag da rede ligado
   kava_evm: { key: "VERTAL_TRADE_FEE_RECIPIENT_KAVA_EVM", format: "evm", chain: null },
   kcc: { key: "VERTAL_TRADE_FEE_RECIPIENT_KCC", format: "evm", chain: null },
-  linea: { key: "VERTAL_TRADE_FEE_RECIPIENT_LINEA", format: "evm", chain: null },
+  linea: { key: "VERTAL_TRADE_FEE_RECIPIENT_LINEA", format: "evm", chain: "linea-sepolia" }, // Fase 7: só com o flag da rede ligado
   manta: { key: "VERTAL_TRADE_FEE_RECIPIENT_MANTA", format: "evm", chain: null },
-  mantle: { key: "VERTAL_TRADE_FEE_RECIPIENT_MANTLE", format: "evm", chain: null },
+  mantle: { key: "VERTAL_TRADE_FEE_RECIPIENT_MANTLE", format: "evm", chain: "mantle-sepolia" }, // Fase 7: só com o flag da rede ligado
   merlin: { key: "VERTAL_TRADE_FEE_RECIPIENT_MERLIN", format: "evm", chain: null },
   sonic: { key: "VERTAL_TRADE_FEE_RECIPIENT_SONIC", format: "evm", chain: null },
   sui: { key: "VERTAL_TRADE_FEE_RECIPIENT_SUI", format: "sui", chain: null },
@@ -70,7 +70,7 @@ export const FEE_NETWORKS: Record<FeeRecipientNetwork, { key: string; format: Ad
   vechain: { key: "VERTAL_TRADE_FEE_RECIPIENT_VECHAIN", format: "evm", chain: null },
   viction: { key: "VERTAL_TRADE_FEE_RECIPIENT_VICTION", format: "evm", chain: null },
   wanchain: { key: "VERTAL_TRADE_FEE_RECIPIENT_WANCHAIN", format: "evm", chain: null },
-  gnosis: { key: "VERTAL_TRADE_FEE_RECIPIENT_GNOSIS", format: "evm", chain: null },
+  gnosis: { key: "VERTAL_TRADE_FEE_RECIPIENT_GNOSIS", format: "evm", chain: "gnosis-chiado" }, // Fase 7: só com o flag da rede ligado
   zeta: { key: "VERTAL_TRADE_FEE_RECIPIENT_ZETA", format: "evm", chain: null },
   zklink_nova: { key: "VERTAL_TRADE_FEE_RECIPIENT_ZKLINK_NOVA", format: "evm", chain: null },
   "3ull": { key: "VERTAL_TRADE_FEE_RECIPIENT_3ULL", format: "evm", chain: null },
@@ -530,6 +530,8 @@ export function feePolicy(env: Record<string, string | undefined>, userId: strin
   const off = (reason: FeeOffReason): FeePolicy => ({ collect: false, recipient: null, reason, network });
   if (!testnet) return off("mainnet_never");
   if (!entry) return off("chain_not_in_trade_ai");
+  // Fase 7: a rede só entra na cobrança quando o flag DELA está ligado (desligada = como se estivesse fora do Trade AI)
+  if (CHAINS[chain].phase === 7 && !isChainUsable(chain, env)) return off("chain_not_in_trade_ai");
   if (entry.status === "missing") return off("no_recipient");
   if (entry.status === "invalid") return off("invalid_recipient");
   if (chain === "nervos-testnet") return off("fee_leg_not_implemented");

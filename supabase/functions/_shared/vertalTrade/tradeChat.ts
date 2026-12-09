@@ -8,7 +8,7 @@
 // Sem IA (ou resposta inválida) → regras determinísticas pt/en/es.
 
 import type { AnalystModel } from "./analyst.ts";
-import type { ChainKey } from "./chains.ts";
+import { type ChainKey, CHAINS, isChainUsable } from "./chains.ts";
 
 export const CHAT_CHAINS: Record<ChainKey, { assets: string[]; payWith: string; sides: Array<"buy" | "sell">; words: RegExp }> = {
   "solana-devnet": { assets: ["USDC", "JUP", "BONK"], payWith: "SOL", sides: ["buy", "sell"], words: /\b(solana|sol|devnet|phantom|solflare)\b/i },
@@ -17,7 +17,19 @@ export const CHAT_CHAINS: Record<ChainKey, { assets: string[]; payWith: string; 
   "boba-sepolia": { assets: ["BOBA"], payWith: "ETH", sides: ["buy", "sell"], words: /\bboba\b/i },
   "nervos-testnet": { assets: ["CKB"], payWith: "CKB", sides: ["buy"], words: /\b(nervos|ckb|joyid)\b/i },
   "shibarium-puppynet": { assets: ["SHIB"], payWith: "BONE", sides: ["buy", "sell"], words: /\b(shibarium|puppynet|shib|bone)\b/i },
+  // Fase 7: só entram no chat quando a rede está ligada (ver chatChains); nome da rede é obrigatório
+  "polygon-amoy": { assets: ["USDC"], payWith: "POL", sides: ["buy", "sell"], words: /\b(amoy|polygon amoy)\b/i },
+  "linea-sepolia": { assets: ["USDC"], payWith: "ETH", sides: ["buy", "sell"], words: /\blinea\b/i },
+  "celo-sepolia": { assets: ["USDC"], payWith: "CELO", sides: ["buy", "sell"], words: /\bcelo\b/i },
+  "mantle-sepolia": { assets: ["WETH"], payWith: "MNT", sides: ["buy", "sell"], words: /\bmantle\b/i },
+  "gnosis-chiado": { assets: ["USDC"], payWith: "XDAI", sides: ["buy", "sell"], words: /\b(chiado|gnosis)\b/i },
+  "kaia-kairos": { assets: ["USDT"], payWith: "KAIA", sides: ["buy", "sell"], words: /\b(kaia|kairos|klaytn)\b/i },
 };
+
+/** Redes que o chat considera: Fases 1/2 sempre (a proposta confere o flag de cada uma); Fase 7 só com o flag ligado. */
+export function chatChains(env: Record<string, string | undefined> = {}): ChainKey[] {
+  return (Object.keys(CHAT_CHAINS) as ChainKey[]).filter((c) => CHAINS[c].phase !== 7 || isChainUsable(c, env));
+}
 
 export type ChatLang = "pt" | "en" | "es";
 export interface TradeIntent { chain: ChainKey; side: "buy" | "sell"; asset: string; amount: string; slippageBps: number }
@@ -42,12 +54,12 @@ export function detectLang(text: string): ChatLang {
 const num = (s: string) => s.replace(",", ".");
 const AMOUNT = /^\d{1,12}(\.\d{1,18})?$/;
 
-export function validateIntent(raw: unknown): TradeIntent | null {
+export function validateIntent(raw: unknown, env: Record<string, string | undefined> = {}): TradeIntent | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const chain = String(r.chain ?? "") as ChainKey;
-  const def = CHAT_CHAINS[chain];
-  if (!def) return null;
+  const def = Object.prototype.hasOwnProperty.call(CHAT_CHAINS, chain) ? CHAT_CHAINS[chain] : undefined;
+  if (!def || !chatChains(env).includes(chain)) return null;
   const side = r.side === "buy" || r.side === "sell" ? r.side : null;
   if (!side || !def.sides.includes(side)) return null;
   const asset = String(r.asset ?? "").toUpperCase();
@@ -60,7 +72,7 @@ export function validateIntent(raw: unknown): TradeIntent | null {
 }
 
 /** Regras determinísticas pt/en/es (reserva quando a IA não responde ou responde fora do formato). */
-export function parseIntentRules(text: string): TradeIntent | null {
+export function parseIntentRules(text: string, env: Record<string, string | undefined> = {}): TradeIntent | null {
   const s = String(text ?? "").trim();
   if (!s || s.length > 400) return null;
   const low = s.toLowerCase();
@@ -68,24 +80,27 @@ export function parseIntentRules(text: string): TradeIntent | null {
   if (!side) return null;
   const amount = /(\d+(?:[.,]\d+)?)/.exec(low)?.[1];
   if (!amount) return null;
-  const tokens = (s.toUpperCase().match(/\b(USDC|JUP|BONK|BOBA|CKB|SHIB)\b/g) ?? []);
-  const named = (Object.keys(CHAT_CHAINS) as ChainKey[]).filter((c) => CHAT_CHAINS[c].words.test(low));
+  const enabled = chatChains(env);
+  const tokens = (s.toUpperCase().match(enabled.some((c) => CHAINS[c].phase === 7) ? /\b(USDC|JUP|BONK|BOBA|CKB|SHIB|USDT|WETH)\b/g : /\b(USDC|JUP|BONK|BOBA|CKB|SHIB)\b/g) ?? []);
+  // rede da Fase 7 citada pelo nome ganha da Base (o "sepolia" de "linea sepolia" não pode virar Base)
+  const named7 = enabled.filter((c) => CHAINS[c].phase === 7 && CHAT_CHAINS[c].words.test(low));
+  const named = named7.length ? named7 : enabled.filter((c) => CHAT_CHAINS[c].words.test(low));
   const pick = (c: ChainKey) => tokens.find((t) => CHAT_CHAINS[c].assets.includes(t));
   // rede escolhida: a citada que aceita o ativo; senão a única rede que tem o ativo; senão Solana Devnet para USDC/JUP/BONK
   let chain: ChainKey | null = named.find((c) => pick(c)) ?? null;
   if (!chain && tokens.length) {
-    const has = (Object.keys(CHAT_CHAINS) as ChainKey[]).filter((c) => CHAT_CHAINS[c].assets.includes(tokens[0] ?? ""));
+    const has = enabled.filter((c) => CHAINS[c].phase !== 7 && CHAT_CHAINS[c].assets.includes(tokens[0] ?? ""));
     chain = has.length === 1 ? has[0] : has.includes("solana-devnet") ? "solana-devnet" : null;
   }
   if (!chain) return null;
   const asset = pick(chain);
   if (!asset) return null;
   const slip = /(\d+(?:[.,]\d+)?)\s*%\s*(de\s+)?(slip|desliz)/i.exec(low);
-  return validateIntent({ chain, side, asset, amount: num(amount), slippageBps: slip ? Number(num(slip[1])) * 100 : 50 });
+  return validateIntent({ chain, side, asset, amount: num(amount), slippageBps: slip ? Number(num(slip[1])) * 100 : 50 }, env);
 }
 
-export function intentMessages(text: string): Array<{ role: "system" | "user"; content: string }> {
-  const chains = Object.entries(CHAT_CHAINS).map(([k, v]) => `${k}: assets=${v.assets.join("/")}, pay_with=${v.payWith}, sides=${v.sides.join("/")}`).join("; ");
+export function intentMessages(text: string, env: Record<string, string | undefined> = {}): Array<{ role: "system" | "user"; content: string }> {
+  const chains = chatChains(env).map((k) => [k, CHAT_CHAINS[k]] as const).map(([k, v]) => `${k}: assets=${v.assets.join("/")}, pay_with=${v.payWith}, sides=${v.sides.join("/")}`).join("; ");
   return [
     {
       role: "system",
@@ -116,7 +131,7 @@ export function parseModelJson(content: string): Record<string, unknown> | null 
   try { return JSON.parse(m[0]) as Record<string, unknown>; } catch { return null; }
 }
 
-export async function chatToIntent(text: string, callModel: AnalystModel | undefined, langIn?: ChatLang): Promise<ChatResult> {
+export async function chatToIntent(text: string, callModel: AnalystModel | undefined, langIn?: ChatLang, env: Record<string, string | undefined> = {}): Promise<ChatResult> {
   const s = String(text ?? "").trim();
   if (s.length > 400) return { ok: false, error: "too_long", source: "rules" };
   const lang = langIn ?? detectLang(s);
@@ -124,17 +139,17 @@ export async function chatToIntent(text: string, callModel: AnalystModel | undef
   if (FORBIDDEN_WORDS.test(s)) return { ok: false, error: "forbidden_request", source: "rules" };
   if (callModel) {
     try {
-      const reply = await callModel(intentMessages(s), { json: true, maxTokens: 200 });
+      const reply = await callModel(intentMessages(s, env), { json: true, maxTokens: 200 });
       const j = parseModelJson(reply.content);
       if (j?.intent === "trade") {
-        const intent = validateIntent(j);
+        const intent = validateIntent(j, env);
         if (intent && amountUnitMismatch(s, intent)) return { ok: false, error: "ambiguous_amount", source: "ai" };
         if (intent) return { ok: true, intent, source: "ai", model: reply.label ?? null, summary: intentSummary(intent, lang) };
       }
       // "none" ou fora do formato: as regras ainda podem entender; se não, "não é um pedido de trade"
     } catch { /* cai nas regras */ }
   }
-  const intent = parseIntentRules(s);
+  const intent = parseIntentRules(s, env);
   if (intent && amountUnitMismatch(s, intent)) return { ok: false, error: "ambiguous_amount", source: "rules" };
   if (intent) return { ok: true, intent, source: "rules", model: null, summary: intentSummary(intent, lang) };
   return { ok: false, error: "not_a_trade", source: callModel ? "ai" : "rules" };

@@ -132,7 +132,7 @@ export async function handlePhase4(op: string, body: Record<string, unknown>, c:
     const text = String(body.text ?? "");
     if (!text.trim()) return err(400, "empty_text");
     const lang = body.lang === "en" || body.lang === "es" || body.lang === "pt" ? (body.lang as ChatLang) : undefined;
-    const r = await chatToIntent(text, c.callModel, lang);
+    const r = await chatToIntent(text, c.callModel, lang, c.env as Record<string, string | undefined>);
     if (r.ok === false) {
       const e = (r as Extract<typeof r, { ok: false }>).error;
       await audit("chat_intent", { ok: false, source: r.source, error: e, intent: null });

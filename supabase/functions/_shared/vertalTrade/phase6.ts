@@ -144,7 +144,7 @@ export async function handlePhase6(op: string, body: Record<string, unknown>, c:
       const pol = feePolicy(c.env, c.userId, "solana-devnet", true);
       // taxa "cobrada" só se a troca confirmou E a transação assinada levou a perna para o destinatário configurado
       const feeCollected = v.ok && pol.collect && !!pol.recipient && (v.accountKeys ?? []).includes(pol.recipient);
-      await audit("devnet_swap_report", { signature: sig, ok: v.ok, reason: v.reason, slot: v.slot, pool: DEVNET_SOL_DEVUSDC_POOL, testnet: true, feeCollected, feeRecipient: feeCollected ? pol.recipient : null });
+      await audit("devnet_swap_report", { signature: sig, ok: v.ok, reason: v.reason, slot: v.slot, pool: DEVNET_SOL_DEVUSDC_POOL, testnet: true, feeCollected, feeRecipient: feeCollected ? pol.recipient : null, owner: w.address });
       return v.ok ? ok({ verified: true, slot: v.slot, explorer: `https://explorer.solana.com/tx/${sig}?cluster=devnet` }) : err(409, "not_verified", { reason: v.reason });
     }
     if (c.kill) return err(423, "kill_switch_on");
