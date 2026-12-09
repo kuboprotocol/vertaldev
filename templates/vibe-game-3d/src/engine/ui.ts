@@ -224,7 +224,7 @@ export class UI {
       ${row("Text size", `<select data-k="textSize"><option value="small">Small</option><option value="normal">Normal</option><option value="large">Large</option></select>`)}
       ${row("Bold, high-contrast text", `<input type="checkbox" data-k="boldText" ${s.boldText ? "checked" : ""}>`)}
       ${row("Invert camera Y", `<input type="checkbox" data-k="invertY" ${s.invertY ? "checked" : ""}>`)}
-      ${row("Graphics", `<select data-k="quality"><option value="low">Low (fast)</option><option value="medium">Medium</option><option value="high">High</option></select>`)}
+      ${row("Graphics", `<select data-k="quality"><option value="low">Low (fast)</option><option value="medium">Medium</option><option value="high">High</option><option value="cinematic">Cinematic</option></select>`)}
       ${row("Show FPS", `<input type="checkbox" data-k="showFps" ${s.showFps ? "checked" : ""}>`)}`,
       [{ label: "Back", action: () => { this.closeModal(); back(); } }], () => { this.closeModal(); back(); });
     const p = this.modal!;

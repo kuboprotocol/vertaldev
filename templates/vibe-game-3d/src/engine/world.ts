@@ -100,9 +100,9 @@ export class World {
     this.hemi = new THREE.HemisphereLight(); scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight();
     this.sun.castShadow = quality !== "low";
-    const sz = quality === "high" ? 2048 : 1024;
+    const sz = quality === "high" || quality === "cinematic" ? 2048 : 1024;
     this.sun.shadow.mapSize.set(sz, sz);
-    const c = this.sun.shadow.camera; const ext = quality === "high" ? 32 : 28; c.left = -ext; c.right = ext; c.top = ext; c.bottom = -ext; c.near = 1; c.far = 220;
+    const c = this.sun.shadow.camera; const ext = quality === "high" || quality === "cinematic" ? 32 : 28; c.left = -ext; c.right = ext; c.top = ext; c.bottom = -ext; c.near = 1; c.far = 220;
     this.sun.shadow.bias = -0.0004; this.sun.shadow.normalBias = 0.03; this.sun.shadow.radius = 3;
     scene.add(this.sun); scene.add(this.sun.target);
     this.fill = new THREE.DirectionalLight("#ffe6c4", 0.5); scene.add(this.fill); scene.add(this.fill.target);
@@ -243,7 +243,7 @@ export class World {
       blades.push(b);
     }
     const blade = mergeGeometries(blades, false)!;
-    const n = this.quality === "low" ? 900 : this.quality === "medium" ? 3200 : 7000;
+    const n = this.quality === "low" ? 900 : this.quality === "medium" ? 3200 : this.quality === "cinematic" ? 11000 : 7000;
     const gm = new THREE.MeshStandardMaterial({ color: "#9ab865", roughness: 0.9, side: THREE.DoubleSide });
     gm.onBeforeCompile = (sh) => {
       sh.uniforms.uWind = this.windU;
@@ -458,6 +458,7 @@ function colliderFor(p: PropDef): Collider | null {
     case "stool": return { x: 0, z: 0, r: 0.25, h: 0.5 };
     case "swing": return { x: 0, z: 0, hw: 1.2, hd: 0.35, h: 2.4 };
     case "goal": return null;
+    case "pond": return { x: 0, z: 0, r: Math.min(w || 6, d || w || 6) * 0.45, h: 0.3 };
     default: return null;
   }
 }

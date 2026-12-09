@@ -6,6 +6,12 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { BokehPass } from "three/examples/jsm/postprocessing/BokehPass.js";
+import type { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
+import { buildWater, GRADES, gradePass, HDRI_INTENSITY, hdriEnvironment, tickGrade, type Water } from "./cinematic";
+import { animateSkinned, dressRig, loadHumanoidLibrary } from "./humanoid";
+import { LIBRARY_LICENSES } from "./library";
+import { applyGeneratedTextures, pbr } from "./textures";
 import { animate, buildCharacter, mat, portraitOf, setExpression, type Rig } from "./characters";
 import { playtest } from "./playtest";
 import { Input } from "./input";
@@ -76,6 +82,12 @@ export class Game {
   private shot: { focus: THREE.Vector3; pos: THREE.Vector3; t: number } | null = null;
   private faceLight!: THREE.PointLight;
   private stepFoot = 0;
+  // cinematic tier (config.realism = "cinematic")
+  private cinematic = false;
+  private grade: ShaderPass | null = null;
+  private bokeh: BokehPass | null = null;
+  private water: Water | null = null;
+  private stools: THREE.Object3D[] = [];
 
   constructor(private app: HTMLElement, private data: GameData) {
     const style = document.createElement("style"); style.textContent = CSS; document.head.appendChild(style);
@@ -86,7 +98,13 @@ export class Game {
     }
     this.save = new Save(`vgk:${slug(data.config.title)}`);
     this.settings = this.save.loadSettings();
-    const qp = new URLSearchParams(location.search).get("q"); if (qp === "low" || qp === "medium" || qp === "high") this.settings.quality = qp;
+    this.cinematic = data.config.realism === "cinematic";
+    if (this.cinematic) {
+      // realistic games open on the cinematic preset (the player's own choice in Settings always wins; slow machines step down by themselves)
+      if (!this.save.hasSettings()) this.settings.quality = "cinematic";
+      data.config = { ...data.config, licenses: [...(data.config.licenses ?? []), ...LIBRARY_LICENSES] };
+    }
+    const qp = new URLSearchParams(location.search).get("q"); if (qp === "low" || qp === "medium" || qp === "high" || qp === "cinematic") this.settings.quality = qp;
     this.renderer = new THREE.WebGLRenderer({ antialias: this.settings.quality !== "low", powerPreference: "high-performance", preserveDrawingBuffer: /[?&]test=1/.test(location.search) });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.AgXToneMapping;
@@ -101,15 +119,19 @@ export class Game {
     this.ui.portraitFor = (id) => this.portraitFor(id);
     this.ui.textSpeed = this.settings.textSpeed;
     this.world = new World(this.scene, data.world, this.settings.quality);
+    this.water = buildWater(this.scene, data.world, (x, z) => this.world.height(x, z));
+    for (const w of data.world.water ?? []) this.world.colliders.push({ x: w.at[0], z: w.at[1], r: Math.min(w.size[0], w.size[1]) * 0.45, h: 0.3 });
+    applyGeneratedTextures(data.config.art?.textures);
     this.playerId = data.story.player;
     for (const c of data.world.characters) this.spawn(c);
+    if (this.cinematic && this.settings.quality !== "low") void loadHumanoidLibrary().then((ok) => { if (ok) for (const a of this.actors.values()) dressRig(a.rig, a.def); });
     this.marker = this.buildMarker(); this.scene.add(this.marker);
     this.faceLight = new THREE.PointLight("#ffd9a8", 0, 7, 1.8); this.faceLight.castShadow = false; this.scene.add(this.faceLight);
     this.applyQuality();
     addEventListener("resize", () => this.resize()); this.resize();
     const unlock = () => this.audio.unlock();
     addEventListener("pointerdown", unlock, { once: false }); addEventListener("keydown", unlock, { once: false });
-    this.world.setTime("dusk", this.renderer);
+    this.setTime("dusk");
     const p = this.actors.get(this.playerId);
     if (p) { const s = data.world.spots[data.story.chapters[0]?.playerAt]; if (s) this.place(p, s); }
     for (const p of playtest(data, this.world)) console.error(`[playtest] ${p}`);
@@ -126,9 +148,18 @@ export class Game {
     rig.root.visible = false;
     this.actors.set(def.id, a);
   }
-  private place(a: Actor, at: Vec2) {
+  private place(a: Actor, at: Vec2, seated = false) {
     a.pos.set(at[0], this.world.height(at[0], at[1]), at[1]);
     if (this.world.outside(a.pos)) console.warn(`[game] ${a.def.id} was placed inside a building; moved to its door.`);
+    // v3: a spot in the middle of a stall, table or wall (e.g. "street_fair" = the stall's centre) → nearest free ground around it
+    const solid = (x: number, z: number) => this.world.insideAny(new THREE.Vector3(x, this.world.height(x, z) + 1, z), 0.35);
+    if (!seated && solid(a.pos.x, a.pos.z)) {
+      const x0 = a.pos.x, z0 = a.pos.z;
+      search: for (let r = 1; r <= 8; r += 0.75) for (let k = 0; k < 12; k++) {
+        const ang = k * (Math.PI / 6) + r, x = x0 + Math.cos(ang) * r, z = z0 + Math.sin(ang) * r;
+        if (!solid(x, z)) { a.pos.set(x, this.world.height(x, z), z); break search; }
+      }
+    }
     // v2.1: two people on the same spot (e.g. Mom and Dad both "at home") stand side by side instead of inside each other
     const taken = (x: number, z: number) => [...this.actors.values()].some((o) => o !== a && o.rig.root.visible && Math.hypot(o.pos.x - x, o.pos.z - z) < 0.9);
     if (taken(a.pos.x, a.pos.z)) {
@@ -147,6 +178,30 @@ export class Game {
     const a = this.actors.get(name); if (a) return [a.pos.x, a.pos.z];
     console.warn(`[game] unknown spot "${name}"`); return [0, 0];
   }
+  /** Time of day: the painted sky + lights, and (cinematic) image-based light from a real HDR sky. */
+  private setTime(t: ChapterDef["time"]) {
+    this.world.setTime(t, this.renderer);
+    if (this.grade) tickGrade(this.grade, GRADES[t], false, 10);
+    if (!this.cinematic || this.settings.quality === "low") return;
+    void hdriEnvironment(t, this.renderer).then((env) => {
+      if (!env || this.world.time !== t) return;
+      this.scene.environment = env;
+      (this.scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = HDRI_INTENSITY[t];
+    });
+  }
+  /** Something to sit on: a character told to sit where there is no bench, stool, wall or swing gets a wooden stool. */
+  private seat(a: Actor) {
+    const near = this.data.world.props.some((p) => /^(bench|stool|wall|swing|bed|table|workbench|crate)$/.test(p.kind) && Math.hypot(p.at[0] - a.pos.x, p.at[1] - a.pos.z) < 1.4);
+    if (near) return;
+    const g = new THREE.Group(); const wood = pbr("wood", "#8a6440", { rough: 0.8 });
+    const h = Math.max(0.3, a.rig.dims.shin + a.rig.height * 0.04 - 0.03);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 16), wood); top.position.y = h; g.add(top);
+    for (let i = 0; i < 3; i++) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, h, 6), wood); l.position.set(Math.cos(i * 2.1) * 0.13, h / 2, Math.sin(i * 2.1) * 0.13); g.add(l); }
+    g.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
+    // under the hips: a little behind the feet
+    g.position.set(a.pos.x - Math.sin(a.yaw) * 0.12, a.pos.y, a.pos.z - Math.cos(a.yaw) * 0.12);
+    this.scene.add(g); this.stools.push(g);
+  }
   private resize() {
     const w = innerWidth, h = innerHeight;
     this.renderer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
@@ -154,19 +209,21 @@ export class Game {
   }
   /** Quality presets: low = no shadows/post; medium = soft shadows + bloom; high = + ambient occlusion, sharper shadows, 2x pixels. */
   private setupPost() {
-    const q = this.settings.quality;
-    this.composer?.dispose(); this.composer = null; this.bloom = null; this.gtao = null;
+    const q = this.settings.quality, hi = q === "high" || q === "cinematic";
+    this.composer?.dispose(); this.composer = null; this.bloom = null; this.gtao = null; this.grade = null; this.bokeh = null;
     if (q === "low") return;
     const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: q === "high" ? 4 : 2 });
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: hi ? 4 : 2 });
     const c = new EffectComposer(this.renderer, rt);
     c.addPass(new RenderPass(this.scene, this.camera));
-    if (q === "high") {
+    if (hi) {
       try { const ao = new GTAOPass(this.scene, this.camera, size.x, size.y); ao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 12 }); ao.blendIntensity = 0.85; c.addPass(ao); this.gtao = ao; } catch { /* AO is optional */ }
     }
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.42, 0.55, 0.82);
     c.addPass(this.bloom);
+    if (q === "cinematic") { try { this.bokeh = new BokehPass(this.scene, this.camera, { focus: 4, aperture: 0.0016, maxblur: 0.006 }); this.bokeh.enabled = false; c.addPass(this.bokeh); } catch { /* depth of field is optional */ } }
     c.addPass(new OutputPass());
+    if (q === "cinematic") { this.grade = gradePass(); tickGrade(this.grade, GRADES[this.world?.time ?? "dusk"], false, 10); c.addPass(this.grade); }
     c.setPixelRatio(this.renderer.getPixelRatio()); c.setSize(innerWidth, innerHeight);
     this.composer = c;
   }
@@ -177,7 +234,7 @@ export class Game {
   }
   private applyQuality() {
     const q = this.settings.quality;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, q === "high" ? 2 : q === "medium" ? 1.25 : 1));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, q === "high" || q === "cinematic" ? 2 : q === "medium" ? 1.25 : 1));
     this.renderer.shadowMap.enabled = q !== "low";
     this.setupPost();
     this.camera.fov = this.settings.fov; this.camera.updateProjectionMatrix();
@@ -253,15 +310,16 @@ export class Game {
     this.audio.theme(false);
     for (const a of this.actors.values()) { a.rig.root.visible = false; a.pose = "stand"; a.behavior = { type: "idle" }; }
     for (const [id, o] of this.items) { this.scene.remove(o); this.items.delete(id); }
+    for (const s of this.stools) this.scene.remove(s); this.stools = [];
     this.carried = null;
     for (const p of this.data.world.props) if (p.id) this.world.setVisible(p.id, !p.hidden);
     if (player && this.actors.get(player)?.def.playable) this.playerId = player; else this.playerId = this.data.story.player;
     const pl = this.actors.get(this.playerId)!;
     this.place(pl, this.spot(ch.playerAt));
-    for (const c of ch.cast) { const a = this.actors.get(c.who); if (!a || c.who === this.playerId) continue; this.place(a, this.spot(c.at)); this.setBehavior(a, c.behavior ?? { type: "idle" }); }
+    for (const c of ch.cast) { const a = this.actors.get(c.who); if (!a || c.who === this.playerId) continue; this.place(a, this.spot(c.at), c.behavior?.type === "sit" || c.behavior?.type === "sleep"); this.setBehavior(a, c.behavior ?? { type: "idle" }); }
     this.companions = (ch.companions ?? []).filter((c) => this.actors.has(c) && c !== this.playerId);
     for (const [k, c] of this.companions.entries()) { const a = this.actors.get(c)!; if (!a.rig.root.visible) this.place(a, [pl.pos.x - 1.2 - k, pl.pos.z - 1.2]); this.setBehavior(a, { type: "follow", target: this.playerId, distance: 1.6 + k * 0.9 }); }
-    this.world.setTime(ch.time, this.renderer);
+    this.setTime(ch.time);
     this.audio.setAmbience(ch.time); this.audio.setMood(ch.mood ?? "calm");
     this.cam.yaw = pl.yaw + Math.PI; this.cam.focus = null;
     // fast-forward steps when continuing a save (applies show/place side effects)
@@ -277,11 +335,12 @@ export class Game {
   private setBehavior(a: Actor, b: NpcBehavior) {
     a.behavior = b; a.patrolI = 0;
     a.pose = b.type === "sleep" ? "sleep" : b.type === "sit" ? "sit" : "stand";
+    if (b.type === "sit") this.seat(a);
   }
   /** Steps that complete instantly. Returns true when handled. */
   private applyInstant(s: Step, silent = false): boolean {
     if (s.type === "show") { for (const p of s.props ?? []) this.world.setVisible(p, true); for (const p of s.hide ?? []) this.world.setVisible(p, false); return true; }
-    if (s.type === "place") { const a = this.actors.get(s.who); if (a) { this.place(a, this.spot(s.at)); if (s.behavior) this.setBehavior(a, s.behavior); } return true; }
+    if (s.type === "place") { const a = this.actors.get(s.who); if (a) { this.place(a, this.spot(s.at), s.behavior?.type === "sit" || s.behavior?.type === "sleep"); if (s.behavior) this.setBehavior(a, s.behavior); } return true; }
     if (s.type === "if") {
       const branch = this.flags[s.flag] ? s.then : s.else ?? [];
       this.steps.splice(this.stepI, 1, ...branch); this.stepI--; return true;
@@ -400,7 +459,9 @@ export class Game {
   }
 
   // ---------------- frame ----------------
+  private selfTesting = false;
   private frame() {
+    if (this.selfTesting) { this.clock.getDelta(); return; } // the self-test drives update() itself; drawing would only slow it down
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const t = this.clock.elapsedTime;
     this.fpsAvg = this.fpsAvg * 0.95 + (dt > 0 ? 1 / dt : 60) * 0.05;
@@ -430,6 +491,12 @@ export class Game {
     this.updateActors(dt);
     this.updateCamera(dt);
     this.world.tick(t);
+    this.water?.tick(t);
+    if (this.grade) tickGrade(this.grade, GRADES[this.world.time], this.state === "dialogue", dt);
+    if (this.bokeh) {
+      this.bokeh.enabled = this.state === "dialogue" && !!this.cam.focus;
+      if (this.bokeh.enabled) (this.bokeh.uniforms as Record<string, { value: number }>).focus.value = this.camera.position.distanceTo(this.cam.focus!.clone().setY(this.cam.focus!.y + 1.4));
+    }
     this.world.follow(this.actors.get(this.playerId)!.pos);
     this.marker.rotation.y += dt * 1.5;
     (this.marker.children[0] as THREE.Mesh).position.y = 2.4 + Math.sin(t * 2.4) * 0.12;
@@ -441,7 +508,7 @@ export class Game {
     if (/[?&]test=1/.test(location.search) || this.state === "title" || this.settings.quality === "low") { this.slowT = 0; return; }
     this.slowT = this.fpsAvg < 26 ? this.slowT + dt : Math.max(0, this.slowT - dt * 2);
     if (this.slowT > 6) {
-      this.slowT = 0; this.settings = { ...this.settings, quality: this.settings.quality === "high" ? "medium" : "low" };
+      this.slowT = 0; this.settings = { ...this.settings, quality: this.settings.quality === "cinematic" ? "high" : this.settings.quality === "high" ? "medium" : "low" };
       this.save.saveSettings(this.settings); this.applyQuality(); this.ui.toast("Graphics adjusted for smoother play.", 2200);
     }
   }
@@ -613,6 +680,7 @@ export class Game {
       const talking = this.state === "dialogue" && this.dlgSpeaker === a.def.id && !this.ui.typing.done;
       a.rig.talking = talking;
       animate(a.rig, dt, a.speed, a.pose === "stand" && talking && Math.sin(a.t * 0.7) > 0.6 ? "wave" : a.pose);
+      if (a.rig.skinned) animateSkinned(a.rig, dt, a.speed, a.pose);
       if (talking) a.rig.head.rotation.y = Math.sin(a.t * 2) * 0.08;
       a.rig.root.visible = !(this.cam.first && a.def.id === this.playerId && this.state === "play");
       if (this.cam.first && a.def.id === this.playerId && this.state !== "play") a.rig.root.visible = true;
@@ -784,7 +852,7 @@ export class Game {
     addEventListener("error", (e) => errors.push(String(e.message)));
     const api = (window as unknown as { __game: Record<string, (...a: unknown[]) => unknown> }).__game;
     const t0 = performance.now(); let guard = 0, stuck = 0, last = "", lastT = t0; const reached = new Set<number>();
-    api.newGame();
+    api.newGame(); this.selfTesting = true;
     while (guard++ < 6000 && performance.now() - t0 < 120000) {
       if (this.state === "ending" || this.state === "title") break;
       if (this.state === "play") {
@@ -792,10 +860,11 @@ export class Game {
         const ty = this.steps[this.stepI]?.type; if (ty === "talk" || ty === "interact" || ty === "sneak" || ty === "carry") api.advance();
       } else api.advance();
       this.update(0.05, 0); this.input.endFrame();
-      const key = `${this.chapterI}:${this.stepI}:${this.state}:${this.lineQueue.length}`;
+      const key = `${this.chapterI}:${this.stepI}:${this.state}:${this.lineQueue.length}:${this.carried ?? ""}`; // carry = two actions on one step
       if (key === last) { stuck++; if (performance.now() - lastT > 8000) break; } else { stuck = 0; last = key; lastT = performance.now(); }
       if (guard % 20 === 0 || stuck > 3) await new Promise((r) => setTimeout(r, stuck > 3 ? 60 : 0));
     }
+    this.selfTesting = false;
     const ok = this.state === "ending";
     const step = this.steps[this.stepI];
     if (!ok) console.error(`[selftest] the story stops at chapter "${this.chapter?.id}" step ${this.stepI + 1} (${step?.type ?? this.state}): ${step ? JSON.stringify(step).slice(0, 160) : ""}. Make sure this objective can be completed (ids exist, spot reachable, dialogue exists).`);
@@ -813,7 +882,7 @@ export function withAssets(config: GameConfig, a: GameAssets | undefined): GameC
   const art = config.art ?? {};
   return {
     ...config,
-    art: { ...art, cover: art.cover ?? a.cover, titleBackground: art.titleBackground, music: art.music ?? a.music, portraits: { ...(a.portraits ?? {}), ...(art.portraits ?? {}) }, chapters: { ...(a.chapters ?? {}), ...(art.chapters ?? {}) } },
+    art: { ...art, textures: { ...(a.textures ?? {}), ...(art.textures ?? {}) }, cover: art.cover ?? a.cover, titleBackground: art.titleBackground, music: art.music ?? a.music, portraits: { ...(a.portraits ?? {}), ...(art.portraits ?? {}) }, chapters: { ...(a.chapters ?? {}), ...(art.chapters ?? {}) } },
     licenses: [...(config.licenses ?? []), ...(a.notes ?? [])],
   };
 }

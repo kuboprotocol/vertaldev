@@ -86,6 +86,8 @@ function coatGeo(T: number, chestR: number, hipR: number, below: number, ragged:
 }
 
 export interface Rig {
+  /** Cinematic tier: the dressed, animated library body (humanoid.ts). */
+  skinned?: import("./humanoid").Skinned;
   root: THREE.Group;
   body: THREE.Group;
   hips: THREE.Group;

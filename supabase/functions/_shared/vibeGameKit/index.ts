@@ -14,7 +14,7 @@ import { GAME_KIT_FILES, GAME_KIT_HASH } from "./template.generated.ts";
 export { GAME_KIT_FILES, GAME_KIT_HASH };
 export * from "./core.ts";
 export * from "./assets.ts";
-import { GAME_KIT_MARKER_PATH } from "./core.ts";
+import { GAME_KIT_MARKER_PATH, gameRealism } from "./core.ts";
 import { GAME_ASSETS_PATH } from "./assets.ts";
 import { staticPlaytest } from "./playtest.ts";
 export { staticPlaytest } from "./playtest.ts";
@@ -31,10 +31,17 @@ function typesSource(): string {
 }
 
 /** Bloco do sistema: o que o modelo escreve e o formato exato dos dados. */
-export function gameKitPromptBlock(opts: { existing: boolean }): string {
+/** v3: uma linha extra no sistema quando o pedido decide o realismo (vazio quando não decide). */
+export function gameRealismBlock(prompt: string): string {
+  const r = gameRealism(prompt);
+  return r === "cinematic" ? "\n- ESTE pedido pede realismo: escreva `realism: \"cinematic\"` em src/game/config.ts (pessoas reais, luz HDRI, gradação de cor).\n"
+    : r === "stylized" ? "\n- ESTE pedido é estilizado/infantil: deixe realism de fora (stylized).\n" : "";
+}
+export function gameKitPromptBlock(opts: { existing: boolean; prompt?: string }): string {
+  const realism = gameRealism(opts.prompt ?? "");
   return [
     "\n\n## Vertal Game Kit 3D (ligado neste pedido)",
-    "Este é um jogo 3D. O Vertal já entrega o MOTOR completo v2.1 (three.js, visual realista, rostos com expressão, sons ambiente e passos, transições suaves, tamanho de texto): texturas PBR (grama, terra, pedra, reboco, telha, madeira),",
+    "Este é um jogo 3D. O Vertal já entrega o MOTOR completo v3 (three.js, visual realista, rostos com expressão, sons ambiente e passos, transições suaves, tamanho de texto): texturas PBR (grama, terra, pedra, reboco, telha, madeira),",
     "sombras suaves, céu com nuvens e lua, neblina, pós-processamento (bloom, oclusão), casas com telhado de duas águas, janelas acesas e venezianas,",
     "personagens articulados (joelhos, cotovelos, rosto que pisca e fala), câmera livre que não atravessa paredes (arrastar o mouse, roda = zoom, V = 1ª/3ª pessoa),",
     "teclado + controle + toque, NPCs (parado, sentado, dormindo, patrulha, seguir), diálogos com retrato e ESCOLHAS que marcam flags,",
@@ -68,6 +75,14 @@ export function gameKitPromptBlock(opts: { existing: boolean }): string {
     "- Se o pedido trouxer uma ficha \"GAME SPEC\" (do Vertal Chat), siga-a item a item: elenco, lugares, capítulos, objetivos, escolhas, final.",
     "- Entregue TODOS os arquivos que você planejar ou que o pedido mandar reescrever (ex.: todas as partes de capítulo); o Vertal confere e pede os que faltarem.",
     "- Interface em inglês se o jogo for em inglês: o motor já tem os textos de menu em inglês.",
+    "- Realismo (v3): `config.realism`. \"cinematic\" quando o pedido/ficha pede realista, realismo, cinematográfico, gráficos reais, AAA, adulto, suspense/terror,",
+    "  ou \"Realism: cinematic\" na GAME SPEC → pessoas reais (corpo humano rigado da biblioteca CC0 do Vertal, roupas pintadas pelo look, cabelo, barba, chapéu,",
+    "  bengala e saco nos ossos; animações de verdade: parado, falando, andando, correndo, agachado, sentado), luz de céu HDRI, gradação de cor, desfoque",
+    "  de profundidade nas conversas, água e mais vegetação; cai sozinho para o visual estilizado em aparelho fraco. Sem pedido de realismo, ou jogo infantil",
+    "  de livro/história: não escreva realism (padrão \"stylized\"). Escreva também `config.genre` (ex.: \"story adventure\", \"mystery\", \"cozy exploration\").",
+    "- Água (v3): lagos/rios com `world.water: [{ at: [x, z], size: [largura, profundidade] }]` ou prop kind \"pond\" (size [w, 0, d]); ninguém anda por cima.",
+    "- Sentar (v3): behavior sit sem banco/muro perto ganha um banquinho do motor; mesmo assim prefira um spot ao lado de um bench.",
+    realism === "cinematic" ? "- ESTE pedido pede realismo: escreva `realism: \"cinematic\"` em src/game/config.ts." : realism === "stylized" && !opts.existing ? "- ESTE pedido é estilizado/infantil: deixe realism de fora (stylized)." : "",
     opts.existing ? "- O projeto já usa o kit: altere só os arquivos de src/game/ necessários para o pedido." : "- Projeto novo: crie os 7 arquivos de src/game/ (config, world, story, part1–part4; use menos partes se a história for curta).",
     "Formato exato dos dados (src/engine/types.ts, já no projeto):",
     "```ts",

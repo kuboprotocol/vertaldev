@@ -100,8 +100,58 @@ export async function localizeMedia(html: string, f: typeof fetch): Promise<{ ht
       files.push({ path, data }); out = out.split(u).join(path)
     } catch { /* fica online */ }
   }
+  // v3 cinematic tier: the CC0 character/HDRI library goes inside the zip too (PC/Steam/itch play fully offline)
+  if (out.includes(VGK_LIBRARY_BASE)) {
+    const lib: Array<{ path: string; data: Uint8Array }> = []
+    for (const p of VGK_LIBRARY_FILES) {
+      try { const r = await f(`${VGK_LIBRARY_BASE}/${p}`); if (!r.ok) { lib.length = 0; break } lib.push({ path: `assets/vgk-library/v1/${p}`, data: new Uint8Array(await r.arrayBuffer()) }) } catch { lib.length = 0; break }
+    }
+    if (lib.length === VGK_LIBRARY_FILES.length) { files.push(...lib); out = out.split(VGK_LIBRARY_BASE).join('assets/vgk-library/v1') }
+  }
   return { html: out, files }
 }
+
+/** Vertal Game Kit cinematic library (templates/vibe-game-3d/src/engine/library.ts → LIB_BASE), mirrored in Vertal storage. */
+export const VGK_LIBRARY_BASE = 'https://sccizjlpwezsgaxkclot.supabase.co/storage/v1/object/public/vgk-library/v1'
+export const VGK_LIBRARY_FILES = [
+  "LICENSES.md",
+  "anims/ual1.glb",
+  "hdri/dikhololo_night.hdr",
+  "hdri/kloofendal_48d_partly_cloudy_puresky.hdr",
+  "hdri/moonless_golf.hdr",
+  "hdri/spruit_sunrise.hdr",
+  "hdri/venice_sunset.hdr",
+  "humanoids/Superhero_Female_FullBody.bin",
+  "humanoids/Superhero_Male_FullBody.bin",
+  "humanoids/T_Eye_Brown.jpg",
+  "humanoids/T_Eye_Normal.jpg",
+  "humanoids/T_Hair_1_BaseColor.jpg",
+  "humanoids/T_Hair_1_Normal.jpg",
+  "humanoids/T_Hair_2_BaseColor.jpg",
+  "humanoids/T_Hair_2_Normal.jpg",
+  "humanoids/T_Superhero_Female_Dark_BaseColor.jpg",
+  "humanoids/T_Superhero_Female_Normal.jpg",
+  "humanoids/T_Superhero_Female_Roughness.jpg",
+  "humanoids/T_Superhero_Male_Dark.jpg",
+  "humanoids/T_Superhero_Male_Normal.jpg",
+  "humanoids/T_Superhero_Male_Roughness.jpg",
+  "humanoids/female.gltf",
+  "humanoids/hair/Eyebrows_Female.bin",
+  "humanoids/hair/Eyebrows_Female.gltf",
+  "humanoids/hair/Eyebrows_Regular.bin",
+  "humanoids/hair/Eyebrows_Regular.gltf",
+  "humanoids/hair/Hair_Beard.bin",
+  "humanoids/hair/Hair_Beard.gltf",
+  "humanoids/hair/Hair_Buns.bin",
+  "humanoids/hair/Hair_Buns.gltf",
+  "humanoids/hair/Hair_Buzzed.bin",
+  "humanoids/hair/Hair_Buzzed.gltf",
+  "humanoids/hair/Hair_Long.bin",
+  "humanoids/hair/Hair_Long.gltf",
+  "humanoids/hair/Hair_SimpleParted.bin",
+  "humanoids/hair/Hair_SimpleParted.gltf",
+  "humanoids/male.gltf",
+]
 
 function b64(buf: Uint8Array): string {
   let s = ''

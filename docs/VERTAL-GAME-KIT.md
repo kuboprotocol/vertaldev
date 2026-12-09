@@ -1,4 +1,4 @@
-# Vertal Game Kit 3D · v2 (2026-12-09)
+# Vertal Game Kit 3D · v3 (2026-12-09)
 
 Laércio's ask (2026-12-09): make "The Old Man with the Big Sack" look much more realistic, and make game creation in
 Vertal Chat and Vibe Code significantly better. Everything here is behind the existing kit flag
@@ -19,6 +19,27 @@ Vertal Chat and Vibe Code significantly better. Everything here is behind the ex
 | Self-test | `?autoplay=1` or a frame named `vgk-selftest` plays the whole story by itself and posts `{ type: "vgk-selftest", ok, finished, reached, errors }` to the parent; a stuck step is logged as `[selftest] …`. |
 
 Performance: the low preset has no shadows/post and fewer grass tufts; textures are 256 px on low, 512 px otherwise.
+
+## Engine v3 · realism tier "cinematic" (2026-12-09, phase 2)
+
+`config.realism = "cinematic"` (the agent writes it when the request or the GAME SPEC asks for realism; `gameRealism()` /
+`gameRealismBlock()` add a hard hint). Without it the game stays **stylized** (storybook look, default for kids and book games).
+
+| Area | What the cinematic tier adds |
+| --- | --- |
+| People | `engine/humanoid.ts`: rigged human bodies (65-bone skeleton) from Vertal's CC0 library, dressed from `CharacterLook`: a smoothed garment shell for shirt/coat, trousers/skirt (no body relief under fabric), skin tinted to `look.skin`, shoes, hair/beard/brows meshes tinted to `look.hair`, hats, glasses, cane and sack attached to bones. Kids keep child proportions (bigger head, narrower chest). AnimationMixer clips: idle, talking, walk (elders: slower formal walk + stoop), jog, crouch, sit, sit-talking. The storybook rig stays underneath as the fallback (loading, offline, `low` preset) and for sleeping. |
+| Light | Real HDR skies (Poly Haven, CC0) as image-based light per time of day; the painted sky stays as the background. |
+| Camera | Colour grading + vignette per time of day; conversations get depth of field (BokehPass focused on the speakers) and a light letterbox. |
+| World | Water (`world.water` or prop `"pond"`, rippling clear-coat surface, solid for walking), denser grass, generated surface photos (`assets.textures`) with derived normal + roughness maps. |
+| Preset | New graphics preset **Cinematic** (Settings), default for cinematic games until the player picks one; steps down by itself cinematic → high → medium → low under ~26 fps. |
+| Fixes (all games) | A character told to sit where there is nothing to sit on gets a wooden stool (no more sitting in mid-air). A spot inside a stall/table/wall moves people to the nearest free ground (no more hidden behind a stall). The self-test pauses drawing while it plays (fast, no false "stuck" on slow GPUs). |
+
+**Asset library** (`engine/library.ts`, `LIB_BASE` = Supabase public bucket `vgk-library/v1`, mirrored unchanged except
+textures downscaled to 1024 px JPEG): Quaternius Universal Base Characters + Universal Animation Library, Poly Haven HDRIs —
+all CC0 1.0; list and sources in `vgk-library/v1/LICENSES.md`; Credits show the licence lines automatically.
+Offline zips (PC/Steam/itch) copy the library into `assets/vgk-library/v1/` (`VGK_LIBRARY_FILES` in `buildGame.ts`; a test keeps both lists in sync).
+
+Rollback: remove `realism` from a game's config (or pick High in Settings); engine: revert the template + `node scripts/game-kit/build-template.mjs`.
 
 ## Creation system
 

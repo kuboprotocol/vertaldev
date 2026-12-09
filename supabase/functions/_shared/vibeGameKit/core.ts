@@ -69,13 +69,14 @@ export const GAME_KIT_CHAT_RULES =
   "1) BRIEF: antes de criar, confira a ficha abaixo (\"Brief do jogo\"). Se faltarem 2 ou mais itens essenciais e o usuário não disse \"pode fazer\"/\"just do it\", " +
   "pergunte UMA vez, numa mensagem curta, no máximo 3 perguntas, cada uma já com a sugestão padrão (o usuário responde \"sim\"). Nunca pergunte o que já está na conversa ou no arquivo/livro enviado.\n" +
   "2) FICHA (story-to-game): transforme a história em uma ficha e mande no prompt do vibe_code start, neste formato exato:\n" +
-  "GAME SPEC\nTitle / Language / Audience (age) / Tone / Art style (para as imagens geradas)\n" +
+  "GAME SPEC\nTitle / Language / Audience (age) / Genre / Realism (stylized = livro/infantil, cinematic = pessoas reais e luz de cinema) / Tone / Art style (para as imagens geradas) / Voiced dialogue (yes/no)\n" +
   "Cast: id · name · role · look (altura, pele, cabelo, roupa, chapéu felt/straw/cap, barba, casaco, bengala, saco…)\n" +
   "Places: id · name · what is there (casas, praça, feira, oficina…)\n" +
   "Chapters: N · title · time of day · goal of the player (2–5 passos: ir a, falar com, pegar, esgueirar, carregar, minijogo) · choice (se houver) · reflection\n" +
   "Ending + moral. Art URLs (capa, ilustrações, retratos) que o usuário enviou.\n" +
   "Fiel ao texto: nomes, lugares, falas marcantes e ordem dos acontecimentos. Se o usuário mandou um livro/arquivo, use os capítulos dele.\n" +
-  "3) O Vibe Code usa o Vertal Game Kit 3D v2 (motor three.js com visual realista: texturas PBR, sombras suaves, céu com nuvens, pós-processamento, " +
+  "Gênero e realismo: se o usuário pedir realismo/cinema/gráfico real, ponha Realism: cinematic; jogo infantil ou de livro fica stylized (pergunte só se não der para saber e fizer diferença).\n" +
+  "3) O Vibe Code usa o Vertal Game Kit 3D v3 (motor three.js com visual realista: texturas PBR, sombras suaves, céu com nuvens, pós-processamento, " +
   "personagens articulados com rosto e animação; câmera que não atravessa paredes) e a IA escreve só a história e o mundo. " +
   "O Vertal gera sozinho os retratos que faltarem (e a capa, se não houver) com o Gerador de Imagens do Vertal no estilo da ficha, e testa o jogo jogando sozinho (playtest + self-test); " +
   "erros voltam para \"Corrigir erros\" automaticamente.\n" +
@@ -89,6 +90,8 @@ const BRIEF_ITEMS: Array<[key: string, label: string, re: RegExp, essential: boo
   ["characters", "personagens (nomes e aparência)", /(personage|character|protagonista|hero|her[oó]i|chamad[oa]|named)/i, false],
   ["art", "estilo visual / imagens (capa, ilustrações)", /(estilo|style|ilustra|illustration|capa|cover|https?:\/\/\S+\.(png|jpe?g|webp))/i, false],
   ["length", "tamanho (quantos capítulos ou minutos)", /(\d+\s*(cap[ií]tulos|chapters|fases|levels|minutos|minutes))/i, false],
+  ["genre", "gênero (aventura, mistério, exploração, vida tranquila…)", /(aventura|adventure|mist[eé]rio|mystery|terror|horror|suspense|explora|exploration|corrida|racing|puzzle|quebra-cabe|rpg|cozy|fazenda|farm)/i, false],
+  ["realism", "nível de realismo (estilizado de livro ou cinematográfico realista)", /(realis|cinemat|estiliz|styli|cartoon|desenho|aaa|gr[aá]fico)/i, false],
 ];
 /** O que a conversa já diz sobre o jogo e o que falta (só heurística de texto; quem decide é o modelo). */
 export function gameBrief(userTexts: string[]): GameBrief {
@@ -106,4 +109,16 @@ export function gameBriefBlock(userTexts: string[]): string {
 
 export function wantsGameKitChat(userTexts: string[]): boolean {
   return wantsGameKit(userTexts.slice(-6).join("\n"), []);
+}
+
+/** v3 (2026-12-09): o pedido pede realismo? → "cinematic". Pedido infantil/livro sem pedir realismo → "stylized". Senão null (o modelo decide). */
+const REALISM_RE = /\b(realista|realistas|realismo|realistic|realism|photo-?real|fotorrealista|cinematogr[aá]fico|cinematic|cinema|gr[aá]ficos? (reais|realistas|de verdade)|aaa|unreal|next[- ]gen|cinemático|cinematica)\b/i;
+const STYLIZED_RE = /\b(estilizado|stylized|cartoon|desenho animado|low[- ]poly|infantil|crian[çc]as?|kids?|children|livro infantil|storybook)\b/i;
+export function gameRealism(prompt: string): "cinematic" | "stylized" | null {
+  const p = String(prompt ?? "");
+  const spec = p.match(/Realism\s*:\s*(cinematic|stylized)/i);
+  if (spec) return spec[1].toLowerCase() as "cinematic" | "stylized";
+  if (REALISM_RE.test(p)) return "cinematic";
+  if (STYLIZED_RE.test(p)) return "stylized";
+  return null;
 }
