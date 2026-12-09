@@ -42,10 +42,12 @@ import { securityEvent, tradeBodyHasSecret } from "./security.ts";
 import type { ProposalRow, TradeStore } from "./store.ts";
 import { b58decode, isSolanaAddress } from "./b58.ts";
 import { isPolymarketVenueFlagOn } from "./polymarket.ts";
-import { phase3Flags } from "./config.ts";
+import { phase3Flags, phase4Flags } from "./config.ts";
 import { handlePhase3 } from "./phase3.ts";
 import type { Phase3Store } from "./phase3Store.ts";
 import { mainnetReadiness } from "./mainnetReadiness.ts";
+import { handlePhase4 } from "./phase4.ts";
+import type { Phase4Store } from "./trackRecord.ts";
 
 export interface EvmConnectionReader {
   get(userId: string): Promise<{ address: string; chain_id: number; connected_at: string } | null | "missing_table">;
@@ -69,6 +71,8 @@ export interface TradeDeps {
   callModel?: AnalystModel;
   /** Fase 3 (paper, alertas, laboratório, monitoramento). Ausente = "migration_pending" nos recursos que gravam. */
   phase3Store?: Phase3Store;
+  /** Fase 4 (histórico verificável). Ausente = "migration_pending" só no histórico verificável. */
+  phase4Store?: Phase4Store;
 }
 
 export interface TradeResult { status: number; body: Record<string, unknown> }
@@ -125,13 +129,14 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
       polymarketVenue: isPolymarketVenueFlagOn(env.VERTAL_TRADE_POLYMARKET),
       migrationPending: sol === "missing_table",
       phase3: phase3Flags(env),
+      phase4: phase4Flags(env),
       mainnetReadiness: (() => { const r = mainnetReadiness(env); return { approved: r.approvedCount, total: r.total, executionAllowed: r.executionAllowed }; })(),
     });
   }
 
   if (op === "market") {
     const assets = Array.isArray(body.assets) ? body.assets.map(String).filter((a) => assetDef(a)).slice(0, 12) : ["BTC", "ETH", "SOL", "USDC", "JUP", "BONK", "LINK", "DOGE"];
-    const quotes = await marketSnapshot(assets, keys, deps.fetch, lim.maxSourceDivergenceBps);
+    const quotes = await marketSnapshot(assets, keys, deps.fetch, lim.maxSourceDivergenceBps, { fallback: phase4Flags(env).priceFallback });
     return ok({ quotes, sources: { coingecko: !!keys.coingecko, coinmarketcap: !!keys.cmc } });
   }
 
@@ -295,7 +300,7 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
     const outputSym = quote.outputSymbol === "WETH" ? "ETH" : quote.outputSymbol;
     const nativeSym = info.nativeSymbol;
     const [snap, book] = await Promise.all([
-      marketSnapshot([...new Set([inputSym, outputSym, nativeSym])], keys, deps.fetch, lim.maxSourceDivergenceBps).catch(() => []),
+      marketSnapshot([...new Set([inputSym, outputSym, nativeSym])], keys, deps.fetch, lim.maxSourceDivergenceBps, { fallback: phase4Flags(env).priceFallback }).catch(() => []),
       krakenBook(side === "buy" ? outputSym : inputSym, deps.fetch).catch(() => null),
     ]);
     const px = (s: string) => snap.find((q) => q.symbol === s)?.priceUsd ?? null;
@@ -479,6 +484,11 @@ export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDe
     publicSignals: isPublicSignalsEnabled(env), testnetBalances: collectBalances,
   });
   if (p3) return p3;
+
+  const p4 = await handlePhase4(op, body, {
+    env, userId, store, p3: deps.phase3Store, p4: deps.phase4Store, fetch: deps.fetch, now, random, keys, lim, kill, callModel: deps.callModel,
+  });
+  if (p4) return p4;
 
   return err(400, "unknown_op");
 }

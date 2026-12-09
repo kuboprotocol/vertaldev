@@ -7,6 +7,7 @@ import type { SecurityEvent } from "./security.ts";
 import type { Phase3Store, SecurityEventRow, BacktestRunRow } from "./phase3Store.ts";
 import type { PaperAccount, PaperFill } from "./paper.ts";
 import type { AlertNotification, AlertRow } from "./alerts.ts";
+import type { Phase4Store, TrackRow } from "./trackRecord.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Loose = any;
@@ -192,6 +193,23 @@ export function supabasePhase3Store(admin: Loose): Phase3Store {
       const { data, error } = await admin.from("trade_backtest_runs").select("*").eq("user_id", u).order("created_at", { ascending: false }).limit(limit);
       if (error) return missing(error) ? "missing_table" : [];
       return (data ?? []) as BacktestRunRow[];
+    },
+  };
+}
+
+/** Fase 4: tabela trade_track_record proposta em supabase/manual/20261212_vertal_trade_ai_phase4.sql. Sem tabela: "missing_table". */
+export function supabasePhase4Store(admin: Loose): Phase4Store {
+  return {
+    async listTrack(u, limit) {
+      const { data, error } = await admin.from("trade_track_record").select("user_id, seq, kind, ref_id, at, payload, prev_hash, hash, recorded_at").eq("user_id", u).order("seq", { ascending: true }).limit(limit);
+      if (error) return missing(error) ? "missing_table" : [];
+      return (data ?? []) as TrackRow[];
+    },
+    async appendTrack(rows) {
+      const { error } = await admin.from("trade_track_record").insert(rows);
+      if (!error) return true;
+      if (missing(error)) return "missing_table";
+      return error.code === "23505" ? "conflict" : "error";
     },
   };
 }

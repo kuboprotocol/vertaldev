@@ -29,6 +29,14 @@
 //   VERTAL_TRADE_PORTFOLIO      portfólio + PnL (6 testnets + conta simulada) e histórico unificado (CSV)
 //   VERTAL_TRADE_ALERTS         alertas de preço/regime/risco no Vertal Chat — SÓ AVISO, nunca executa
 //   VERTAL_TRADE_SECURITY_MONITOR tela de monitoramento (eventos de segurança, limites, kill switch, auditoria)
+//   Fase 4 (todos desligados por padrão; nada mexe com dinheiro real):
+//   VERTAL_TRADE_ROBUSTNESS_LAB   walk-forward, vários ativos/períodos, sensibilidade, Monte Carlo, Sharpe deflacionado
+//   VERTAL_TRADE_LIQUIDATIONS     mapa de liquidações EXECUTADAS (OKX pública) + contexto Hyperliquid; senão "indisponível"
+//   VERTAL_TRADE_SENTIMENT        sentimento de fontes públicas grátis (Reddit JSON, prévias públicas do Telegram); X fica indisponível
+//   VERTAL_TRADE_ONCHAIN_FLOWS    grandes transferências (Base/Solana, RPC público) + profundidade de DEX (Jupiter, DexScreener)
+//   VERTAL_TRADE_CHAT             Trade Chat por IA (Vertal AI Gateway) → intenção estruturada → mesmo pipeline (aprovação + assinatura)
+//   VERTAL_TRADE_TRACK_RECORD     histórico verificável (cadeia de hashes) do paper e das testnets, exportável
+//   VERTAL_TRADE_PRICE_FALLBACK   preço de reserva DefiLlama + Kraken quando a CoinGecko pública falha (sem chave)
 //   VERTAL_TRADE_LEGAL_OK_<ITEM> marca um item do checklist jurídico da mainnet como aprovado (só leitura; a
 //                               execução em mainnet continua impossível nesta fase — ver mainnetReadiness.ts)
 
@@ -149,5 +157,21 @@ export function phase3Flags(env: TradeEnv): Phase3Flags {
     portfolio: truthy(env.VERTAL_TRADE_PORTFOLIO),
     alerts: truthy(env.VERTAL_TRADE_ALERTS),
     securityMonitor: truthy(env.VERTAL_TRADE_SECURITY_MONITOR),
+  };
+}
+
+/** Fase 4: cada recurso com o próprio interruptor (todos desligados por padrão). Nada aqui mexe com dinheiro real. */
+export interface Phase4Flags {
+  robustnessLab: boolean; liquidations: boolean; sentiment: boolean; onchainFlows: boolean; tradeChat: boolean; trackRecord: boolean; priceFallback: boolean;
+}
+export function phase4Flags(env: TradeEnv): Phase4Flags {
+  return {
+    robustnessLab: truthy(env.VERTAL_TRADE_ROBUSTNESS_LAB),
+    liquidations: truthy(env.VERTAL_TRADE_LIQUIDATIONS),
+    sentiment: truthy(env.VERTAL_TRADE_SENTIMENT),
+    onchainFlows: truthy(env.VERTAL_TRADE_ONCHAIN_FLOWS),
+    tradeChat: truthy(env.VERTAL_TRADE_CHAT),
+    trackRecord: truthy(env.VERTAL_TRADE_TRACK_RECORD),
+    priceFallback: truthy(env.VERTAL_TRADE_PRICE_FALLBACK),
   };
 }
