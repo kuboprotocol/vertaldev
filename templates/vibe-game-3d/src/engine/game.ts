@@ -946,8 +946,8 @@ export class Game {
         if (s.type === "interact") { const o = g.world.props.get(s.prop); at = o ? [o.position.x + 1, o.position.z] : g.spot(s.prop); }
         if (s.type === "carry") { const o = g.world.props.get(s.prop); at = g.carried ? g.spot(s.to) : o ? [o.position.x + 0.8, o.position.z] : null; }
         if (s.type === "collect") { const it = s.items.find((i) => g.items.get(i.id)?.visible); if (it) at = g.spot(it.at); }
-        // v3.3: never drop the player onto someone standing or sitting on that spot (as a real walk would stop short)
-        if (at) for (const a of g.actors.values()) if (a !== p && a.rig.root.visible && Math.hypot(a.pos.x - at[0], a.pos.z - at[1]) < 1.1) { at = [a.pos.x + Math.sin(a.yaw) * 1.6 + 0.5, a.pos.z + Math.cos(a.yaw) * 1.6]; break; }
+        // v3.3: a goto never drops the player onto someone standing or sitting on that spot (as a real walk would stop short)
+        if (at && s.type === "goto") for (const a of g.actors.values()) if (a !== p && a.rig.root.visible && Math.hypot(a.pos.x - at[0], a.pos.z - at[1]) < 1.1) { at = [a.pos.x + Math.sin(a.yaw) * 1.6 + 0.5, a.pos.z + Math.cos(a.yaw) * 1.6]; break; }
         if (at) { p.pos.set(at[0], g.world.height(at[0], at[1]), at[1]); }
       },
       /** Finish whatever is on screen: dialogue lines, choices (first option or index), minigames. */
