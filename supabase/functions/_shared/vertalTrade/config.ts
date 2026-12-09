@@ -37,6 +37,18 @@
 //   VERTAL_TRADE_CHAT             Trade Chat por IA (Vertal AI Gateway) → intenção estruturada → mesmo pipeline (aprovação + assinatura)
 //   VERTAL_TRADE_TRACK_RECORD     histórico verificável (cadeia de hashes) do paper e das testnets, exportável
 //   VERTAL_TRADE_PRICE_FALLBACK   preço de reserva DefiLlama + Kraken quando a CoinGecko pública falha (sem chave)
+//   Fase 5 (endurecimento e beta; cada recurso com o PRÓPRIO flag, todos desligados por padrão; nada de dinheiro real):
+//   VERTAL_TRADE_RATE_LIMITS      limite por usuário e por op (janela de 60 s; tabela trade_rate_limits). Sem tabela = segue (log)
+//   VERTAL_TRADE_METRICS          métricas (latência, erros, falhas de fonte, aprovações) → aba Monitoramento
+//   VERTAL_TRADE_ADMIN_CONSOLE    console de beta só para admin (is_admin): lista de acesso e limites por usuário, com auditoria.
+//                                 A lista do VERTAL_TRADE_USER_IDS continua sendo a raiz; o console só ACRESCENTA quem o admin liberar
+//                                 (ninguém é liberado por padrão) e os limites por usuário só podem APERTAR os globais.
+//   VERTAL_TRADE_ONBOARDING       tutorial (pt/en/es): não custódia, aprovação, testnet/paper, risco, faucets oficiais
+//   VERTAL_TRADE_ALERT_NOTIFY     avisos dos alertas no app (central + notificação do navegador), opt-in, só aviso
+//   VERTAL_TRADE_ALERT_EMAIL      sub-flag: avisos por e-mail (Resend já existente), opt-in, com limite diário e intervalo mínimo
+//   VERTAL_TRADE_SCHEDULED_PAPER  agentes do paper em horário agendado (opt-in por usuário; só a conta SIMULADA; pg_cron →
+//                                 ?app=trade_cron com o cabeçalho x-vertal-trade-cron = VERTAL_TRADE_CRON_KEY)
+//   VERTAL_TRADE_MOBILE_UI        acabamento mobile (Android/PWA) das abas do /trade e da Carteira
 //   VERTAL_TRADE_LEGAL_OK_<ITEM> marca um item do checklist jurídico da mainnet como aprovado (só leitura; a
 //                               execução em mainnet continua impossível nesta fase — ver mainnetReadiness.ts)
 
@@ -174,4 +186,30 @@ export function phase4Flags(env: TradeEnv): Phase4Flags {
     trackRecord: truthy(env.VERTAL_TRADE_TRACK_RECORD),
     priceFallback: truthy(env.VERTAL_TRADE_PRICE_FALLBACK),
   };
+}
+
+/** Fase 5: cada recurso com o próprio interruptor (todos desligados por padrão). Nada aqui mexe com dinheiro real. */
+export interface Phase5Flags {
+  rateLimits: boolean; metrics: boolean; adminConsole: boolean; onboarding: boolean;
+  alertNotify: boolean; alertEmail: boolean; scheduledPaper: boolean; mobileUi: boolean;
+}
+export function phase5Flags(env: TradeEnv): Phase5Flags {
+  const notify = truthy(env.VERTAL_TRADE_ALERT_NOTIFY);
+  return {
+    rateLimits: truthy(env.VERTAL_TRADE_RATE_LIMITS),
+    metrics: truthy(env.VERTAL_TRADE_METRICS),
+    adminConsole: truthy(env.VERTAL_TRADE_ADMIN_CONSOLE),
+    onboarding: truthy(env.VERTAL_TRADE_ONBOARDING),
+    alertNotify: notify,
+    // e-mail é sub-flag: sem os avisos ligados, não existe e-mail
+    alertEmail: notify && truthy(env.VERTAL_TRADE_ALERT_EMAIL),
+    scheduledPaper: truthy(env.VERTAL_TRADE_SCHEDULED_PAPER),
+    mobileUi: truthy(env.VERTAL_TRADE_MOBILE_UI),
+  };
+}
+
+/** Chave do pg_cron para ?app=trade_cron (dentro do VERTAL_GPU_CONFIG; nenhum segredo novo). Curta demais = desligado. */
+export function tradeCronKey(env: TradeEnv): string | null {
+  const v = (env.VERTAL_TRADE_CRON_KEY ?? "").trim();
+  return v.length >= 32 ? v : null;
 }

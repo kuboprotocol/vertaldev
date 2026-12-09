@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ShieldCheck } from 'lucide-react'
 import { preferredUiLang } from '@/lib/vertalUiLang'
-import { isVertalTradeEnabled, newIdempotencyKey, p4TabOn, parseTradePrompt, TRADE_P3_TABS, TRADE_P4_TABS, TRADE_TABS, tabFromSearch, type TradeTab } from '@/lib/vertalTrade/config'
+import { isVertalTradeEnabled, newIdempotencyKey, p4TabOn, p5TabOn, parseTradePrompt, TRADE_P3_TABS, TRADE_P4_TABS, TRADE_P5_TABS, TRADE_TABS, tabFromSearch, type TradeTab } from '@/lib/vertalTrade/config'
 import { callTrade, ensureBaseSepolia, fmtPct, fmtUsd, useVertalTradeAccess } from '@/lib/vertalTrade/client'
 import { TRADE_UI, tradeError, tradeLang, type TradeLang } from '@/lib/vertalTrade/i18n'
 import { connectWallet, discoverSolanaWallets, kindOf, signAndSend, signLinkMessage, type StdWallet } from '@/lib/vertalTrade/solanaWallets'
@@ -17,6 +17,10 @@ import { AlertsTab, LabTab, MonitorTab, PaperTab, PortfolioTab } from '@/compone
 import { TRADE_P3_UI } from '@/lib/vertalTrade/i18nPhase3'
 import { IntelTab, RobustnessTab, TrackRecordTab, TradeChatAi } from '@/components/vertal-trade/Phase4Panels'
 import { TRADE_P4_UI } from '@/lib/vertalTrade/i18nPhase4'
+import { AdminBetaConsole, MetricsTabSection, NotifySettings, PaperScheduleCard, TradeOnboarding } from '@/components/vertal-trade/Phase5Panels'
+import { useBrowserNotices } from '@/lib/vertalTrade/notices'
+import { TRADE_P5_UI } from '@/lib/vertalTrade/i18nPhase5'
+import { TRADE_MOBILE_CSS } from '@/lib/vertalTrade/mobile'
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -41,6 +45,16 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
     if (r.ok) setStatus(r.data)
   }, [])
   useEffect(() => { if (access === 'allowed') void loadStatus() }, [access, loadStatus])
+  // Fase 5: avisos do navegador (opt-in) e acabamento mobile — só com os flags do servidor
+  const [notifyPrefs, setNotifyPrefs] = useState<Any>(null)
+  const onNotifyPrefs = useCallback((p: Any) => setNotifyPrefs(p), [])
+  useBrowserNotices(lang, !!status?.phase5?.alertNotify && !!notifyPrefs?.browser)
+  const mobileUi = !!status?.phase5?.mobileUi
+  useEffect(() => {
+    if (!mobileUi || typeof document === 'undefined') return
+    const el = document.querySelector('[data-vt-mobile] [role="tab"][aria-selected="true"]') as HTMLElement | null
+    el?.scrollIntoView?.({ block: 'nearest', inline: 'center', behavior: 'smooth' })
+  }, [mobileUi, tab])
 
   if (access === 'checking') return <div className="p-10 text-sm text-muted-foreground">…</div>
   if (access !== 'allowed') {
@@ -54,7 +68,9 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
   const go = (x: TradeTab) => nav(`/trade?tab=${x}`)
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-6" data-testid="vertal-trade">
+    <div className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-6" data-testid="vertal-trade" {...(mobileUi ? { 'data-vt-mobile': 'v2' } : {})}>
+      {mobileUi ? <style>{TRADE_MOBILE_CSS}</style> : null}
+      {status?.phase5?.onboarding ? <TradeOnboarding lang={lang} /> : null}
       <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
         <div>
           <Link to="/creative/chat" className="mb-3 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="h-3 w-3" />Vertal Chat</Link>
@@ -87,6 +103,13 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
             {TRADE_P4_UI[lang].tabs[x]}
           </button>
         ))}
+        {/* Fase 5: console de beta, só admin (status.phase5.adminConsole + status.isAdmin) */}
+        {TRADE_P5_TABS.filter((x) => p5TabOn(x, status)).map((x) => (
+          <button key={x} role="tab" aria-selected={tab === x} onClick={() => go(x)}
+            className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === x ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+            {TRADE_P5_UI[lang].tabs[x]}
+          </button>
+        ))}
       </nav>
       {tab === 'wallet' && <WalletTab lang={lang} status={status} reload={loadStatus} onProposal={(p) => { setPending(p); go('approvals') }} />}
       {tab === 'dashboard' && <DashboardTab lang={lang} />}
@@ -99,13 +122,17 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
       {tab === 'networks' && <NetworksTab lang={lang} status={status} />}
       {tab === 'security' && <SecurityTab lang={lang} status={status} />}
       {tab === 'paper' && status?.phase3?.paper && <PaperTab lang={lang} />}
+      {tab === 'paper' && status?.phase3?.paper && status?.phase5?.scheduledPaper && <div className="mt-4"><PaperScheduleCard lang={lang} /></div>}
       {tab === 'lab' && status?.phase3?.backtestLab && <LabTab lang={lang} />}
       {tab === 'portfolio' && status?.phase3?.portfolio && <PortfolioTab lang={lang} />}
+      {tab === 'alerts' && status?.phase3?.alerts && status?.phase5?.alertNotify && <div className="mb-4"><NotifySettings lang={lang} onPrefs={onNotifyPrefs} /></div>}
       {tab === 'alerts' && status?.phase3?.alerts && <AlertsTab lang={lang} />}
       {tab === 'monitor' && status?.phase3?.securityMonitor && <MonitorTab lang={lang} />}
+      {tab === 'monitor' && status?.phase3?.securityMonitor && status?.phase5?.metrics && <div className="mt-4"><MetricsTabSection lang={lang} /></div>}
       {tab === 'robust' && p4TabOn('robust', status?.phase4) && <RobustnessTab lang={lang} />}
       {tab === 'intel' && p4TabOn('intel', status?.phase4) && <IntelTab lang={lang} flags={status.phase4} />}
       {tab === 'record' && p4TabOn('record', status?.phase4) && <TrackRecordTab lang={lang} />}
+      {tab === 'beta' && p5TabOn('beta', status) && <AdminBetaConsole lang={lang} />}
       <p className="mt-10 text-xs text-muted-foreground">{t.disclaimer}</p>
     </div>
   )

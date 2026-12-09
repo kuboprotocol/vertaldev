@@ -93,7 +93,10 @@ import { recoverPersonalSign, supabaseWalletStore } from "../_shared/vertalWalle
 // Vertal Trade AI (aditivo, desligado: VERTAL_TRADE_* no VERTAL_GPU_CONFIG). Ação "trade_ai". Nunca assina nada.
 import { expandTradeEnv } from "../_shared/vertalTrade/config.ts";
 import { handleTradeAi } from "../_shared/vertalTrade/handler.ts";
-import { supabasePhase3Store, supabasePhase4Store, supabaseTradeStore, verifyEd25519 } from "../_shared/vertalTrade/deno.ts";
+import { supabasePhase3Store, supabasePhase4Store, supabasePhase5Store, supabaseTradeStore, verifyEd25519 } from "../_shared/vertalTrade/deno.ts";
+import { cronAuthorized, runScheduledTick } from "../_shared/vertalTrade/phase5.ts";
+import type { TradeDeps } from "../_shared/vertalTrade/handler.ts";
+import { safeFrom, sendViaResend, VERTAL_EMAIL_REPLY_TO } from "../_shared/vertalEmail/resend.ts";
 // Picucho (aditivo, desligado: VERTAL_PICUCHO_* no VERTAL_GPU_CONFIG). Ação "picucho". Não cobra, não envia, não compra.
 import { expandPicuchoEnv } from "../_shared/picucho/config.ts";
 import { handlePicucho, type PicuchoTier } from "../_shared/picucho/handler.ts";
@@ -553,6 +556,8 @@ Deno.serve(async (req) => {
   if (new URL(req.url).searchParams.get("app") === "crm") return handleVertalCrmRequest(req);
   // MetaMask → Vertal Fluxos (só leitura, chave vfk1); desligado = 404.
   if (new URL(req.url).searchParams.get("app") === "wallet") return handleVertalWalletFluxosRequest(req);
+  // Vertal Trade AI · Fase 5: disparo do pg_cron (agentes do paper agendados + avisos por e-mail). Sem a chave certa = 404.
+  if (new URL(req.url).searchParams.get("app") === "trade_cron") return handleTradeCronRequest(req);
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
   if (!isVcaEnabled(env())) return json(404, { error: "vertal_code_ai_disabled" });
@@ -741,6 +746,7 @@ Deno.serve(async (req) => {
   if (action === "trade_ai") {
     try {
       const r = await handleTradeAi(body, {
+        ...tradePhase5Deps(admin, userId),
         env: expandTradeEnv(expandWalletEnv(env())),
         userId,
         store: supabaseTradeStore(admin),
@@ -1552,3 +1558,46 @@ Deno.serve(async (req) => {
   });
   return new Response(stream, { headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
 });
+
+// ─── Vertal Trade AI · Fase 5 ───
+/** Peças da Fase 5 por usuário: banco, is_admin, e-mail pelo Resend que já existe (nenhum segredo novo). */
+function tradePhase5Deps(admin: Loose, userId: string): Pick<TradeDeps, "phase5Store" | "isAdmin" | "sendEmail" | "userEmail"> {
+  return {
+    phase5Store: supabasePhase5Store(admin),
+    isAdmin: async () => {
+      const { data } = await admin.rpc("is_admin", { p_user_id: userId });
+      return data === true;
+    },
+    sendEmail: async (m) => {
+      const key = (Deno.env.get("RESEND_API_KEY") ?? "").trim();
+      const r = await sendViaResend(key, { from: safeFrom("Vertal Trade AI"), to: m.to, subject: m.subject, text: m.text, html: m.html, replyTo: VERTAL_EMAIL_REPLY_TO, idempotencyKey: m.idempotencyKey, tags: { feature: "trade_alert" } }, fetch as never);
+      return r.sent ? { sent: true } : { sent: false, reason: r.reason };
+    },
+    userEmail: async () => {
+      const { data } = await admin.auth.admin.getUserById(userId);
+      return data?.user?.email ?? null;
+    },
+  };
+}
+
+/** POST ?app=trade_cron com x-vertal-trade-cron = VERTAL_TRADE_CRON_KEY (dentro do VERTAL_GPU_CONFIG). Só simulado/aviso. */
+async function handleTradeCronRequest(req: Request): Promise<Response> {
+  const tenv = expandTradeEnv(expandWalletEnv(env()));
+  if (req.method !== "POST" || !cronAuthorized(tenv, req.headers.get("x-vertal-trade-cron"))) return json(404, { error: "not_found" });
+  const admin: Loose = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  try {
+    const out = await runScheduledTick({
+      env: tenv, p5: supabasePhase5Store(admin), now: Date.now,
+      runFor: (userId, body) => handleTradeAi({ ...body }, {
+        ...tradePhase5Deps(admin, userId),
+        env: tenv, userId,
+        store: supabaseTradeStore(admin), phase3Store: supabasePhase3Store(admin), phase4Store: supabasePhase4Store(admin),
+        evmWallet: supabaseWalletStore(admin), fetch, hmac: hmacHex, verifyEd25519, origin: null,
+      }),
+    });
+    return json(200, out);
+  } catch (e) {
+    console.error("[vertal-trade-cron] falhou:", e instanceof Error ? e.message : e);
+    return json(500, { error: "trade_cron_failed" });
+  }
+}

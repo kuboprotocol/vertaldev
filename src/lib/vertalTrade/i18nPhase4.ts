@@ -43,7 +43,7 @@ const pt = {
   },
   errors: {
     feature_disabled: 'Recurso desligado.', migration_pending: 'Banco ainda sem a tabela desta fase.', unknown_asset: 'Ativo não suportado.', invalid_selection: 'Escolha ativos e períodos.', too_many_series: 'No máximo 6 séries por vez.',
-    mainnet_blocked: 'Rede principal bloqueada: só redes de teste.', forbidden_request: 'Pedido não permitido (alavancagem, automático ou chave).', not_a_trade: 'Não entendi uma operação de teste. Diga ativo, quantidade e rede.',
+    mainnet_blocked: 'Rede principal bloqueada: só redes de teste.', forbidden_request: 'Pedido não permitido (alavancagem, automático ou chave).', not_a_trade: 'Não entendi uma operação de teste. Diga ativo, quantidade e rede.', ambiguous_amount: 'Não ficou claro quanto você quer pagar. Ex.: "compra USDC com 0,001 ETH na Base Sepolia".',
     too_long: 'Texto longo demais.', empty_text: 'Escreva o pedido.', track_record_conflict: 'Outro registro aconteceu ao mesmo tempo. Tente de novo.', generic: 'Algo falhou. Tente de novo.',
   },
 }
@@ -92,7 +92,7 @@ const en: Dict = {
   },
   errors: {
     feature_disabled: 'Feature off.', migration_pending: 'Database table for this phase is missing.', unknown_asset: 'Asset not supported.', invalid_selection: 'Pick assets and periods.', too_many_series: 'At most 6 series at a time.',
-    mainnet_blocked: 'Mainnet blocked: testnets only.', forbidden_request: 'Request not allowed (leverage, automation or keys).', not_a_trade: 'I did not get a testnet trade. Say asset, amount and network.',
+    mainnet_blocked: 'Mainnet blocked: testnets only.', forbidden_request: 'Request not allowed (leverage, automation or keys).', not_a_trade: 'I did not get a testnet trade. Say asset, amount and network.', ambiguous_amount: 'It is not clear how much you want to pay. E.g. "buy USDC with 0.001 ETH on Base Sepolia".',
     too_long: 'Text too long.', empty_text: 'Write your request.', track_record_conflict: 'Another record happened at the same time. Try again.', generic: 'Something failed. Try again.',
   },
 }
@@ -139,7 +139,7 @@ const es: Dict = {
   },
   errors: {
     feature_disabled: 'Función apagada.', migration_pending: 'Falta la tabla de esta fase en la base.', unknown_asset: 'Activo no soportado.', invalid_selection: 'Elige activos y períodos.', too_many_series: 'Máximo 6 series a la vez.',
-    mainnet_blocked: 'Red principal bloqueada: solo redes de prueba.', forbidden_request: 'Pedido no permitido (apalancamiento, automático o claves).', not_a_trade: 'No entendí una operación de prueba. Di activo, cantidad y red.',
+    mainnet_blocked: 'Red principal bloqueada: solo redes de prueba.', forbidden_request: 'Pedido no permitido (apalancamiento, automático o claves).', not_a_trade: 'No entendí una operación de prueba. Di activo, cantidad y red.', ambiguous_amount: 'No queda claro cuánto quieres pagar. Ej.: "compra USDC con 0,001 ETH en Base Sepolia".',
     too_long: 'Texto demasiado largo.', empty_text: 'Escribe el pedido.', track_record_conflict: 'Otro registro ocurrió al mismo tiempo. Intenta de nuevo.', generic: 'Algo falló. Intenta de nuevo.',
   },
 }

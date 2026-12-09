@@ -48,6 +48,10 @@ import type { Phase3Store } from "./phase3Store.ts";
 import { mainnetReadiness } from "./mainnetReadiness.ts";
 import { handlePhase4 } from "./phase4.ts";
 import type { Phase4Store } from "./trackRecord.ts";
+import { phase5Flags } from "./config.ts";
+import { checkRateLimit, dispatchAlertEmails, type EmailSender, handlePhase5, instrumentFetch, PHASE5_OPS, requestEnv, resolveAccess, summarizeMetrics } from "./phase5.ts";
+import type { Phase5Store } from "./phase5Store.ts";
+import type { AlertNotification } from "./alerts.ts";
 
 export interface EvmConnectionReader {
   get(userId: string): Promise<{ address: string; chain_id: number; connected_at: string } | null | "missing_table">;
@@ -73,6 +77,14 @@ export interface TradeDeps {
   phase3Store?: Phase3Store;
   /** Fase 4 (histórico verificável). Ausente = "migration_pending" só no histórico verificável. */
   phase4Store?: Phase4Store;
+  /** Fase 5 (limites por op, métricas, console de beta, tutorial, avisos, agendamento). Cada recurso com o próprio flag. */
+  phase5Store?: Phase5Store;
+  /** Fase 5: is_admin do banco (console de beta). Ausente = ninguém é admin. */
+  isAdmin?: () => Promise<boolean>;
+  /** Fase 5: envio de e-mail pelo caminho que já existe (Resend). Ausente = e-mail indisponível. */
+  sendEmail?: EmailSender;
+  /** Fase 5: e-mail da conta (auth) para os avisos por e-mail. */
+  userEmail?: () => Promise<string | null>;
 }
 
 export interface TradeResult { status: number; body: Record<string, unknown> }
@@ -84,7 +96,7 @@ export const PROPOSAL_TTL_MS = 2 * 60_000;
 export const SOLANA_LINK_TTL_MS = 5 * 60_000;
 const INTERVALS = new Set([15, 60, 240, 1440]);
 
-export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDeps): Promise<TradeResult> {
+async function handleTradeAiCore(body: Record<string, unknown>, deps: TradeDeps): Promise<TradeResult> {
   const { env, userId, store } = deps;
   if (!isTradeEnabled(env, userId)) return err(404, "vertal_trade_disabled");
   const now = deps.now ?? Date.now;
@@ -573,3 +585,70 @@ function b64(s: string): Uint8Array | null {
 }
 
 export { PHASE1_CHAINS, PHASE2_CHAINS };
+
+/**
+ * Entrada da ação "trade_ai". Fase 5 (cada parte com o próprio flag, todas desligadas por padrão): portão de acesso com o
+ * console de beta (só ACRESCENTA quem o admin liberou; a lista do config continua sendo a raiz), limites por usuário que só
+ * apertam, limite por op (429), métricas/erros, ops da Fase 5 e avisos por e-mail depois do alerts_check. Com tudo
+ * desligado, o comportamento é exatamente o de antes (o núcleo é o mesmo).
+ */
+export async function handleTradeAi(body: Record<string, unknown>, deps: TradeDeps): Promise<TradeResult> {
+  const flags = phase5Flags(deps.env);
+  const now = deps.now ?? Date.now;
+  const p5 = deps.phase5Store;
+  const access = await resolveAccess(deps.env, deps.userId, p5, flags);
+  if (!access.allowed) return err(404, "vertal_trade_disabled");
+  const env = requestEnv(deps.env, deps.userId, access);
+  const op = String(body.op ?? "status");
+  const t0 = now();
+  const inst = flags.metrics && p5 ? instrumentFetch(deps.fetch) : null;
+  const record = async (status: number, error: string | null) => {
+    if (!inst || !p5) return;
+    await p5.addMetric({ user_id: deps.userId, op: op.slice(0, 40), status, ms: Math.max(0, now() - t0), error: error ? error.slice(0, 80) : null, sources_failed: inst.failures.list, scheduled: body.scheduled === true, created_at: new Date(now()).toISOString() }).catch(() => {});
+  };
+  if (flags.rateLimits && p5) {
+    const rl = await checkRateLimit(p5, deps.userId, op, now());
+    if ("limit" in rl) {
+      await record(429, "rate_limited");
+      return { status: 429, body: { error: "rate_limited", limit: rl.limit, retryAfterMs: rl.retryAfterMs } };
+    }
+  }
+  const d: TradeDeps = { ...deps, env, fetch: inst ? (inst.fetch as FetchLike) : deps.fetch };
+  let res: TradeResult;
+  try {
+    if (PHASE5_OPS.includes(op)) {
+      // mesma varredura de segredo do núcleo (nenhuma op aceita chave/semente)
+      if (tradeBodyHasSecret(scanBodyForSecrets(body))) {
+        await deps.store.addSecurityEvent(deps.userId, securityEvent("secret_material_refused", { op }));
+        res = err(400, "secret_material_refused");
+      } else {
+        res = (await handlePhase5(op, body, {
+          env, userId: deps.userId, p5, now, random: deps.random ?? (() => crypto.randomUUID().replace(/-/g, "")),
+          isAdmin: deps.isAdmin, listEvents: (n) => deps.store.listEvents(deps.userId, n),
+        })) ?? err(400, "unknown_op");
+      }
+    } else {
+      res = await handleTradeAiCore(body, d);
+    }
+  } catch (e) {
+    await record(500, `exception:${e instanceof Error ? e.name : "unknown"}`);
+    throw e;
+  }
+  // pós-processamento (só com os flags da Fase 5)
+  if (op === "status" && res.status === 200) {
+    res = { ...res, body: { ...res.body, phase5: flags, isAdmin: flags.adminConsole && deps.isAdmin ? await deps.isAdmin().catch(() => false) : false } };
+  }
+  if (op === "security_overview" && res.status === 200 && flags.metrics && p5) {
+    const rows = await p5.listMetrics(new Date(now() - 86_400_000).toISOString(), 5000, deps.userId);
+    const ev = await deps.store.listEvents(deps.userId, 500);
+    res = { ...res, body: { ...res.body, metrics: rows === "missing_table" ? null : summarizeMetrics(rows, ev === "missing_table" ? [] : ev, now()) } };
+  }
+  if (op === "alerts_check" && res.status === 200 && flags.alertEmail && p5) {
+    const notes = (res.body.notifications ?? []) as AlertNotification[];
+    const lang = body.lang === "en" || body.lang === "es" ? body.lang : "pt";
+    const em = await dispatchAlertEmails({ p5, userId: deps.userId, now: now(), random: deps.random ?? (() => crypto.randomUUID().replace(/-/g, "")), lang, sendEmail: deps.sendEmail, userEmail: deps.userEmail }, notes).catch(() => ({ sent: 0, skipped: notes.length, reason: "dispatch_failed" }));
+    res = { ...res, body: { ...res.body, email: em } };
+  }
+  await record(res.status, typeof res.body?.error === "string" ? (res.body.error as string) : null);
+  return res;
+}

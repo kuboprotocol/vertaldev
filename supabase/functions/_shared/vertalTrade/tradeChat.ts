@@ -23,7 +23,7 @@ export type ChatLang = "pt" | "en" | "es";
 export interface TradeIntent { chain: ChainKey; side: "buy" | "sell"; asset: string; amount: string; slippageBps: number }
 export type ChatResult =
   | { ok: true; intent: TradeIntent; source: "ai" | "rules"; model: string | null; summary: string }
-  | { ok: false; error: "mainnet_blocked" | "not_a_trade" | "unsupported" | "forbidden_request" | "too_long"; source: "ai" | "rules"; hint?: string };
+  | { ok: false; error: "mainnet_blocked" | "not_a_trade" | "unsupported" | "forbidden_request" | "too_long" | "ambiguous_amount"; source: "ai" | "rules"; hint?: string };
 
 /** Pedidos que NUNCA viram intenção: rede principal / dinheiro real, alavancagem, automático, chave/semente. */
 export const MAINNET_WORDS = /\b(mainnet|main net|rede principal|dinheiro (de verdade|real)|real money|dinero real|red principal)\b/i;
@@ -128,12 +128,29 @@ export async function chatToIntent(text: string, callModel: AnalystModel | undef
       const j = parseModelJson(reply.content);
       if (j?.intent === "trade") {
         const intent = validateIntent(j);
+        if (intent && amountUnitMismatch(s, intent)) return { ok: false, error: "ambiguous_amount", source: "ai" };
         if (intent) return { ok: true, intent, source: "ai", model: reply.label ?? null, summary: intentSummary(intent, lang) };
       }
       // "none" ou fora do formato: as regras ainda podem entender; se não, "não é um pedido de trade"
     } catch { /* cai nas regras */ }
   }
   const intent = parseIntentRules(s);
+  if (intent && amountUnitMismatch(s, intent)) return { ok: false, error: "ambiguous_amount", source: "rules" };
   if (intent) return { ok: true, intent, source: "rules", model: null, summary: intentSummary(intent, lang) };
   return { ok: false, error: "not_a_trade", source: callModel ? "ai" : "rules" };
+}
+
+/**
+ * Fase 5 (achado no smoke da Fase 4): "compra 5 USDC de ETH" virava "comprar USDC pagando 5 ETH". Na compra, a quantidade é
+ * do que se PAGA; na venda, do ativo vendido. Se o número do texto vier colado a OUTRO símbolo conhecido, a intenção é
+ * ambígua: o servidor recusa (ambiguous_amount) e pede para reescrever, em vez de adivinhar. Vale para a IA e para as regras.
+ */
+const KNOWN_UNITS = /^(USDC|JUP|BONK|BOBA|CKB|SHIB|SOL|ETH|XLM|BONE|WETH)$/;
+export function amountUnitMismatch(text: string, intent: TradeIntent): boolean {
+  const m = /(\d+(?:[.,]\d+)?)\s*([A-Za-z]{2,5})\b/.exec(String(text ?? ""));
+  if (!m) return false;
+  const unit = m[2].toUpperCase();
+  if (!KNOWN_UNITS.test(unit)) return false;
+  const expected = intent.side === "buy" ? CHAT_CHAINS[intent.chain].payWith : intent.asset;
+  return unit !== String(expected).toUpperCase();
 }

@@ -1,4 +1,4 @@
-# Vertal Trade AI — Fases 1 e 2 (no ar, só a conta do Laércio) + Fase 3 (rascunho)
+# Vertal Trade AI — Fases 1 a 4 (no ar, só a conta do Laércio) + Fase 5 (rascunho)
 
 > Carteira + agentes + tudo isso em cima. Módulo dentro do Vertal Chat (`/trade`).
 > **Fase 1** (PR #528, merge c2215125; front #530; correção do `report` #535): **ligada em 09/12/2026 só para a conta do
@@ -344,3 +344,46 @@ com TechArticle + FAQPage + BreadcrumbList, hreflang e sitemap; seção "Vertal 
 `src/config/tradeAiDocs.ts` (sem nomes de flags, chaves ou ids), páginas geradas por `vite-plugins/tradeAiDocs.ts`.
 Selo fixo "Beta privado / em testes" até o módulo abrir para todas as contas. Desde 09/12/2026 os recursos da Fase 4
 aparecem como disponíveis no beta privado (seção "Novo no beta privado"); "Em breve" lista só o que está em construção. Interruptor das páginas: `VERTAL_TRADE_AI_SEO=false`.
+
+## 19. Fase 5 (PR rascunho — tudo desligado, nada de dinheiro real)
+
+Endurecimento + preparação do beta. Cada recurso tem o **próprio** interruptor no `VERTAL_GPU_CONFIG` (padrão: desligado).
+Com todos desligados o comportamento é exatamente o de antes (o núcleo `handleTradeAiCore` é o mesmo; a entrada
+`handleTradeAi` só acrescenta o que os flags ligam). Nenhum recurso cria proposta sozinho, aprova, assina ou transmite.
+Mainnet continua 403, Polymarket desligado, nenhuma taxa cobrada, ninguém novo liberado.
+
+| Flag | O que liga | Onde |
+|---|---|---|
+| `VERTAL_TRADE_RATE_LIMITS` | limite por usuário **e por op** (janela de 60 s; ex.: propose/approve 6, robustness_lab 2, padrão 60) → `429 rate_limited` com `retryAfterMs` | `phase5.ts` (`RATE_LIMITS`), tabela `trade_rate_limits` + função `trade_rate_hit` (upsert atômico, só service role). Sem tabela = segue (os tetos de valor/dia/contagem continuam) |
+| `VERTAL_TRADE_METRICS` | latência, status, erro (`exception:<Tipo>` nas exceções) e **fontes externas que falharam** (host:status) por chamada; resumo p50/p95, taxa de erro, fontes e aprovações 24 h/7 d | `trade_metrics`; op `metrics_overview`; `security_overview` ganha `metrics`; painel na aba Monitoramento |
+| `VERTAL_TRADE_ADMIN_CONSOLE` | aba **Beta** só para `is_admin`: acrescentar/bloquear contas, limites por usuário (**só apertam** os globais), observação; **toda mudança auditada** (antes/depois, quem, quando) | ops `admin_beta_list/_save`, `admin_audit_list`; tabelas `trade_beta_access` e `trade_admin_audit` (cliente não lê nada). A lista `VERTAL_TRADE_USER_IDS` continua sendo a raiz (409 para mexer nela pelo console). Criar registro sem status = **bloqueado**. Ninguém foi adicionado |
+| `VERTAL_TRADE_ONBOARDING` | tutorial em 5 passos (pt/en/es): não custódia, aprovação, testnet/paper, risco, faucets **oficiais** | ops `onboarding_status/_complete`; `trade_onboarding` |
+| `VERTAL_TRADE_ALERT_NOTIFY` (+ sub-flag `VERTAL_TRADE_ALERT_EMAIL`) | preferências de aviso (no app, notificação do navegador com o /trade aberto, e-mail opcional). E-mail pelo Resend que já existe (`RESEND_API_KEY`, remetente vertalrun.com), **só aviso**, opt-in, máx. 1–5/dia (padrão 3), 1 h por alerta, 3 por rodada, idempotência por aviso | ops `notify_prefs_get/_save`; `trade_notify_prefs`, `trade_notify_log`; envio depois do `alerts_check` |
+| `VERTAL_TRADE_SCHEDULED_PAPER` | agentes do paper em horário agendado (1 h / 4 h / 12 h / 1 dia; até 3 ativos), **opt-in por usuário, só a conta simulada** (op `paper_tick` de sempre; nunca mexe em posição aberta pelo usuário) | ops `paper_schedule_get/_save`; `trade_paper_schedules` (compare-and-set em `next_run_at`); disparo `POST vertal-code-ai?app=trade_cron` com `x-vertal-trade-cron` = `VERTAL_TRADE_CRON_KEY` (≥ 32 caracteres, dentro do `VERTAL_GPU_CONFIG`, **nenhum segredo novo**). Kill switch para tudo. O job do pg_cron está **comentado** no SQL (passo opcional) |
+| `VERTAL_TRADE_MOBILE_UI` | acabamento mobile (Android/PWA) do /trade e da Carteira: barra de abas fixa e translúcida com encaixe, aba ativa centralizada, alvos de 44 px, campos de 16 px (sem zoom), área segura da barra de gestos | `src/lib/vertalTrade/mobile.ts` (CSS escopado em `[data-vt-mobile]`) |
+
+**Correção do Trade Chat (achado no smoke da Fase 4):** "compra 5 USDC de ETH" virava "comprar USDC pagando 5 ETH". Agora,
+se o número vier colado a outro símbolo (na compra a quantidade é do que se paga; na venda, do ativo vendido), o servidor
+responde `422 ambiguous_amount` e pede para reescrever — vale para a IA e para as regras (`amountUnitMismatch`).
+
+**Testes:** `vertal-trade-phase5.test.ts` (flags, limites, métricas, console, tutorial, avisos, agendamento, cron, Trade
+Chat), `vertal-trade-fuzz.test.ts` (600 corpos hostis com semente fixa contra todas as ops; nunca lança, só status
+conhecidos, nada fora de testnet, sem eco de chave; outra conta sempre 404), `vertal-trade-rls.test.ts` (RLS de todas as
+tabelas trade_* das 5 fases no SQL), `vertal-trade-phase5-front.test.tsx`. Workflow `.github/workflows/trade-ai-security.yml`
+(testes do Trade AI + procura de semente/chave nos arquivos do módulo + `npm audit` de produção, só relata).
+
+**RLS ao vivo (09/12/2026):** `scripts/trade-rls-live-check.mjs` (anon e outra conta pela API) e
+`scripts/trade-rls-live-check.sql` (catálogo). As 14 tabelas em produção: RLS ligado, anon 401, outra conta 0 linhas,
+nenhuma política de escrita. Defesa em profundidade opcional: `supabase/manual/20261213b_vertal_trade_ai_harden_grants.sql`
+tira o privilégio de escrita do `authenticated` nas 13 tabelas antigas (o RLS já barra; o front não grava nelas).
+
+**SQL (não aplicado):** `supabase/manual/20261213_vertal_trade_ai_phase5.sql` — 8 tabelas novas + 2 funções (só service
+role), tudo aditivo; conferido pelo Postgres de produção numa transação desfeita (`rollback`).
+
+**Conformidade (só documentos, RASCUNHO PARA ADVOGADO):** `docs/trade-ai/compliance/` — fluxo KYC/AML, termos de uso e
+divulgação de riscos. Nada disso está publicado nem implementado.
+
+**Ligar (depois do OK, só a conta do Laércio):** aplicar o SQL; `"true"` nos flags desejados (backup antes). Para os
+agentes agendados: também `VERTAL_TRADE_CRON_KEY` + mesma chave no Vault (`vertal_trade_cron_key`) + o job do pg_cron do
+passo opcional. Desligar: `"false"` ou apagar a chave. Observação: quem o console liberar também precisa passar pelo
+portão do VERTAL Code AI (`isVcaUserAllowed`) para chegar à ação `trade_ai`.
