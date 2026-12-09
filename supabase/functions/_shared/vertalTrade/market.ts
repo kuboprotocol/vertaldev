@@ -50,7 +50,7 @@ export async function coingeckoGet(path: string, key: string | null, f: FetchLik
   return demo;
 }
 
-export interface SourcePrice { source: "coingecko" | "coinmarketcap"; priceUsd: number; change24hPct: number | null; volume24hUsd: number | null; marketCapUsd: number | null }
+export interface SourcePrice { source: "coingecko" | "coinmarketcap" | "defillama" | "kraken"; priceUsd: number; change24hPct: number | null; volume24hUsd: number | null; marketCapUsd: number | null }
 
 export interface MergedQuote {
   symbol: string;
@@ -137,12 +137,63 @@ export function mergeQuotes(sym: string, srcs: SourcePrice[], maxDivBps: number,
   };
 }
 
-export async function marketSnapshot(syms: string[], keys: { coingecko: string | null; cmc: string | null }, f: FetchLike, maxDivBps: number): Promise<MergedQuote[]> {
+export async function marketSnapshot(
+  syms: string[], keys: { coingecko: string | null; cmc: string | null }, f: FetchLike, maxDivBps: number, opts: { fallback?: boolean } = {},
+): Promise<MergedQuote[]> {
   const [cg, cmc] = await Promise.all([
     coingeckoPrices(syms, keys.coingecko, f).catch(() => ({} as Record<string, SourcePrice>)),
     cmcPrices(syms, keys.cmc, f).catch(() => ({} as Record<string, SourcePrice>)),
   ]);
-  return syms.filter((s) => assetDef(s)).map((s) => mergeQuotes(s, [cg[s.toUpperCase()], cmc[s.toUpperCase()]].filter(Boolean) as SourcePrice[], maxDivBps));
+  // Fase 4 (VERTAL_TRADE_PRICE_FALLBACK): só para o ativo que ficou SEM preço (ex.: CoinGecko pública em 429 e sem chave
+  // da CMC), busca DefiLlama + Kraken (públicas, sem chave). As duas entram como fontes rotuladas e a divergência continua
+  // sendo medida entre elas — o guarda de divergência segue valendo. Sem nenhuma fonte = sem preço (nunca inventamos).
+  const missing = opts.fallback ? syms.filter((s) => assetDef(s) && !cg[s.toUpperCase()] && !cmc[s.toUpperCase()]) : [];
+  const fb = missing.length ? await fallbackPrices(missing, f).catch(() => ({} as Record<string, SourcePrice[]>)) : {};
+  return syms.filter((s) => assetDef(s)).map((s) => {
+    const k = s.toUpperCase();
+    return mergeQuotes(s, [cg[k], cmc[k], ...(fb[k] ?? [])].filter(Boolean) as SourcePrice[], maxDivBps);
+  });
+}
+
+export const DEFILLAMA_CURRENT = "https://coins.llama.fi/prices/current";
+
+/** Reserva sem chave: DefiLlama (coins.llama.fi, id coingecko:*) e último negócio da Kraken (Ticker). */
+export async function fallbackPrices(syms: string[], f: FetchLike): Promise<Record<string, SourcePrice[]>> {
+  const defs = syms.map(assetDef).filter(Boolean) as AssetDef[];
+  const out: Record<string, SourcePrice[]> = {};
+  const push = (sym: string, p: SourcePrice) => { (out[sym] ??= []).push(p); };
+  const blank = { change24hPct: null, volume24hUsd: null, marketCapUsd: null };
+  const llama = (async () => {
+    if (!defs.length) return;
+    const r = await f(`${DEFILLAMA_CURRENT}/${defs.map((d) => `coingecko:${d.coingeckoId}`).join(",")}`, { signal: timeout(7000) });
+    if (!r.ok) return;
+    const d = (await r.json().catch(() => ({}))) as { coins?: Record<string, { price?: number }> };
+    for (const def of defs) {
+      const p = Number(d.coins?.[`coingecko:${def.coingeckoId}`]?.price);
+      if (Number.isFinite(p) && p > 0) push(def.symbol, { source: "defillama", priceUsd: p, ...blank });
+    }
+  })().catch(() => {});
+  const kraken = Promise.all(defs.filter((d) => d.krakenPair).map(async (def) => {
+    const p = await krakenLast(def.symbol, f).catch(() => null);
+    if (p) push(def.symbol, { source: "kraken", priceUsd: p.price, ...blank, volume24hUsd: p.volume24hUsd });
+  }));
+  await Promise.all([llama, kraken]);
+  return out;
+}
+
+/** Último preço negociado na Kraken (Ticker público). */
+export async function krakenLast(sym: string, f: FetchLike): Promise<{ price: number; volume24hUsd: number | null } | null> {
+  const def = assetDef(sym);
+  if (!def?.krakenPair) return null;
+  const r = await f(`${KRAKEN_BASE}/Ticker?pair=${def.krakenPair}`, { signal: timeout(7000) });
+  if (!r.ok) return null;
+  const d = (await r.json().catch(() => ({}))) as { error?: string[]; result?: Record<string, { c?: string[]; v?: string[] }> };
+  if (d.error?.length || !d.result) return null;
+  const row = Object.values(d.result)[0];
+  const price = Number(row?.c?.[0]);
+  if (!Number.isFinite(price) || price <= 0) return null;
+  const vol = Number(row?.v?.[1]);
+  return { price, volume24hUsd: Number.isFinite(vol) ? vol * price : null };
 }
 
 /** Velas da Kraken. interval em minutos (1, 5, 15, 60, 240, 1440). */

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ShieldCheck } from 'lucide-react'
 import { preferredUiLang } from '@/lib/vertalUiLang'
-import { isVertalTradeEnabled, newIdempotencyKey, parseTradePrompt, TRADE_P3_TABS, TRADE_TABS, tabFromSearch, type TradeTab } from '@/lib/vertalTrade/config'
+import { isVertalTradeEnabled, newIdempotencyKey, p4TabOn, parseTradePrompt, TRADE_P3_TABS, TRADE_P4_TABS, TRADE_TABS, tabFromSearch, type TradeTab } from '@/lib/vertalTrade/config'
 import { callTrade, ensureBaseSepolia, fmtPct, fmtUsd, useVertalTradeAccess } from '@/lib/vertalTrade/client'
 import { TRADE_UI, tradeError, tradeLang, type TradeLang } from '@/lib/vertalTrade/i18n'
 import { connectWallet, discoverSolanaWallets, kindOf, signAndSend, signLinkMessage, type StdWallet } from '@/lib/vertalTrade/solanaWallets'
@@ -15,6 +15,8 @@ import { freighterAddress, freighterNetworkPassphrase, freighterSign, submitToHo
 import { CandleChart, OrderBookView } from '@/components/vertal-trade/TradeCharts'
 import { AlertsTab, LabTab, MonitorTab, PaperTab, PortfolioTab } from '@/components/vertal-trade/Phase3Panels'
 import { TRADE_P3_UI } from '@/lib/vertalTrade/i18nPhase3'
+import { IntelTab, RobustnessTab, TrackRecordTab, TradeChatAi } from '@/components/vertal-trade/Phase4Panels'
+import { TRADE_P4_UI } from '@/lib/vertalTrade/i18nPhase4'
 
 type Any = any // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -78,9 +80,17 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
             {TRADE_P3_UI[lang].tabs[x]}
           </button>
         ))}
+        {/* Fase 4: idem (status.phase4) */}
+        {TRADE_P4_TABS.filter((x) => p4TabOn(x.tab, status?.phase4)).map(({ tab: x }) => (
+          <button key={x} role="tab" aria-selected={tab === x} onClick={() => go(x)}
+            className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${tab === x ? 'border-foreground font-medium text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}>
+            {TRADE_P4_UI[lang].tabs[x]}
+          </button>
+        ))}
       </nav>
       {tab === 'wallet' && <WalletTab lang={lang} status={status} reload={loadStatus} onProposal={(p) => { setPending(p); go('approvals') }} />}
       {tab === 'dashboard' && <DashboardTab lang={lang} />}
+      {tab === 'chat' && status?.phase4?.tradeChat && <div className="mb-4"><TradeChatAi lang={lang} onProposal={(p) => { setPending(p); go('approvals') }} /></div>}
       {tab === 'chat' && <ChatTab lang={lang} onProposal={(p) => { setPending(p); go('approvals') }} />}
       {tab === 'agents' && <AgentsTab lang={lang} />}
       {tab === 'approvals' && <ApprovalsTab lang={lang} initial={pending} />}
@@ -93,6 +103,9 @@ export default function VertalTradePage({ enabledOverride }: { enabledOverride?:
       {tab === 'portfolio' && status?.phase3?.portfolio && <PortfolioTab lang={lang} />}
       {tab === 'alerts' && status?.phase3?.alerts && <AlertsTab lang={lang} />}
       {tab === 'monitor' && status?.phase3?.securityMonitor && <MonitorTab lang={lang} />}
+      {tab === 'robust' && p4TabOn('robust', status?.phase4) && <RobustnessTab lang={lang} />}
+      {tab === 'intel' && p4TabOn('intel', status?.phase4) && <IntelTab lang={lang} flags={status.phase4} />}
+      {tab === 'record' && p4TabOn('record', status?.phase4) && <TrackRecordTab lang={lang} />}
       <p className="mt-10 text-xs text-muted-foreground">{t.disclaimer}</p>
     </div>
   )

@@ -198,7 +198,7 @@ serviços de ativos virtuais; BCB Res. 519/520/521 — autorização, governanç
   O encoder Stellar foi conferido ao vivo (tx real na testnet com hash idêntico); os RPCs/Horizon/indexer foram consultados ao vivo.
 - **Para ligar uma rede (só a conta dele):** aplicar o SQL da Fase 2 (só para Nervos), mesclar, e pôr o flag da rede em `"true"`.
 
-## 15. Fase 3 (PR rascunho — tudo desligado, nada de dinheiro real)
+## 15. Fase 3 (no ar desde 09/12/2026, só a conta do Laércio — tudo simulado ou só leitura)
 
 Cada recurso tem o próprio interruptor no VERTAL_GPU_CONFIG (desligado = 404 `feature_disabled`; a aba nem aparece):
 
@@ -283,3 +283,52 @@ marcados (`VERTAL_TRADE_LEGAL_OK_<ID>="true"`), **a execução em mainnet não e
 | `OPS_LIMITS` | Operação | Política interna | Limites de mainnet por usuário, kill switch testado, monitoramento 24×7, procedimento de suspensão |
 
 Polymarket continua fora (Res. CMN 5.298/2026; §11). Cobrança da taxa e abertura a outros usuários também dependem deste checklist.
+
+
+## 17. Fase 4 (PR rascunho — tudo desligado, nada de dinheiro real)
+
+Cada recurso tem o próprio interruptor em `VERTAL_GPU_CONFIG` (padrão: desligado). Nenhum cria proposta sozinho, aprova,
+assina ou transmite. Mainnet continua 403; Polymarket continua desligado; nenhuma taxa é cobrada.
+
+| Flag | O que liga | Fontes (públicas, grátis, sem chave) |
+|---|---|---|
+| `VERTAL_TRADE_ROBUSTNESS_LAB` | aba **Robustez**: walk-forward ancorado (3–8 janelas), vários ativos × períodos (até 6 séries), sensibilidade de parâmetros, Monte Carlo das operações (semente fixa), Sharpe deflacionado | Kraken OHLC (CoinGecko no diário curto) |
+| `VERTAL_TRADE_LIQUIDATIONS` | aba **Mercado ao vivo** → liquidações EXECUTADAS por faixa de preço (longs × shorts) + OI/funding | OKX `public/liquidation-orders` + `public/instruments`; Hyperliquid `metaAndAssetCtxs` |
+| `VERTAL_TRADE_SENTIMENT` | sentimento por léxico pt/en/es, com fontes, horários e links | Reddit JSON público; prévias públicas `t.me/s/<canal>` (cointelegraph, WatcherGuru, CoinDeskGlobal, the_block_crypto) |
+| `VERTAL_TRADE_ONCHAIN_FLOWS` | grandes transferências USDC/WETH na Base; carteiras quentes de corretoras na Solana (entrada/saída); profundidade real | RPC público Base (publicnode → mainnet.base.org) e Solana; cotação Jupiter; DexScreener |
+| `VERTAL_TRADE_CHAT` | **Trade Chat** na aba Chat: texto pt/en/es → rascunho → (clique) op `propose` | Vertal AI Gateway (mesma cadeia grátis-primeiro); reserva: regras |
+| `VERTAL_TRADE_TRACK_RECORD` | aba **Histórico verificável**: cadeia de hashes do paper + testnet, exportável (JSON/CSV) | banco (`trade_track_record`) |
+| `VERTAL_TRADE_PRICE_FALLBACK` | preço de reserva quando CoinGecko/CMC não respondem (ex.: Base sem chave) | DefiLlama `coins.llama.fi` + Kraken `Ticker` |
+
+**Porta robusta (mais rígida que a da Fase 1/3; só pode endurecer):** a estratégia passa só se, nas janelas walk-forward,
+(1) bater o buy-and-hold depois dos custos em ≥ 60% das janelas, (2) o retorno composto das janelas for maior que o do
+buy-and-hold composto e maior que zero, (3) a probabilidade do Sharpe deflacionado (Bailey & López de Prado 2014, com N =
+estratégias × parâmetros testados) for ≥ 90%, (4) a queda máxima no p95 do Monte Carlo for ≤ 45%, (5) houver ≥ 6 operações
+e (6) ≥ 50% dos parâmetros da grade também baterem o buy-and-hold. Entre séries, "robusta" = passou em ≥ 2/3 das séries.
+O retorno por operação do Monte Carlo paga entrada **e** saída. Medido ao vivo (09/12/2026, velas Kraken): nenhuma das 4
+estratégias passou em SOL/ETH 1d nem BTC 4h — a resposta honesta é "sem sinal".
+
+**Liquidações:** é o que JÁ aconteceu (preço de falência, lado, tamanho em USD = contratos × ctVal × preço), não previsão.
+Binance (451) e Bybit (403) não respondem da nossa infraestrutura. Sem OKX → "indisponível".
+
+**Sentimento:** medida grosseira, rotulada. Reddit costuma recusar IP de datacenter (403) → "indisponível". X exige API
+paga, CryptoPanic exige chave → sempre "indisponível".
+
+**Fluxos on-chain:** rótulos de corretora vêm de Arkham/Solscan/Codex e podem estar errados (a tela diz isso).
+
+**Trade Chat:** o servidor recusa antes da IA: mainnet/dinheiro real (403), alavancagem/short/futuros/automático/chave
+(422). A IA só devolve JSON; o servidor valida rede, lado, ativo, quantidade e deslizamento (10–100 bps) contra a lista
+fechada das 6 testnets. A resposta é `proposalCreated:false`; só o clique "Criar proposta" chama o op `propose`
+(risco, simulação, aprovação explícita e assinatura na carteira do usuário). A IA nunca assina.
+
+**Histórico verificável:** `hash = SHA-256(prev_hash | seq | kind | ref_id | at | JSON canônico do payload)`, gênese
+`0×64`. Entram execuções simuladas e operações de testnet **confirmadas ou que falharam**. Cada anexo grava a ponta no
+log de auditoria (`trade_events`, passo `track_record_append`). Qualquer pessoa confere o arquivo exportado. Os números
+são registro do passado (`past_records_not_a_promise`), nunca promessa.
+
+**SQL (não aplicado):** `supabase/manual/20261212_vertal_trade_ai_phase4.sql` — só `trade_track_record` (RLS: o dono só
+lê; escrita só service role; `at`/hashes como texto para o hash não mudar). O laboratório reaproveita
+`trade_backtest_runs` com `settings.kind = "robustness"`.
+
+**Ligar (só a conta do Laércio, depois do OK):** aplicar o SQL; no `VERTAL_GPU_CONFIG` pôr `"true"` nos flags desejados
+(backup antes). Desligar: `"false"` ou apagar a chave.

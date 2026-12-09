@@ -93,7 +93,7 @@ import { recoverPersonalSign, supabaseWalletStore } from "../_shared/vertalWalle
 // Vertal Trade AI (aditivo, desligado: VERTAL_TRADE_* no VERTAL_GPU_CONFIG). Ação "trade_ai". Nunca assina nada.
 import { expandTradeEnv } from "../_shared/vertalTrade/config.ts";
 import { handleTradeAi } from "../_shared/vertalTrade/handler.ts";
-import { supabasePhase3Store, supabaseTradeStore, verifyEd25519 } from "../_shared/vertalTrade/deno.ts";
+import { supabasePhase3Store, supabasePhase4Store, supabaseTradeStore, verifyEd25519 } from "../_shared/vertalTrade/deno.ts";
 // Picucho (aditivo, desligado: VERTAL_PICUCHO_* no VERTAL_GPU_CONFIG). Ação "picucho". Não cobra, não envia, não compra.
 import { expandPicuchoEnv } from "../_shared/picucho/config.ts";
 import { handlePicucho, type PicuchoTier } from "../_shared/picucho/handler.ts";
@@ -745,6 +745,7 @@ Deno.serve(async (req) => {
         userId,
         store: supabaseTradeStore(admin),
         phase3Store: supabasePhase3Store(admin), // Fase 3 (paper, alertas, laboratório, monitoramento; cada um com flag)
+        phase4Store: supabasePhase4Store(admin), // Fase 4 (histórico verificável; flag VERTAL_TRADE_TRACK_RECORD)
         evmWallet: supabaseWalletStore(admin),
         fetch,
         hmac: hmacHex,
@@ -752,7 +753,8 @@ Deno.serve(async (req) => {
         origin: req.headers.get("Origin"),
         // Analista com IA (Fase 2, VERTAL_TRADE_AI_ANALYST): mesma cadeia grátis-primeiro da Vertal AI Gateway; só monta a
         // cadeia se o analista for chamado. Falha = texto determinístico.
-        callModel: body.op === "analyst" ? async (messages, o) => {
+        // Fase 4: o Trade Chat (VERTAL_TRADE_CHAT) usa a mesma cadeia só para traduzir o texto em JSON (sem decidir nada).
+        callModel: body.op === "analyst" || body.op === "chat_intent" ? async (messages, o) => {
           const chain = buildChain(env(), { effort: "low", liveFreeIds: await liveFreeIds() });
           if (!chain.length) throw new Error("no_model_configured");
           return callChain(chain, messages as VcaChatMessage[], { ...o, effort: "low", deadline: Date.now() + 45_000 });

@@ -13,15 +13,24 @@ export function isVertalTradeEnabled(env: Record<string, unknown> = import.meta.
 export type TradeBaseTab = 'wallet' | 'dashboard' | 'chat' | 'agents' | 'approvals' | 'history' | 'fees' | 'networks' | 'security'
 /** Fase 3: abas que só aparecem quando o servidor liga o recurso (status.phase3). */
 export type TradeP3Tab = 'paper' | 'lab' | 'portfolio' | 'alerts' | 'monitor'
-export type TradeTab = TradeBaseTab | TradeP3Tab
+/** Fase 4: idem (status.phase4). A aba 'intel' aparece se qualquer um dos três recursos estiver ligado. */
+export type TradeP4Tab = 'robust' | 'intel' | 'record'
+export type TradeTab = TradeBaseTab | TradeP3Tab | TradeP4Tab
 export const TRADE_TABS: TradeBaseTab[] = ['wallet', 'dashboard', 'chat', 'agents', 'approvals', 'history', 'fees', 'networks', 'security']
 export const TRADE_P3_TABS: Array<{ tab: TradeP3Tab; flag: 'paper' | 'backtestLab' | 'portfolio' | 'alerts' | 'securityMonitor' }> = [
   { tab: 'paper', flag: 'paper' }, { tab: 'lab', flag: 'backtestLab' }, { tab: 'portfolio', flag: 'portfolio' }, { tab: 'alerts', flag: 'alerts' }, { tab: 'monitor', flag: 'securityMonitor' },
 ]
 
+export type P4Flag = 'robustnessLab' | 'liquidations' | 'sentiment' | 'onchainFlows' | 'tradeChat' | 'trackRecord' | 'priceFallback'
+export const TRADE_P4_TABS: Array<{ tab: TradeP4Tab; flags: P4Flag[] }> = [
+  { tab: 'robust', flags: ['robustnessLab'] }, { tab: 'intel', flags: ['liquidations', 'sentiment', 'onchainFlows'] }, { tab: 'record', flags: ['trackRecord'] },
+]
+export const p4TabOn = (tab: TradeP4Tab, phase4: Partial<Record<P4Flag, boolean>> | null | undefined): boolean =>
+  !!phase4 && (TRADE_P4_TABS.find((x) => x.tab === tab)?.flags.some((f) => phase4[f] === true) ?? false)
+
 export function tabFromSearch(search: string): TradeTab {
   const t = new URLSearchParams(search).get('tab') as TradeTab | null
-  return t && ((TRADE_TABS as string[]).includes(t) || TRADE_P3_TABS.some((x) => x.tab === t)) ? t : 'wallet'
+  return t && ((TRADE_TABS as string[]).includes(t) || TRADE_P3_TABS.some((x) => x.tab === t) || TRADE_P4_TABS.some((x) => x.tab === t)) ? t : 'wallet'
 }
 
 /** Pedido de trade em linguagem natural (pt-BR, en, es) → intenção. Só monta a intenção: a ordem passa pelo pipeline. */
