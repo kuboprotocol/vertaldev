@@ -105,6 +105,8 @@ export type EbookImageOptions = {
   ownSize?: { width: number; height: number };
   /** Teto extra da GPU própria (ms), para painéis que não podem esperar a partida a frio inteira. */
   maxOwnMs?: number;
+  /** IMAGE_ASPECT: proporção para o fallback Nano Banana (OpenRouter image_config). */
+  aspectRatio?: string;
 };
 
 function timeoutSignal(ms: number): AbortSignal | undefined {
@@ -167,7 +169,7 @@ export async function generateEbookImage(
     const t0 = now();
     // Dentro do prazo do pedido: 2 tentativas (padrão) só se couberem; senão 1.
     const attempts = hasDeadline && EBOOK_REQUEST_BUDGET_MS - elapsed() < 2 * CHAT_IMAGE_LIMITS.timeoutMs + 5_000 ? 1 : undefined;
-    const g = await generateChatImage({ prompt, apiKey: orKey, fetchImpl, attempts });
+    const g = await generateChatImage({ prompt, apiKey: orKey, fetchImpl, attempts, aspectRatio: opts.aspectRatio });
     if (g.ok) return { image: { url: g.url, provider: "openrouter", model: g.model, ms: now() - t0 }, fails };
     fails.push(`openrouter:${g.detail ?? g.error}`);
   } else {

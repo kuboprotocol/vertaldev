@@ -35,16 +35,62 @@ export function shapeFromSize(size: string | undefined | null): CreativeImageSha
   return "square";
 }
 
+// IMAGE_ASPECT (2026-12-09, teste do pacote Steam do jogo "The Old Man with the Big Sack"): os painéis só geravam
+// quadrado/16:9 da GPU própria e o fallback sempre 1024×1024. Com a flag, o tamanho pedido ("3840x1240", "600x900")
+// vira a proporção suportada mais próxima: a GPU própria recebe largura/altura nessa proporção (máx. 1024, múltiplos
+// de 16) e o Nano Banana recebe image_config.aspect_ratio. Flag VERTAL_IMAGE_ASPECT_ENABLED / _USER_IDS
+// (env ou VERTAL_GPU_CONFIG): vazio = só a conta do Laércio; "false" = ninguém; "all" = todos. Desligada = igual a antes.
+export const IMAGE_ASPECT_OWNER_IDS = ["5441b397-7be8-44fc-87e8-8057fdb79a0e"];
+export const IMAGE_ASPECTS = ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"] as const;
+
+export function imageAspectAllowed(env: Record<string, string | undefined>, userId: string | null | undefined): boolean {
+  if (!userId) return false;
+  const read = (k: string): string => {
+    const own = String(env[k] ?? "").trim();
+    if (own) return own;
+    try {
+      const v = (JSON.parse(String(env.VERTAL_GPU_CONFIG ?? "").trim() || "{}") as Record<string, unknown>)?.[k];
+      return Array.isArray(v) ? v.map(String).join(",") : v == null ? "" : String(v);
+    } catch {
+      return "";
+    }
+  };
+  const en = read("VERTAL_IMAGE_ASPECT_ENABLED");
+  if (/^(0|false|no|off|nao|não)$/i.test(en)) return false;
+  const ids = read("VERTAL_IMAGE_ASPECT_USER_IDS").split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (/^(all|\*)$/i.test(en) || ids.includes("*")) return true;
+  return (ids.length ? ids : IMAGE_ASPECT_OWNER_IDS).includes(String(userId).toLowerCase());
+}
+
+/** "3840x1240" → { aspect: "21:9", own: { width: 1024, height: 432 } }; inválido → null. */
+export function aspectFromSize(size: string | undefined | null): { aspect: string; own: { width: number; height: number } } | null {
+  const m = String(size ?? "").match(/^(\d{2,5})x(\d{2,5})$/);
+  if (!m) return null;
+  const r = Number(m[1]) / Number(m[2]);
+  if (!(r > 0) || !Number.isFinite(r)) return null;
+  let best: string = "1:1";
+  for (const a of IMAGE_ASPECTS) {
+    const [w, h] = a.split(":").map(Number);
+    const [bw, bh] = best.split(":").map(Number);
+    if (Math.abs(Math.log(w / h) - Math.log(r)) < Math.abs(Math.log(bw / bh) - Math.log(r))) best = a;
+  }
+  const [w, h] = best.split(":").map(Number);
+  const scale = 1024 / Math.max(w, h);
+  const r16 = (x: number) => Math.max(256, Math.round((x * scale) / 16) * 16);
+  return { aspect: best, own: { width: r16(w), height: r16(h) } };
+}
+
 export type CreativeImageOutcome = { image: EbookImageResult | null; fails: string[] };
 
 /** Gera a imagem (FLUX próprio → OpenRouter → Lovable se houver chave). Nunca lança. */
 export function generateCreativeImage(
   prompt: string,
   rawEnv: VcaEnv,
-  opts: { shape?: CreativeImageShape; fetchImpl?: typeof fetch; startedAt?: number; maxOwnMs?: number } = {},
+  opts: { shape?: CreativeImageShape; fetchImpl?: typeof fetch; startedAt?: number; maxOwnMs?: number; aspect?: ReturnType<typeof aspectFromSize> } = {},
 ): Promise<CreativeImageOutcome> {
   return generateEbookImage(prompt, "illustration", rawEnv, opts.fetchImpl ?? fetch, {
-    ownSize: creativeOwnSize(opts.shape ?? "square"),
+    ownSize: opts.aspect?.own ?? creativeOwnSize(opts.shape ?? "square"), // IMAGE_ASPECT: só quando a flag libera
+    ...(opts.aspect ? { aspectRatio: opts.aspect.aspect } : {}), // IMAGE_ASPECT
     // Sempre com prazo (limite de 150 s da edge function): o fallback faz 1 tentativa quando não cabem 2.
     startedAt: typeof opts.startedAt === "number" ? opts.startedAt : Date.now(),
     // Mesmo teto de partida a frio do Vertal Imagem (70 s) por padrão.

@@ -3,7 +3,7 @@
 // (FLUX) → Nano Banana via OpenRouter, imagem guardada em public-assets/<user>/chat/.
 import { corsHeaders } from "../_shared/cors.ts";
 import { getUser, deductCredits, recordAsset, sanitizeError, supaAdmin, withRefundOnFailure } from "../_shared/creative.ts";
-import { generateCreativeImage, hostCreativeImage, shapeFromSize } from "../_shared/creativeImageGen.ts";
+import { aspectFromSize, generateCreativeImage, hostCreativeImage, imageAspectAllowed, shapeFromSize } from "../_shared/creativeImageGen.ts";
 
 const COST = 1;
 
@@ -22,7 +22,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     if (!ded.ok) return j((ded as any).status ?? 402, { error: ded.error });
 
     const text = style ? `${prompt} | Style: ${style}` : prompt;
-    const { image, fails } = await generateCreativeImage(text, Deno.env.toObject(), { shape: shapeFromSize(size), startedAt });
+    const { image, fails } = await generateCreativeImage(text, Deno.env.toObject(), { shape: shapeFromSize(size), startedAt, ...(imageAspectAllowed(Deno.env.toObject(), user.id) ? { aspect: aspectFromSize(size) } : {}) });
     if (!image) {
       console.warn("[creative-image] no image:", fails.join(", "));
       return j(502, { error: "image_generation_failed" });
