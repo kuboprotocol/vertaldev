@@ -37,7 +37,9 @@ export class Input {
     });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas.addEventListener("wheel", (e) => { this.zoom += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
-    if (matchMedia("(pointer: coarse)").matches || "ontouchstart" in window) this.buildTouch();
+    // v3.4: phones/tablets and the Android app (?mobile=1) start with the touch controls on
+    const mobile = /[?&]mobile=1/.test(location.search) || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+    if (mobile || matchMedia("(pointer: coarse)").matches || "ontouchstart" in window) { this.buildTouch(); if (mobile) this.device = "touch"; }
   }
 
   private keyAction(code: string) {

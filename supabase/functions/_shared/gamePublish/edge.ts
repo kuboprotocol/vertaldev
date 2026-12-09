@@ -11,6 +11,7 @@ import {
   STEAM_PLATFORMS, type SteamPlatform, validItchChannel, validItchKey, validVersion,
 } from "./core.ts";
 import { verifyRunnerToken } from "./oidc.ts";
+import { vgkCheckCleanup, vgkOnlineCheck } from "../vibeGameKit/online.ts";
 
 type Env = Record<string, string | undefined>;
 type Json = (status: number, body: unknown) => Response;
@@ -165,9 +166,22 @@ export async function gamePublishEdge(
     return json(200, { ok: true, path, token: data.token, signed_url: data.signedUrl });
   }
 
+  // v3.4: teste ao vivo dos serviços online de um jogo do kit (conquista, save na nuvem + leitura, placar), como um
+  // jogo publicado chamaria; o jogador de teste é apagado no fim para não aparecer no placar.
+  if (op === "online_check") {
+    const projectId = String(b.project_id ?? b.project ?? "");
+    if (!UUID_RE.test(projectId)) return json(400, { error: "project_id" });
+    const { data: proj } = await admin.from("projects").select("id, user_id").eq("id", projectId).maybeSingle();
+    if (!proj || proj.user_id !== user.id) return json(404, { error: "project_not_found" });
+    const url = `${ctx.env.SUPABASE_URL}/functions/v1/get-games?vgk=1`;
+    const r = await vgkOnlineCheck(url, projectId, { achievement: typeof b.achievement === "string" ? b.achievement.slice(0, 64) : undefined });
+    await vgkCheckCleanup(admin, r.player);
+    return json(200, { ok: true, check: { ok: r.ok, unlock: r.unlock, save: r.save, load: r.load, score: r.score, online_off: r.status === 404 } });
+  }
+
   if (op === "publish") {
     const provider = String(b.provider ?? "");
-    if (!["itch", "steam", "desktop"].includes(provider)) return json(400, { error: "provider" });
+    if (!["itch", "steam", "desktop", "android"].includes(provider)) return json(400, { error: "provider" });
     const sourcePath = String(b.source_path ?? "");
     if (!sourcePath.startsWith(`${user.id}/`) || !/^[0-9a-f-]{36}\/[0-9a-f-]{36}\.zip$/i.test(sourcePath)) return json(400, { error: "source_path" });
     const projectId = UUID_RE.test(String(b.project_id ?? "")) ? String(b.project_id) : null;
@@ -196,6 +210,9 @@ export async function gamePublishEdge(
       if (!password || password.length > 200) return json(400, { error: "steam_password" });
       loginSecret = await encryptSecret(JSON.stringify({ username, password, at: Date.now() }));
       target = { app_id: s.value.app_id, depots: s.value.depots, set_live: s.value.set_live, version, exe: exeBaseName(title), launch: steamLaunchPaths(title) };
+    } else if (provider === "android") {
+      // APK de depuração + AAB sem assinatura (scripts/game-publish/android.mjs); nada vai para a Play Store
+      target = { platforms: ["android"], version, exe: exeBaseName(title) };
     } else {
       const plats = (Array.isArray(b.platforms) ? b.platforms : STEAM_PLATFORMS).filter((p: string) => STEAM_PLATFORMS.includes(p as SteamPlatform));
       if (!plats.length) return json(400, { error: "platforms" });
@@ -330,7 +347,7 @@ export async function gamePublishRunnerEdge(req: Request, ctx: { admin: any; jso
   }
 
   if (op === "upload_urls") {
-    const names = (Array.isArray(b.files) ? b.files : []).map(String).filter((n: string) => /^[a-z0-9][a-z0-9._-]{0,80}\.zip$/i.test(n)).slice(0, 6);
+    const names = (Array.isArray(b.files) ? b.files : []).map(String).filter((n: string) => /^[a-z0-9][a-z0-9._-]{0,80}\.(zip|apk|aab)$/i.test(n)).slice(0, 6);
     const out: Record<string, { path: string; signed_url: string; token: string }> = {};
     for (const n of names) {
       const path = `${job.user_id}/${job.id}/${n}`;
@@ -348,7 +365,7 @@ export async function gamePublishRunnerEdge(req: Request, ctx: { admin: any; jso
     if (typeof rIn.url === "string" && /^https:\/\//.test(rIn.url)) result.url = rIn.url.slice(0, 300);
     if (typeof rIn.build_id === "string") result.build_id = rIn.build_id.replace(/[^0-9]/g, "").slice(0, 20);
     if (Array.isArray(rIn.files)) {
-      result.files = rIn.files.slice(0, 6).map((f: any) => ({ platform: String(f?.platform ?? "").slice(0, 10), path: String(f?.path ?? ""), size: Number(f?.size ?? 0) || null }))
+      result.files = rIn.files.slice(0, 6).map((f: any) => ({ platform: String(f?.platform ?? "").slice(0, 12), path: String(f?.path ?? ""), size: Number(f?.size ?? 0) || null }))
         .filter((f: any) => f.path.startsWith(`${job.user_id}/${job.id}/`));
     }
     await admin.from("game_publish_jobs").update({

@@ -1719,7 +1719,7 @@ export function actionLabel(action: AgentAction): string {
     case 'github': return action.op === 'list_repos' ? 'Lendo seus repositórios no GitHub' : 'Preparando ação no GitHub (você confirma antes)';
     case 'youtube': return action.url ? 'Abrindo o vídeo no player' : 'Buscando no YouTube';
     case 'automatisch': return 'Falando com o seu Vertal Fluxos (você aprova cada chamada)';
-    case 'game_publish': return action.op === 'open' ? 'Abrindo a tela Publicar jogo' : 'Vendo o que já está conectado para publicar'; // GAME_PUBLISH
+    case 'game_publish': return action.op === 'open' ? 'Abrindo a tela Publicar jogo' : action.op === 'online_check' ? 'Testando ao vivo conquistas, save na nuvem e placar do jogo' : 'Vendo o que já está conectado para publicar'; // GAME_PUBLISH
     case 'cameras': return action.op === 'list' || action.op === 'status' || action.op === 'rule_list' ? 'Consultando suas câmeras' : action.op === 'record_start' ? 'Pedindo ao painel de câmeras para gravar' : action.op === 'describe' ? 'Olhando a câmera agora' : 'Falando com o painel de câmeras'; // VERTAL_CAMERAS
     case 'dns': return action.name === 'dns_list_records' || action.name === 'dns_check_delegation' ? 'Consultando o DNS do seu domínio' : 'Preparando a mudança no DNS (você confirma antes)'; // DNS_TOOLS
     case 'fluxos': return action.op === 'run' ? (action.kind === 'action' ? `Executando no ${action.app} pelo Vertal Fluxos (você aprova antes)` : `Buscando no ${action.app} pelo Vertal Fluxos`) : `Consultando o ${action.app} no Vertal Fluxos`;

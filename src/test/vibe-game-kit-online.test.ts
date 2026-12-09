@@ -75,14 +75,15 @@ describe('Vertal Game Kit 3D v3.2 · online services, i18n, Steam achievements',
     expect(Object.keys(I18N_TABLES.es).sort()).toEqual(Object.keys(I18N_TABLES.pt).sort());
     const g = file('src/engine/game.ts'), o = file('src/engine/online.ts'), t = file('src/engine/types.ts');
     expect(g).toMatch(/setLang\(data\.config\.lang\)/);
-    expect(g).toMatch(/new Online\(data\.config, `vgk:\$\{slug\(data\.config\.title\)\}`, \/\[\?&\]\(test\|autoplay\)=1\//);
+    expect(g).toMatch(/const quiet = \(\/\[\?&\]\(test\|autoplay\)=1\/\.test\(location\.search\) && !\/\[\?&\]online=1\//);
+    expect(g).toMatch(/new Online\(data\.config, `vgk:\$\{slug\(data\.config\.title\)\}`, quiet\)/);
     expect(g).toMatch(/unlockFor\(`chapter:\$\{ch\.id\}`\)/);
     expect(g).toMatch(/askConsent\(\)/);
     expect(o).toMatch(/consent !== true\) return/);
     expect(o).toMatch(/vgk:achievement/);
     expect(t).toMatch(/achievements\?: AchievementDef\[\]/);
     expect(t).toMatch(/lang\?: "en" \| "pt" \| "es"/);
-    expect(file('src/engine/version.ts')).toContain('"3.3.0"');
+    expect(file('src/engine/version.ts')).toContain('"3.4.0"');
     expect(gameKitPromptBlock({ existing: false })).toMatch(/config\.achievements/);
   });
 

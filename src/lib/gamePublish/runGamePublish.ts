@@ -22,7 +22,15 @@ export async function runGamePublish(
   if (action.op === 'open') {
     const url = gamePublishUrl({ project: action.project ?? null, store: action.store ?? null })
     ;(ctx.open ?? ((u: string) => { if (typeof window !== 'undefined') window.open(u, 'vertal-publicar-jogo') }))(url)
-    return out(true, `Abri a tela "Publicar jogo"${action.store ? ` na aba ${action.store === 'itch' ? 'itch.io' : action.store === 'steam' ? 'Steam' : 'Versão para PC'}` : ''} numa nova aba (${url}). Lá o usuário escolhe o projeto, conecta a loja e clica para enviar; senha e chaves são digitadas só lá.`)
+    return out(true, `Abri a tela "Publicar jogo"${action.store ? ` na aba ${action.store === 'itch' ? 'itch.io' : action.store === 'steam' ? 'Steam' : action.store === 'android' ? 'Android (APK + AAB)' : action.store === 'web' ? 'Web' : 'Versão para PC'}` : ''} numa nova aba (${url}). Lá o usuário escolhe o projeto, conecta a loja e clica para enviar; senha e chaves são digitadas só lá.`)
+  }
+  if (action.op === 'online_check') {
+    const c = await call('online_check', { project_id: action.project })
+    if (!c.ok) return out(false, c.error === 'project_not_found' ? 'Não achei esse projeto na conta.' : 'Não consegui testar os serviços online agora.')
+    const k = (c as unknown as { check: { ok: boolean; unlock: boolean; save: boolean; load: boolean; score: boolean; online_off?: boolean } }).check
+    if (k.online_off) return out(true, 'Os serviços online estão desligados para este jogo (o jogo funciona offline; peça para ligar o online do projeto).')
+    const yn = (v: boolean) => (v ? 'ok' : 'falhou')
+    return out(k.ok, `Teste ao vivo dos serviços online: conquista ${yn(k.unlock)}, save na nuvem ${yn(k.save)}, carregar save ${yn(k.load)}, placar ${yn(k.score)}. O jogador de teste foi apagado.`)
   }
   const r = await call('status')
   if (!r.ok) return out(false, r.error === 'not_found' ? 'Publicar jogo ainda não está liberado para esta conta.' : 'Não consegui ler o status de publicação agora.')

@@ -5,8 +5,8 @@
 // All calls go out as the user (normal credits) and the results are written to src/game/assets.ts in the proposal.
 // Never throws: a failure is reported as an event and the game keeps its fallbacks (3D portraits, procedural
 // textures, generative music, subtitles with the soft murmur).
-import { gameAssetsConfig, gameKitAllowed, gameVoicesConfig } from "./core.ts";
-import { GAME_ASSETS_PATH, type GameAssetsData, generateGameAssets, planGameAssets, readAssetsFile, readCharacters, readConfigArt, renderAssetsFile } from "./assets.ts";
+import { gameAssetsConfig, gameKitAllowed, gameKitConfig, gameVoicesConfig } from "./core.ts";
+import { defaultOnline, GAME_ASSETS_PATH, type GameAssetsData, generateGameAssets, planGameAssets, readAssetsFile, readCharacters, readConfigArt, renderAssetsFile } from "./assets.ts";
 import { castVoices, detectVoiceLang, generateVoices, planVoiceReplies, readVoiceLines, VOICE_PRESETS, voicePlanCost } from "./voices.ts";
 
 type Send = (e: Record<string, unknown>) => void;
@@ -38,7 +38,8 @@ export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string
   const env = ctx.env ?? Deno.env.toObject();
   const artOn = gameKitAllowed(gameAssetsConfig(env), ctx.userId);
   const voicesOn = gameKitAllowed(gameVoicesConfig(env), ctx.userId);
-  if (!artOn && !voicesOn) return null;
+  const onlineOn = gameKitAllowed(gameKitConfig(env, "VERTAL_VGK_ONLINE"), ctx.userId); // v3.4: online by default
+  if (!artOn && !voicesOn && !onlineOn) return null;
   const f = ctx.fetchImpl ?? fetch;
   const call = async (fn: string, body: Record<string, unknown>, ms = 120_000) => {
     const r = await f(`${env.SUPABASE_URL}/functions/v1/${fn}`, {
@@ -59,6 +60,7 @@ export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string
   try {
     const src = { world: (await readF("src/game/world.ts")) ?? "", config: (await readF("src/game/config.ts")) ?? "", assets: await readF(GAME_ASSETS_PATH) };
     data = readAssetsFile(src.assets);
+    if (onlineOn && !data.online) { const on = defaultOnline(src.config, ctx.projectId); if (on) { data.online = on; changed = true; ctx.send({ kind: "game_assets", status: "success", title: "Online ligado: save na nuvem, conquistas e placar" }); } }
 
     // ---- images (portraits, cover, textures) ----
     if (artOn) {
