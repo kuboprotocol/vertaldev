@@ -158,7 +158,8 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       items: [
         'Vertal fee: 0.10% of the value actually traded.',
         'No fee on trades that are cancelled, refused, expired or failed.',
-        'During testnet the fee is calculated, shown and recorded, but not charged.',
+        'On testnet, for private beta accounts, the 0.10% fee may be collected inside the same transaction you sign, in test tokens, which have no real value. You always see it before you approve.',
+        'On mainnet the Vertal fee is off: no fee is collected there.',
         'Network fees (gas) and exchange or pool fees are separate. They go to the network and the exchange, not to Vertal.',
       ],
     },
@@ -310,6 +311,17 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
         ],
       },
       {
+        id: 'wallets-history-permissions',
+        h2: 'Clear reasons, wallet guide, one history and token permissions',
+        paragraphs: [
+          'Clear reasons: when a proposal is refused, the Trade page says why in plain words, for example that your test wallet has no test tokens left to pay the network fee.',
+          'Wallet guide: a step-by-step guide to link test wallets (Phantom or Solflare on devnet, MetaMask on Base Sepolia, Freighter), showing when you still need free test tokens for network fees, with links to the official faucets. Vertal never asks for your private key or seed phrase.',
+          'Mantle Sepolia: the 0.10% fee now goes inside the same signed transaction there too, taken from what the swap returns.',
+          'One history across every network, with the fee receipt status, CSV export and a check against the network itself.',
+          'Token permissions: see which contracts your wallet allowed to spend your test tokens and withdraw that permission with a transaction you sign, with warnings for addresses on public scam lists.',
+        ],
+      },
+      {
         id: 'polymarket',
         h2: 'Polymarket',
         paragraphs: [
@@ -324,11 +336,6 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       items: [
         'Optional alert notifications by email, besides the badge in the app.',
         'Simulated agents that run on a schedule, on the virtual account only.',
-        'Clear reasons when a proposal is refused, in plain words, on the Trade page too.',
-        'A step-by-step guide to link test wallets (Phantom or Solflare on devnet, MetaMask on Base Sepolia, Freighter), showing when you still need free test tokens for network fees, with links to the official faucets.',
-        'The 0.10% fee inside the same signed transaction on Mantle Sepolia too.',
-        'One history across every network, with the fee receipt status, CSV export and a check against the network itself.',
-        'Token permissions: see which contracts your wallet allowed to spend your test tokens and withdraw that permission with a transaction you sign, with warnings for addresses on public scam lists.',
       ],
     },
     disclaimer: {
@@ -344,7 +351,7 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
     faq: [
       { q: 'Does Vertal hold my crypto or my keys?', a: 'No. Vertal Trade AI is non-custodial. Your funds stay in your wallet, and Vertal never asks for, sees or stores your private key or seed phrase.' },
       { q: 'Can the AI trade on its own?', a: 'No. The agents analyse and prepare the trade. Every trade needs your approval and your signature in your own wallet. The AI never signs.' },
-      { q: 'How much does it cost?', a: 'A Vertal fee of 0.10% of the value actually traded, never on cancelled or failed trades. While it runs on testnet, the fee is shown but not charged.' },
+      { q: 'How much does it cost?', a: 'A Vertal fee of 0.10% of the value actually traded, never on cancelled or failed trades. On testnet, private beta accounts may pay it in test tokens, which have no real value; on mainnet the fee is off.' },
       { q: 'Can I trade with real money?', a: 'Not yet. Today it runs only on testnets, where tokens have no real value. Mainnet will only open after legal review.' },
       { q: 'Who can use it?', a: 'It is in private beta, being tested, and not yet available to all accounts.' },
       { q: 'Does it promise returns?', a: 'No. It shows measured numbers, after costs, and only shows a strategy if it beat buy-and-hold on data it never saw. Past and simulated results do not guarantee future results.' },
@@ -429,7 +436,8 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       items: [
         'Taxa da Vertal: 0,10% do valor efetivamente negociado.',
         'Sem taxa em operação cancelada, recusada, expirada ou que falhou.',
-        'Durante a fase de testnet a taxa é calculada, mostrada e registrada, mas não é cobrada.',
+        'Na testnet, para contas do beta privado, a taxa de 0,10% pode ser cobrada dentro da mesma transação que você assina, em tokens de teste, que não têm valor real. Você sempre vê a taxa antes de aprovar.',
+        'Na mainnet a taxa da Vertal está desligada: nada é cobrado lá.',
         'A taxa da rede (gás) e as taxas da corretora ou do pool são à parte. Vão para a rede e para a corretora, não para a Vertal.',
       ],
     },
@@ -581,6 +589,17 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
         ],
       },
       {
+        id: 'carteiras-historico-permissoes',
+        h2: 'Motivos claros, guia de carteiras, histórico único e permissões de tokens',
+        paragraphs: [
+          'Motivos claros: quando uma proposta é recusada, a página do Trade diz o porquê em palavras simples, por exemplo que a sua carteira de teste ficou sem token de teste para pagar a taxa da rede.',
+          'Guia de carteiras: passo a passo para vincular as carteiras de teste (Phantom ou Solflare na devnet, MetaMask na Base Sepolia, Freighter), mostrando quando ainda falta token de teste grátis para a taxa da rede, com links para os faucets oficiais. A Vertal nunca pede a sua chave privada nem a frase de recuperação.',
+          'Mantle Sepolia: a taxa de 0,10% agora também vai dentro da mesma transação assinada, tirada do que a troca devolve.',
+          'Um histórico só para todas as redes, com o status do recibo da taxa, exportação em CSV e conferência na própria rede.',
+          'Permissões de tokens: veja quais contratos a sua carteira autorizou a gastar os seus tokens de teste e tire essa permissão com uma transação que você assina, com aviso para endereços em listas públicas de golpe.',
+        ],
+      },
+      {
         id: 'polymarket',
         h2: 'Polymarket',
         paragraphs: [
@@ -595,11 +614,6 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       items: [
         'Avisos de alerta por e-mail, opcionais, além do número no app.',
         'Agentes simulados que rodam em horário agendado, só na conta virtual.',
-        'Motivo claro quando uma proposta é recusada, em palavras simples, também na página do Trade.',
-        'Guia passo a passo para vincular as carteiras de teste (Phantom ou Solflare na devnet, MetaMask na Base Sepolia, Freighter), mostrando quando ainda falta token de teste grátis para a taxa da rede, com links para os faucets oficiais.',
-        'A taxa de 0,10% dentro da mesma transação assinada também na Mantle Sepolia.',
-        'Um histórico só para todas as redes, com o status do recibo da taxa, exportação em CSV e conferência na própria rede.',
-        'Permissões de tokens: veja quais contratos a sua carteira autorizou a gastar os seus tokens de teste e tire essa permissão com uma transação que você assina, com aviso para endereços em listas públicas de golpe.',
       ],
     },
     disclaimer: {
@@ -615,7 +629,7 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
     faq: [
       { q: 'A Vertal guarda as minhas criptos ou as minhas chaves?', a: 'Não. O Vertal Trade AI é não custodial. O seu dinheiro fica na sua carteira, e a Vertal nunca pede, vê ou guarda a sua chave privada ou frase-semente.' },
       { q: 'A IA negocia sozinha?', a: 'Não. Os agentes analisam e preparam a operação. Toda operação precisa da sua aprovação e da sua assinatura na sua própria carteira. A IA nunca assina.' },
-      { q: 'Quanto custa?', a: 'Uma taxa da Vertal de 0,10% do valor efetivamente negociado, nunca em operação cancelada ou que falhou. Enquanto roda em testnet, a taxa é mostrada mas não é cobrada.' },
+      { q: 'Quanto custa?', a: 'Uma taxa da Vertal de 0,10% do valor efetivamente negociado, nunca em operação cancelada ou que falhou. Na testnet, contas do beta privado podem pagá-la em tokens de teste, que não têm valor real; na mainnet a taxa está desligada.' },
       { q: 'Dá para negociar com dinheiro real?', a: 'Ainda não. Hoje funciona só em testnets, onde os tokens não têm valor real. A mainnet só abre depois de revisão jurídica.' },
       { q: 'Quem pode usar?', a: 'Está em beta privado, em testes, e ainda não está disponível para todas as contas.' },
       { q: 'Promete retorno?', a: 'Não. Mostra números medidos, depois dos custos, e só mostra uma estratégia se ela ganhou do comprar e segurar em dados que nunca viu. Resultados passados ou simulados não garantem resultados futuros.' },
@@ -700,7 +714,8 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       items: [
         'Comisión de Vertal: 0,10 % del valor efectivamente negociado.',
         'Sin comisión en operaciones canceladas, rechazadas, vencidas o fallidas.',
-        'Durante la fase de testnet la comisión se calcula, se muestra y se registra, pero no se cobra.',
+        'En testnet, para las cuentas de la beta privada, la comisión de 0,10 % puede cobrarse dentro de la misma transacción que firmas, en tokens de prueba, que no tienen valor real. Siempre la ves antes de aprobar.',
+        'En mainnet la comisión de Vertal está desactivada: allí no se cobra nada.',
         'La comisión de red (gas) y las comisiones del exchange o del pool son aparte. Van a la red y al exchange, no a Vertal.',
       ],
     },
@@ -852,6 +867,17 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
         ],
       },
       {
+        id: 'billeteras-historial-permisos',
+        h2: 'Motivos claros, guía de billeteras, historial único y permisos de tokens',
+        paragraphs: [
+          'Motivos claros: cuando una propuesta es rechazada, la página de Trade dice por qué en palabras simples, por ejemplo que tu billetera de prueba se quedó sin tokens de prueba para pagar la comisión de la red.',
+          'Guía de billeteras: paso a paso para vincular las billeteras de prueba (Phantom o Solflare en devnet, MetaMask en Base Sepolia, Freighter), que muestra cuándo todavía faltan tokens de prueba gratis para la comisión de la red, con enlaces a los faucets oficiales. Vertal nunca pide tu clave privada ni tu frase de recuperación.',
+          'Mantle Sepolia: la comisión de 0,10 % ahora también va dentro de la misma transacción firmada, tomada de lo que devuelve el swap.',
+          'Un solo historial para todas las redes, con el estado del recibo de la comisión, exportación a CSV y verificación en la propia red.',
+          'Permisos de tokens: mira qué contratos autorizó tu billetera a gastar tus tokens de prueba y quita ese permiso con una transacción que tú firmas, con avisos para direcciones en listas públicas de estafas.',
+        ],
+      },
+      {
         id: 'polymarket',
         h2: 'Polymarket',
         paragraphs: [
@@ -866,11 +892,6 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
       items: [
         'Avisos de alertas por correo electrónico, opcionales, además del número en la app.',
         'Agentes simulados que funcionan en un horario programado, solo en la cuenta virtual.',
-        'Motivo claro cuando una propuesta es rechazada, en palabras simples, también en la página de Trade.',
-        'Una guía paso a paso para vincular las billeteras de prueba (Phantom o Solflare en devnet, MetaMask en Base Sepolia, Freighter), que muestra cuándo todavía faltan tokens de prueba gratis para la comisión de la red, con enlaces a los faucets oficiales.',
-        'La comisión de 0,10 % dentro de la misma transacción firmada también en Mantle Sepolia.',
-        'Un solo historial para todas las redes, con el estado del recibo de la comisión, exportación a CSV y verificación en la propia red.',
-        'Permisos de tokens: mira qué contratos autorizó tu billetera a gastar tus tokens de prueba y quita ese permiso con una transacción que tú firmas, con avisos para direcciones en listas públicas de estafas.',
       ],
     },
     disclaimer: {
@@ -886,7 +907,7 @@ export const TRADE_AI_DOCS: TradeAiDocsCopy[] = [
     faq: [
       { q: '¿Vertal guarda mis criptos o mis claves?', a: 'No. Vertal Trade AI es no custodial. Tus fondos se quedan en tu billetera y Vertal nunca pide, ve ni guarda tu clave privada o frase semilla.' },
       { q: '¿La IA opera sola?', a: 'No. Los agentes analizan y preparan la operación. Cada operación necesita tu aprobación y tu firma en tu propia billetera. La IA nunca firma.' },
-      { q: '¿Cuánto cuesta?', a: 'Una comisión de Vertal de 0,10 % del valor efectivamente negociado, nunca en operaciones canceladas o fallidas. Mientras funciona en testnet, la comisión se muestra pero no se cobra.' },
+      { q: '¿Cuánto cuesta?', a: 'Una comisión de Vertal de 0,10 % del valor efectivamente negociado, nunca en operaciones canceladas o fallidas. En testnet, las cuentas de la beta privada pueden pagarla en tokens de prueba, que no tienen valor real; en mainnet la comisión está desactivada.' },
       { q: '¿Puedo operar con dinero real?', a: 'Todavía no. Hoy funciona solo en testnets, donde los tokens no tienen valor real. La mainnet solo se abrirá tras una revisión legal.' },
       { q: '¿Quién puede usarlo?', a: 'Está en beta privada, en pruebas, y todavía no está disponible para todas las cuentas.' },
       { q: '¿Promete rendimientos?', a: 'No. Muestra números medidos, después de costos, y solo muestra una estrategia si le ganó a comprar y mantener con datos que nunca vio. Los resultados pasados o simulados no garantizan resultados futuros.' },
