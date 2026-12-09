@@ -112,3 +112,22 @@ describe('engine guard (VIBE_GAME_KIT)', () => {
     expect(res.filter((v: string) => /vibe-code-agent|creative-router|chatAgent/.test(v))).toEqual([]);
   });
 });
+
+describe('Vertal Game Kit 3D: plano rápido e exemplo (2026-12-09)', () => {
+  it('exemplo entra inteiro em projeto novo (config, world, story e part1)', async () => {
+    const r = applyGameKit(new Map(), [], null);
+    expect(r.added.filter((p) => p.startsWith('src/game/')).sort()).toEqual(['src/game/chapters/part1.ts', 'src/game/config.ts', 'src/game/story.ts', 'src/game/world.ts']);
+  });
+  it('plano rápido do kit: regra de dados e só src/game/*', async () => {
+    const { fastPlanInstruction, gameKitPlanFiles, isGameKitPlan } = await import('../../supabase/functions/_shared/vibeFastBuild');
+    expect(isGameKitPlan(GAME_KIT_ENGINE_PATHS)).toBe(true);
+    expect(isGameKitPlan(['src/App.tsx'])).toBe(false);
+    expect(fastPlanInstruction(GAME_KIT_ENGINE_PATHS)).toContain('VERTAL GAME KIT 3D');
+    expect(fastPlanInstruction([])).not.toContain('VERTAL GAME KIT 3D');
+    expect(gameKitPlanFiles([{ path: 'src/App.tsx' }, { path: 'src/game/world.ts' }, { path: 'src/game/chapters/part1.ts' }, { path: 'src/lib/story.ts' }]).map((f) => f.path)).toEqual(['src/game/world.ts', 'src/game/chapters/part1.ts']);
+  });
+  it('index.html do kit não bloqueia zoom (acessibilidade)', () => {
+    const html = GAME_KIT_FILES.find((f) => f.path === 'index.html')?.content ?? '';
+    expect(html).not.toMatch(/user-scalable=no|maximum-scale=1/);
+  });
+});

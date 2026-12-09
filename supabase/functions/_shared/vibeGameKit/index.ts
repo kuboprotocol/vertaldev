@@ -81,11 +81,11 @@ export function applyGameKit(
   }
   const upToDate = !!currentMarker && currentMarker.includes(GAME_KIT_HASH);
   const added: string[] = [];
+  const projectHasGame = [...have, ...proposed.keys()].some((p) => p.startsWith("src/game/")); // antes do laço: o exemplo entra inteiro ou não entra
   for (const f of GAME_KIT_FILES) {
     const isEngine = isGameKitEnginePath(f.path);
     if (isEngine && (upToDate && have.has(f.path))) continue;
     if (!isEngine) {
-      const projectHasGame = [...have, ...proposed.keys()].some((p) => p.startsWith("src/game/"));
       if (projectHasGame || !SAMPLE_PATHS.includes(f.path)) continue;
     }
     const content = f.path === GAME_KIT_MARKER_PATH ? `${f.content.trimEnd()}\nexport const VGK_TEMPLATE = "${GAME_KIT_HASH}";\n` : f.content;
