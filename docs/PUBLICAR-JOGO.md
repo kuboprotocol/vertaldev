@@ -116,3 +116,11 @@ Passou do teto → `daily_quota` (429) e a tela explica que libera amanhã. Ajus
 `steam`, `itch`, `web` (lista; `all` = tudo) → `feature_paused` (503). Builds não cobram crédito (executor do GitHub).
 Cada criador continua usando a própria conta: Steamworks (Steam Direct US$ 100 por jogo, pago por ele), chave de API do itch.io,
 e conta/chave de upload da Google Play (o Vertal não envia nada para a Play).
+
+
+## Apps comuns (fase 7, 2026-12-10)
+
+O mesmo botão **Exportar Android** e a aba **Versão para PC** servem para qualquer app web do Vibe Code. A tela detecta se o
+projeto é jogo (`isGame`); se não for, manda `app_kind: "app"` e o executor monta um app comum: Android sem tela cheia, gira com o
+aparelho, voltar do sistema = histórico do app (`dev.vertal.apps.*`); no PC, janela de app 1280×800 com fundo branco. Mesmas cotas
+(`build_android`, `build_desktop`) e interruptores. Ver docs/TECNOLOGIAS-ABSORVIDAS.md.

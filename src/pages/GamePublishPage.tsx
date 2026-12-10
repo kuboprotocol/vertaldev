@@ -20,6 +20,13 @@ const ACTIVE = new Set(['queued', 'running', 'needs_guard_code'])
 const field = cn('w-full rounded-md border border-foreground/15 bg-background px-3 py-2 text-[15px] text-foreground placeholder:text-muted-foreground/70', focusRing)
 const label = 'mb-1.5 block text-[13px] font-medium text-muted-foreground'
 
+/** Fase 7 (absorção): o mesmo botão exporta qualquer app web do Vibe Code (não só jogo). */
+const APP_EXPORT_NOTE: Record<GpLang, string> = {
+  pt: 'Serve para qualquer app do Vibe Code: se o projeto não for jogo, sai como app comum (Android em pé, botão voltar do sistema; janela de app no PC).',
+  en: 'Works for any Vibe Code app: a project that is not a game is wrapped as a regular app (portrait Android with system back; an app window on PC).',
+  es: 'Sirve para cualquier app de Vibe Code: si el proyecto no es un juego, sale como app normal (Android vertical con botón atrás del sistema; ventana de app en PC).',
+}
+
 export default function GamePublishPage({ initialStore }: { initialStore?: Store } = {}) {
   const { user } = useAuth()
   if (!isGamePublishEnabled() || !user?.id || !gamePublishAllowed(user.id)) return <Navigate to="/connectors" replace />
@@ -101,7 +108,7 @@ function GamePublishView({ initialStore }: { initialStore?: Store }) {
       setNote(t.steps.uploading)
       const up = await uploadGameZip(zip)
       if (!up.ok) throw new Error(up.error)
-      const r = await callGamePublish('publish', { provider, project_id: projectId, title: pkg.title, source_path: up.path, ...extra })
+      const r = await callGamePublish('publish', { provider, project_id: projectId, title: pkg.title, source_path: up.path, ...(pkg.isGame ? {} : { app_kind: 'app' }), ...extra }) // Fase 7: app comum → APK em pé / janela de app
       if (!r.ok) throw new Error(r.error)
       setNote(r.instant ? t.steps.queued : `${t.steps.queued} ${t.jobs.queuedSlow}`)
       await refresh()
@@ -152,6 +159,7 @@ function GamePublishView({ initialStore }: { initialStore?: Store }) {
                 {busy === 'desktop' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}{t.desktop.build}
               </button>
               <p className="text-[13px] text-muted-foreground">{t.desktop.note}</p>
+              <p className="text-[13px] text-muted-foreground">{APP_EXPORT_NOTE[lang]}</p>
             </div>
           )}
           {store === 'android' && (
@@ -161,6 +169,7 @@ function GamePublishView({ initialStore }: { initialStore?: Store }) {
                 {busy === 'android' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}{t.android.build}
               </button>
               <p className="text-[13px] text-muted-foreground">{t.android.note}</p>
+              <p className="text-[13px] text-muted-foreground">{APP_EXPORT_NOTE[lang]}</p>
             </div>
           )}
           {store === 'web' && (

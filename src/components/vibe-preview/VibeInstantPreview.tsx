@@ -13,6 +13,8 @@ import { useNavLang } from "@/lib/navigator/navLang";
 import { useSchedulerUiLang } from "@/lib/chatScheduler/client";
 import { vibePreviewStagedText, vibeUiLangOrApp } from "@/lib/vibeConversationLang";
 import { GameSelfTest, isKitGameHtml } from "./GameSelfTest"; // VIBE_GAME_KIT v2: self-test do jogo
+import { AppVisualQa } from "./AppVisualQa";
+import { appQaClientOn } from "@/lib/appQa/client"; // Fase 7 (absorção): QA visual de qualquer app
 
 type State =
   | { kind: "no-project" }
@@ -51,6 +53,8 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
   const [mode, setMode] = useState<"instant" | "e2b">("instant");
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const lastStamp = useRef<string>("");
+  /** Fase 7: primeira versão vista nesta abertura; o QA visual roda sozinho só nas versões que chegam depois (commit do agente). */
+  const firstStamp = useRef<{ project: string | null; stamp: string | null }>({ project: null, stamp: null });
   /** VIBE_PREVIEW_ENV: troca automática para o E2B (uma vez por projeto) quando há rota de servidor; "Voltar" respeita a escolha. */
   const autoE2b = useRef<{ project: string | null; done: boolean }>({ project: null, done: false });
   /** VIBE_PREVIEW_RESET: só a leitura mais nova pinta o Preview (uma leitura lenta do projeto anterior nunca volta por cima). */
@@ -257,9 +261,18 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
           />
         )}
         {!ctx.pending && state.kind === "ready" && isKitGameHtml(state.html) && <GameSelfTest html={state.html} stamp={state.stamp} />}
+        {!ctx.pending && state.kind === "ready" && !isKitGameHtml(state.html) && appQaClientOn() && (
+          <AppVisualQa html={state.html} stamp={state.stamp} auto={autoQa(firstStamp.current, projectId ?? null, state.stamp)} />
+        )}
       </div>
     </div>
   );
+}
+
+/** Fase 7: true quando a versão do app mudou depois que o Preview abriu (o agente acabou de mexer). */
+function autoQa(ref: { project: string | null; stamp: string | null }, project: string | null, stamp: string): boolean {
+  if (ref.project !== project || ref.stamp === null) { ref.project = project; ref.stamp = stamp; return false; }
+  return ref.stamp !== stamp;
 }
 
 function Centered({ children }: { children: React.ReactNode }) {

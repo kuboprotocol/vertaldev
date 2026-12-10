@@ -49,6 +49,7 @@ import { YOUTUBE_LIMITS, youtubeVideoId } from "./youtubeCore.ts";
 import { AUTOMATISCH_SECRETS, parseAutomatischOp, type AutomatischOp } from "./automatischCore.ts";
 import { HUGINN_SECRETS, parseHuginnOp, type HuginnOp } from "./huginnCore.ts";
 import { DNS_CHAT_RULES, DNS_CHAT_TOOL_LINE, parseDnsAgentAction, type DnsToolName } from "./vertalDns/core.ts"; // DNS_TOOLS (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
+import { APP_KIT_CHAT_RULES } from "./vibeAppKit/chat.ts"; // VIBE_GAME_KIT fase 7: voz + QA visual + export em apps
 import { GAME_KIT_CHAT_RULES } from "./vibeGameKit/core.ts"; // VIBE_GAME_KIT: jogo 3D → Vibe Code com o motor do Vertal
 import { CHAIN_STUDIO_CHAT_RULES, CHAIN_STUDIO_TOOL_PROMPT, parseChainStudioAction, type ChainStudioAction } from "./chainStudio/kit.ts"; // CHAIN_STUDIO (padrão desligado; só a conta do Laércio)
 import { GAME_PUBLISH_PRICE_LABEL, GAME_PUBLISH_RULES, GAME_PUBLISH_TOOL_PROMPT, parseGamePublishAction, type GamePublishAction } from "./gamePublish/chatTool.ts"; // GAME_PUBLISH (padrão: só a conta do Laércio)
@@ -370,6 +371,7 @@ export interface AgentPromptContext {
   /** A conversa fala de Huginn: inclui a ferramenta huginn (ver wantsHuginn). */
   huginn?: boolean;
   gameBrief?: string; // VIBE_GAME_KIT v2: o que a conversa já diz sobre o jogo e o que falta (gameBriefBlock). Só com gameKit.
+  appKit?: boolean; // VIBE_GAME_KIT fase 7 (absorção): a conversa fala de narração/ler em voz alta/QA visual num app. Ausente = prompt igual ao de antes.
   gameKit?: boolean; // VIBE_GAME_KIT: flag ligada para a conta E a conversa pedindo jogo 3D. Ausente = prompt igual ao de antes.
   chainStudio?: boolean; // CHAIN_STUDIO: flag ligada para a conta E a conversa pedindo blockchain/L2/rollup. Ausente = prompt igual ao de antes.
   gamePublish?: boolean; // GAME_PUBLISH: flag ligada para a conta E a conversa falando de publicar jogo/itch.io/Steam. Ausente = prompt igual ao de antes.
@@ -699,6 +701,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.gamePublish ? `${GAME_PUBLISH_RULES}\n` : "", // GAME_PUBLISH
     ctx.chainStudio ? `${CHAIN_STUDIO_CHAT_RULES}\n` : "", // CHAIN_STUDIO
     ctx.gameKit ? `${GAME_KIT_CHAT_RULES}\n` : "", // VIBE_GAME_KIT
+    ctx.appKit ? `${APP_KIT_CHAT_RULES}\n` : "", // VIBE_GAME_KIT fase 7: voz + QA visual + export em apps
     ctx.gameKit && ctx.gameBrief ? `${ctx.gameBrief}\n` : "", // VIBE_GAME_KIT v2: brief do jogo (o que falta perguntar)
     ctx.automatisch || ctx.huginn ? `${BRAND_RULES}\n` : "",
     ctx.authKit ? `${AUTH_KIT_RULES}\n` : "",

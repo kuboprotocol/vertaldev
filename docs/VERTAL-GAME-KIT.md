@@ -197,6 +197,11 @@ Ligado com (VERTAL_GPU_CONFIG): `VERTAL_VIBE_GAME_KIT_ENABLED`, `VERTAL_VIBE_GAM
 Continua do criador: Steam exige a conta Steamworks dele (taxa Steam Direct paga por ele à Valve) e itch.io a chave de API dele;
 a Google Play, a conta e a chave de upload dele (o Vertal nunca envia para a Play).
 
+## Tecnologias absorvidas pelo Vertal Dev (fase 7, 2026-12-10)
+
+QA visual por visão própria (`app_qa`), vozes + dublagem (narração de apps) e export Android/PC agora servem para qualquer app
+do Vibe Code e do Vertal Chat. Lista, cotas, interruptores e o checklist para promover a próxima: docs/TECNOLOGIAS-ABSORVIDAS.md.
+
 ## Creation system
 
 - **Vertal Chat · brief + GAME SPEC** (`GAME_KIT_CHAT_RULES` v2, `gameBriefBlock`): the chat reads what the conversation
