@@ -29,6 +29,7 @@
 import { mapWithConcurrency, repairAgentJson } from "./chatOrchestrator.ts";
 import { type AgentTurn, type ChatMsg, parseAgentTurn } from "./vibeAgentCore.ts";
 import { GAME_KIT_FILES, gameKitProblems } from "./vibeGameKit/index.ts"; // VIBE_GAME_KIT: tipos e checagem dos dados do jogo
+import { NARRATION_PATH, readNarration } from "./vibeAppKit/narration.ts"; // VIBE_GAME_KIT fase 7: formato da narração no plano rápido
 
 type Env = Record<string, string | undefined>;
 
@@ -162,7 +163,42 @@ export function fastPlanInstruction(excludedPaths: string[]): string {
 // bloco de narração; com o runtime do Vertal na lista de excluídos, o plano tem que trazer src/narration.ts e usar o runtime.
 export const FAST_NARRATION_RUNTIME = "src/lib/vertalNarration.ts";
 export const FAST_NARRATION_PLAN_RULE =
-  "- NARRAÇÃO com as vozes do Vertal (obrigatório neste pedido): inclua src/narration.ts com as falas de cada língua (formato do bloco do sistema) e faça os componentes chamarem narrate()/narrateAll()/stopNarration()/readAloud() de src/lib/vertalNarration.ts (o Vertal grava as falas e escreve esse arquivo). Não crie API de voz própria (nada de speechSynthesis direto).";
+  "- NARRAÇÃO com as vozes do Vertal (obrigatório neste pedido): inclua src/narration.ts com as falas de cada língua (formato do bloco do sistema) e faça os componentes chamarem narrate()/narrateAll()/stopNarration()/readAloud() de src/lib/vertalNarration.ts (o Vertal grava as falas e escreve esse arquivo). Não crie API de voz própria (nada de speechSynthesis direto).\n" +
+  "  Copie para o contract, sem mudar: `export const narration = { \"pt-BR\": { label, voice, lines: { <id>: \"texto\" } }, \"en\": { … } }` (só strings, mesmos ids nas línguas, sem funções) e as assinaturas " +
+  "narrate(id: string, lang?: string): Promise<void> (recebe o ID da fala, nunca o texto) · readAloud(text: string, lang?: string): Promise<void> (sem callback) · stopNarration() · narrationLangs(): {code,label}[] · setNarrationLang(code) · onNarration(fn: (playing: boolean) => void): () => void. Línguas \"pt-BR\" e \"en\".";
+
+// VIBE_GAME_KIT fase 7 (2026-12-10, teste ao vivo): mesmo com a regra do plano, o contrato inventou `NARRATION[lang].step1`
+// (record por 'pt'/'en', sem `lines`, com funções) e narrate(texto, lang) / readAloud(texto, lang, onEnd); o Vertal não achou
+// falas para gravar. Cada grupo de um plano com src/narration.ts recebe o formato exato, e o lint manda corrigir o que sair dele.
+export const NARRATION_RUNTIME_EXPORTS = ["narrate", "narrateAll", "stopNarration", "readAloud", "narrationLangs", "narrationLang", "setNarrationLang", "onNarration"];
+export function fastNarrationGroupRule(): string {
+  return [
+    "NARRAÇÃO DO VERTAL (vale mais que o contrato se ele conflitar):",
+    '- src/narration.ts → `export const narration = { "pt-BR": { label: "Português (BR)", voice: "female", lines: { welcome: "…", "step-1": "…" } }, "en": { label: "English", voice: "female", lines: { welcome: "…", "step-1": "…" } } };`',
+    "  Só strings literais (sem funções, sem template com ${}), mesmos ids em todas as línguas. Textos dinâmicos (ex.: ler a lista) NÃO entram aqui: use readAloud(texto).",
+    `- Componentes: \`import { ${NARRATION_RUNTIME_EXPORTS.join(", ")} } from "<caminho relativo>/lib/vertalNarration";\` (importe só o que usar).`,
+    "  narrate(id, lang?) toca a fala gravada pelo ID (ex.: narrate(\"step-1\")); readAloud(texto, lang?) lê um texto qualquer; ambos devolvem Promise (use .then para saber quando acabou, sem callback);",
+    "  stopNarration() pausa; narrationLangs() dá [{code,label}] para o seletor; setNarrationLang(code) troca a língua; onNarration(fn) avisa tocando/parado.",
+  ].join("\n");
+}
+/** Problemas de narração num arquivo do plano rápido (vazio = ok). */
+export function fastNarrationProblems(path: string, content: string): string[] {
+  const out: string[] = [];
+  if (path === NARRATION_PATH) {
+    if (!readNarration(content).length) out.push('narração: src/narration.ts fora do formato do Vertal. Use `export const narration = { "pt-BR": { label: "Português (BR)", voice: "female", lines: { welcome: "texto" } }, "en": { label: "English", voice: "female", lines: { welcome: "text" } } };` (só strings, mesmos ids).');
+    return out;
+  }
+  const own = /import\s*\{([^}]*)\}\s*from\s*["'](?:\.{1,2}\/)+narration["']/.exec(content);
+  if (own && own[1].split(",").map((n) => n.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0].trim()).some((n) => n && n !== "narration")) out.push('narração: src/narration.ts exporta só `narration` (falas por língua). Para tocar uma fala use narrate("id") de lib/vertalNarration; para texto da tela, readAloud(texto).');
+  const imp = /import\s*\{([^}]*)\}\s*from\s*["'][^"']*lib\/vertalNarration["']/.exec(content);
+  if (!imp) return out;
+  const names = imp[1].split(",").map((n) => n.trim().split(/\s+as\s+/)[0].trim()).filter(Boolean);
+  const bad = names.filter((n) => !NARRATION_RUNTIME_EXPORTS.includes(n));
+  if (bad.length) out.push(`narração: lib/vertalNarration não exporta ${bad.join(", ")} (exporta só ${NARRATION_RUNTIME_EXPORTS.join(", ")}).`);
+  if (/\breadAloud\(\s*[^(),]+(?:\([^()]*\))?\s*,\s*[^(),]+(?:\([^()]*\))?\s*,/.test(content)) out.push("narração: readAloud(texto, língua?) não recebe callback; use readAloud(texto).then(() => …).");
+  if (/\bnarrate\(\s*(?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*(?:Text|text|\[[^\]]+\])\s*[,)]/.test(content) || /\bnarrate\(\s*`/.test(content)) out.push('narração: narrate() recebe o ID da fala de src/narration.ts (ex.: narrate("step-1")), não o texto; para texto use readAloud(texto).');
+  return out;
+}
 
 // VIBE_GAME_KIT (2026-12-09): jogo do Vertal Game Kit 3D. O motor (src/engine/*) é do Vertal; o plano rápido só
 // pode ter os arquivos de DADOS (src/game/*). Antes o plano inventava App.tsx/story.ts próprios, o kit descartava tudo
@@ -270,6 +306,7 @@ export function fastGroupInstruction(plan: FastPlan, group: FastFile[]): string 
     `Arquivos do app inteiro (para imports corretos): ${all}.`,
     plan.contract ? `Contrato compartilhado (siga à risca nomes, tipos, exports e props):\n${plan.contract}` : "",
     isGameKitFiles(plan.files) ? fastGameKitGroupRule() : "", // VIBE_GAME_KIT
+    plan.files.some((f) => f.path === NARRATION_PATH) ? fastNarrationGroupRule() : "", // VIBE_GAME_KIT fase 7: formato exato da narração
     'Responda APENAS o JSON {"thought":"...","actions":[{"type":"edit_file","path":"...","reason":"...","content":"ARQUIVO COMPLETO"}],"final":true}',
     "com um edit_file para CADA arquivo acima, conteúdo final completo (sem \"...\", sem TODO), e nada além deles. Código enxuto: sem comentários longos.",
     "Importe SÓ arquivos da lista acima (ou pacotes do package.json): nunca invente um componente ou módulo novo fora dela.",
@@ -573,7 +610,7 @@ export function fastDelimiterProblem(code: string): string | null {
  * do caminho rápido (regex/template/JSX) também achar o problema. O lint antigo continua intacto para o loop antigo.
  */
 export function fastLint(base: (path: string, content: string) => string[], path: string, content: string): string[] {
-  const probs = base(path, content);
+  const probs = [...base(path, content), ...fastNarrationProblems(path, content)]; // VIBE_GAME_KIT fase 7: narração fora do formato → correção
   if (!probs.some((p) => /^sintaxe: .*delimitador/.test(p))) return probs;
   const real = fastDelimiterProblem(content);
   return probs.flatMap((p) => (/^sintaxe: .*delimitador/.test(p) ? (real ? [`sintaxe: ${real}`] : []) : [p]));

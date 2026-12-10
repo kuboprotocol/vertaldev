@@ -202,3 +202,22 @@ describe('Fase 7 · plano rápido com narração', () => {
     expect(agent).toMatch(/if \(narrationOn\) vibeFastExcluded\.push\(\.\.\.NARRATION_MANAGED_PATHS\)/);
   });
 });
+
+describe('Fase 7 · contrato da narração no plano rápido', () => {
+  it('group rule + lint catch the shape the live test produced (NARRATION[lang].step1, narrate(text), readAloud callback)', async () => {
+    const { fastGroupInstruction, fastNarrationProblems, fastLint } = await import('../../supabase/functions/_shared/vibeFastBuild');
+    const plan = { thought: '', summary: '', contract: '', files: [{ path: 'src/narration.ts', purpose: '', size: 's' as const }, { path: 'src/App.tsx', purpose: '', size: 'm' as const }] };
+    expect(fastGroupInstruction(plan as never, [plan.files[1]] as never)).toMatch(/NARRAÇÃO DO VERTAL[\s\S]*lines: \{ welcome/);
+    expect(fastGroupInstruction({ ...plan, files: [plan.files[1]] } as never, [plan.files[1]] as never)).not.toMatch(/NARRAÇÃO DO VERTAL/);
+    const bad = `export const NARRATION: Record<Lang, { step1: string; listIntro: (n: number) => string }> = { pt: { step1: "Oi", listIntro: (n: number) => \`\${n}\` }, en: { step1: "Hi", listIntro: (n: number) => \`\${n}\` } };`;
+    expect(fastNarrationProblems('src/narration.ts', bad).join()).toMatch(/fora do formato/);
+    const good = `export const narration = { "pt-BR": { label: "Português (BR)", voice: "female", lines: { "step-1": "Oi, Gabi." } }, "en": { label: "English", voice: "female", lines: { "step-1": "Hi, Gabi." } } };`;
+    expect(fastNarrationProblems('src/narration.ts', good)).toEqual([]);
+    const comp = `import { NARRATION } from '../narration';\nimport { narrate, stopNarration, readAloud } from '../lib/vertalNarration';\nconst narrationText = NARRATION[lang].step1;\nvoid narrate(narrationText, lang);\nreadAloud(spokenList, lang, () => setSpeaking(false));`;
+    const probs = fastNarrationProblems('src/components/Onboarding.tsx', comp).join('\n');
+    expect(probs).toMatch(/exporta só `narration`/); expect(probs).toMatch(/não recebe callback/); expect(probs).toMatch(/recebe o ID/);
+    const ok = `import { narration } from '../narration';\nimport { narrate, readAloud, narrationLangs } from '../lib/vertalNarration';\nnarrate("step-1"); readAloud(list.join(", ")).then(() => setSpeaking(false));`;
+    expect(fastNarrationProblems('src/components/Onboarding.tsx', ok)).toEqual([]);
+    expect(fastLint(() => [], 'src/narration.ts', bad).join()).toMatch(/fora do formato/);
+  });
+});
