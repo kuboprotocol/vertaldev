@@ -2,9 +2,11 @@
 // o usuário (ação "louca"). Reaproveita: modelos da Vertal AI (cadeia do VERTAL Code AI), voz do Vertal Chat (botão
 // Ouvir, mesma voz e mesmo preço de sempre), saldo e recarga existentes (/pricing) e o pixel da Vertal (só nome de evento).
 // A LOUCA não cobra nada nesta fase: só lê o saldo para o Modo Créditos Baixos.
+// LOUCA → Vibe Code (VERTAL_LOUCA_VIBECODE_*, desligado; só a conta do Laércio): pedido de construir app/site/jogo/código
+// (ou o botão "Vibe Code") → ela responde na voz dela e o Vibe Code de sempre constrói (créditos de sempre, projeto novo).
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation } from 'react-router-dom'
-import { Loader2, Mic, RotateCcw, Send } from 'lucide-react'
+import { Link, useLocation } from 'react-router-dom'
+import { Code2, ExternalLink, Loader2, Mic, RotateCcw, Send } from 'lucide-react'
 import { AppShell, AppTopBar, PanelHeader, secondaryButton, smallButton, surface } from '@/components/site'
 import { LowCreditBanner, PersonaAvatar, PersonaModePicker, ToneSlider } from '@/components/persona-kit/PersonaKit'
 import { ChatVoiceReplyButton } from '@/components/vertal-chat/voice/ChatVoice'
@@ -14,8 +16,12 @@ import { vtrackCustom } from '@/lib/vertalPixel'
 import { cn } from '@/lib/utils'
 import {
   callLouca, historyForServer, loadChat, loadSettings, type LoucaChatMsg, type LoucaCredit, loucaErrorText, type LoucaReply,
-  saveChat, saveSettings, useLoucaAccess,
+  saveChat, saveSettings, useLoucaAccess, type LoucaHandoff, type LoucaVibeCard,
 } from '@/lib/louca/client'
+import { loucaBuildInVibeCode, loucaVibeHref } from '@/lib/louca/vibe'
+import {
+  loucaVibeBusyLine, loucaVibeDoneLine, loucaVibeFailLine, loucaVibeRunningLine, loucaVibeUi,
+} from '../../supabase/functions/_shared/louca/vibe'
 import {
   LOUCA_CLOSING, LOUCA_COVER, LOUCA_MODE_UI, LOUCA_MODES, LOUCA_MOODS, LOUCA_TAGLINE, type LoucaSettings, modeFromSearch,
 } from '@/lib/louca/config'
@@ -24,6 +30,23 @@ const browserLang = () => (typeof navigator !== 'undefined' ? navigator.language
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
 
 const GREETING = 'Oi, dono. Sou a LOUCA: um anjo com personalidade de diaba. Eu faço tudo o que você pedir… reclamando, mas faço. Manda.'
+
+/** Cartão do build no Vibe Code: andamento, arquivos e "Abrir no Vibe Code" na mesma aba (WebView do APK, sem pop-up). */
+export function LoucaVibeCardView({ card }: { card: LoucaVibeCard }) {
+  const ui = loucaVibeUi(card.lang)
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/60 px-3 py-2 text-sm" data-testid="louca-vibe-card">
+      {card.status === 'running'
+        ? <span className="flex min-w-0 items-center gap-2 text-muted-foreground"><Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden /><span className="truncate">{card.progress || ui.building}</span></span>
+        : <span className="flex min-w-0 items-center gap-2 text-muted-foreground"><Code2 className="h-4 w-4 shrink-0" aria-hidden /><span className="truncate">{card.title || 'Vibe Code'}{card.files ? ` · ${ui.files(card.files)}` : ''}</span></span>}
+      {(card.conversationId || card.status !== 'running') && (
+        <Link to={loucaVibeHref(card.conversationId)} className={cn(smallButton, 'ml-auto')} data-testid="louca-vibe-open">
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden /> {ui.open}
+        </Link>
+      )}
+    </div>
+  )
+}
 
 /** Aviso do Modo Créditos Baixos: ela larga o teatro e fala direto, com um toque para recarregar (Persona Kit). */
 export function LoucaCreditBanner({ credit }: { credit: LoucaCredit | null | undefined }) {
@@ -42,7 +65,10 @@ export default function LoucaPage() {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [credit, setCredit] = useState<LoucaCredit | null>(null)
+  const [building, setBuilding] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const vibeOn = status?.vibeCode === true
   const base = useRef('')
   const dict = useDictation({ lang: browserLang(), onText: (t) => setText(base.current ? `${base.current} ${t}` : t) })
 
@@ -55,7 +81,33 @@ export default function LoucaPage() {
   const mode = LOUCA_MODE_UI[settings.mode]
   const set = (p: Partial<LoucaSettings>) => setSettings((s) => ({ ...s, ...p }))
 
-  const send = async (raw?: string) => {
+  /** Acrescenta/atualiza mensagens sem perder o que chegou durante um build longo. */
+  const commit = (fn: (prev: LoucaChatMsg[]) => LoucaChatMsg[]) => setMsgs((prev) => { const all = fn(prev); if (uid) saveChat(uid, all); return all })
+  const patchVibe = (id: string, p: Partial<LoucaVibeCard>, content?: string) =>
+    commit((prev) => prev.map((m) => (m.id === id && m.vibe ? { ...m, ...(content !== undefined ? { content } : {}), vibe: { ...m.vibe, ...p } } : m)))
+
+  const build = async (h: LoucaHandoff, mode: string) => {
+    const id = newId()
+    commit((prev) => [...prev, { id, role: 'assistant', mode, content: loucaVibeUi(h.lang).building, vibe: { status: 'running', lang: h.lang } }])
+    setBuilding(true)
+    vtrackCustom('LoucaVibeHandoff')
+    try {
+      const r = await loucaBuildInVibeCode(h.prompt, h.lang, {
+        onProgress: (label) => patchVibe(id, { progress: label }),
+        onConversation: (cid) => patchVibe(id, { conversationId: cid }),
+      })
+      if (r.stillRunning) patchVibe(id, { status: 'interrupted', conversationId: r.conversationId, progress: undefined }, loucaVibeRunningLine(mode, h.lang))
+      else if (!r.ok) patchVibe(id, { status: 'error', conversationId: r.conversationId, progress: undefined }, loucaVibeFailLine(mode, h.lang, r.error ?? ''))
+      else patchVibe(id, { status: 'done', conversationId: r.conversationId, title: r.title, files: r.files.length, progress: undefined },
+        `${loucaVibeDoneLine(mode, h.lang)}${r.summary ? `\n\n${r.summary.slice(0, 600)}` : ''}`)
+    } catch {
+      patchVibe(id, { status: 'error', progress: undefined }, loucaVibeFailLine(mode, h.lang, ''))
+    } finally {
+      setBuilding(false)
+    }
+  }
+
+  const send = async (raw?: string, opts?: { vibe?: boolean }) => {
     const content = (raw ?? text).trim()
     if (!content || busy || !uid) return
     const mine: LoucaChatMsg = { id: newId(), role: 'user', content }
@@ -65,14 +117,26 @@ export default function LoucaPage() {
     const r = await callLouca<LoucaReply>('chat', {
       messages: historyForServer(next), mode: settings.mode, mood: settings.mood, humor: settings.humor, sarcasm: settings.sarcasm,
       lang: browserLang(), ownerName: (user?.user_metadata?.full_name as string | undefined)?.split(' ')[0],
+      ...(opts?.vibe && vibeOn ? { vibe: true } : {}),
     })
     setBusy(false)
     const reply: LoucaChatMsg = r.ok && r.data
       ? { id: newId(), role: 'assistant', content: r.data.reply, mood: r.data.mood, mode: r.data.mode, credit: r.data.credit }
       : { id: newId(), role: 'assistant', content: loucaErrorText(r.error), error: true }
     if (r.ok) setCredit(r.data?.credit ?? null)
-    const all = [...next, reply]
-    setMsgs(all); saveChat(uid, all)
+    const handoff = r.ok && vibeOn ? r.data?.handoff : undefined
+    if (handoff && building) {
+      commit(() => [...next, reply, { id: newId(), role: 'assistant', mode: r.data?.mode, content: loucaVibeBusyLine(handoff.lang) }])
+      return
+    }
+    commit(() => [...next, reply])
+    if (handoff) await build(handoff, r.data?.mode ?? settings.mode)
+  }
+
+  const vibeButton = () => {
+    if (text.trim()) { void send(undefined, { vibe: true }); return }
+    setText(loucaVibeUi(browserLang()).prefix)
+    inputRef.current?.focus()
   }
 
   const reset = () => { setMsgs([]); if (uid) saveChat(uid, []) }
@@ -141,7 +205,8 @@ export default function LoucaPage() {
                 <PersonaAvatar src={LOUCA_MODE_UI[(m.mode as LoucaSettings['mode']) ?? settings.mode]?.img ?? mode.img} />
                 <div className="min-w-0 max-w-[85%] space-y-1">
                   <p className={cn('whitespace-pre-wrap rounded-lg px-4 py-3 text-[15px]', m.error ? 'bg-destructive/10 text-destructive' : 'bg-muted/50')}>{m.content}</p>
-                  {!m.error && <ChatVoiceReplyButton messageId={m.id} text={m.content} />}
+                  {m.vibe && <LoucaVibeCardView card={m.vibe} />}
+                  {!m.error && m.vibe?.status !== 'running' && <ChatVoiceReplyButton messageId={m.id} text={m.content} />}
                 </div>
               </li>
             ))}
@@ -149,12 +214,18 @@ export default function LoucaPage() {
           </ol>
           <div ref={endRef} />
           <form className="sticky bottom-0 mt-4 flex items-end gap-2 bg-background pb-2 pt-2" onSubmit={(e) => { e.preventDefault(); void send() }}>
-            <textarea aria-label="Mensagem para a LOUCA" rows={2} value={text} onChange={(e) => setText(e.target.value)}
+            <textarea ref={inputRef} aria-label="Mensagem para a LOUCA" rows={2} value={text} onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() } }}
               placeholder={professional ? 'Descreva a tarefa…' : 'Fala comigo, dono…'}
               className="min-h-[52px] w-full resize-y rounded-md border border-border/70 bg-background px-3 py-2 text-[15px] outline-none focus:border-primary/70" />
             <button type="button" aria-label={dict.listening ? 'Parar ditado' : 'Falar'} onClick={() => { if (!dict.listening) base.current = text; dict.toggle() }}
               className={cn(secondaryButton, 'h-[52px] px-3', dict.listening && 'text-primary')}><Mic className="h-4 w-4" /></button>
+            {vibeOn && (
+              <button type="button" aria-label={loucaVibeUi(browserLang()).button} title={loucaVibeUi(browserLang()).button} data-testid="louca-vibe-button"
+                disabled={busy || building} onClick={vibeButton} className={cn(secondaryButton, 'h-[52px] px-3')}>
+                <Code2 className="h-4 w-4" />
+              </button>
+            )}
             <button type="submit" aria-label="Enviar" disabled={busy || !text.trim()} className={cn(secondaryButton, 'h-[52px] px-3')}><Send className="h-4 w-4" /></button>
           </form>
         </section>

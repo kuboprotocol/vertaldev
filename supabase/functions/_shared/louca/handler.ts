@@ -5,6 +5,10 @@
 //   {action:"louca", op:"status"}                                         → {enabled, modes, moods, credit}
 //   {action:"louca", op:"chat", messages[], mode?, mood?, humor?, sarcasm?, lang?, ownerName?}
 //                                                                         → {reply, mode, mood, serious, credit, model}
+//   Com VERTAL_LOUCA_VIBECODE_* ligado: status traz vibeCode:true; um pedido de construir app/site/jogo/código (ou
+//   vibe:true, o botão "Vibe Code") volta SEM chamar o modelo, com a fala dela e handoff:{prompt, lang}. O navegador
+//   então chama o Vibe Code de sempre (créditos de sempre). Desligado: nada muda.
+import { isLoucaVibeEnabled, loucaHandoffLine, loucaVibeLang, looksBuildRequest } from "./vibe.ts";
 import { isLoucaEnabled, type LoucaEnv, lowCreditRatios } from "./config.ts";
 import {
   cleanOwnerName, isMode, isMood, level, LOUCA_MODES, LOUCA_MOODS, LOUCA_TOPUP_URL, type LoucaMood, looksCrisis,
@@ -66,7 +70,8 @@ export async function handleLouca(body: Record<string, unknown>, deps: LoucaDeps
   const lang = langOf(body.lang);
 
   if (op === "status") {
-    return { status: 200, body: { enabled: true, modes: LOUCA_MODES, moods: LOUCA_MOODS, credit: await creditState(deps, lang) } };
+    const vibeCode = isLoucaVibeEnabled(deps.env, deps.userId);
+    return { status: 200, body: { enabled: true, modes: LOUCA_MODES, moods: LOUCA_MOODS, credit: await creditState(deps, lang), ...(vibeCode ? { vibeCode: true } : {}) } };
   }
   if (op !== "chat") return { status: 400, body: { error: "unknown_op" } };
 
@@ -81,6 +86,19 @@ export async function handleLouca(body: Record<string, unknown>, deps: LoucaDeps
   const mood: LoucaMood | null = mode === "professional" || crisis
     ? null
     : isMood(body.mood) ? body.mood : LOUCA_MOODS[Math.floor(rnd() * LOUCA_MOODS.length) % LOUCA_MOODS.length];
+
+  // LOUCA → Vibe Code: pedido de construir (ou o botão) vira passagem para o Vibe Code, na voz dela. Crise nunca.
+  if (!crisis && isLoucaVibeEnabled(deps.env, deps.userId) && (body.vibe === true || looksBuildRequest(last.content))) {
+    const vlang = loucaVibeLang(last.content, lang);
+    const credit = await creditState(deps, lang);
+    return {
+      status: 200,
+      body: {
+        reply: loucaHandoffLine(mode, vlang, rnd), mode, mood, serious: false, crisis: false, credit, model: null,
+        handoff: { prompt: last.content, lang: vlang },
+      },
+    };
+  }
 
   const system = loucaSystemPrompt({
     mode,

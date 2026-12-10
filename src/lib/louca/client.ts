@@ -8,9 +8,13 @@ import { isLoucaEnabled, LOUCA_DEFAULT_SETTINGS, type LoucaSettings } from './co
 
 export interface LoucaCall<T> { ok: boolean; data?: T; status: number; error?: string }
 export interface LoucaCredit { level: 'low' | 'critical' | 'empty'; text: string; cta: string; url: string; balance: number; pct: number | null }
-export interface LoucaReply { reply: string; mode: string; mood: string | null; serious: boolean; crisis?: boolean; credit: LoucaCredit | null; model: string | null }
-export interface LoucaStatus { enabled: boolean; credit: LoucaCredit | null }
-export interface LoucaChatMsg { id: string; role: 'user' | 'assistant'; content: string; mood?: string | null; mode?: string; credit?: LoucaCredit | null; error?: boolean }
+export interface LoucaReply { reply: string; mode: string; mood: string | null; serious: boolean; crisis?: boolean; credit: LoucaCredit | null; model: string | null; handoff?: LoucaHandoff }
+export interface LoucaStatus { enabled: boolean; credit: LoucaCredit | null; vibeCode?: boolean }
+/** LOUCA → Vibe Code: o servidor mandou construir (pedido do dono, no idioma dele). */
+export interface LoucaHandoff { prompt: string; lang: 'pt' | 'en' | 'es' }
+/** Cartão do build no Vibe Code dentro da conversa. */
+export interface LoucaVibeCard { status: 'running' | 'done' | 'error' | 'interrupted'; lang: 'pt' | 'en' | 'es'; conversationId?: string; title?: string; files?: number; progress?: string }
+export interface LoucaChatMsg { id: string; role: 'user' | 'assistant'; content: string; mood?: string | null; mode?: string; credit?: LoucaCredit | null; error?: boolean; vibe?: LoucaVibeCard }
 
 export async function callLouca<T>(op: string, payload: Record<string, unknown> = {}, fetchImpl: typeof fetch = fetch): Promise<LoucaCall<T>> {
   const { data } = await supabase.auth.getSession()
@@ -68,8 +72,12 @@ const key = (uid: string, k: string) => `vertal.louca.${k}.${uid}`
 export function loadChat(uid: string): LoucaChatMsg[] {
   try {
     const v = JSON.parse(localStorage.getItem(key(uid, 'chat')) ?? '[]')
-    return Array.isArray(v) ? v.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-MAX_SAVED) : []
+    return Array.isArray(v) ? v.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-MAX_SAVED).map(reviveVibe) : []
   } catch { return [] }
+}
+/** Build que estava rodando quando a página fechou: segue no Vibe Code; o cartão vira "interrompido" com o link. */
+export function reviveVibe(m: LoucaChatMsg): LoucaChatMsg {
+  return m.vibe?.status === 'running' ? { ...m, vibe: { ...m.vibe, status: 'interrupted', progress: undefined } } : m
 }
 export function saveChat(uid: string, msgs: LoucaChatMsg[]): void {
   try { localStorage.setItem(key(uid, 'chat'), JSON.stringify(msgs.slice(-MAX_SAVED))) } catch { /* cheio */ }

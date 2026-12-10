@@ -59,6 +59,42 @@ Ação `louca` da edge function `vertal-code-ai` (sem função nova, sem segredo
 
 Desligar sem deploy: `VERTAL_LOUCA_ENABLED` = `"false"`.
 
+## Vibe Code dentro da LOUCA (pedido do Laércio, 09/12/2026: "Que o Vibe Code entre na Louca")
+
+Quando o dono pede para **construir** um app, site, jogo ou projeto de código ("cria um app de tarefas", "build me a snake
+game", "hazme una página") — ou toca no botão **Vibe Code** (ícone `</>` ao lado do Enviar) — a LOUCA responde na voz dela
+("Deixa comigo, vou construir isso agora, e não reclama do resultado.") e o **Vibe Code de sempre** constrói ali mesmo, com
+um cartão na conversa: andamento ao vivo ("Gerando index.html…"), quantos arquivos e **Abrir no Vibe Code**. No fim ela fecha
+com outra fala ("Pronto. Tá aí, do jeito que você pediu (ou quase)…"); em erro, "Deu ruim no Vibe Code: … Não foi culpa minha".
+
+| Parte | Como funciona |
+|---|---|
+| Detecção | No servidor (ação `louca`, op `chat`): verbo de criar + app/site/jogo/página/bot/API/script… (pt, en, es). Pergunta "como crio um app?" não conta. Mensagem de crise nunca vira build. A passagem volta **sem chamar o modelo** (`handoff: {prompt, lang}`). |
+| Botão | Com texto: manda direto para o Vibe Code (`vibe: true`). Vazio: escreve "Constrói pra mim: " e foca a caixa. |
+| Build | Mesma ponte do Vertal Chat → Vibe Code (`vibeBridge`: origin `vertal_chat`, `mode: "preview"`, leitura do stream, espera do build longo). Nada muda no motor (`vibe-code-agent`). |
+| Projeto novo | Cada passagem abre conversa **e** projeto novos: sem `conversationId`, `chatConversationId` ou `projectId` (evita os bugs de reaproveitar app velho: `shouldSeedFromProjectApp` / `attachChatProject` / continuidade do chat). |
+| Idioma | O do pedido do dono (mesma detecção do Vibe Code; sem pistas, o do navegador), mandado explícito em `lang`. Não herda o idioma da última conversa do Vertal Chat. |
+| Créditos | Os de sempre do Vibe Code, cobrados no servidor dele. A LOUCA não cria preço novo. Sem crédito, o erro do Vibe Code aparece na fala dela e o Modo Créditos Baixos segue valendo. |
+| GitMoon | Igual ao Vibe Code de hoje (envio automático da conta, quando ligado). |
+| Celular / APK | Tudo na mesma aba (WebView do APK, sem pop-up): o cartão e o link abrem `/vibe-code?conversation=<id>&from=louca`; no Vibe Code aparece o botão flutuante **Voltar pra LOUCA** (fica na aba até ele voltar). |
+| Página recarregada | O build segue no Vibe Code; o cartão vira "interrompido" com o link da conversa (se ela já tinha aberto). |
+| Um de cada vez | Pedido novo de build com outro rodando: "Um build de cada vez, dono. Espera esse terminar." |
+| Pixel | `LoucaVibeHandoff` (só o nome do evento). |
+
+Interruptores (dentro do `VERTAL_GPU_CONFIG`; exige a LOUCA liberada para a pessoa):
+
+| Chave | Valor | Efeito |
+|---|---|---|
+| `VERTAL_LOUCA_VIBECODE_ENABLED` | `"true"` liga | sem a chave/`"false"`: a LOUCA conversa como antes, sem botão e sem passagem |
+| `VERTAL_LOUCA_VIBECODE_USER_IDS` | vazio | vazio/ausente = só a conta do Laércio; `"*"` = todos (decisão dele) |
+
+Sem flag nova no front: o botão só aparece quando o servidor diz `vibeCode: true` no `status`.
+Desligar sem deploy: `VERTAL_LOUCA_VIBECODE_ENABLED` = `"false"`.
+
+Código: `supabase/functions/_shared/louca/vibe.ts` (flag, detecção, falas pt/en/es), `src/lib/louca/vibe.ts` (chamada ao
+Vibe Code), `src/components/louca/LoucaBackBar.tsx` (volta), `src/pages/VibeCodePage.tsx` (1 linha: monta a volta).
+Testes: `src/test/louca-vibecode.test.tsx`.
+
 ## Persona Kit (reutilizável no Vertal Chat e no Vibe Code)
 
 `src/components/persona-kit/PersonaKit.tsx`: `PersonaModePicker` (troca de modo com arte), `ToneSlider` (tom 0–100),
