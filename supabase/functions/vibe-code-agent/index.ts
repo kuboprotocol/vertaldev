@@ -141,6 +141,7 @@ import { vibeReplyTense } from "../_shared/vibeReplyTense.ts"; // VIBE_HEALTH: r
 import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibePatchEditMessages, vibePatchEditObservations, vibePatchEditRepairHint, vibePatchEditSeed } from "../_shared/vibePatchEdit.ts"; // VIBE_PATCH_EDIT: edição por trechos de arquivo grande (flag desligada por padrão)
 import { VIBE_FILES_OFF, vibeFilesDropVirtual, vibeFilesForRequest, vibeFilesMessages, vibeFilesPatchStore, vibeFilesSeedImport } from "../_shared/vibeFiles/server.ts"; // VIBE_FILES: "+" do Vibe Code (anexos do pedido; só a allowlist)
 import { vibeFilesCleanActions } from "../_shared/vibeFiles/core.ts"; // VIBE_FILES: tira "message" que é só rótulo (ex.: "observação sobre a imagem")
+import { vaultRollbackCheckpoint, vibeVaultRollbackDeps } from "../_shared/vibeVaultRollback.ts"; // VIBE_ROLLBACK: rollback do cofre volta TODOS os arquivos do checkpoint
 import { memoryImportVibeMessages } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: memória importada (Configurações → Memória) como DADOS; flag VERTAL_MEMORY_IMPORT_*
 
 /**
@@ -939,20 +940,24 @@ Deno.serve(async (req) => {
           const store = makeStore(admin, userId, projectId, conversationId);
 
           let sha = body.revertSha;
+          let vibeRollbackFiles: unknown = null; // VIBE_ROLLBACK: files_changed do checkpoint
           if (body.revertCheckpointId) {
             const { data: cp, error } = await admin
               .from("vibe_checkpoints")
-              .select("id, commit_sha")
+              .select("id, commit_sha, files_changed") // VIBE_ROLLBACK
               .eq("id", body.revertCheckpointId)
               .eq("user_id", userId)
               .maybeSingle();
             if (error || !cp) throw new Error("checkpoint_not_found");
             sha = cp.commit_sha;
+            vibeRollbackFiles = cp.files_changed; // VIBE_ROLLBACK
           }
           if (!sha) throw new Error("missing_sha_or_checkpoint");
 
           send({ kind: "commit", status: "running", title: `Revertendo ${sha.replace(/^vault:/, "").slice(0, 7)}` });
-          const files = await store.revert(sha);
+          const files = store.mode === "vault" && sha.startsWith("vault:") && Array.isArray(vibeRollbackFiles) // VIBE_ROLLBACK: checkpoint inteiro no cofre
+            ? await vaultRollbackCheckpoint(sha, vibeRollbackFiles, vibeVaultRollbackDeps(admin, userId, projectId, (path, content) => vaultInsert(admin, userId, projectId, conversationId, path, content, null))) // VIBE_ROLLBACK
+            : await store.revert(sha); // VIBE_ROLLBACK: GitHub ou revertSha avulso = como antes
           send({ kind: "commit", status: "success", title: `Revertido ${sha.replace(/^vault:/, "").slice(0, 7)}`, detail: files.join(", ") });
 
           if (body.revertCheckpointId) {
