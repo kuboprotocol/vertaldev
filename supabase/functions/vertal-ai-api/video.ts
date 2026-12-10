@@ -27,7 +27,7 @@ import {
 } from "../_shared/vertalCodeAi/videoApi.ts";
 import {
   cinemaCostCapUsd, cinemaEnabledFor, cinemaEngineUrl, cinemaEnginePayload, cinemaRetailPriceUsd, loadCinemaConfig, mediaEnvFrom,
-  parseCinemaRequest, parseScreenplay, screenplayMessages, signMediaJob, verifyMediaJob, withSeeds, type MediaJobClaims,
+  normRegion, parseCinemaRequest, parseScreenplay, screenplayMessages, signMediaJob, verifyMediaJob, withSeeds, type MediaJobClaims,
 } from "../_shared/vertalCodeAi/cinemaApi.ts";
 import { authKey, balanceOf, fail, json, type KeyRow } from "./voice.ts";
 
@@ -251,6 +251,8 @@ async function createCinema(
   const parsed = parseCinemaRequest(ccfg, body);
   if (parsed.ok === false) return fail(parsed.status, parsed.code, parsed.message);
   const r = parsed.req;
+  // Sem país do usuário final no corpo: usa o país da requisição (Cloudflare/Supabase) para a regra de território do foley.
+  if (!r.region) r.region = normRegion(req.headers.get("cf-ipcountry") ?? req.headers.get("x-country-code") ?? req.headers.get("x-vercel-ip-country"));
   const endUser = body.end_user == null ? null : cleanEndUser(body.end_user);
   if (body.end_user != null && !endUser) return fail(400, "invalid_end_user", "end_user must be 1-128 chars [A-Za-z0-9._:@-].");
 
@@ -297,7 +299,9 @@ async function createCinema(
     eta_seconds: 150 + Math.ceil(Math.max(1, shots.length || r.seconds / 5) / 2) * 130,
     plan: {
       title: payload.title || null, screenplay: sp ? "vertal_ai" : r.shots.length ? "client" : "engine_default",
-      shots: shots.map((s) => ({ camera: s.camera, seconds: s.seconds, action: s.action, dialogue: s.dialogue ?? null })),
+      shots: shots.map((s) => ({ camera: s.camera, seconds: s.seconds, action: s.action, dialogue: s.dialogue ?? null, sound: s.sound ?? null })),
+      score: (payload.music && typeof payload.music === "object" && "score" in payload.music ? payload.music.score : null) ?? null,
+      scene_sound: payload.scene_sound,
       characters: withSeeds(payload.characters as any),
     },
     estimate: {

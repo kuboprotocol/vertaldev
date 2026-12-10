@@ -48,3 +48,29 @@ Motor próprio (GPU Modal, scale-to-zero, modelos abertos com licença comercial
 
 Ver relatório do teste: H100 ~127 s por plano de 5 s (30 passos + nitidez), ≈ US$1,7–1,9 por minuto de filme pronto
 (quente), US$0,56 para 15 s com subida a frio. Música estúdio 60 s: ~9 s de geração, ~75 s de L40S com subida (~US$0,04).
+
+## Som = imagem (10/12/2026 noite)
+
+Problema: no teste da violinista a trilha não tinha violino (o prompt da música era genérico e o "estúdio" empurrava
+arranjo de banda). Agora:
+
+1. **Diretor de som (LLM):** o roteiro devolve, por plano, `sound: {sources, playing, ambience, energy}` (fontes sonoras
+   vistas: violino, piano, chuva, cidade, passos…; `playing` = instrumento que alguém está TOCANDO no plano) e, no filme,
+   `score: {lead, instruments, mood, bpm}`. Se alguém toca um instrumento em cena, ele é o `lead`.
+2. **Trilha (ACE-Step 1.5 XL SFT):** o motor (`score_plan`) põe o instrumento tocado como solo em destaque no início do
+   prompt ("solo violin lead melody, violin solo in the foreground…"), soma os instrumentos vistos, escolhe um BPM em
+   que o plano dura compassos inteiros (cortes na cabeça do compasso) e manda as seções = planos
+   (`[Intro - violin solo]`, `[Verse …]`, `[Outro …]`) com a mesma duração do filme. Legenda "score" no estúdio, sem
+   "punchy low end". Há rede de segurança: mesmo sem o diretor, palavras do plano (en/pt) acham as fontes.
+3. **Som da cena (foley):** HunyuanVideo-Foley XXL (Tencent) em L40S própria gera, plano a plano, o som sincronizado
+   com a imagem (o arco no violino, vento, cidade…), mixado sob a trilha (0,35 quando há solo; 0,5 sem) e abaixado sob
+   as falas (sidechain). Master final em 2 passadas: -14 LUFS, -1,5 dBTP, LRA 14 (menos comprimida).
+4. **Licença:** pesos sob *Tencent Hunyuan Community License* — uso comercial permitido (até 100 mi usuários/mês), MAS
+   não vale na UE, Reino Unido e Coreia do Sul e a saída não pode treinar outro modelo. Por isso: `region` (ISO-2 do
+   usuário final; sem ele, o país da requisição) desliga a camada nessas regiões; `scene_sound:false` desliga sempre;
+   `VERTAL_VIDEO_API_CINEMA_FOLEY_ENABLED=false` (VERTAL_GPU_CONFIG) desliga para todos. **Pendente (decisão do
+   Laércio):** a licença pede que a Política de Uso Aceitável da Tencent conste nos termos de uso do serviço.
+   Descartados: MMAudio (pesos CC-BY-NC), ThinkSound ("commercial use is NOT permitted").
+
+Novos campos do pedido: `region` (ou `country`), `scene_sound` (padrão true). Resposta `plan.shots[].sound`, `plan.score`,
+`plan.scene_sound`. Custo do foley ≈ 6 s de L40S por plano de 5 s + subida (~20 s) ≈ US$0,04 por filme de 15 s.

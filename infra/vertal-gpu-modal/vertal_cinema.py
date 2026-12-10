@@ -200,6 +200,18 @@ def default_shots(prompt: str, seconds: int, style: str) -> list:
     return shots
 
 
+def norm_sound(raw) -> dict:
+    """Som do plano vindo do diretor (LLM): fontes visíveis, instrumento tocado, ambiente, energia, texto do foley."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {"sources": [clean(x, 40).lower() for x in (raw.get("sources") or []) if clean(x, 40)][:8] if isinstance(raw.get("sources"), list) else []}
+    for k, n in (("playing", 40), ("ambience", 160), ("energy", 40), ("mood", 40), ("foley", 300)):
+        v = clean(raw.get(k) or "", n)
+        if v:
+            out[k] = v
+    return out
+
+
 def norm_shots(raw, prompt: str, seconds: int, style: str) -> list:
     shots = []
     for s in raw if isinstance(raw, list) else []:
@@ -220,7 +232,7 @@ def norm_shots(raw, prompt: str, seconds: int, style: str) -> list:
         shots.append({
             "action": action, "camera": norm_camera(s.get("camera")), "seconds": max(2.0, min(5.0, sec)),
             "characters": [clean(c, 40) for c in (s.get("characters") or []) if clean(c, 40)][:3],
-            "setting": clean(s.get("setting") or "", 300), "dialogue": dialogue,
+            "setting": clean(s.get("setting") or "", 300), "dialogue": dialogue, "sound": norm_sound(s.get("sound")),
         })
     if not shots:
         shots = default_shots(prompt, seconds, style)
@@ -281,6 +293,231 @@ def gpu_key(name: str) -> str:
         if k in n:
             return k
     return "H100"
+
+
+# ─────────────────────────── som da cena (testado em test_cinema_helpers.py) ───────────────────────────
+# Cada fonte sonora: palavras (en/pt) → (tipo, tag de instrumento do ACE-Step, frase do foley).
+SOUND_LEXICON = {
+    "violin": ("instrument", "solo violin", "a violin being played with a bow", ("violin", "fiddle", "violino", "violinista", "rabeca")),
+    "cello": ("instrument", "solo cello", "a cello being bowed", ("cello", "violoncelo", "violoncelista")),
+    "piano": ("instrument", "solo piano", "a piano being played", ("piano", "pianist", "pianista", "keyboard", "teclado")),
+    "guitar": ("instrument", "acoustic guitar", "an acoustic guitar being strummed", ("guitar", "violão", "violao", "guitarra", "guitarist", "violonista")),
+    "electric_guitar": ("instrument", "electric guitar", "an electric guitar riff", ("electric guitar", "guitarra elétrica", "guitarra eletrica")),
+    "drums": ("instrument", "drum kit", "drums being played with sticks", ("drum", "drums", "drummer", "bateria", "baterista", "tambor")),
+    "saxophone": ("instrument", "saxophone", "a saxophone being played", ("sax", "saxophone", "saxofone")),
+    "trumpet": ("instrument", "trumpet", "a trumpet being played", ("trumpet", "trompete")),
+    "flute": ("instrument", "flute", "a flute being played", ("flute", "flauta")),
+    "harp": ("instrument", "harp", "a harp being plucked", ("harp", "harpa")),
+    "accordion": ("instrument", "accordion", "an accordion being played", ("accordion", "sanfona", "acordeão", "acordeon")),
+    "ukulele": ("instrument", "ukulele", "a ukulele being strummed", ("ukulele",)),
+    "bass": ("instrument", "upright bass", "a double bass being plucked", ("double bass", "contrabaixo", "upright bass")),
+    "cavaquinho": ("instrument", "cavaquinho", "a cavaquinho being strummed", ("cavaquinho",)),
+    "pandeiro": ("instrument", "pandeiro, brazilian percussion", "a pandeiro tambourine being played", ("pandeiro", "tambourine", "tamborim")),
+    "singing": ("instrument", "", "a person singing", ("sings", "singing", "canta", "cantando", "cantora", "cantor")),
+    "rain": ("ambience", "", "rain falling", ("rain", "chuva", "chovendo", "storm", "tempestade")),
+    "thunder": ("ambience", "", "distant thunder", ("thunder", "trovão", "trovao")),
+    "city": ("ambience", "", "distant city traffic and urban ambience", ("city", "cidade", "skyline", "street", "rua", "traffic", "trânsito", "rooftop", "terraço", "terraco")),
+    "wind": ("ambience", "", "wind blowing", ("wind", "vento", "breeze", "brisa", "windy")),
+    "sea": ("ambience", "", "ocean waves", ("ocean", "sea", "waves", "mar", "ondas", "praia", "beach")),
+    "forest": ("ambience", "", "forest ambience with birds", ("forest", "floresta", "jungle", "mata", "birds", "pássaros", "passaros")),
+    "fire": ("ambience", "", "crackling fire", ("fire", "fogo", "fogueira", "campfire", "fireplace", "lareira")),
+    "crowd": ("ambience", "", "crowd murmur", ("crowd", "multidão", "multidao", "audience", "plateia", "party", "festa")),
+    "footsteps": ("action", "", "footsteps", ("walks", "walking", "running", "andando", "caminha", "caminhando", "correndo", "footsteps", "passos")),
+    "door": ("action", "", "a door opening and closing", ("door", "porta")),
+    "car": ("action", "", "a car engine", ("car", "carro", "engine", "motor")),
+    "applause": ("action", "", "applause", ("applause", "aplausos", "claps", "aplaude")),
+}
+PLAY_WORDS = ("plays", "playing", "play ", "toca", "tocando", "bow", "arco", "strums", "strumming", "dedilha", "performs", "performing",
+              "solo", "the last note", "última nota", "ultima nota", "concert", "show", "drummer", "pianist", "violinist", "violinista",
+              "pianista", "baterista", "guitarist")
+INSTRUMENT_TAGS = {k: v[1] for k, v in SOUND_LEXICON.items() if v[0] == "instrument" and v[1]}
+
+
+def _words_in(text: str, words) -> bool:
+    import re
+
+    t = " " + re.sub(r"[^\wà-ú ]+", " ", (text or "").lower()) + " "
+    return any((" " + w + " ") in t or (" " + w + "s ") in t for w in words)
+
+
+def scene_sources(shot: dict, setting: str = "") -> list:
+    """Fontes sonoras do plano: as que o diretor (LLM) listou em shot.sound.sources + as achadas no texto (rede de segurança)."""
+    snd = shot.get("sound") if isinstance(shot.get("sound"), dict) else {}
+    out = []
+    for s in snd.get("sources") or []:
+        k = str(s or "").strip().lower().replace(" ", "_")
+        k = next((key for key, v in SOUND_LEXICON.items() if k == key or _words_in(k.replace("_", " "), v[3])), k)
+        if k and k not in out:
+            out.append(k)
+    text = f"{shot.get('action') or ''} {shot.get('setting') or setting or ''}"
+    for k, v in SOUND_LEXICON.items():
+        if k not in out and _words_in(text, v[3]):
+            if k == "guitar" and "electric_guitar" in out:
+                continue
+            out.append(k)
+    return out[:8]
+
+
+def featured_instrument(shot: dict, setting: str = ""):
+    """Instrumento que aparece SENDO TOCADO no plano (vira solo em destaque na trilha e som sincronizado no foley)."""
+    snd = shot.get("sound") if isinstance(shot.get("sound"), dict) else {}
+    p = str(snd.get("playing") or "").strip().lower()
+    if p:
+        k = next((key for key, v in SOUND_LEXICON.items() if p == key or _words_in(p, v[3])), None)
+        if k and SOUND_LEXICON[k][0] == "instrument":
+            return k
+    srcs = [s for s in scene_sources(shot, setting) if s in SOUND_LEXICON and SOUND_LEXICON[s][0] == "instrument"]
+    if srcs and _words_in(shot.get("action") or "", PLAY_WORDS):
+        return srcs[0]
+    return None
+
+
+def featured_list(shots: list, setting: str = "") -> list:
+    """Instrumento tocado em cada plano, com continuidade: "she plays the last note" depois de planos com violino = violino."""
+    out, last = [], None
+    for s in shots:
+        f = featured_instrument(s, setting)
+        if not f and last and _words_in(s.get("action") or "", PLAY_WORDS):
+            f = last
+        out.append(f)
+        last = f or last
+    return out
+
+
+def fit_bpm(shot_secs: list, wanted: int = 0, lo: int = 64, hi: int = 140) -> int:
+    """BPM em que o plano mais comum dura um número inteiro de compassos 4/4 → os cortes caem na cabeça do compasso."""
+    if not shot_secs:
+        return wanted or 90
+    common = sorted(shot_secs)[len(shot_secs) // 2]
+    wanted = wanted if lo <= (wanted or 0) <= hi else 84
+    cands = [240.0 * n / common for n in range(1, 16)]
+    cands = [c for c in cands if lo <= c <= hi] or [wanted]
+    return int(round(min(cands, key=lambda c: abs(c - wanted))))
+
+
+MOOD_BPM = {"slow": 72, "lento": 72, "calm": 72, "sad": 70, "emotional": 76, "romantic": 76, "medium": 96, "tense": 110,
+            "action": 128, "fast": 128, "epic": 100, "happy": 112, "playful": 116}
+
+
+def score_plan(shots: list, music: dict, style: str, setting: str = "", default_prompt: str = "") -> dict:
+    """Prompt da trilha (ACE-Step) coerente com a cena: instrumentos vistos em cada plano, o solo do instrumento tocado em
+    destaque, andamento/clima e as seções alinhadas aos planos (mesma duração e viradas)."""
+    music = music if isinstance(music, dict) else {}
+    score = music.get("score") if isinstance(music.get("score"), dict) else {}
+    lead = str(score.get("lead") or "").strip().lower()
+    lead = next((k for k, v in SOUND_LEXICON.items() if lead and (lead == k or _words_in(lead, v[3]))), None)
+    feats = featured_list(shots, setting)
+    if not lead:
+        lead = next((f for f in feats if f), None)
+    seen = []
+    for s in shots:
+        for k in scene_sources(s, setting):
+            if k in INSTRUMENT_TAGS and k not in seen:
+                seen.append(k)
+    for x in score.get("instruments") or []:
+        k = next((key for key, v in SOUND_LEXICON.items() if str(x).lower() == key or _words_in(str(x), v[3])), None)
+        if k in INSTRUMENT_TAGS and k not in seen:
+            seen.append(k)
+    mood = clean(score.get("mood") or "", 80)
+    base = clean(music.get("prompt") or "", 400) or default_prompt
+    tags = []
+    if lead and lead in INSTRUMENT_TAGS:
+        name = INSTRUMENT_TAGS[lead]
+        tags += [f"{name} lead melody", f"{name.replace('solo ', '')} solo in the foreground", f"expressive {name.replace('solo ', '')} performance"]
+    tags += [INSTRUMENT_TAGS[k] for k in seen if k != lead]
+    try:
+        wanted = int(score.get("bpm") or 0)
+    except (TypeError, ValueError):
+        wanted = 0
+    if not wanted:
+        wanted = next((b for w, b in MOOD_BPM.items() if w in f"{mood} {base}".lower()), 80)
+    bpm = fit_bpm([float(s.get("seconds") or 5) for s in shots], wanted)
+    caption = ", ".join([t for t in tags if t] + ([base] if base else []) + ([mood] if mood else []) + [f"{bpm} bpm"])
+    if lead:
+        caption += f", the {INSTRUMENT_TAGS.get(lead, lead).replace('solo ', '')} is clearly audible and leads the whole piece"
+    # Seções = planos (o ACE-Step espalha as seções pela duração; os planos têm duração parecida → viradas nos cortes).
+    secs = []
+    n = len(shots)
+    for i, s in enumerate(shots):
+        tag = "Intro" if i == 0 else "Outro" if i == n - 1 and n > 1 else ("Chorus" if i >= n * 0.6 else "Verse")
+        f = feats[i]
+        snd = s.get("sound") if isinstance(s.get("sound"), dict) else {}
+        energy = clean(snd.get("energy") or snd.get("mood") or "", 40)
+        desc = ", ".join(x for x in [(f"{INSTRUMENT_TAGS.get(f, f).replace('solo ', '')} solo" if f else ""), energy] if x)
+        secs.append(f"[{tag}{' - ' + desc if desc else ''}]")
+    return {"caption": caption[:1200], "sections": "\n\n".join(secs), "bpm": bpm, "lead": lead, "instruments": seen}
+
+
+def foley_prompt(shot: dict, setting: str = "", featured=None, score_has_it: bool = False) -> str:
+    """Texto do som da cena (foley/ambiente) do plano: ambiente + ações; o instrumento tocado entra aqui só quando a trilha
+    NÃO o carrega (medido 10/12: o "violino" do foley sai fora do tom da trilha e derruba o violino da mixagem de 0,60
+    para 0,25 no classificador; com a trilha carregando o solo, o foley fica só com o ambiente/ações)."""
+    snd = shot.get("sound") if isinstance(shot.get("sound"), dict) else {}
+    if clean(snd.get("foley") or "", 10):
+        return clean(snd["foley"], 300)
+    feat = featured or featured_instrument(shot, setting)
+    parts = [SOUND_LEXICON[feat][2]] if feat and not score_has_it else []
+    for k in scene_sources(shot, setting):
+        if k == feat or k not in SOUND_LEXICON:
+            continue
+        kind, _, phrase, _ = SOUND_LEXICON[k]
+        if kind == "instrument" and not feat:
+            continue  # instrumento só citado (não tocado) fica fora do foley
+        if kind != "instrument":
+            parts.append(phrase)
+    amb = clean(snd.get("ambience") or "", 120)
+    if amb:
+        parts.append(amb)
+    return (", ".join(dict.fromkeys(parts)) or "natural room tone, subtle ambience")[:300]
+
+
+def foley_negative(score_has_music: bool) -> str:
+    """Com trilha, o foley não pode fazer música (vira uma segunda música fora do tom)."""
+    return FOLEY_NEG + (", music, melody, musical instrument, singing, song" if score_has_music else "")
+
+
+FOLEY_BLOCKED_REGIONS = {  # licença Tencent Hunyuan Community: não vale na UE, Reino Unido e Coreia do Sul
+    "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT",
+    "RO", "SK", "SI", "ES", "SE", "GB", "UK", "KR", "EU"}
+
+
+def foley_allowed(spec: dict) -> bool:
+    """Camada de som da cena (HunyuanVideo-Foley): liga por padrão; desliga com scene_sound=false ou região fora do território."""
+    if spec.get("scene_sound") is False:
+        return False
+    region = str(spec.get("region") or "").strip().upper()[:2]
+    return region not in FOLEY_BLOCKED_REGIONS
+
+
+def bed_mix_filter(n_voice: int, has_music: bool, has_foley: bool, dur: float, music_gain: float = 0.6, foley_gain: float = 0.45) -> list:
+    """Filtro de mixagem: trilha + som da cena = 'bed'; o bed abaixa sob as falas (sidechain); saída [pre] (a master vem depois)."""
+    fc = []
+    if has_music and has_foley:
+        fc.append(f"[mus]volume={music_gain}[mus2]")
+        fc.append(f"[fol]volume={foley_gain}[fol2]")
+        fc.append("[mus2][fol2]amix=inputs=2:normalize=0:duration=longest[bed]")
+    elif has_music:
+        fc.append(f"[mus]volume={music_gain}[bed]")
+    elif has_foley:
+        fc.append(f"[fol]volume={foley_gain + 0.3}[bed]")
+    if n_voice and (has_music or has_foley):
+        fc.append("[vox]asplit=2[vox1][vox2]")
+        fc.append("[bed][vox1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[duck]")
+        fc.append("[duck][vox2]amix=inputs=2:normalize=0:duration=first[pre]")
+    elif n_voice:
+        fc.append("[vox]anull[pre]")
+    elif has_music or has_foley:
+        fc.append("[bed]anull[pre]")
+    return fc
+
+
+def master_filter(measured: dict | None, dur: float) -> str:
+    """Master final em 2 passadas (mede → aplica linear): -14 LUFS, -1,5 dBTP, sem esmagar a dinâmica."""
+    base = f"apad,atrim=0:{dur:.2f},alimiter=limit=0.95:attack=5:release=80"
+    if not measured:
+        return base + ",loudnorm=I=-14:TP=-1.5:LRA=14:print_format=json"
+    return (base + ",loudnorm=I=-14:TP=-1.5:LRA=14:linear=true:measured_I={input_i}:measured_TP={input_tp}:measured_LRA={input_lra}:"
+            "measured_thresh={input_thresh}:offset={target_offset}").format(**measured)
 
 
 # ─────────────────────────── pesos ───────────────────────────
@@ -454,6 +691,102 @@ class Studio:
                 "load_s": self.load_s, "steps": steps}
 
 
+# ─────────────────────────── som da cena: HunyuanVideo-Foley (GPU própria) ───────────────────────────
+# Licença dos pesos: Tencent Hunyuan Community License (uso comercial permitido até 100 mi de usuários/mês; NÃO vale na
+# UE, Reino Unido e Coreia do Sul → foley_allowed() desliga a camada para essas regiões; saída não pode treinar outro modelo;
+# a Política de Uso Aceitável da Tencent precisa constar nos termos do serviço). Código Apache-2.0; SigLIP2 e CLAP Apache-2.0.
+# MMAudio (pesos CC-BY-NC) e ThinkSound ("commercial use is NOT permitted") foram descartados por licença.
+FOLEY_REPO = "tencent/HunyuanVideo-Foley"
+FOLEY_COMMIT = "df7b005b5023df2a9b73e1d66dd51d452799884e"  # github.com/Tencent-Hunyuan/HunyuanVideo-Foley
+FOLEY_ALLOW = ["hunyuanvideo_foley.pth", "synchformer_state_dict.pth", "vae_128d_48k.pth", "config.yaml", "LICENSE", "NOTICE"]
+FOLEY_NEG = "noisy, harsh, distorted, speech, talking, human voice, mumbling, low quality"
+FOLEY_SCALEDOWN_S = 20
+
+foley_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg", "git", "libsndfile1")
+    .uv_pip_install(
+        "torch==2.6.0", "torchvision==0.21.0", "torchaudio==2.6.0", "numpy==1.26.4", "scipy", "diffusers==0.32.2", "timm==1.0.15",
+        "accelerate==1.4.0", "sentencepiece", "av==14.2.0", "einops", "pyyaml", "omegaconf", "easydict", "loguru", "tqdm", "soundfile",
+        "huggingface_hub>=0.26,<1.0", "safetensors",
+    )
+    .pip_install("git+https://github.com/huggingface/transformers@v4.49.0-SigLIP-2", "git+https://github.com/descriptinc/audiotools")
+    .run_commands(f"git clone https://github.com/Tencent-Hunyuan/HunyuanVideo-Foley /opt/hvf && cd /opt/hvf && git checkout {FOLEY_COMMIT}")
+    .env({"HF_HOME": "/cache/hf", "PYTHONPATH": "/opt/hvf"})
+)
+
+
+@app.function(image=foley_image, volumes={"/cache/hf": hf_vol}, timeout=7200, cpu=4, memory=16384)
+def download_foley():
+    from huggingface_hub import snapshot_download
+
+    print("ok", snapshot_download(FOLEY_REPO, allow_patterns=FOLEY_ALLOW))
+    for repo in ("google/siglip2-base-patch16-512", "laion/larger_clap_general"):
+        print("ok", snapshot_download(repo))
+    hf_vol.commit()
+
+
+@app.cls(image=foley_image, gpu="L40S", cpu=4, memory=32768, volumes={"/cache/hf": hf_vol}, scaledown_window=FOLEY_SCALEDOWN_S,
+         max_containers=1, timeout=1800)
+class Foley:
+    @modal.enter()
+    def load(self):
+        import torch
+        from huggingface_hub import snapshot_download
+
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        from hunyuanvideo_foley.utils.model_utils import load_model
+
+        t0 = _time.time()
+        path = snapshot_download(FOLEY_REPO, allow_patterns=FOLEY_ALLOW, local_files_only=True)
+        self.model_dict, self.cfg = load_model(path, "/opt/hvf/configs/hunyuanvideo-foley-xxl.yaml", torch.device("cuda"),
+                                               enable_offload=False, model_size="xxl")
+        self.load_s = round(_time.time() - t0, 1)
+        self.used = False
+        print(f"foley loaded in {self.load_s}s")
+
+    @modal.method()
+    def sound(self, items: list, cfg: dict) -> dict:
+        """items = [{i, mp4: bytes, prompt}] → {tracks: {i: wav 48 kHz}, gpu_s}. Cada plano vira um som sincronizado com a imagem."""
+        import io
+        import subprocess
+        import tempfile
+
+        import torch
+        import torchaudio
+        from hunyuanvideo_foley.utils.feature_utils import feature_process
+        from hunyuanvideo_foley.utils.model_utils import denoise_process
+
+        t_call = _time.time()
+        base = 0.0 if self.used else (t_call - _BOOT)
+        self.used = True
+        steps = max(20, min(50, int(cfg.get("steps") or 40)))
+        budget = float(cfg.get("budget_gpu_s") or 600)
+        tracks, times = {}, []
+        with tempfile.TemporaryDirectory() as d:
+            for it in items:
+                spent = base + (_time.time() - t_call) + FOLEY_SCALEDOWN_S
+                if spent + ((sum(times) / len(times)) if times else 30) > budget:
+                    break
+                t0 = _time.time()
+                src, small = f"{d}/s{it['i']}.mp4", f"{d}/v{it['i']}.mp4"
+                open(src, "wb").write(it["mp4"])
+                subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-vf", "scale=640:-2,fps=25", "-an", "-c:v", "libx264",
+                                "-preset", "veryfast", "-crf", "20", small], check=True)
+                torch.manual_seed(int(cfg.get("seed") or 1) + int(it["i"]))
+                with torch.no_grad():
+                    vf, tf, alen = feature_process(small, it.get("prompt") or "natural ambience", self.model_dict, self.cfg,
+                                                   neg_prompt=it.get("neg") or FOLEY_NEG)
+                    audio, sr = denoise_process(vf, tf, alen, self.model_dict, self.cfg, guidance_scale=float(cfg.get("guidance") or 5.5),
+                                                num_inference_steps=steps)
+                buf = io.BytesIO()
+                torchaudio.save(buf, audio[0].float().cpu(), sr, format="wav")
+                tracks[it["i"]] = buf.getvalue()
+                times.append(_time.time() - t0)
+        return {"tracks": tracks, "gpu": "L40S", "gpu_s": round(base + (_time.time() - t_call) + FOLEY_SCALEDOWN_S, 1),
+                "shot_s": [round(t, 1) for t in times], "load_s": self.load_s, "steps": steps}
+
+
 # ─────────────────────────── orquestração (CPU) ───────────────────────────
 
 def _ffmpeg(args: list, timeout: int = 1800):
@@ -533,18 +866,24 @@ def make_cinema(spec: dict) -> dict:
     _stage(cid, "audio")
     music_call = None
     music = spec.get("music") if isinstance(spec.get("music"), dict) else ({} if spec.get("music") is not False else None)
+    plan = None
     if music is not None:
-        mprompt = clean(music.get("prompt") or "", 400) or {
+        default_prompt = {
             "realista": "cinematic orchestral film score, emotional strings, piano, deep drums, epic build",
             "animacao_3d": "whimsical orchestral animated movie score, playful woodwinds, warm strings, magical bells",
             "animacao_2d": "classic animated film score, lush orchestra, adventurous melody",
             "avatar": "soft ambient underscore, warm pads, light piano",
             "micro_serie": "dramatic suspense underscore, tense strings, pulsing synth, emotional piano",
         }[style]
+        # Trilha coerente com a cena: instrumentos vistos, solo do instrumento tocado, andamento e seções = planos.
+        plan = score_plan(shots, music, style, setting, default_prompt)
+        info["score"] = {k: plan[k] for k in ("caption", "sections", "bpm", "lead", "instruments")}
         try:
             cls = modal.Cls.from_name("vertal-music", "AceStudio" if music.get("quality") == "studio" else "AceStep")
-            music_call = cls().generate.spawn({"prompt": mprompt + ", instrumental, no vocals", "instrumental": True,
-                                               "seconds": min(180, max(10, int(seconds) + 2)), "seed": seed, "master": True})
+            music_call = cls().generate.spawn({"prompt": plan["caption"] + ", instrumental, no vocals", "instrumental": True,
+                                               "sections": plan["sections"], "bpm": plan["bpm"], "caption_mode": "score",
+                                               "seconds": min(240, max(10, int(round(sum(float(x["seconds"]) for x in shots))) + 1)),
+                                               "seed": seed, "master": True})
         except Exception as e:  # noqa: BLE001
             print("music spawn failed", e)
     voice_calls = {}
@@ -564,7 +903,9 @@ def make_cinema(spec: dict) -> dict:
         print("voice spawn failed", e)
 
     # 2) Vídeo: quadros-chave + movimento + nitidez, dividido em até 2 GPUs (mesmo custo, metade do tempo).
-    est_audio = 0.02 + 0.01 * len(voice_calls) + (0.04 if music_call else 0)
+    use_foley = foley_allowed(spec)
+    est_foley = ((90 + 30 * len(shots)) * RATES["L40S"]) if use_foley else 0.0
+    est_audio = 0.02 + 0.01 * len(voice_calls) + (0.04 if music_call else 0) + est_foley
     gpu_budget_s = max(60.0, (budget_usd - est_audio - 0.01) / RATES["H100"])
     jobs = []
     for i, s in enumerate(shots):
@@ -588,6 +929,22 @@ def make_cinema(spec: dict) -> dict:
             results[s["i"]] = s
     if not results:
         raise RuntimeError("cost_guard_no_shot")
+
+    # 2b) Som da cena (foley/ambiente + o instrumento tocado, sincronizado com o movimento), em paralelo com falas/lip-sync.
+    foley_call = None
+    feats = featured_list(shots, setting)
+    if use_foley:
+        has_music = music_call is not None
+        items = [{"i": i, "mp4": results[i]["mp4"], "prompt": foley_prompt(shots[i], setting, feats[i], has_music),
+                  "neg": foley_negative(has_music)} for i in sorted(results) if results[i].get("mp4")]
+        info["foley_prompts"] = {it["i"]: it["prompt"] for it in items}
+        if items:
+            try:
+                foley_call = Foley().sound.spawn(items, {"seed": seed, "budget_gpu_s": max(60.0, est_foley * 1.6 / RATES["L40S"]),
+                                                         "steps": int(spec.get("foley_steps") or 40)})
+                info["foley_cost_est_usd"] = round(est_foley, 4)
+            except Exception as e:  # noqa: BLE001
+                print("foley spawn failed", e)
 
     if style == "avatar":
         # Avatar: o MESMO rosto em todas as falas do personagem (o 1º quadro-chave dele; close = recorte mais fechado).
@@ -679,6 +1036,24 @@ def make_cinema(spec: dict) -> dict:
                 open(music_path, "wb").write(r["mp3"])
             except Exception as e:  # noqa: BLE001
                 print("music failed", e)
+        foley_inputs = []
+        if foley_call is not None:
+            _stage(cid, "scene sound")
+            try:
+                fr = foley_call.get(timeout=1500)
+                parts["L40S"] = parts.get("L40S", 0) + float(fr.get("gpu_s") or 0)
+                info["foley"] = {"model": "HunyuanVideo-Foley XXL", "shots": len(fr.get("tracks") or {}), "gpu_s": fr.get("gpu_s"),
+                                 "shot_s": fr.get("shot_s"), "load_s": fr.get("load_s")}
+                t = 0.0
+                for i, (p, dd, sp) in enumerate(clips):
+                    w = (fr.get("tracks") or {}).get(i)
+                    if w and not sp:
+                        fp = f"{d}/f{i}.wav"
+                        open(fp, "wb").write(w)
+                        foley_inputs.append((fp, int(t * 1000), dd))
+                    t += dd
+            except Exception as e:  # noqa: BLE001
+                print("foley failed", e)
         out = f"{d}/out.mp4"
         args = ["-i", vcat]
         fc = []
@@ -694,18 +1069,41 @@ def make_cinema(spec: dict) -> dict:
         if music_path:
             args += ["-i", music_path]
             fc.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{dur:.2f},"
-                      f"afade=t=in:d=1.0,afade=t=out:st={max(0.0, dur - 2.0):.2f}:d=2.0,volume=0.55[mus]")
+                      f"afade=t=in:d=0.8,afade=t=out:st={max(0.0, dur - 2.0):.2f}:d=2.0[mus]")
             idx += 1
-        if vlabels and music_path:
-            fc.append("[vox]asplit=2[vox1][vox2]")
-            fc.append("[mus][vox1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[duck]")
-            fc.append("[duck][vox2]amix=inputs=2:normalize=0:duration=first[pre]")
-        elif vlabels:
-            fc.append("[vox]anull[pre]")
-        elif music_path:
-            fc.append("[mus]anull[pre]")
+        flabels = []
+        for k, (fp, dl, dd) in enumerate(foley_inputs):
+            args += ["-i", fp]
+            # cada plano: fade curto nas pontas (o corte de som acompanha o corte de imagem sem estalo)
+            fc.append(f"[{idx}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{dd:.2f},afade=t=in:d=0.08,"
+                      f"afade=t=out:st={max(0.0, dd - 0.12):.2f}:d=0.12,adelay={dl}|{dl}[f{k}]")
+            flabels.append(f"[f{k}]")
+            idx += 1
+        if flabels:
+            fc.append(f"{''.join(flabels)}amix=inputs={len(flabels)}:normalize=0:duration=longest,apad,atrim=0:{dur:.2f}[fol]")
+        lead = (plan or {}).get("lead")
+        fc += bed_mix_filter(len(vlabels), bool(music_path), bool(flabels), dur,
+                             float(spec.get("music_gain") or 0.6), float(spec.get("foley_gain") or (0.3 if lead else 0.45)))
         if fc:
-            fc.append(f"[pre]apad,atrim=0:{dur:.2f},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]")
+            # master em 2 passadas: mede a mixagem e aplica -14 LUFS linear (dinâmica preservada)
+            import json as _json
+            import re as _re
+            import subprocess as _sp
+
+            meas = None
+            try:
+                rr = _sp.run(["ffmpeg", "-hide_banner", "-nostdin", *args, "-filter_complex",
+                              ";".join(fc + [f"[pre]{master_filter(None, dur)}[aout]"]), "-map", "[aout]", "-f", "null", "-"],
+                             capture_output=True, text=True, timeout=900)
+                mm = _re.findall(r"\{[^{}]*\"input_i\"[^{}]*\}", rr.stderr, _re.S)
+                meas = _json.loads(mm[-1]) if mm else None
+                if meas and any(str(meas.get(k, "")).strip() in ("-inf", "inf", "nan") for k in ("input_i", "input_tp", "input_lra", "input_thresh")):
+                    meas = None
+            except Exception as e:  # noqa: BLE001
+                print("master measure failed", e)
+            info["mix"] = {"music": bool(music_path), "scene_sound": bool(flabels), "voices": len(vlabels),
+                           "pre_lufs": float(meas["input_i"]) if meas else None, "pre_lra": float(meas["input_lra"]) if meas else None}
+            fc.append(f"[pre]{master_filter(meas, dur)},aresample=48000[aout]")
             args += ["-filter_complex", ";".join(fc), "-map", "0:v:0", "-map", "[aout]", "-c:a", "aac", "-b:a", "256k", "-ar", "48000"]
         else:
             args += ["-map", "0:v:0"]
@@ -772,7 +1170,8 @@ def web():
         if not clean(body.get("prompt"), 10) and not body.get("shots"):
             raise HTTPException(status_code=400, detail="empty_prompt")
         keys = ("seconds", "style", "aspect", "prompt", "shots", "characters", "music", "narration", "narrator_voice", "budget_usd",
-                "seed", "title", "language", "setting", "steps", "est_shot_s")
+                "seed", "title", "language", "setting", "steps", "est_shot_s", "region", "scene_sound", "music_gain", "foley_gain",
+                "foley_steps")
         fc = make_cinema.spawn({k: body.get(k) for k in keys})
         return {"id": fc.object_id, "status": "pending"}
 
