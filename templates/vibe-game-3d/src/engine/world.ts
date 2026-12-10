@@ -208,6 +208,8 @@ export class World {
   }
 
   /** Soft key light from the camera so faces read at night. */
+  /** v3.6: where the sun/moon is for the current time of day (direction, not normalised). */
+  sunPos(): [number, number, number] { return LIGHT[this.time].sunPos; }
   fillFrom(cam: THREE.Vector3, target: THREE.Vector3) {
     this.fill.position.copy(cam).add(new THREE.Vector3(0, 2, 0)); this.fill.target.position.copy(target);
     this.fill.intensity = this.time === "noon" ? 0.2 : this.time === "morning" ? 0.3 : 0.6;

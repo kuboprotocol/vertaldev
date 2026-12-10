@@ -5,10 +5,30 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, Gamepad2, Loader2, TriangleAlert } from "lucide-react";
 import { normalizePreviewMessage, previewErrorStore } from "@/lib/vibeReview/previewErrors";
+import { supabase } from "@/integrations/supabase/client";
 /** Mesmo sandbox do Preview (sem allow-same-origin). */
 const SANDBOX = "allow-scripts allow-forms allow-popups allow-modals allow-downloads";
 
-export interface SelfTestResult { type: "vgk-selftest"; ok: boolean; finished: boolean; chapters: number; reached: number; seconds: number; errors: string[] }
+/** v3.6 AI Director / Auto-QA: problems the engine saw in the frames (and up to one small JPEG per chapter). */
+export interface SelfTestQa { version: number; issues: Array<{ kind: string; chapter: string; who?: string; text: string }>; shots: Array<{ chapter: string; label: string; image: string }> }
+export interface SelfTestResult { type: "vgk-selftest"; ok: boolean; finished: boolean; chapters: number; reached: number; seconds: number; errors: string[]; qa?: SelfTestQa }
+export interface VisionState { running: boolean; problems: number; checked: number; error?: string }
+
+/** v3.6: sends the self-test frames to the Vertal Visão check (creative-router "game_qa"); free, daily quota per user. */
+export async function runVisionQa(shots: SelfTestQa["shots"]): Promise<{ ok: true; checked: number; problems: Array<{ text: string }> } | { ok: false; error: string }> {
+  const { data, error } = await supabase.functions.invoke("creative-router", { body: { tool: "game_qa", game: { shots: shots.slice(0, 12) } } });
+  const d = (data ?? {}) as { ok?: boolean; checked?: number; problems?: Array<{ text: string }>; error?: string };
+  if (error || d.ok !== true) return { ok: false, error: d.error ?? "unavailable" };
+  return { ok: true, checked: Number(d.checked ?? 0), problems: Array.isArray(d.problems) ? d.problems : [] };
+}
+
+/** Auto-QA label: what the director (and the vision check) found. */
+export function autoQaLabel(r: SelfTestResult | null, v: VisionState | null): string {
+  if (!r?.qa) return "";
+  const n = r.qa.issues.length + (v?.problems ?? 0);
+  if (v?.running) return `Auto-QA: olhando ${r.qa.shots.length} cena(s)…`;
+  return n ? `Auto-QA: ${n} problema(s) de cena → Corrigir erros` : `Auto-QA: cenas ok${v && v.checked ? ` (${v.checked} vistas)` : ""}`;
+}
 
 /** HTML de um jogo do kit (o motor registra o self-test)? */
 export function isKitGameHtml(html: string): boolean { return html.includes("vgk-selftest") && /vgk-(canvas|hud)/.test(html); }
@@ -25,12 +45,27 @@ export function GameSelfTest({ html, stamp }: { html: string; stamp: string }) {
   const ref = useRef<HTMLIFrameElement | null>(null);
   const [result, setResult] = useState<SelfTestResult | null>(null);
   const [running, setRunning] = useState(true);
-  useEffect(() => { setResult(null); setRunning(true); const t = setTimeout(() => setRunning(false), 180_000); return () => clearTimeout(t); }, [stamp]);
+  const [vision, setVision] = useState<VisionState | null>(null);
+  useEffect(() => { setResult(null); setRunning(true); setVision(null); const t = setTimeout(() => setRunning(false), 180_000); return () => clearTimeout(t); }, [stamp]);
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (!ref.current || e.source !== ref.current.contentWindow) return;
       const d = e.data as SelfTestResult | null;
-      if (d && d.type === "vgk-selftest") { setResult(d); setRunning(false); return; }
+      if (d && d.type === "vgk-selftest") {
+        setResult(d); setRunning(false);
+        // v3.6 Auto-QA: scene problems go to "Corrigir erros" (the agent fixes them in src/game/*), then the vision check
+        for (const i of d.qa?.issues ?? []) if (i?.text) previewErrorStore.add(i.text, "preview");
+        const shots = d.qa?.shots ?? [];
+        if (shots.length) {
+          setVision({ running: true, problems: 0, checked: 0 });
+          void runVisionQa(shots).then((v) => {
+            if (!v.ok) { setVision({ running: false, problems: 0, checked: 0, error: v.error }); return; }
+            for (const p of v.problems) if (p?.text) previewErrorStore.add(p.text, "preview");
+            setVision({ running: false, problems: v.problems.length, checked: v.checked });
+          });
+        }
+        return;
+      }
       const text = normalizePreviewMessage(e.data);
       if (text && /\[(selftest|playtest|game data)\]/.test(text)) previewErrorStore.add(text, "preview");
     };
@@ -38,6 +73,8 @@ export function GameSelfTest({ html, stamp }: { html: string; stamp: string }) {
     return () => window.removeEventListener("message", onMessage);
   }, []);
   const label = selfTestLabel(result, running);
+  const qaLabel = autoQaLabel(result, vision);
+  const qaBad = !!result?.qa && (result.qa.issues.length > 0 || (vision?.problems ?? 0) > 0);
   const Icon = running ? Loader2 : result?.ok ? CheckCircle2 : result ? TriangleAlert : Gamepad2;
   return (
     <>
@@ -48,6 +85,11 @@ export function GameSelfTest({ html, stamp }: { html: string; stamp: string }) {
       {label && (
         <div className={`pointer-events-none absolute bottom-2 left-2 z-10 flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] backdrop-blur ${result && !result.ok ? "border-amber-400/40 bg-amber-950/60 text-amber-200" : "border-emerald-400/30 bg-black/60 text-emerald-200"}`}>
           <Icon className={`h-3 w-3 ${running ? "animate-spin" : ""}`} /> {label}
+        </div>
+      )}
+      {qaLabel && (
+        <div className={`pointer-events-none absolute bottom-9 left-2 z-10 flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] backdrop-blur ${qaBad ? "border-amber-400/40 bg-amber-950/60 text-amber-200" : "border-sky-400/30 bg-black/60 text-sky-200"}`} data-testid="vgk-autoqa">
+          {vision?.running ? <Loader2 className="h-3 w-3 animate-spin" /> : qaBad ? <TriangleAlert className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />} {qaLabel}
         </div>
       )}
     </>

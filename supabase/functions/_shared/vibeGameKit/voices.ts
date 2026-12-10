@@ -211,3 +211,32 @@ export async function generateVoices(replies: VoiceReply[], deps: VoiceDeps): Pr
   }
   return { voices, made, failed, stopped };
 }
+
+// ---------- v3.6 dubbed voice tracks (src/game/dubs.ts) ----------
+export const GAME_DUBS_PATH = "src/game/dubs.ts";
+export interface DubSpec { lang: string; label?: string; lines: Record<string, string> }
+const PAIR_RE = /(["'`])((?:\\.|(?!\1)[^\\])*)\1\s*:\s*(["'`])((?:\\.|(?!\3)[^\\])*)\3/g;
+function balanced(src: string, i: number): string {
+  let d = 0;
+  for (let k = i; k < src.length; k++) { const c = src[k]; if (c === "{") d++; else if (c === "}" && --d === 0) return src.slice(i, k + 1); }
+  return src.slice(i);
+}
+/** Reads `export const dubs = { "pt-BR": { label, lines: { "<original line>": "<translation>" } } }` without running it. */
+export function readDubs(src: string | null | undefined): DubSpec[] {
+  if (!src) return [];
+  const out: DubSpec[] = [];
+  for (const m of src.matchAll(/["']?([a-z]{2}(?:-[A-Z]{2})?)["']?\s*:\s*\{/g)) {
+    const blk = balanced(src, (m.index ?? 0) + m[0].length - 1);
+    const li = /lines\s*:\s*\{/.exec(blk); if (!li) continue;
+    const lines: Record<string, string> = {};
+    for (const p of balanced(blk, li.index + li[0].length - 1).matchAll(PAIR_RE)) {
+      const a = literal(p[1], p[2]), b = literal(p[3], p[4]);
+      if (a && b && a.trim() && b.trim()) lines[norm(a)] = norm(b);
+    }
+    const label = /label\s*:\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/.exec(blk.slice(0, li.index));
+    if (Object.keys(lines).length) out.push({ lang: m[1], label: label ? literal(label[1], label[2]) ?? undefined : undefined, lines });
+  }
+  return out;
+}
+/** The voice-language of a dub code ("pt-BR" → pt). */
+export function dubVoiceLang(code: string): VoiceLang | null { const b = code.toLowerCase().split("-")[0]; return b === "pt" || b === "en" || b === "es" ? b : null; }

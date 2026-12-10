@@ -136,6 +136,7 @@ import { gamePublishAllowedFor, gamePublishEdge, gamePublishRunnerEdge } from ".
 import { camerasAllowedFor, camerasEdge } from "../_shared/vertalCameras/edge.ts"; // VERTAL_CAMERAS: flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG (desligada por padrão)
 import { wantsCameras } from "../_shared/vertalCameras/chatTool.ts"; // VERTAL_CAMERAS
 import { wantsGamePublish } from "../_shared/gamePublish/chatTool.ts"; // GAME_PUBLISH
+import { gameQaRequest } from "../_shared/vibeGameKit/qaServer.ts"; // VIBE_GAME_KIT v3.6 Auto-QA: visão nos quadros do self-test
 import { gameKitAllowed, gameKitConfig, wantsGameKitChat } from "../_shared/vibeGameKit/core.ts"; // VIBE_GAME_KIT
 import { gameBriefBlock } from "../_shared/vibeGameKit/core.ts"; // VIBE_GAME_KIT v2: brief do jogo no Vertal Chat
 import { domainBuyChatTurn, domainBuyEdge, domainBuyRememberCountry } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: "compro o domínio pra você" (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
@@ -250,6 +251,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
       navigatorRead: webGrowthNavigatorRead((k) => Deno.env.get(k)), // WEB_GROWTH: sem NAVIGATOR_INTERNAL_TOKEN = sem Navigator (cai para a busca pública)
       socialPublish: async (args) => { const r = await socialPostsEdge(user, args); return { status: r.status, body: await r.json().catch(() => ({})) }; }, // WEB_GROWTH: post novo sai pela ferramenta social de sempre (approved:true só depois do cartão)
     }, idempotencyKey); // WEB_GROWTH
+    if (body?.tool === "game_qa") { const [st, out] = await gameQaRequest(user, body?.game ?? {}); return jsonResponse(st, out); } // VIBE_GAME_KIT v3.6 Auto-QA (cota diária, interruptor VERTAL_VGK_KILL qa)
     if (body?.tool === "game_publish") return await gamePublishEdge(user, body?.game ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // GAME_PUBLISH: fora da flag/allowlist → 404
     if (body?.tool === "cameras") return await camerasEdge(user, body?.cameras ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // VERTAL_CAMERAS: fora da flag/allowlist → 404
     if (body?.tool === "dns") return await dnsToolsEdge(user, body?.dns ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // DNS_TOOLS: fora da flag/allowlist → 404

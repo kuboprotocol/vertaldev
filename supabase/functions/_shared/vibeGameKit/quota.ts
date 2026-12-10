@@ -8,10 +8,11 @@
 //   web_publish  publicar o jogo no link web                    (padrão 20/dia)
 //   online_check teste ao vivo dos serviços online              (padrão 20/dia)
 //   online_writes escritas de um jogo publicado (save/conquista/placar/estatística), POR JOGO (padrão 20000/dia)
+//   qa_vision    v3.6 Auto-QA: checagens por visão dos quadros do self-test (padrão 6 rodadas/dia, até 12 quadros cada)
 // Ajuste sem deploy: VERTAL_VGK_QUOTAS = {"voice_lines":500,...} (segredo avulso ou chave no VERTAL_GPU_CONFIG).
 // A conta do dono (Laércio) tem 10× o teto.
 //
-// Interruptor por recurso (admin, sem deploy): VERTAL_VGK_KILL = "voices,images,music,desktop,android,steam,itch,web,online"
+// Interruptor por recurso (admin, sem deploy): VERTAL_VGK_KILL = "voices,images,music,desktop,android,steam,itch,web,online,qa"
 // (qualquer subconjunto; "all" desliga todos). Os flags de sempre (VERTAL_VIBE_GAME_*_ENABLED=false etc.) continuam valendo.
 
 import { GAME_KIT_OWNER_IDS } from "./core.ts";
@@ -19,12 +20,12 @@ import { GAME_KIT_OWNER_IDS } from "./core.ts";
 type Env = Record<string, string | undefined>;
 export type VgkQuotaFeature =
   | "voice_lines" | "images" | "music" | "build_desktop" | "build_android" | "build_steam" | "push_itch"
-  | "web_publish" | "online_check" | "online_writes";
-export type VgkKillFeature = "voices" | "images" | "music" | "desktop" | "android" | "steam" | "itch" | "web" | "online";
+  | "web_publish" | "online_check" | "online_writes" | "qa_vision";
+export type VgkKillFeature = "voices" | "images" | "music" | "desktop" | "android" | "steam" | "itch" | "web" | "online" | "qa";
 
 export const VGK_QUOTA_DEFAULTS: Record<VgkQuotaFeature, number> = {
   voice_lines: 300, images: 24, music: 3, build_desktop: 3, build_android: 3, build_steam: 5, push_itch: 10,
-  web_publish: 20, online_check: 20, online_writes: 20_000,
+  web_publish: 20, online_check: 20, online_writes: 20_000, qa_vision: 6,
 };
 export const VGK_OWNER_MULTIPLIER = 10;
 

@@ -1,5 +1,7 @@
 // Vertal Game Kit 3D · game loop, camera, player, NPCs and the story runner (engine file, do not edit).
 import * as THREE from "three";
+import { checkFrame, Director, type QaActor } from "./director";
+import { Atmosphere } from "./atmosphere";
 import { Audio, type Bed, type Surface } from "./audio";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -93,6 +95,7 @@ export class Game {
   /** v3.5 establishing shot at the start of a chapter (seconds left). */
   private estT = 0;
   private ambient: Ambient | null = null;
+  private atmo: Atmosphere | null = null;
   private faceLight!: THREE.PointLight;
   private stepFoot = 0;
   // cinematic tier (config.realism = "cinematic")
@@ -139,6 +142,8 @@ export class Game {
     this.world = new World(this.scene, data.world, this.settings.quality);
     this.water = buildWater(this.scene, data.world, (x, z) => this.world.height(x, z));
     this.ambient = new Ambient(this.scene, this.settings.quality, (x, z) => this.world.height(x, z));
+    // v3.6: soft map edge (hedge + haze) and light shafts; world.edge = false keeps the old hard edge
+    if (data.world.edge !== false) this.atmo = new Atmosphere(this.scene, data.world, this.settings.quality, (x, z) => this.world.height(x, z));
     this.ambient.collectWet(this.world.group);
     for (const w of data.world.water ?? []) this.world.colliders.push({ x: w.at[0], z: w.at[1], r: Math.min(w.size[0], w.size[1]) * 0.45, h: 0.3 });
     applyGeneratedTextures(data.config.art?.textures);
@@ -222,6 +227,7 @@ export class Game {
     this.world.setWeather(weather ?? "clear");
     this.ambient?.set(t, weather ?? "clear");
     this.audio.setWeather(weather ?? "clear");
+    this.atmo?.set(t ?? "dusk", weather ?? "clear", (this.scene.fog as THREE.Fog).color, this.world.sunPos());
     if (this.grade) tickGrade(this.grade, GRADES[t], false, 10);
     if (!this.cinematic || this.settings.quality === "low") return;
     void hdriEnvironment(t, this.renderer).then((env) => {
@@ -340,10 +346,13 @@ export class Game {
     this.ui.settings({ ...this.settings }, (s) => { const qChanged = s.quality !== this.settings.quality; this.settings = s; this.save.saveSettings(s); this.applyQuality(); if (qChanged) this.ui.toast(tr("Graphics updated.")); }, back, this.settingsRows());
     // v3.2: the stats choice lives outside Settings (it is the player's consent, kept even when settings reset)
     this.ui.root.querySelector<HTMLInputElement>('input[data-vgk-stats]')?.addEventListener("change", (e) => this.online.setConsent((e.target as HTMLInputElement).checked));
+    this.ui.root.querySelector<HTMLSelectElement>("select[data-vgk-dub]")?.addEventListener("change", (e) => { this.settings = { ...this.settings, dub: (e.target as HTMLSelectElement).value }; this.save.saveSettings(this.settings); });
   }
   private settingsRows(): string {
     const rows: string[] = [];
     if (this.online.enabled) rows.push(`<div class="vgk-row"><label>${tr("Your player name")}</label><span>${this.online.name}</span></div>`);
+    const dubs = this.data.config.art?.dubs ?? {};
+    if (Object.keys(dubs).length) rows.push(`<div class="vgk-row"><label>${tr("Voices")}</label><select data-vgk-dub><option value="">${tr("Original")}</option>${Object.entries(dubs).map(([k, d]) => `<option value="${k.replace(/[^\w-]/g, "")}" ${this.settings.dub === k ? "selected" : ""}>${(d.label ?? k).replace(/[<>&"]/g, "")}</option>`).join("")}</select></div>`);
     if (this.online.enabled && this.data.config.online?.analytics) rows.push(`<div class="vgk-row"><label>${tr("Share anonymous play stats")}</label><input type="checkbox" data-vgk-stats ${this.online.consent ? "checked" : ""}></div>`);
     return rows.join("");
   }
@@ -503,8 +512,11 @@ export class Game {
 
   // ---------------- dialogue ----------------
   /** v3.1: plays the line's recording (assets.voices / config.art.voices) when there is one; false = no recording. */
+  /** v3.6: the dub the player picked in Settings (null = original voices). */
+  private dub() { const d = this.settings.dub; return d ? this.data.config.art?.dubs?.[d] ?? null : null; }
   private sayLine(line: { who: string; text: string }, rate: number, from?: Actor): boolean {
-    const voices = this.data.config.art?.voices;
+    const dub = this.dub();
+    const voices = dub ? { ...(this.data.config.art?.voices ?? {}), ...dub.voices } : this.data.config.art?.voices;
     const url = voices && !this.selfTesting ? voices[lineKey(line.who, line.text)] : undefined;
     if (!url) { this.audio.stopLine(); return false; }
     // v3.5: the voice comes from the speaker's head in 3D (narrator: centred); the next lines are fetched ahead
@@ -529,11 +541,14 @@ export class Game {
     while (line && typeof line.text !== "string") { console.error(`[game data] dialogue line without text: ${JSON.stringify(line).slice(0, 80)}`); line = this.lineQueue.shift(); }
     if (line) {
       const who = line.who === "narrator" ? null : this.actors.get(line.who === "player" ? this.playerId : line.who)?.def ?? null;
-      this.ui.showLine(line, who);
+      const dubText = this.dub()?.text?.[lineKey(line.who, line.text)]; // v3.6: dubbed games show the dub's subtitles
+      this.ui.showLine(dubText ? { ...line, text: dubText } : line, who);
       if (line.mood) this.audio.setMood(line.mood);
       if (!who) this.sayLine(line, 1); else if (!this.actors.get(who.id)) this.sayLine(line, 1);
       this.dlgSpeaker = who ? who.id : null;
       const sp = who ? this.actors.get(who.id) : null;
+      if (!who) this.narratorShot(line.text); // v3.6: the narrator's line frames the person or place it mentions
+      else if (this.narFocus) { this.narFocus = false; this.cam.focus = null; this.shotSp = null; }
       if (sp) {
         setExpression(sp.rig, line.mood ?? this.chapter?.mood ?? "calm");
         if (!this.sayLine(line, this.voiceRate(sp), sp)) this.audio.voice(sp.rig.kid ? 1.25 : sp.rig.hunch > 0.25 ? 0.7 : 0.9);
@@ -559,6 +574,7 @@ export class Game {
       });
       return;
     }
+    this.narFocus = false;
     this.ui.hideDialog(); this.dlgSpeaker = null; this.shot = null; this.audio.stopLine(); this.fovWant = 0;
     for (const a of this.actors.values()) setExpression(a.rig, this.chapter?.mood ?? "calm");
     this.state = "play"; this.input.setTouchVisible(true);
@@ -587,6 +603,7 @@ export class Game {
   /** One simulation tick (everything but drawing). The self-test calls it directly, so it also runs in a hidden frame. */
   private update(dt: number, t: number) {
     this.input.update();
+    this.audio.setIntensity(this.sceneIntensity()); // v3.6 adaptive music stems
     this.audio.tick();
     if (this.input.device !== this.lastDevice) { this.lastDevice = this.input.device; this.ui.setHelp(this.input.device); }
     switch (this.state) {
@@ -606,6 +623,7 @@ export class Game {
     this.updateCamera(dt);
     this.world.tick(t);
     if (this.ambient && !this.selfTesting) this.ambient.tick(t, dt, this.camPos);
+    if (this.atmo && !this.selfTesting) this.atmo.tick(dt, this.camPos, (x, z) => this.world.height(x, z));
     this.water?.tick(t);
     if (this.grade) tickGrade(this.grade, GRADES[this.world.time], this.state === "dialogue", dt);
     if (this.bokeh) {
@@ -808,8 +826,9 @@ export class Game {
       a.pos.y = this.world.height(a.pos.x, a.pos.z);
       a.rig.root.position.copy(a.pos);
       a.rig.root.rotation.y = a.yaw;
-      const talking = this.state === "dialogue" && this.dlgSpeaker === a.def.id && !this.ui.typing.done;
-      a.rig.talking = talking;
+      const voiced = this.state === "dialogue" && this.dlgSpeaker === a.def.id ? this.audio.lip() : null; // v3.6 lip-sync from the recording
+      const talking = this.state === "dialogue" && this.dlgSpeaker === a.def.id && (!this.ui.typing.done || !!voiced);
+      a.rig.talking = talking; a.rig.lip = voiced;
       animate(a.rig, dt, a.speed, a.pose === "stand" && talking && Math.sin(a.t * 0.7) > 0.6 ? "wave" : a.pose);
       if (a.rig.skinned) animateSkinned(a.rig, dt, a.speed, a.pose);
       if (talking) a.rig.head.rotation.y = Math.sin(a.t * 2) * 0.08;
@@ -936,6 +955,39 @@ export class Game {
     let kind: "two" | "close" | "ots" = "two";
     if (ls && n > 1 && n % 5 !== 0) kind = line.mood === "sad" || line.mood === "warm" || line.mood === "tense" || !changed ? "close" : "ots";
     this.shotKind = kind; this.shotSp = sp.def.id; this.shotLs = ls?.def.id ?? null; this.lastTalker = sp.def.id;
+  }
+  /** v3.6: how intense the music should be right now (chapter mood/intensity, conversations, sneaking, minigames). */
+  private sceneIntensity(): number {
+    const MOOD: Record<string, number> = { calm: 0.45, curious: 0.5, warm: 0.4, joy: 0.62, sad: 0.3, tense: 0.75 };
+    const ch = this.chapter;
+    let x = typeof ch?.intensity === "number" ? ch.intensity : MOOD[ch?.mood ?? "calm"] ?? 0.45;
+    if (this.state === "dialogue") x = Math.min(x, 0.35);
+    else if (this.state === "mini") x = Math.max(x, 0.8);
+    else if (this.state === "play" && (this.steps[this.stepI]?.type === "sneak" || this.noise > 0.5)) x = Math.max(x, 0.9);
+    return x;
+  }
+  private narFocus = false;
+  /**
+   * v3.6 shot director for narration: when the narrator names someone in the scene ("Seu Bento sat on the wall…") or a
+   * place/prop ("the bakery"), the camera frames them (close-up for people, wide for places); otherwise it stays put.
+   */
+  private narratorShot(text: string) {
+    const p = this.actors.get(this.playerId); if (!p || typeof text !== "string") return;
+    const t = ` ${text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")} `;
+    const has = (name: string) => { const n = name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim(); return n.length >= 3 && new RegExp(`[^a-z0-9]${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^a-z0-9]`).test(t); };
+    let best: Actor | null = null, bestD = 22;
+    for (const a of this.actors.values()) {
+      if (a === p || !a.rig.root.visible) continue;
+      const full = a.def.name ?? a.def.id, first = full.split(/\s+/).slice(-1)[0];
+      if (!(has(full) || (first.length >= 4 && has(first)) || has(a.def.id))) continue;
+      const d = a.pos.distanceTo(p.pos); if (d < bestD) { bestD = d; best = a; }
+    }
+    if (best) { this.cam.focus = best.pos.clone(); this.shotKind = "close"; this.shotSp = best.def.id; this.shotLs = null; this.narFocus = true; return; }
+    for (const [id, o] of this.world.props) {
+      const words = id.replace(/[-_]+/g, " ").replace(/\d+/g, "").trim(); if (words.length < 4 || !has(words)) continue;
+      if (o.position.distanceTo(p.pos) > 30) continue;
+      this.cam.focus = o.position.clone(); this.shotKind = "two"; this.shotSp = null; this.shotLs = null; this.narFocus = true; return;
+    }
   }
   private faceOf(a: Actor) { return new THREE.Vector3(a.pos.x, a.pos.y + a.rig.height * (a.pose === "sit" ? 0.66 : 0.9), a.pos.z); }
   /** Is the view from `pos` to `face` free of walls, carried props (sack, cane) and other people's bodies? */
@@ -1126,6 +1178,21 @@ export class Game {
     const api = (window as unknown as { __game: Record<string, (...a: unknown[]) => unknown> }).__game;
     const t0 = performance.now(); let guard = 0, stuck = 0, last = "", lastT = t0; const reached = new Set<number>();
     api.newGame(); this.selfTesting = true;
+    // v3.6 AI Director / Auto-QA: looks at the frame a player would see at each chapter start and on the first lines of every conversation
+    const qa = new Director(); let qaKey = "";
+    const qaLook = () => {
+      const ch = this.chapter?.id ?? String(this.chapterI);
+      const dialogue = this.state === "dialogue";
+      const key = `${this.chapterI}|${dialogue ? `${this.dlgLineI}|${this.dlgSpeaker}` : this.stepI === 0 ? "start" : ""}`;
+      if (key === qaKey || (!dialogue && this.stepI !== 0) || (dialogue && (this.dlgLineI > 3 || !this.dlgSpeaker)) || (this.state !== "play" && !dialogue)) return;
+      qaKey = key; this.updateCamera(0.016);
+      const view = (a: Actor | undefined | null): QaActor | null => a ? { id: a.def.id, name: a.def.name ?? a.def.id, pos: a.pos, height: a.rig.height, pose: a.pose, visible: a.rig.root.visible } : null;
+      const sp = dialogue ? view(this.actors.get(this.dlgSpeaker!)) : null;
+      const cast = (dialogue ? [sp, view(this.shotLs ? this.actors.get(this.shotLs) : null)] : [view(this.actors.get(this.playerId))]).filter((a): a is QaActor => !!a);
+      const at = dialogue ? `line ${this.dlgLineI}, ${this.shotKind} shot` : "chapter start";
+      qa.add(checkFrame({ camera: this.camera, world: this.world, speaker: sp, cast, dialogue, chapter: ch, at }));
+      if (dialogue || this.stepI === 0) qa.snap(this.renderer, this.scene, this.camera, ch, at);
+    };
     while (guard++ < 6000 && performance.now() - t0 < 120000) {
       if (this.state === "ending" || this.state === "title") break;
       if (this.state === "play") {
@@ -1133,6 +1200,7 @@ export class Game {
         const ty = this.steps[this.stepI]?.type; if (ty === "talk" || ty === "interact" || ty === "sneak" || ty === "carry") api.advance();
       } else api.advance();
       this.update(0.05, 0); this.input.endFrame();
+      try { qaLook(); } catch { /* QA never breaks the self-test */ }
       const key = `${this.chapterI}:${this.stepI}:${this.state}:${this.lineQueue.length}:${this.carried ?? ""}`; // carry = two actions on one step
       if (key === last) { stuck++; if (performance.now() - lastT > 8000) break; } else { stuck = 0; last = key; lastT = performance.now(); }
       if (guard % 20 === 0 || stuck > 3) await new Promise((r) => setTimeout(r, stuck > 3 ? 60 : 0));
@@ -1141,7 +1209,9 @@ export class Game {
     const ok = this.state === "ending";
     const step = this.steps[this.stepI];
     if (!ok) console.error(`[selftest] the story stops at chapter "${this.chapter?.id}" step ${this.stepI + 1} (${step?.type ?? this.state}): ${step ? JSON.stringify(step).slice(0, 160) : ""}. Make sure this objective can be completed (ids exist, spot reachable, dialogue exists).`);
-    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10) };
+    const qaOut = qa.report();
+    for (const i of qaOut.issues) console.warn(i.text);
+    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots } };
     (window as unknown as Record<string, unknown>).__vgkSelfTest = result;
     try { parent.postMessage(result, "*"); } catch { /* not framed */ }
     console.error = orig;
@@ -1155,7 +1225,7 @@ export function withAssets(config: GameConfig, a: GameAssets | undefined): GameC
   const art = config.art ?? {};
   return {
     ...config,
-    art: { ...art, textures: { ...(a.textures ?? {}), ...(art.textures ?? {}) }, voices: { ...(a.voices ?? {}), ...(art.voices ?? {}) }, cover: art.cover ?? a.cover, titleBackground: art.titleBackground, music: art.music ?? a.music, portraits: { ...(a.portraits ?? {}), ...(art.portraits ?? {}) }, chapters: { ...(a.chapters ?? {}), ...(art.chapters ?? {}) } },
+    art: { ...art, textures: { ...(a.textures ?? {}), ...(art.textures ?? {}) }, voices: { ...(a.voices ?? {}), ...(art.voices ?? {}) }, dubs: { ...(a.dubs ?? {}), ...(art.dubs ?? {}) }, cover: art.cover ?? a.cover, titleBackground: art.titleBackground, music: art.music ?? a.music, portraits: { ...(a.portraits ?? {}), ...(art.portraits ?? {}) }, chapters: { ...(a.chapters ?? {}), ...(art.chapters ?? {}) } },
     licenses: [...(config.licenses ?? []), ...(a.notes ?? [])],
     // v3.4: Vertal turns online services on for published kit games (config.online always wins)
     ...(config.online || !a.online ? {} : { online: a.online }),

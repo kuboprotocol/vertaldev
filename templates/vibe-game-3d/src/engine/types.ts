@@ -20,7 +20,7 @@ export interface GameConfig {
   /** License notes shown in Credits (fonts, sounds, art). */
   licenses?: string[];
   /** https:// image URLs (cover art for the title screen, portraits, chapter art). */
-  art?: { cover?: string; titleBackground?: string; chapters?: Record<string, string>; portraits?: Record<string, string>; music?: string; textures?: GameAssets["textures"]; voices?: Record<string, string> };
+  art?: { cover?: string; titleBackground?: string; chapters?: Record<string, string>; portraits?: Record<string, string>; music?: string; textures?: GameAssets["textures"]; voices?: Record<string, string>; dubs?: Record<string, GameDub> };
   /** Visual style for art Vertal generates for this game (portraits, cover), e.g. "hand-inked storybook illustration, warm night palette". */
   artStyle?: string;
   palette?: { ink?: string; paper?: string; accent?: string };
@@ -52,6 +52,9 @@ export interface AchievementDef { id: string; title: string; description: string
 export interface LeaderboardDef { title: string; score: "time" | "choices" }
 
 /** Art and music Vertal generated for the game (src/game/assets.ts, written by Vertal). config.art always wins. */
+/** v3.6 one dubbed voice track (made by Vertal's Asset Studio). */
+export interface GameDub { label?: string; voices: Record<string, string>; text?: Record<string, string> }
+
 export interface GameAssets {
   cover?: string;
   music?: string;
@@ -61,6 +64,8 @@ export interface GameAssets {
   textures?: Partial<Record<"grass" | "dirt" | "cobble" | "asphalt" | "plaster" | "roof" | "wood" | "bark" | "leaves", string>>;
   /** v3.1 voiced dialogue: recording per spoken line, keyed by lineKey(who, text) (engine/util.ts). Made by Vertal's Asset Studio. */
   voices?: Record<string, string>;
+  /** v3.6 dubbed voice tracks: per language ("pt-BR"), the recording and the translated subtitle per lineKey of the original line. */
+  dubs?: Record<string, GameDub>;
   /** Image licences / generator notes shown in Credits. */
   notes?: string[];
   /** v3.4: online services Vertal set up for this project (used when config.online is not written). */
@@ -170,6 +175,8 @@ export interface WorldDef {
   props: PropDef[];
   /** v3.5: street dressing (kerbs, pebbles, wildflowers, flower pots, window boxes, laundry lines). Default on; false = off. */
   dressing?: boolean;
+  /** v3.6: soft map edge (hedge line + haze into the fog) and light shafts. false = the old hard edge. */
+  edge?: boolean;
   characters: CharacterDef[];
   /** Named spawn points: player start per chapter / NPC positions. */
   spots: Record<string, Vec2>;
@@ -226,6 +233,8 @@ export interface ChapterDef {
   /** v3.5: "rain" | "mist" | "clear" (default). */
   weather?: Weather;
   mood?: Mood;
+  /** v3.6: music intensity for this chapter, 0 (quiet) .. 1 (chase); default from the mood. Sneaking and minigames raise it. */
+  intensity?: number;
   /** Where the player starts and who is where when the chapter begins. */
   playerAt: string;
   cast: Array<{ who: string; at: string; behavior?: NpcBehavior }>;
