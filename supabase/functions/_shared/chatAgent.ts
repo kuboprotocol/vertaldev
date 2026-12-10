@@ -109,6 +109,7 @@ export const FIGCRAFT_COMMAND_HINT = [
 ].join("; ");
 
 export const DESIGN_FORMATS = ["post", "story", "banner", "poster"] as const;
+export const MEDIA_V2_ASPECTS: readonly string[] = ["1:1", "9:16", "16:9"]; // MEDIA_V2: proporções da ação image
 export const API_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 export const SPOTIFY_CHAT_OPS = ["search", "play", "queue", "pause", "next", "previous", "now_playing", "devices"] as const;
@@ -124,6 +125,7 @@ export const isVibeConversationId = (v: unknown): v is string => typeof v === "s
 
 export type AgentAction =
   | { tool: "image"; prompt: string }
+  | { tool: "image"; prompt: string; aspect?: "1:1" | "9:16" | "16:9"; use_photo?: boolean } // MEDIA_V2: proporção + editar a foto enviada (campos opcionais)
   | ChatFilesAction // CHAT_FILES: list/search/read nos arquivos guardados (flag VERTAL_CHAT_FILES_*)
   | { tool: "design"; prompt: string; format: (typeof DESIGN_FORMATS)[number]; tier: "simple" | "premium" }
   | { tool: "document" | "spreadsheet" | "slides" | "email"; prompt: string; source_artifact?: string }
@@ -866,6 +868,7 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
   if (!raw || typeof raw !== "object") return null;
   const a = raw as Record<string, unknown>;
   const prompt = str(a.prompt, AGENT_LIMITS.maxPromptChars);
+  if (a.tool === "image" && prompt.length >= 3 && (MEDIA_V2_ASPECTS.includes(a.aspect as never) || a.use_photo === true)) return { tool: "image", prompt, ...(MEDIA_V2_ASPECTS.includes(a.aspect as never) ? { aspect: a.aspect as "1:1" | "9:16" | "16:9" } : {}), ...(a.use_photo === true ? { use_photo: true } : {}) }; // MEDIA_V2
   switch (a.tool) {
     case "image":
       return prompt.length >= 3 ? { tool: "image", prompt } : null;

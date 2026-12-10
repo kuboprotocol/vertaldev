@@ -1,6 +1,8 @@
 // Executa as ações do agente do Vertal Chat usando as MESMAS funções dos painéis
 // (creative-router, creative-design, generate-code…). Cobrança, limites e permissões
 // são os de cada ferramenta: o chat não tem atalho por fora.
+import { mediaV2BuildOn } from '@/lib/media/mediaClient'; // MEDIA_V2
+import { runImageV2Action } from '@/lib/media/chatImageAction'; // MEDIA_V2
 import { supabase } from '@/integrations/supabase/client';
 import { functionErrorCode } from '@/lib/functionError';
 import { runVertalSingAction, vertalSingUiLang } from '@/lib/vertalSing/chatSing'; // VERTAL_SING: desenho/foto cantando
@@ -1343,6 +1345,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
     if ((action as { tool: string }).tool === 'agent_pay') return await runAgentPayAction(action as unknown as AgentPayAction); // AGENT_PAY: só abre o cartão (cobra só no toque em "Pagar")
     switch (action.tool) {
       case 'image': {
+        if (mediaV2BuildOn()) return (await runImageV2Action(action, ctx)) as unknown as ActionOutcome; // MEDIA_V2: proporção, foto enviada, pedido melhorado
         const { data, error } = await supabase.functions.invoke('creative-router', {
           body: { tool: 'image', prompt: action.prompt, metadata: { source: 'vertal_chat' } },
           headers: idem(),

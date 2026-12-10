@@ -20,7 +20,8 @@ import {
 } from "../_shared/avatarConfig.ts";
 // Avatar na GPU própria (app Modal vertal-avatar), só para quem está liberado em VERTAL_OWN_AVATAR_*.
 import { avatarEnvFrom, avatarOwnAllowed } from "../_shared/avatarOwn.ts";
-import { avatarOwnCapabilities, avatarOwnStatus, avatarOwnSubmit } from "./avatarOwn.ts";
+import { avatarOwnCapabilities, avatarOwnStatus, avatarOwnSubmit, avatarOwnSweep } from "./avatarOwn.ts";
+import { MEDIA_V2_AVATAR_TIMEOUT_MINUTES, mediaV2Allowed } from "../_shared/media/mediaV2.ts"; // MEDIA_V2
 // Vertal Cantar (VERTAL_SING): "desenho cantando" do Vertal Chat — voz cantada + boca sincronizada (mesmo motor do Avatar).
 import { vertalSingChatAllowed, vertalSingEnvFrom } from "../_shared/singing/singCore.ts";
 import { vertalSingStatusAction, vertalSingSubmit } from "./sing.ts";
@@ -42,6 +43,11 @@ Deno.serve(withRefundOnFailure(async (req) => {
     // qualidades com IA do Video Studio quando falta a chave do fal.ai, em vez de deixar o usuário bater no erro.
     const avatarEnv = avatarEnvFrom(Deno.env.toObject());
     const ownAvatar = avatarOwnAllowed(avatarEnv, user.id);
+    // MEDIA_V2: prazo do avatar 15 min (antes 20) e limpeza dos que ficaram presos (entrega ou devolve os créditos).
+    const avatarTimeout = mediaV2Allowed(Deno.env.toObject(), user.id) ? MEDIA_V2_AVATAR_TIMEOUT_MINUTES : undefined;
+    if (avatarTimeout && (body.action === "capabilities" || (body.mode === "avatar" && body.action !== "status"))) {
+      await avatarOwnSweep(user.id, avatarEnv, avatarTimeout);
+    }
     if (body.action === "capabilities") {
       const fal = !!Deno.env.get("FAL_KEY");
       const own = ownAvatar ? await avatarOwnCapabilities(user.id, avatarEnv) : {};
@@ -56,7 +62,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     if (body.mode === "avatar") {
       if (body.action === "status") {
         // O status segue o motor de quem criou o trabalho (metadata.engine), mesmo se a flag mudar depois.
-        const own = await avatarOwnStatus(user.id, body.asset_id, avatarEnv);
+        const own = await avatarOwnStatus(user.id, body.asset_id, avatarEnv, { timeoutMinutes: avatarTimeout });
         if (own) return own;
         return await avatarStatus(user.id, body.asset_id);
       }

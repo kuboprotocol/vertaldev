@@ -64,7 +64,7 @@ describe("painéis usam a foto e os seletores funcionam no Android", () => {
     expect(avatar).not.toMatch(/<input id="avatar-[a-z]+-input" [^>]*className="hidden"/);
   });
   it("Video Studio recebe as fotos do chat e o input não é display:none", () => {
-    expect(studio).toMatch(/const refs = takeRecentSentImages\(\)\.slice\(0, VIDEO_LIMITS\.maxImages\);/);
+    expect(studio).toMatch(/takeRecentSentImages\(\)\.slice\(0, VIDEO_LIMITS\.maxImages\)/); // MEDIA_V2: a imagem do cartão (takeImagesForVideo) vem primeiro
     expect(studio).toContain("addImages(ok)");
     expect(studio).not.toMatch(/<input ref=\{imageInput\}[^>]*className="hidden"/);
   });

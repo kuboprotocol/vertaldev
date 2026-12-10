@@ -847,11 +847,14 @@ export function mediaCostUsd(m: VcaMediaModel): number {
 }
 
 /** Corpo do pedido de imagem (chat completions com saída de imagem). */
-export function imageRequestBody(m: VcaMediaModel, prompt: string, images: string[] = []): Record<string, unknown> {
+export function imageRequestBody(m: VcaMediaModel, prompt: string, images: string[] = [], aspectRatio?: string | null): Record<string, unknown> {
   const content = images.length
     ? [{ type: "text", text: prompt }, ...images.slice(0, 2).map((url) => ({ type: "image_url", image_url: { url } }))]
     : prompt;
-  return { model: m.model, modalities: ["image", "text"], messages: [{ role: "user", content }], max_tokens: 2_000 };
+  return {
+    model: m.model, modalities: ["image", "text"], messages: [{ role: "user", content }], max_tokens: 2_000,
+    ...(aspectRatio ? { image_config: { aspect_ratio: aspectRatio } } : {}), // MEDIA_V2: só quando a flag manda a proporção
+  };
 }
 
 /** Lê as imagens (data URL ou https) da resposta do OpenRouter. */
@@ -942,8 +945,8 @@ export function videoModels(env: VcaEnv): VcaMediaModel[] {
 }
 
 /** Corpo do pedido de imagem ao endpoint próprio (só texto → imagem, 1024 px). */
-export function ownImageRequestBody(prompt: string): Record<string, unknown> {
-  return { prompt: prompt.slice(0, 2_000), width: 1024, height: 1024, steps: 4, format: "jpeg" };
+export function ownImageRequestBody(prompt: string, size?: { width: number; height: number } | null): Record<string, unknown> {
+  return { prompt: prompt.slice(0, 2_000), width: size?.width ?? 1024, height: size?.height ?? 1024, steps: 4, format: "jpeg" }; // MEDIA_V2: tamanho da proporção
 }
 
 /** Corpo do pedido de vídeo ao endpoint próprio. */

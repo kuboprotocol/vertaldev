@@ -3,6 +3,7 @@ import { getUser, deductCredits, recordAsset, sanitizeError, withRefundOnFailure
 import { z } from "npm:zod@3";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { runGateway, GatewayError, emptyOutputFallbackProviders } from "../_shared/aiGateway.ts";
+import { handleImageV2, mediaV2Allowed } from "../_shared/media/imageV2.ts"; // MEDIA_V2
 import { agentEmptyDiag, type EmptyDiagInput } from "../_shared/agentEmptyDiag.ts"; // SPEED_FIX
 import { emptyOutputFallbackReply, loadProjectRecallConfig, projectRecallAllowed } from "../_shared/chatProjectRecall.ts"; // PROJECT_RECALL
 import { loadProjectRecall } from "../_shared/chatProjectRecallStore.ts"; // PROJECT_RECALL
@@ -411,6 +412,7 @@ async function handleImage(userId: string, prompt: string, metadata?: any, cost?
   // Painel Criativo · Imagem: GPU própria (FLUX) primeiro, Nano Banana via OpenRouter de reserva (como o
   // Vertal Imagem). O Vertal Chat continua no caminho de antes.
   if (metadata?.source === "creative_panel") return await handlePanelImage(userId, prompt, cost, whiteLabel);
+  if (mediaV2Allowed(Deno.env.toObject(), userId)) return await handleImageV2(userId, prompt, metadata, cost, whiteLabel); // MEDIA_V2
   const gen = await generateChatImage({ prompt, apiKey: Deno.env.get("OPENROUTER_API_KEY") });
   if (!gen.ok) {
     console.warn("[creative-router] image failed:", { error: gen.error, detail: gen.detail, attempts: gen.attempts });

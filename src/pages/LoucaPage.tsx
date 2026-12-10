@@ -25,6 +25,7 @@ import {
 import {
   LOUCA_CLOSING, LOUCA_COVER, LOUCA_MODE_UI, LOUCA_MODES, LOUCA_MOODS, LOUCA_TAGLINE, type LoucaSettings, modeFromSearch,
 } from '@/lib/louca/config'
+import { LoucaMediaButton, LoucaMediaStudio, LoucaMessageImage, useLoucaMediaOn } from '@/components/louca/LoucaMediaStudio' // MEDIA_V2
 
 const browserLang = () => (typeof navigator !== 'undefined' ? navigator.language : 'pt-BR')
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
@@ -66,6 +67,8 @@ export default function LoucaPage() {
   const [busy, setBusy] = useState(false)
   const [credit, setCredit] = useState<LoucaCredit | null>(null)
   const [building, setBuilding] = useState(false)
+  const mediaOn = useLoucaMediaOn() // MEDIA_V2
+  const [mediaOpen, setMediaOpen] = useState(false) // MEDIA_V2
   const endRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const vibeOn = status?.vibeCode === true
@@ -204,6 +207,7 @@ export default function LoucaPage() {
               <li key={m.id} className="flex gap-3">
                 <PersonaAvatar src={LOUCA_MODE_UI[(m.mode as LoucaSettings['mode']) ?? settings.mode]?.img ?? mode.img} />
                 <div className="min-w-0 max-w-[85%] space-y-1">
+                  {m.image && <LoucaMessageImage image={m.image} title={m.image.promptUsed ?? 'LOUCA'} />}{/* MEDIA_V2 */}
                   <p className={cn('whitespace-pre-wrap rounded-lg px-4 py-3 text-[15px]', m.error ? 'bg-destructive/10 text-destructive' : 'bg-muted/50')}>{m.content}</p>
                   {m.vibe && <LoucaVibeCardView card={m.vibe} />}
                   {!m.error && m.vibe?.status !== 'running' && <ChatVoiceReplyButton messageId={m.id} text={m.content} />}
@@ -213,11 +217,13 @@ export default function LoucaPage() {
             {busy && <li className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> {professional ? 'Trabalhando…' : 'Ela está revirando os olhos e digitando…'}</li>}
           </ol>
           <div ref={endRef} />
+          {mediaOn && mediaOpen && <LoucaMediaStudio msgs={msgs} settings={settings} lang={browserLang()} ownerName={(user?.user_metadata?.full_name as string | undefined)?.split(' ')[0]} onClose={() => setMediaOpen(false)} onAppend={(added) => commit((prev) => [...prev, ...added])} />}{/* MEDIA_V2 */}
           <form className="sticky bottom-0 mt-4 flex items-end gap-2 bg-background pb-2 pt-2" onSubmit={(e) => { e.preventDefault(); void send() }}>
             <textarea ref={inputRef} aria-label="Mensagem para a LOUCA" rows={2} value={text} onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() } }}
               placeholder={professional ? 'Descreva a tarefa…' : 'Fala comigo, dono…'}
               className="min-h-[52px] w-full resize-y rounded-md border border-border/70 bg-background px-3 py-2 text-[15px] outline-none focus:border-primary/70" />
+            {mediaOn && <LoucaMediaButton open={mediaOpen} onToggle={() => setMediaOpen((v) => !v)} />}{/* MEDIA_V2 */}
             <button type="button" aria-label={dict.listening ? 'Parar ditado' : 'Falar'} onClick={() => { if (!dict.listening) base.current = text; dict.toggle() }}
               className={cn(secondaryButton, 'h-[52px] px-3', dict.listening && 'text-primary')}><Mic className="h-4 w-4" /></button>
             {vibeOn && (

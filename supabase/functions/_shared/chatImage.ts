@@ -29,10 +29,11 @@ export const CHAT_IMAGE_LIMITS = {
  * é instruído a desenhar TODOS os elementos (cores, objetos, posições), em vez
  * de reinterpretar o pedido.
  */
-export function buildImageInstruction(prompt: string, attempt = 1): string {
+export function buildImageInstruction(prompt: string, attempt = 1, edit = false): string {
   const request = prompt.trim().slice(0, CHAT_IMAGE_LIMITS.maxPromptChars);
   const lines = [
     "Gere UMA imagem (não responda só com texto).",
+    ...(edit ? ["Use a foto enviada como base: aplique só a mudança pedida e mantenha o resto (pessoa, rosto, pose, enquadramento) o mais fiel possível."] : []),
     "Siga o pedido à risca: inclua todos os elementos pedidos, com as cores, quantidades e posições descritas (ex.: \"no meio\" = no centro). Não troque o assunto principal nem acrescente elementos que contradigam o pedido.",
     "Sem marca d'água e sem texto na imagem, a não ser que o pedido peça texto.",
   ];
@@ -60,6 +61,8 @@ export interface GenerateImageOptions {
   referer?: string;
   /** IMAGE_ASPECT: proporção pedida ao modelo ("16:9", "21:9", "2:3"…). Sem ela: quadrado, igual a antes. */
   aspectRatio?: string;
+  /** MEDIA_V2: foto(s) a editar/variar (data:image ou https). Sem ela: só texto → imagem, igual a antes. */
+  referenceImages?: string[];
 }
 
 /**
@@ -85,6 +88,7 @@ export async function generateChatImage(opts: GenerateImageOptions): Promise<Ima
   const prompt = opts.prompt.trim();
   if (prompt.length < 3) return { ok: false, error: "image_generation_failed", attempts: 0, detail: "empty_prompt" };
   const doFetch = opts.fetchImpl ?? fetch;
+  const refs = (opts.referenceImages ?? []).filter((u) => typeof u === "string" && /^(data:image\/|https:\/\/)/i.test(u)).slice(0, 2); // MEDIA_V2
   const max = Math.max(1, opts.attempts ?? CHAT_IMAGE_LIMITS.attempts);
   let detail = "";
   for (let attempt = 1; attempt <= max; attempt++) {
@@ -100,7 +104,9 @@ export async function generateChatImage(opts: GenerateImageOptions): Promise<Ima
         },
         body: JSON.stringify({
           model: CHAT_IMAGE_MODEL,
-          messages: [{ role: "user", content: buildImageInstruction(prompt, attempt) }],
+          messages: [{ role: "user", content: refs.length
+            ? [{ type: "text", text: buildImageInstruction(prompt, attempt, true) }, ...refs.map((url) => ({ type: "image_url", image_url: { url } }))] // MEDIA_V2
+            : buildImageInstruction(prompt, attempt) }],
           modalities: ["image", "text"],
           ...(opts.aspectRatio ? { image_config: { aspect_ratio: opts.aspectRatio } } : {}), // IMAGE_ASPECT
         }),

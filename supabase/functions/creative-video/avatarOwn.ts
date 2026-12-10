@@ -227,7 +227,7 @@ async function fetchPart(engine: { url: string; token: string }, id: string, par
 }
 
 /** null quando o asset não é do motor próprio (o chamador segue para o caminho do fal.ai). */
-export async function avatarOwnStatus(userId: string, assetId: unknown, env: Env): Promise<Response | null> {
+export async function avatarOwnStatus(userId: string, assetId: unknown, env: Env, opts: { timeoutMinutes?: number } = {}): Promise<Response | null> {
   if (typeof assetId !== "string") return null;
   const admin = supaAdmin();
   const { data: asset } = await admin.from("creative_assets").select("id, status, metadata, created_at")
@@ -239,7 +239,7 @@ export async function avatarOwnStatus(userId: string, assetId: unknown, env: Env
   const engine = avatarOwnEngine(env);
 
   if (status === "processing") {
-    const expired = elapsed > AVATAR_OWN_TIMEOUT_MINUTES * 60_000;
+    const expired = elapsed > (opts.timeoutMinutes ?? AVATAR_OWN_TIMEOUT_MINUTES) * 60_000; // MEDIA_V2: prazo menor com a flag
     let st = "pending";
     let info: Loose = {};
     if (engine) {
@@ -313,4 +313,27 @@ export async function avatarOwnStatus(userId: string, assetId: unknown, env: Env
     audio_url: meta.audio_url ?? null, video_url: meta.video_url ?? null, image_url: meta.image_url,
     seconds: meta.seconds ?? null, error: meta.error ?? null, refunded: !!meta.refunded, adjust_refund: meta.adjust_refund ?? 0,
   });
+}
+
+/**
+ * MEDIA_V2: fecha os avatares desta conta que ficaram "processing" além do prazo porque ninguém voltou a perguntar
+ * (aba fechada, app em segundo plano). Cada um passa pelo mesmo avatarOwnStatus: se a GPU terminou, entrega; senão,
+ * marca "timeout" e devolve os créditos (chave fixa por asset, nunca devolve duas vezes). Nunca lança.
+ */
+export async function avatarOwnSweep(userId: string, env: Env, timeoutMinutes: number): Promise<number> {
+  try {
+    const cutoff = new Date(Date.now() - timeoutMinutes * 60_000).toISOString();
+    const { data } = await supaAdmin().from("creative_assets").select("id")
+      .eq("user_id", userId).eq("tool", "avatar").eq("status", "processing").lt("created_at", cutoff)
+      .order("created_at", { ascending: true }).limit(5);
+    let n = 0;
+    for (const row of (data ?? []) as Array<{ id: string }>) {
+      const r = await avatarOwnStatus(userId, row.id, env, { timeoutMinutes });
+      if (r) n++;
+    }
+    return n;
+  } catch (e) {
+    console.warn("[creative-video/avatarOwn] sweep skipped", e instanceof Error ? e.message : e);
+    return 0;
+  }
 }
