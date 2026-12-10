@@ -204,6 +204,7 @@ export function checkEngine(base = 'origin/main') {
   navHumanCheckAllow(violations, mergeBase); // NAV_HUMAN_CHECK: caixinha "Não sou um robô" no Navigator, só a rota da flag (ver abaixo)
   navLoginCardAllow(violations, mergeBase); // NAV_LOGIN_CARD: login no cartão seguro em vez de parar, só as próprias linhas novas (ver abaixo)
   mediaV2Allow(violations); // MEDIA_V2: fotos e vídeos nos chats (proporção, editar foto, cartão), só as próprias linhas novas (ver abaixo)
+  vibeApplyBarAllow(violations); // VIBE_APPLY_BAR: barra "Aplicar alterações" no idioma do usuário, só as próprias linhas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -885,6 +886,31 @@ export function mediaV2Allow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
     if (m && MEDIA_V2_FLAGGED.includes(m[1]) && MEDIA_V2_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * VIBE_APPLY_BAR (10/12/2026, pedido do Laércio): a barra das mudanças preparadas no chat do Vibe Code dizia
+ * "N staged change(s) ready" / "Deploy Changes" em inglês numa tela em português. Agora os textos vêm de
+ * src/lib/vibeConversationLang.ts (pt/en/es). Lista fechada: só linhas novas com o marcador, e só estas duas
+ * linhas antigas podem sair. Coberta por src/test/vibe-apply-bar-preview-reset.test.ts ("engine guard").
+ */
+export const VIBE_APPLY_BAR_FLAGGED = ['src/components/vibe-code/VibeCodeAgentChat.tsx'];
+export const VIBE_APPLY_BAR_LINE = /VIBE_APPLY_BAR/;
+export const VIBE_APPLY_BAR_REPLACED = [
+  "{pendingEdits.length} staged change{pendingEdits.length > 1 ? 's' : ''} ready",
+  'Deploy Changes <Rocket className="h-3.5 w-3.5" />',
+];
+export function vibeApplyBarAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const added = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (added && VIBE_APPLY_BAR_FLAGGED.includes(added[1]) && VIBE_APPLY_BAR_LINE.test(added[2])) {
+      violations.splice(i, 1);
+      continue;
+    }
+    const removed = /^(.+?): linha existente removida\/alterada: (.*)$/.exec(violations[i]);
+    if (removed && VIBE_APPLY_BAR_FLAGGED.includes(removed[1]) && VIBE_APPLY_BAR_REPLACED.includes(removed[2])) violations.splice(i, 1);
   }
   return violations;
 }

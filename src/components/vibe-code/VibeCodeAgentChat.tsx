@@ -86,6 +86,8 @@ import { currentTaskEvents, getNavigatorState, runNavigatorTask } from "@/lib/na
 import { useKycChatLangSync } from "@/lib/kyc/useKycChatLang"; // KYC no celular: idioma da conversa (flag)
 import { useNavLang } from "@/lib/navigator/navLang"; // VIBE_UI_LANG: rótulos no idioma da conversa (flag; null = de sempre)
 import { vibeActivityToggleLabel, vibeLangSourceMessages } from "@/lib/vibeConversationLang"; // VIBE_UI_LANG
+import { vibeApplyBarText, vibeUiLangOrApp } from "@/lib/vibeConversationLang"; // VIBE_APPLY_BAR: barra "Aplicar alterações" no idioma do usuário
+import { useSchedulerUiLang } from "@/lib/chatScheduler/client"; // VIBE_APPLY_BAR: idioma do app (Ajustes → perfil → navegador)
 import { NavigatorApprovalDialog } from "@/components/vertal-chat/NavigatorApprovalDialog";
 import { GithubConfirmDialog } from "@/components/vibe-code/GithubConfirmDialog";
 import { confirmGithubAction } from "@/lib/github/confirm";
@@ -266,6 +268,7 @@ export function VibeCodeAgentChat({
   const langSource = useMemo(() => vibeLangSourceMessages(messages as never), [messages]); // VIBE_UI_LANG: a especificação escrita pelo Vertal Chat não decide o idioma
   useKycChatLangSync(langSource); // KYC no celular (só com a flag)
   const vibeUiLang = useNavLang(); // VIBE_UI_LANG
+  const vibeApplyBarAppLang = useSchedulerUiLang(); // VIBE_APPLY_BAR
   const activeIdRef = useRef<string | null>(conversations.activeId);
   activeIdRef.current = conversations.activeId;
   const activeTitle = conversations.conversations.find((c) => c.id === conversations.activeId)?.title;
@@ -1495,7 +1498,7 @@ export function VibeCodeAgentChat({
               <Eye className="h-3 w-3" />
             </div>
             <span className="text-xs font-medium text-foreground/80">
-              {pendingEdits.length} staged change{pendingEdits.length > 1 ? 's' : ''} ready
+              {vibeApplyBarText(pendingEdits.length, vibeUiLangOrApp(vibeUiLang, vibeApplyBarAppLang)).ready /* VIBE_APPLY_BAR */}
             </span>
           </div>
           <Button 
@@ -1504,7 +1507,7 @@ export function VibeCodeAgentChat({
             disabled={running}
             className="h-8 gap-2 bg-primary px-4 text-xs font-bold uppercase text-primary-foreground shadow-lg shadow-primary/20 hover:scale-105 transition-transform"
           >
-            Deploy Changes <Rocket className="h-3.5 w-3.5" />
+            {vibeApplyBarText(pendingEdits.length, vibeUiLangOrApp(vibeUiLang, vibeApplyBarAppLang)).button /* VIBE_APPLY_BAR */} <Rocket className="h-3.5 w-3.5" />
           </Button>
         </div>
       )}
