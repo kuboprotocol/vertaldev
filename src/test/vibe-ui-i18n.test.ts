@@ -24,6 +24,7 @@ describe("textos do Vibe Code por idioma", () => {
     expect(pt.connectorAction.github).toBe("Conectar");
     expect(pt.activeBranch("main")).toBe("Ativo no branch: main");
     expect(pt.visitLive).toBe("Ver no ar");
+    expect(pt.revertHere).toBe("Desfazer esta alteração");
   });
   it("en e es têm todas as chaves; null cai no pt", () => {
     const keys = Object.keys(vibeUiStrings("pt")).sort();
@@ -33,6 +34,8 @@ describe("textos do Vibe Code por idioma", () => {
     expect(vibeUiStrings("es").connectorAction.supabase).toBe("Abrir");
     expect(vibeUiStrings(null).projects).toBe("Projetos");
     expect(vibeUiStrings("en").reverted("x", 3)).toContain("3 files");
+    expect(vibeUiStrings("en").revertHere).toBe("Undo this change");
+    expect(vibeUiStrings("es").revertHere).toBe("Deshacer este cambio");
   });
   it("a tela não traz mais os textos fixos em inglês", () => {
     const all = FILES.map(read).join("\n");
