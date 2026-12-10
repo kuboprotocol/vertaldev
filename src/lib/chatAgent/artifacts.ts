@@ -22,7 +22,7 @@ export interface StoredImage {
 }
 
 export type Artifact =
-  | (Base & { kind: 'image'; image: StoredImage; prompt: string })
+  | (Base & { kind: 'image'; image: StoredImage; prompt: string; /** MEDIA_V2 */ mediaV2?: boolean; aspect?: string; promptUsed?: string; edited?: boolean })
   | (Base & { kind: 'design'; images: StoredImage[]; format: string; prompt: string })
   | (Base & { kind: 'doc'; doc: DocData; officeId?: string })
   | (Base & { kind: 'sheet'; sheet: SheetData; officeId?: string })

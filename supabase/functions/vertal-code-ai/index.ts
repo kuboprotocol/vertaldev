@@ -23,6 +23,7 @@
 // Não escreve em ai_gateway_runs (para não mexer na saúde/roteamento do Vibe Code) e
 // não cobra créditos na v1 (modelos grátis). Chaves só por variável de ambiente.
 
+import { aspectFromPrompt, aspectPixels, mediaV2Allowed, normalizeAspect } from "../_shared/media/mediaV2.ts"; // MEDIA_V2
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { memoryImportVcaHistory } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: Configurações → Memória (flag VERTAL_MEMORY_IMPORT_*)
 import {
@@ -1255,6 +1256,8 @@ Deno.serve(async (req) => {
         .slice(0, 2);
       const fails: string[] = [];
       const imgStart = Date.now();
+      // MEDIA_V2: proporção pedida (1:1, 9:16, 16:9…) — só com a flag; sem ela, quadrado como antes.
+      const v2Aspect = mediaV2Allowed(e, userId) ? (normalizeAspect(body.aspect) ?? aspectFromPrompt(mprompt)) : null;
       for (const m of imageModels(e)) {
         const t0 = Date.now();
         if (m.provider === "own") {
@@ -1268,7 +1271,7 @@ Deno.serve(async (req) => {
               method: "POST",
               headers: { Authorization: `Bearer ${(e[m.keyEnv ?? ""] ?? "").trim()}`, "Content-Type": "application/json" },
               signal: AbortSignal.timeout(Number(e.VERTAL_OWN_IMAGE_TIMEOUT_MS) || 70_000),
-              body: JSON.stringify(ownImageRequestBody(mprompt)),
+              body: JSON.stringify(ownImageRequestBody(mprompt, v2Aspect ? aspectPixels(v2Aspect) : null)),
             });
             if (!r.ok) {
               fails.push(`${m.id}:${r.status}`);
@@ -1300,7 +1303,7 @@ Deno.serve(async (req) => {
             headers: orHeaders,
             // Se a própria já gastou tempo, a de sempre fica com o que sobra (nunca mais de 90 s).
             signal: AbortSignal.timeout(Math.max(20_000, Math.min(90_000, 140_000 - (Date.now() - imgStart)))),
-            body: JSON.stringify({ ...imageRequestBody(m, mprompt, refs), usage: { include: true } }),
+            body: JSON.stringify({ ...imageRequestBody(m, mprompt, refs, v2Aspect), usage: { include: true } }),
           });
           if (!r.ok) {
             fails.push(`${m.id}:${r.status}`);

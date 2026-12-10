@@ -424,7 +424,7 @@ function StandardToolInterface({ toolKey, onSuccess, avatarCaps }: Props) {
     if (pollingRef.current.has(assetId)) return;
     pollingRef.current.add(assetId);
     try {
-      for (let i = 0; i < 300; i++) {
+      for (let i = 0; i < 264; i++) { // MEDIA_V2: 22 min (o servidor encerra em 15 min e devolve)
         await new Promise((r) => setTimeout(r, 5000));
         if (!pollingRef.current.has(assetId)) return;
         const { data, error } = await supabase.functions.invoke("creative-video", {
@@ -445,6 +445,13 @@ function StandardToolInterface({ toolKey, onSuccess, avatarCaps }: Props) {
         if (ok) toast.success("Seu avatar falante está pronto!");
         else toast.error(data.error ? avatarErrorMessage(data.error) : "Não foi possível gerar o vídeo", { description: data.refunded ? "Os créditos foram devolvidos." : undefined });
         return;
+      }
+      // MEDIA_V2: a espera acabou sem resposta final. Antes o cartão ficava em "Animando o rosto…" para sempre.
+      if (pollingRef.current.has(assetId)) {
+        setSessionHistory(prev => prev.map(item => item.id === historyId && item.status === "processing"
+          ? { ...item, status: "error", stageMessage: undefined }
+          : item));
+        toast.error(avatarErrorMessage("timeout"), { description: "Se algo foi cobrado sem entrega, os créditos voltam sozinhos." });
       }
     } finally {
       pollingRef.current.delete(assetId);

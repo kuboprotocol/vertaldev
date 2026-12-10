@@ -1,4 +1,6 @@
 // O que o agente entrega dentro da conversa: cartão na mensagem e visualização completa no painel lateral.
+import { MediaResultCard } from '@/components/media/MediaResultCard'; // MEDIA_V2
+import { requestVideoFromImage } from '@/lib/media/mediaClient'; // MEDIA_V2
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import {
@@ -207,6 +209,13 @@ export function ArtifactCard({ artifact, onOpen, active }: { artifact: Artifact;
   const Icon = KIND_ICON[artifact.kind];
   // Tarefa do navegador feita inline: o recibo fica na conversa, sem abrir outra tela.
   if (artifact.kind === 'navigator') return <NavigatorResultCard artifact={artifact} />;
+  // MEDIA_V2: imagem com proporção, pedido usado e as ações Baixar / Fazer vídeo desta imagem.
+  if (artifact.kind === 'image' && artifact.mediaV2 && /^https:/.test(artifact.image.url)) {
+    return (
+      <MediaResultCard url={artifact.image.url} title={artifact.title} aspect={artifact.aspect} promptUsed={artifact.promptUsed}
+        edited={artifact.edited} onOpen={onOpen} onMakeVideo={requestVideoFromImage} />
+    );
+  }
   const visual =
     artifact.kind === 'image' ? [artifact.image] : artifact.kind === 'design' ? artifact.images : null;
 

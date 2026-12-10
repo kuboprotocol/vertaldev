@@ -24,6 +24,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { chatImageAsFile, takeRecentSentImages } from "@/lib/chatFiles/sentMedia";
+import { MEDIA_WAIT_LIMITS, takeImagesForVideo, urlAsFile } from "@/lib/media/mediaClient"; // MEDIA_V2
 
 const ACCEPTED_IMAGES = ["image/jpeg", "image/png", "image/webp"];
 const ACCEPTED_AUDIO = ["audio/mpeg", "audio/mp3", "audio/wav", "audio/ogg", "audio/x-m4a", "audio/mp4", "audio/aac"];
@@ -64,6 +65,7 @@ const ERRORS: Record<string, string> = {
   invalid_image_url: "Falha ao validar as imagens enviadas. Tente novamente.",
   media_recorder_unsupported: "Seu navegador não suporta gravação de vídeo. Use Chrome, Edge ou Safari atualizados.",
   no_supported_video_format: "Seu navegador não suporta gravação de vídeo. Use Chrome, Edge ou Safari atualizados.",
+  timeout: "O vídeo demorou demais e parei de esperar. Os clipes que não terminaram têm os créditos devolvidos automaticamente.", // MEDIA_V2
 };
 const friendly = (code: string) => ERRORS[code] ?? (code.startsWith("rate_limit") ? "Muitas solicitações. Aguarde um minuto." : code);
 
@@ -142,14 +144,16 @@ export function VideoStudio() {
 
   // Fotos enviadas pelo "+" do Vertal Chat entram direto como cenas (o chat abriu este painel para elas).
   useEffect(() => {
-    const refs = takeRecentSentImages().slice(0, VIDEO_LIMITS.maxImages);
-    if (!refs.length) return;
+    const urls = takeImagesForVideo().slice(0, VIDEO_LIMITS.maxImages); // MEDIA_V2: "Fazer vídeo desta imagem" do cartão
+    const refs = urls.length ? [] : takeRecentSentImages().slice(0, VIDEO_LIMITS.maxImages);
+    if (!refs.length && !urls.length) return;
     let alive = true;
-    void Promise.all(refs.map((r) => chatImageAsFile(r))).then((files) => {
+    const loads: Array<Promise<File | null>> = urls.length ? urls.map((u, i) => urlAsFile(u, `imagem-${i + 1}.png`)) : refs.map((r) => chatImageAsFile(r));
+    void Promise.all(loads).then((files) => {
       const ok = files.filter((f): f is File => !!f);
       if (!alive || !ok.length) return;
       addImages(ok);
-      toast.success(ok.length === 1 ? "Usando a foto que você enviou no chat" : `Usando as ${ok.length} fotos que você enviou no chat`);
+      toast.success(urls.length ? "Usando a imagem do chat como primeira cena" : ok.length === 1 ? "Usando a foto que você enviou no chat" : `Usando as ${ok.length} fotos que você enviou no chat`);
     });
     return () => {
       alive = false;
@@ -209,9 +213,13 @@ export function VideoStudio() {
   };
 
   const pollUntilDone = async (assetId: string): Promise<ClipState[]> => {
+    // MEDIA_V2: a espera tem prazo (antes girava para sempre se o servidor não respondesse). O servidor marca
+    // "timeout" e devolve os créditos de cada clipe que não terminou.
+    const startedAt = Date.now();
     for (;;) {
       await new Promise((r) => setTimeout(r, POLL_MS));
       if (!alive.current) throw new Error("cancelled");
+      if (Date.now() - startedAt > MEDIA_WAIT_LIMITS.videoMs) throw new Error("timeout");
       const s = await invokeStudio({ action: "status", asset_id: assetId });
       setClips(s.clips);
       const done = s.clips.filter((c) => c.status !== "queued").length;
