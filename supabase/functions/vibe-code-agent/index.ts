@@ -143,6 +143,7 @@ import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibe
 import { VIBE_FILES_OFF, vibeFilesDropVirtual, vibeFilesForRequest, vibeFilesMessages, vibeFilesPatchStore, vibeFilesSeedImport } from "../_shared/vibeFiles/server.ts"; // VIBE_FILES: "+" do Vibe Code (anexos do pedido; só a allowlist)
 import { vibeFilesCleanActions } from "../_shared/vibeFiles/core.ts"; // VIBE_FILES: tira "message" que é só rótulo (ex.: "observação sobre a imagem")
 import { vaultRollbackCheckpoint, vibeVaultRollbackDeps } from "../_shared/vibeVaultRollback.ts"; // VIBE_ROLLBACK: rollback do cofre volta TODOS os arquivos do checkpoint
+import { githubRollbackCheckpoint } from "../_shared/vibeGithubRollback.ts"; // VIBE_GH_ROLLBACK: rollback no GitHub volta TODOS os arquivos do checkpoint
 import { memoryImportVibeMessages } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: memória importada (Configurações → Memória) como DADOS; flag VERTAL_MEMORY_IMPORT_*
 
 /**
@@ -218,6 +219,7 @@ interface FileStore {
   read(path: string): Promise<{ content: string; sha?: string }>;
   write(path: string, content: string, message: string): Promise<string | undefined>;
   revert(sha: string): Promise<string[]>;
+  revertCheckpoint?(lastSha: string, filesChanged: unknown): Promise<string[]>; // VIBE_GH_ROLLBACK: checkpoint inteiro no GitHub
 }
 
 function b64decode(s: string) {
@@ -373,6 +375,7 @@ function makeStore(admin: any, userId: string, projectId: string | null, convers
     },
     read,
     write,
+    revertCheckpoint: (lastSha: string, filesChanged: unknown) => githubRollbackCheckpoint(lastSha, filesChanged, { getCommit: async (sha: string) => { const c = await ghFetch(`/repos/${gh.repo}/commits/${sha}`); return { sha: c.sha as string, parents: ((c.parents ?? []) as Array<{ sha: string }>).map((p) => p.sha), files: ((c.files ?? []) as Array<{ filename: string }>).map((f) => f.filename) }; }, contentAt: async (path: string, ref: string) => { try { const prev = await ghFetch(`/repos/${gh.repo}/contents/${encodeURI(path)}?ref=${ref}`); return b64decode(prev.content ?? ""); } catch { return ""; } }, write: async (path: string, content: string) => { await write(path, content, `revert: ${path} (${lastSha.slice(0, 7)})`); } }), // VIBE_GH_ROLLBACK
     async revert(sha) {
       const commit = await ghFetch(`/repos/${gh.repo}/commits/${sha}`);
       const parent = commit.parents?.[0]?.sha;
@@ -958,6 +961,7 @@ Deno.serve(async (req) => {
           send({ kind: "commit", status: "running", title: `Revertendo ${sha.replace(/^vault:/, "").slice(0, 7)}` });
           const files = store.mode === "vault" && sha.startsWith("vault:") && Array.isArray(vibeRollbackFiles) // VIBE_ROLLBACK: checkpoint inteiro no cofre
             ? await vaultRollbackCheckpoint(sha, vibeRollbackFiles, vibeVaultRollbackDeps(admin, userId, projectId, (path, content) => vaultInsert(admin, userId, projectId, conversationId, path, content, null))) // VIBE_ROLLBACK
+            : store.mode === "github" && store.revertCheckpoint && !sha.startsWith("vault:") && Array.isArray(vibeRollbackFiles) && vibeRollbackFiles.length > 0 ? await store.revertCheckpoint(sha, vibeRollbackFiles) // VIBE_GH_ROLLBACK: checkpoint inteiro no GitHub
             : await store.revert(sha); // VIBE_ROLLBACK: GitHub ou revertSha avulso = como antes
           send({ kind: "commit", status: "success", title: `Revertido ${sha.replace(/^vault:/, "").slice(0, 7)}`, detail: files.join(", ") });
 
