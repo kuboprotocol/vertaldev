@@ -47,7 +47,8 @@ import { callAutomatischOp } from '@/lib/automatisch/client';
 import { runDns } from '@/lib/vertalDns/runDns'; // DNS_TOOLS
 import { runCameras } from '@/lib/vertalCameras/runCameras'; // VERTAL_CAMERAS (flag do servidor; executa no navegador do dono)
 import { runGamePublish } from '@/lib/gamePublish/runGamePublish'; // GAME_PUBLISH (flag do servidor; abre a tela no navegador do dono)
-import { runChainStudio } from '@/lib/chainStudio/runChainStudio'; // CHAIN_STUDIO (flag do servidor; abre /chain-studio no navegador do dono)
+import { runChainStudio } from '@/lib/chainStudio/runChainStudio';
+import { resolveChainSpecPrompt } from '@/lib/chainStudio/specPrompt'; // CHAIN_STUDIO: ficha sem chain ID → o Vertal escolhe um livre antes do Vibe Code // CHAIN_STUDIO (flag do servidor; abre /chain-studio no navegador do dono)
 import { domainBuyActionLabel, runDomainBuyAction, type DomainBuyAction } from '@/lib/domainBuy/runDomainBuy'; // DOMAIN_BUY: cartão "compro o domínio pra você"
 import { agentPayActionLabel, runAgentPayAction, type AgentPayAction } from '@/lib/agentPay/runAgentPay'; // AGENT_PAY: cartão do pedido do Vertal Agent Pay
 import { callFluxosApps, type FluxosDescribe } from '@/lib/fluxos/apps';
@@ -302,12 +303,21 @@ export async function runVibeCode(action: Extract<AgentAction, { tool: 'vibe_cod
       lastReply ? `Última resposta: ${lastReply.slice(0, 1200)}` : '',
     ].filter(Boolean).join(' ');
     return {
-      artifact: { id: previous?.id ?? ctx.newId(), kind: 'vibe', title: row.title, conversationId: row.id, summary: row.summary ?? lastReply.slice(0, 600), files: previous?.files ?? [] },
+      artifact: { id: previous?.id ?? ctx.newId(), kind: 'vibe', title: row.title, conversationId: row.id, summary: row.summary ?? lastReply.slice(0, 600), files: previous?.files ?? [], ...(previous?.fileCount ? { fileCount: previous.fileCount } : {}) },
       result: { tool, ok: true, summary },
       needsFollowUp: true,
     };
   }
 
+  // CHAIN_STUDIO: ficha com "Chain ID:" vazio → chain ID livre (conferido ao vivo) escrito na ficha antes de sair. Sem ficha = igual.
+  let chainNote = '';
+  if ('prompt' in action && typeof action.prompt === 'string' && /CHAIN SPEC/i.test(action.prompt)) {
+    const rc = await resolveChainSpecPrompt(action.prompt);
+    if (rc.prompt !== action.prompt) {
+      action = { ...action, prompt: rc.prompt };
+      chainNote = ` Chain ID escolhido pelo Vertal: ${rc.chainId}${rc.check === 'free' ? ' (livre no chainid.network)' : ''}; mostre esse número na resposta.`;
+    }
+  }
   const body = vibeCodeRequestBody(action, ctx.chatConversationId, navUiLang()); // VIBE_USER_LANG: idioma da conversa (null = nada muda)
   if (!body) return fail(tool, 'Pedido ao Vibe Code inválido.');
   const { data: auth } = await supabase.auth.getSession();
@@ -359,22 +369,25 @@ export async function runVibeCode(action: Extract<AgentAction, { tool: 'vibe_cod
     if (late) {
       out.reply = late.reply;
       for (const f of late.files) if (!out.files.includes(f)) out.files.push(f);
+      if (late.applied) out.applied = true;
     } else {
       stillRunning = true;
       out.reply = vibeStillRunningReply();
     }
   }
   const reply = out.reply || out.done || 'Pedido enviado ao Vibe Code.';
-  const files = [...new Set([...(previous?.files ?? []), ...out.files])].slice(0, 40);
+  const allFiles = [...new Set([...(previous?.files ?? []), ...out.files])];
+  const files = allFiles.slice(0, 40); // a lista do cartão mostra até 40; a contagem é a real
+  const fileCount = Math.max(allFiles.length, previous?.fileCount ?? 0);
   const title = out.title ?? previous?.title ?? titleFrom(action.prompt);
-  const filesNote = out.files.length ? ` Prévia com ${out.files.length} arquivo(s): ${out.files.slice(0, 8).join(', ')}.` : '';
+  const filesNote = (out.files.length ? ` ${out.applied ? 'Aplicados' : 'Prévia com'} ${out.files.length} arquivo(s): ${out.files.slice(0, 8).join(', ')}.` : '') + chainNote;
   return {
-    artifact: { id: previous?.id ?? ctx.newId(), kind: 'vibe', title, conversationId, summary: reply.slice(0, 2000), files },
+    artifact: { id: previous?.id ?? ctx.newId(), kind: 'vibe', title, conversationId, summary: reply.slice(0, 2000), files, fileCount, ...(out.applied ? { applied: true } : {}) },
     result: {
       tool,
       ok: !out.error,
       summary: stillRunning
-        ? `Vibe Code (conversa ${conversationId}): o build continua em segundo plano e ainda não terminou; nenhum arquivo pronto até agora. Diga isso ao usuário com honestidade e ofereça checar com {"tool":"vibe_code","op":"status","conversationId":"${conversationId}"}.`
+        ? `Vibe Code (conversa ${conversationId}): o build continua em segundo plano e ainda não terminou; nenhum arquivo pronto até agora. Diga isso ao usuário com honestidade e ofereça checar com {"tool":"vibe_code","op":"status","conversationId":"${conversationId}"}.${chainNote}`
         : `Vibe Code (conversa ${conversationId}): ${reply.slice(0, 1500)}${filesNote} Para seguir, use {"tool":"vibe_code","op":"continue","conversationId":"${conversationId}"}.`,
     },
   };

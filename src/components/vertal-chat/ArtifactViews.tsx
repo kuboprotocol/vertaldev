@@ -22,7 +22,7 @@ import { vibeCodeHref } from '@/lib/chatAgent/vibeBridge';
 import { NavigatorResultCard } from './VertalNavigatorCard';
 import { isDomainBuyLink } from '@/lib/domainBuyLink';
 import { useNavLang } from '@/lib/navigator/navLang'; // CHAT_CARD_LANG: idioma da conversa (flag; null = textos de sempre)
-import { cardText, filesInPreview, kindLabel, type CardLang } from '@/lib/chatAgent/chatCardLang'; // CHAT_CARD_LANG
+import { cardText, filesApplied, filesInPreview, kindLabel, moreFiles, type CardLang } from '@/lib/chatAgent/chatCardLang'; // CHAT_CARD_LANG
 
 /** Player oficial do Spotify embutido (toca sem Premium). O id já vem validado pelo servidor. */
 function SpotifyEmbed({ trackId, title, compact = false }: { trackId: string; title: string; compact?: boolean }) {
@@ -176,7 +176,7 @@ function summary(a: Artifact, lang: CardLang | null = null): string {
     case 'slides': return `${a.deck.slides.length} slides`;
     case 'canvas': return `${a.spec.width}×${a.spec.height} · ${a.spec.elements.length} elementos`;
     case 'app': return cardText('interactivePreview', lang);
-    case 'vibe': return a.files.length ? filesInPreview(a.files.length, lang) : cardText('vibeProject', lang);
+    case 'vibe': { const n = Math.max(a.fileCount ?? 0, a.files.length); return n ? (a.applied ? filesApplied(n, lang) : filesInPreview(n, lang)) : cardText('vibeProject', lang); } // contagem real (a lista guarda até 40)
     case 'music': return `${a.tracks.length} faixa${a.tracks.length === 1 ? '' : 's'}`;
     case 'spotify': return `${a.tracks.length} faixa${a.tracks.length === 1 ? '' : 's'} · ouça aqui`;
     case 'youtube': return `${a.videos.length} vídeo${a.videos.length === 1 ? '' : 's'} · assista aqui`;
@@ -678,9 +678,10 @@ export function ArtifactViewer({ artifact, actions }: { artifact: Artifact; acti
           <ChatMarkdown text={a.summary || cardText('requestSent', uiLang)} />
           {a.files.length > 0 && (
             <div>
-              <p className="mb-1.5 text-xs font-medium text-muted-foreground">{cardText('filesReview', uiLang)}</p>
+              <p className="mb-1.5 text-xs font-medium text-muted-foreground">{cardText(a.applied ? 'filesApplied' : 'filesReview', uiLang)}</p>
               <ul className="space-y-1 font-mono text-xs text-foreground/80">
                 {a.files.map((f) => <li key={f}>{f}</li>)}
+                {(a.fileCount ?? 0) > a.files.length && <li className="text-muted-foreground">{moreFiles((a.fileCount ?? 0) - a.files.length, uiLang)}</li>}
               </ul>
             </div>
           )}

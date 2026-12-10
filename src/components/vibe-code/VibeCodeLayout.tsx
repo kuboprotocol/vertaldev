@@ -42,8 +42,8 @@ import { vibeConversationFromSearch } from "@/lib/chatAgent/vibeBridge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { PublishGameButton } from "@/components/game-publish/PublishGameButton"; // GAME_PUBLISH: some fora da flag/allowlist
 import { useChainProject } from "@/lib/chainStudio/project"; // CHAIN_STUDIO
-import { CS_UI, csLang } from "@/lib/chainStudio/ui"; // CHAIN_STUDIO
-import { useSchedulerUiLang } from "@/lib/chatScheduler/client"; // CHAIN_STUDIO: idioma da aba
+import { CS_UI, chainUiLang } from "@/lib/chainStudio/ui"; // CHAIN_STUDIO
+import { getSchedulerLangSetting, useSchedulerUiLang } from "@/lib/chatScheduler/client"; // CHAIN_STUDIO: idioma da aba
 
 const ChainStudioPanel = lazyWithRetry(() => import("./ChainStudioPanel").then((m) => ({ default: m.ChainStudioPanel }))); // CHAIN_STUDIO: aba "Rede" só em projeto do Chain Studio + conta liberada (carrega sob demanda)
 
@@ -183,8 +183,10 @@ export default function VibeCodeLayout() {
 
 /** CHAIN_STUDIO: relê o projeto quando chega mensagem nova ou o agente termina (o kit grava chain-studio.json no fim). */
 function chainRefreshKey(conversations: VibeConversationsApi): string {
-  const msgs = conversations.messages as Array<{ content?: string }>;
-  return `${conversations.activeId ?? ""}:${msgs.length}:${msgs[msgs.length - 1]?.content ? 1 : 0}`;
+  const msgs = conversations.messages as Array<{ content?: string; steps?: Array<{ kind?: string }> }>;
+  const last = msgs[msgs.length - 1];
+  const commits = (last?.steps ?? []).filter((st) => st.kind === "commit").length;
+  return `${conversations.activeId ?? ""}:${msgs.length}:${last?.content ? 1 : 0}:${commits}`;
 }
 
 function DesktopView({
@@ -208,7 +210,8 @@ function DesktopView({
   const vibeInstantPreviewState = useVibeInstantPreview(); // VIBE_INSTANT_PREVIEW: estado publicado pelo VibeCodeLayout
   projectId = vibeInstantPreviewRequestProject(projectId, vibeInstantPreviewState); // VIBE_INSTANT_PREVIEW: conversa de um projeto → os pedidos saem com esse projeto (sem o aviso "o pedido veio com o projeto…")
   const chain = useChainProject(projectId || null, chainRefreshKey(conversations)); // CHAIN_STUDIO: projeto comum → nada muda
-  const chainLabel = CS_UI[csLang(useSchedulerUiLang())].tab; // CHAIN_STUDIO
+  const chainAppLang = useSchedulerUiLang(); // CHAIN_STUDIO
+  const chainLabel = CS_UI[chainUiLang(getSchedulerLangSetting(), chain.project?.marker.spec.lang, chainAppLang)].tab; // CHAIN_STUDIO: Ajustes → idioma do pedido → app
   if (activeTab === 'agent' || activeTab === 'files' || activeTab === 'code') {
     return (
       <div className="grid h-[calc(100vh-8rem)] gap-6 lg:grid-cols-[400px_1fr_260px]">
@@ -310,7 +313,8 @@ function MobileView({
   const vibeInstantPreviewState = useVibeInstantPreview(); // VIBE_INSTANT_PREVIEW: estado publicado pelo VibeCodeLayout
   projectId = vibeInstantPreviewRequestProject(projectId, vibeInstantPreviewState); // VIBE_INSTANT_PREVIEW: conversa de um projeto → os pedidos saem com esse projeto (sem o aviso "o pedido veio com o projeto…")
   const chain = useChainProject(projectId || null, chainRefreshKey(conversations)); // CHAIN_STUDIO
-  const chainLabel = CS_UI[csLang(useSchedulerUiLang())].tab; // CHAIN_STUDIO
+  const chainAppLang = useSchedulerUiLang(); // CHAIN_STUDIO
+  const chainLabel = CS_UI[chainUiLang(getSchedulerLangSetting(), chain.project?.marker.spec.lang, chainAppLang)].tab; // CHAIN_STUDIO: Ajustes → idioma do pedido → app
   const chainButton = chain.project && activeTab === 'agent' ? (
     <button type="button" onClick={() => setActiveTab('chain')} className="mb-2 inline-flex items-center gap-1.5 self-start rounded-md border border-white/10 px-3 py-1.5 text-[13px] text-foreground" data-testid="vibe-chain-tab-mobile">
       <Boxes className="h-4 w-4" aria-hidden />{chainLabel}

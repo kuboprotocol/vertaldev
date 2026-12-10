@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { takeChainHandoff } from "@/lib/chainStudio/handoff"; // CHAIN_STUDIO
+import { notifyVibeFilesChanged } from "@/lib/chainStudio/project"; // CHAIN_STUDIO: fim de cada execução → a aba da rede relê o projeto
 import {
   Brain,
   FileCode2,
@@ -559,6 +560,7 @@ export function VibeCodeAgentChat({
         setRunning(false);
         abortRef.current = null;
         void refresh();
+        notifyVibeFilesChanged(); // CHAIN_STUDIO: a aba da rede relê o projeto sem recarregar a página
       }
     },
     [buildDevContext, conversationFiles, refresh, runStream, setMessages],
@@ -685,6 +687,7 @@ export function VibeCodeAgentChat({
           setRunning(false);
           abortRef.current = null;
           void refresh();
+          notifyVibeFilesChanged(); // CHAIN_STUDIO
         }
       };
       if (req.action === "state") return exec();
@@ -1085,6 +1088,7 @@ export function VibeCodeAgentChat({
       setRunning(false);
       abortRef.current = null;
       void refresh();
+      notifyVibeFilesChanged(); // CHAIN_STUDIO
     }
   };
   sendRef.current = send; // CHAIN_STUDIO

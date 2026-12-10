@@ -50,13 +50,31 @@ export function parseChainProject(files: Map<string, string>): ChainProject | nu
   }
 }
 
+/** Evento de janela: uma execução do Vibe Code terminou (arquivos podem ter sido gravados). */
+export const VIBE_FILES_CHANGED_EVENT = 'vertal:vibe-files-changed'
+
+export function notifyVibeFilesChanged(): void {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new Event(VIBE_FILES_CHANGED_EVENT))
+  // O "Aplicar" pode terminar de gravar logo depois do fim do stream: uma segunda leitura curta garante a aba.
+  window.setTimeout(() => window.dispatchEvent(new Event(VIBE_FILES_CHANGED_EVENT)), 2500)
+}
+
 /** Projeto da rede + liberação do servidor. Projeto comum (sem chain-studio.json) → null sem chamar o servidor. */
 export function useChainProject(projectId: string | null | undefined, refreshKey: unknown = 0): { project: ChainProject | null; allowed: boolean } {
   const [state, setState] = useState<{ project: ChainProject | null; allowed: boolean }>({ project: null, allowed: false })
+  const [bump, setBump] = useState(0)
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const on = () => setBump((n) => n + 1)
+    window.addEventListener(VIBE_FILES_CHANGED_EVENT, on)
+    return () => window.removeEventListener(VIBE_FILES_CHANGED_EVENT, on)
+  }, [])
   useEffect(() => {
     let alive = true
     if (!projectId) { setState({ project: null, allowed: false }); return }
-    void (async () => {
+    // Projeto que já é da rede: a aba fica enquanto relê (sem piscar).
+    const timer = setTimeout(() => void (async () => {
       const { data: marker } = await supabase.from(FILES).select('id').eq('project_id' as never, projectId as never).eq('path' as never, CHAIN_MARKER as never).limit(1)
       if (!alive || !(marker as unknown[] | null)?.length) return
       const st = await callChainStudio('status')
@@ -65,8 +83,8 @@ export function useChainProject(projectId: string | null | undefined, refreshKey
       if (!alive) return
       const project = parseChainProject(latestByPath((data ?? []) as unknown as Array<{ path: string; content: string | null; version: number }>))
       setState({ project, allowed: !!project })
-    })().catch(() => { /* aba some */ })
-    return () => { alive = false }
-  }, [projectId, refreshKey])
+    })().catch(() => { /* aba some */ }), 800) // espera curta: o "Aplicar" grava vários arquivos seguidos
+    return () => { alive = false; clearTimeout(timer) }
+  }, [projectId, refreshKey, bump])
   return state
 }

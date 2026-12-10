@@ -8,6 +8,17 @@ export function csLang(hint: string | null | undefined): CsLang {
   return 'pt'
 }
 
+/**
+ * Idioma da aba e do painel da rede: Ajustes → Idioma (quando escolhido, não "auto") manda; senão o idioma do PEDIDO
+ * (Language da ficha, que o Chat preenche com o idioma da conversa); senão o idioma do app (perfil → navegador → pt).
+ */
+export function chainUiLang(setting: string | null | undefined, specLang: string | null | undefined, appLang: string | null | undefined): CsLang {
+  const set = String(setting ?? '').trim().toLowerCase()
+  if (set && set !== 'auto') return csLang(set)
+  if (specLang) return csLang(specLang)
+  return csLang(appLang)
+}
+
 export const CS_SPEC_LANG: Record<CsLang, 'pt-BR' | 'en' | 'es'> = { pt: 'pt-BR', en: 'en', es: 'es' }
 
 interface StackCopy { name: string; line: string }
@@ -202,7 +213,7 @@ export const CS_UI: Record<CsLang, CsText> = {
     rules: ['Testnets only. Mainnet is blocked in code.', 'Your wallet signs. Vertal never stores keys.', 'Running a public network needs your own servers and test gas.'],
     fixFirst: 'Fix the highlighted fields to continue.',
     errors: { generic: "Couldn't reach Chain Studio right now.", project: "Couldn't create the new project.", session: 'Your session expired. Sign in again.' },
-    tab: 'Network',
+    tab: 'Chain',
     tabLead: 'Your network, wallet and contract deploys, signed by your own wallet.',
     status: 'Status',
     online: (b) => `Live · block ${b}`,

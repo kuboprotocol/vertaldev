@@ -119,6 +119,7 @@ export const CHAIN_STUDIO_CHAT_RULES =
   "2) Se faltar o essencial (stack, nome, símbolo), pergunte UMA vez, curto, com sugestão padrão (ex.: \"OP Stack L2 na Sepolia, nome X, token XYZ?\"), ou abra a tela guiada com {\"tool\":\"chain_studio\",\"op\":\"open\"} já com o que souber.\n" +
   "3) Com o essencial, mande {\"tool\":\"vibe_code\",\"op\":\"start\",\"prompt\":\"<ficha>\"} com a ficha EXATA neste formato (uma linha por campo):\n" +
   `${CHAIN_SPEC_HEADER}\nStack: op-stack|arbitrum-orbit|avalanche-l1|cosmos-sdk|polkadot-sdk|evm-devnet\nName: <nome>\nChain ID: <número; vazio = o Vertal sorteia um livre>\nLayer: L1|L2|L3\nSettlement: sepolia|arbitrum-sepolia|base-sepolia|fuji|paseo|local\nToken: <SÍMBOLO> | <nome do token> | supply <inteiro> | cap <inteiro>\nContracts: erc20, erc721, erc1155, erc4626, governor\nLanguage: pt-BR|en|es\n` +
+  "   Chain ID vazio = o Vertal escolhe um livre (conferido ao vivo) antes de enviar; o número volta no resultado do vibe_code: SEMPRE diga esse chain ID na resposta (nunca deixe o campo em branco).\n" +
   "4) Diga a verdade sobre custos: gerar o projeto usa créditos normais do Vibe Code; rodar a rede pública exige servidores e gás de teste por conta do dono (o Vertal não hospeda nós nem paga RPC). Deploy só em testnet, assinado pela carteira do usuário; mainnet é bloqueada. Nunca peça chave privada.";
 
 export const CHAIN_STUDIO_TOOL_PROMPT =

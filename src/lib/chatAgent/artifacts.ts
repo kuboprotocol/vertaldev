@@ -31,7 +31,7 @@ export type Artifact =
   | (Base & { kind: 'canvas'; spec: CanvasSpec })
   | (Base & { kind: 'app'; html: string; prompt: string; projectId?: string })
   /** Projeto delegado ao Vibe Code: abre a conversa lá (/vibe-code?conversation=<id>). */
-  | (Base & { kind: 'vibe'; conversationId: string; summary: string; files: string[] })
+  | (Base & { kind: 'vibe'; conversationId: string; summary: string; files: string[]; /** Total real de arquivos (files guarda até 40). */ fileCount?: number; /** Gravados (commit) e não só na prévia. */ applied?: boolean })
   | (Base & { kind: 'music'; tracks: Array<{ title: string; audioUrl: string; imageUrl?: string }>; prompt: string })
   | (Base & { kind: 'spotify'; query: string; tracks: Array<{ id: string; title: string; artist: string; imageUrl?: string }> })
   /** Vídeos do YouTube com player embutido (fase 3). O primeiro toca no cartão. */
