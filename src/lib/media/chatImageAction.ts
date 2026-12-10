@@ -15,6 +15,9 @@ export interface MediaV2ImageArtifact {
   mediaV2?: boolean; aspect?: string; promptUsed?: string; edited?: boolean;
 }
 
+/** Pedido que fala de editar a foto enviada (pt/en/es). */
+export const PHOTO_EDIT_RE = /\b(ess[ae]|est[ae]|minha|da|na) (foto|imagem enviada)\b|\b(this|my|the) (photo|picture)\b|\b(esta|mi|la) foto\b|\bfoto (que )?(enviei|mandei|anexei)\b/i;
+
 const titleFrom = (text: string, max = 60) => {
   const clean = text.replace(/\s+/g, ' ').trim();
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
@@ -25,7 +28,8 @@ export async function runImageV2Action(action: ImageV2Action, ctx: ImageV2Ctx, d
     const [ref] = takeRecentSentImages();
     return ref ? ((await getChatFile(ref.id).catch(() => null))?.url ?? null) : null;
   });
-  const referenceImage = action.use_photo ? await photoUrl() : null;
+  // A foto entra quando a ação pede (use_photo) ou quando o próprio pedido fala da foto enviada ("deixa essa foto em anime").
+  const referenceImage = action.use_photo || PHOTO_EDIT_RE.test(action.prompt) ? await photoUrl() : null;
   const r = await (deps.create ?? createImage)({ prompt: action.prompt, aspect: action.aspect ?? null, referenceImage, source: 'vertal_chat' });
   if (r.ok === false) return { error: r.message, result: { tool: 'image', ok: false, summary: r.message } };
   const d = r.data;

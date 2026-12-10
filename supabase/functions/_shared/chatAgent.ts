@@ -110,7 +110,6 @@ export const FIGCRAFT_COMMAND_HINT = [
 
 export const DESIGN_FORMATS = ["post", "story", "banner", "poster"] as const;
 export const MEDIA_V2_ASPECTS: readonly string[] = ["1:1", "9:16", "16:9"]; // MEDIA_V2: proporções da ação image
-export const MEDIA_V2_IMAGE_HINT = `  image também aceita (opcional) "aspect":"9:16" (story/reels/vertical), "16:9" (YouTube/horizontal/capa) ou "1:1", e "use_photo":true quando o usuário pede para EDITAR/VARIAR a foto que acabou de enviar ("deixa essa foto em estilo anime", "troca o fundo desta foto").`; // MEDIA_V2
 export const API_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 export const SPOTIFY_CHAT_OPS = ["search", "play", "queue", "pause", "next", "previous", "now_playing", "devices"] as const;
@@ -606,7 +605,6 @@ function buildPrompt(ctx: AgentPromptContext): string {
     `"actions" tem no máximo ${AGENT_LIMITS.maxActions} itens; use [] quando for só conversa. Cada item é uma ferramenta:`,
     "",
     `- {"tool":"image","prompt":"descrição detalhada da imagem"} → gera imagem/desenho/ilustração (${TOOL_COSTS.image}); "desenho de…" é SEMPRE image. O prompt mantém TODOS os detalhes pedidos (cores, posições como "no meio").`,
-    MEDIA_V2_IMAGE_HINT, // MEDIA_V2
     `- {"tool":"design","prompt":"...","format":"post|story|banner|poster","tier":"simple|premium"} → arte pronta do Design Premium (${TOOL_COSTS.design}). Use para posts, stories, banners e cartazes.`,
     `- {"tool":"document","prompt":"o que escrever"} → documento do Vertal Office (${TOOL_COSTS.document}).`,
     `- {"tool":"spreadsheet","prompt":"que tabela montar"} → planilha do Vertal Office (${TOOL_COSTS.spreadsheet}).`,

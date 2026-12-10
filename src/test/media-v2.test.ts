@@ -13,7 +13,7 @@ import { imageRequestBody, ownImageRequestBody } from '../../supabase/functions/
 import { parseAgentAction } from '../../supabase/functions/_shared/chatAgent';
 import { createImage, mediaV2BuildOn, pollUntil, queueImagesForVideo, takeImagesForVideo } from '@/lib/media/mediaClient';
 import { loucaCommentRequest } from '@/components/louca/LoucaMediaStudio';
-import { runImageV2Action } from '@/lib/media/chatImageAction';
+import { PHOTO_EDIT_RE, runImageV2Action } from '@/lib/media/chatImageAction';
 
 const LAERCIO = '5441b397-7be8-44fc-87e8-8057fdb79a0e';
 
@@ -209,6 +209,12 @@ describe('ação image do Vertal Chat (MEDIA_V2)', () => {
     const plain = await runImageV2Action({ tool: 'image', prompt: 'um gato' }, { newId: () => 'a2' }, { create, photoUrl: vi.fn(async () => 'x') });
     expect((create.mock.calls[1] as unknown as [{ referenceImage: unknown }])[0].referenceImage).toBeNull();
     expect(plain.result.ok).toBe(true);
+  });
+  it('pedido que fala da foto enviada também usa a foto', () => {
+    expect(PHOTO_EDIT_RE.test('deixa essa foto em estilo anime')).toBe(true);
+    expect(PHOTO_EDIT_RE.test('turn this photo into a painting')).toBe(true);
+    expect(PHOTO_EDIT_RE.test('pon esta foto en blanco y negro')).toBe(true);
+    expect(PHOTO_EDIT_RE.test('um sapo de língua vermelha')).toBe(false);
   });
   it('falha vira frase clara (sem cartão)', async () => {
     const create = vi.fn(async () => ({ ok: false as const, code: 'insufficient_credits', message: 'Créditos insuficientes para esta criação.' }));
