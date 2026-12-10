@@ -156,6 +156,8 @@ import { type BillingRuntime, chargeUsage, listNotices, markNoticeRead, usageSta
 import { anticloneTrap } from "../_shared/anticlone/edge.ts";
 // DNS_TOOLS: ferramentas de DNS do cliente no VERTAL Code AI (flag VERTAL_CODE_DNS_TOOLS_*, desligada por padrão).
 import { dnsToolsCodeAiEdge } from "../_shared/vertalDns/edge.ts";
+import { videoFreeAllowed } from "../_shared/media/videoFree.ts"; // VIDEO_FREE_DAILY
+import { videoAttach, videoJobExpired, videoJobRow, videoQuoteFor, videoSettleById, videoSettleRow, videoStart } from "../_shared/media/videoFreeEdge.ts"; // VIDEO_FREE_DAILY
 import { domainBuyCodeAiEdge } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: {action:"domain_buy", op, …} (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
 
 // Cliente do Supabase e módulo TypeScript sem tipos gerados (mesmo padrão do vibe-code-agent).
@@ -1258,6 +1260,16 @@ Deno.serve(async (req) => {
     return json(200, { applied, conflicts, skipped });
   }
 
+  // VIDEO_FREE_DAILY: preço/aviso antes de gerar {action:"video_quote", seconds?} → {cost, balance, enough, free_today_available, max_free_seconds:10, …}.
+  // Fora da flag (VERTAL_VIDEO_FREE_DAILY_*; vazio = só a conta do Laércio) → 404 e o vídeo segue como antes.
+  if (action === "video_quote") {
+    const e = env();
+    if (!isVcaMediaEnabled(e)) return json(404, { error: "vertal_code_ai_media_disabled" });
+    if (!videoFreeAllowed(e, userId)) return json(404, { error: "video_free_daily_disabled" });
+    const m0 = videoModels(e)[0];
+    return json(200, await videoQuoteFor(admin, e, userId, { requestedSeconds: Number(body.seconds) || null, modelSeconds: m0?.seconds ?? 4, retailCredits: m0 ? retailCredits(mediaCostUsd(m0), "video") : 0 }));
+  }
+
   if (action === "image" || action === "video" || action === "video_status" || action === "video_content") {
     const e = env();
     if (!isVcaMediaEnabled(e)) return json(404, { error: "vertal_code_ai_media_disabled" });
@@ -1352,6 +1364,11 @@ Deno.serve(async (req) => {
 
     if (action === "video") {
       if (!mprompt) return json(400, { error: "empty_prompt" });
+      // VIDEO_FREE_DAILY: reserva o grátis do dia ou debita o preço de sempre ANTES do motor; sem saldo → 402 insufficient_credits.
+      const vfM0 = videoModels(e)[0];
+      const vf = videoFreeAllowed(e, userId) ? await videoStart(admin, e, userId, { requestedSeconds: Number(body.seconds) || null, modelSeconds: vfM0?.seconds ?? 4, retailCredits: vfM0 ? retailCredits(mediaCostUsd(vfM0), "video") : 0, app: typeof body.app === "string" ? body.app : null }) : null;
+      if (vf && !vf.ok) return json(vf.status, vf.body);
+      const vfOut = vf?.ok ? { billing: vf.quote, charged: vf.credits, free: vf.mode === "free" } : {}; // VIDEO_FREE_DAILY
       const fails: string[] = [];
       const vidStart = Date.now(); // VERTAL Code AI · Data Library (latência até o envio do trabalho)
       for (const m of videoModels(e)) {
@@ -1376,7 +1393,9 @@ Deno.serve(async (req) => {
             const usd = mediaCostUsd(m);
             console.log(`[vertal-code-ai] video submitted ${m.id} (${m.model}) est_usd=${usd.toFixed(4)}`);
             vcaDlMedia(admin, userId, body, { mediaType: "video", ok: true, latencyMs: Date.now() - vidStart, cost: "self_hosted", label: m.label, fellBack: fails.length > 0, costUsd: usd, referenceImages: 0, outputs: 1, videoSeconds: m.seconds ?? null });
+            if (vf?.ok) await videoAttach(admin, vf.rowId, `${VCA_OWN_JOB_PREFIX}${d.id}`); // VIDEO_FREE_DAILY
             return json(202, {
+              ...vfOut,
               job: await signJob(userId, `${VCA_OWN_JOB_PREFIX}${d.id}`),
               status: "pending",
               model: { id: m.id, label: m.label, cost: "self_hosted" },
@@ -1407,7 +1426,9 @@ Deno.serve(async (req) => {
           const usd = mediaCostUsd(m);
           console.log(`[vertal-code-ai] video submitted ${m.id} (${m.model}) est_usd=${usd.toFixed(4)}`);
           vcaDlMedia(admin, userId, body, { mediaType: "video", ok: true, latencyMs: Date.now() - vidStart, cost: "paid", label: m.label, fellBack: fails.length > 0, costUsd: usd, referenceImages: 0, outputs: 1, videoSeconds: m.seconds ?? null });
+          if (vf?.ok) await videoAttach(admin, vf.rowId, d.id); // VIDEO_FREE_DAILY
           return json(202, {
+            ...vfOut,
             job: await signJob(userId, d.id),
             status: d.status ?? "pending",
             model: { id: m.id, label: m.label, cost: "paid" },
@@ -1418,12 +1439,20 @@ Deno.serve(async (req) => {
         }
       }
       console.warn(`[vertal-code-ai] video failed: ${fails.join(",")}`);
+      const vfBack = vf?.ok ? await videoSettleById(admin, vf.rowId, "failed") : null; // VIDEO_FREE_DAILY: devolve crédito/cota
       vcaDlMedia(admin, userId, body, { mediaType: "video", ok: false, latencyMs: Date.now() - vidStart, cost: null, label: null, fellBack: fails.length > 1, costUsd: 0, referenceImages: 0, outputs: 0, videoSeconds: null });
-      return json(502, { error: "vca_media_failed" });
+      return json(502, { error: "vca_media_failed", ...(vfBack ? { refunded: vfBack.refunded, free_restored: vfBack.released } : {}) });
     }
 
     const jobId = await verifyJob(userId, typeof body.job === "string" ? body.job : "");
     if (!jobId) return json(404, { error: "job_not_found" });
+    // VIDEO_FREE_DAILY: trabalho reservado pela regra nova → fecha no fim (devolve se falhar ou passar de 15 min) e não cobra de novo.
+    const vfRow = action === "video_status" && videoFreeAllowed(e, userId) ? await videoJobRow(admin, userId, jobId) : null;
+    if (vfRow && videoJobExpired(vfRow)) {
+      const s = await videoSettleRow(admin, vfRow, "failed");
+      return json(200, { status: "failed", url: null, needsProxy: false, error: "video_timeout", refunded: s.refunded, free_restored: s.released });
+    }
+    const vfEnd = async (st: string) => (vfRow && ["completed", "failed", "cancelled", "expired"].includes(st) ? await videoSettleRow(admin, vfRow, st === "completed" ? "done" : "failed") : null); // VIDEO_FREE_DAILY
     if (jobId.startsWith(VCA_OWN_JOB_PREFIX)) {
       // Job do vídeo próprio (GPU): status e bytes vêm do endpoint próprio, sempre pelo nosso proxy.
       const own = videoModels(e).find((m) => m.provider === "own");
@@ -1437,8 +1466,10 @@ Deno.serve(async (req) => {
           return json(502, { error: "vca_media_failed", status: r.status });
         }
         const status = ownVideoStatus(await r.json());
-        const ownEstimate = status === "completed" ? await mediaEstimate(admin, userId, "video", mediaCostUsd(own), jobId) : undefined;
+        const vfS = await vfEnd(status); // VIDEO_FREE_DAILY
+        const ownEstimate = status === "completed" && !vfRow ? await mediaEstimate(admin, userId, "video", mediaCostUsd(own), jobId) : undefined;
         return json(200, {
+          ...(vfS ? { refunded: vfS.refunded, free_restored: vfS.released } : {}),
           status,
           estimate: ownEstimate,
           url: null,
@@ -1464,12 +1495,14 @@ Deno.serve(async (req) => {
       const signed = Array.isArray(d?.urls) && typeof d.urls[0] === "string" ? d.urls[0] : null;
       const usd = typeof d?.usage?.cost === "number" ? d.usage.cost : null;
       if (status === "completed" && usd !== null) console.log(`[vertal-code-ai] video done cost_usd=${usd}`);
+      const vfS = await vfEnd(status); // VIDEO_FREE_DAILY
       return json(200, {
+        ...(vfS ? { refunded: vfS.refunded, free_restored: vfS.released } : {}),
         status,
         url: status === "completed" ? signed : null,
         needsProxy: status === "completed" && !signed,
         error: ["failed", "cancelled", "expired"].includes(status) ? "vca_media_failed" : undefined,
-        estimate: usd !== null ? (status === "completed" ? await mediaEstimate(admin, userId, "video", usd, jobId) : { usd, credits: retailCredits(usd, "video"), charged: false }) : undefined,
+        estimate: usd !== null ? (status === "completed" && !vfRow ? await mediaEstimate(admin, userId, "video", usd, jobId) : { usd, credits: retailCredits(usd, "video"), charged: false }) : undefined,
       });
     }
     // video_content: repassa os bytes (o link sem assinatura exige a nossa chave).

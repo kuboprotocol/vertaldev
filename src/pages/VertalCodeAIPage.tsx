@@ -8,6 +8,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { VertalCodeAiGate } from '@/components/vertal-code-ai/VertalCodeAiGate';
 import { VertalProspectorEntryButton } from '@/components/vertal-prospector/VertalProspectorEntryButton';
 import { VertalGrowthEntryButton } from '@/components/vertal-growth/VertalGrowthEntryButton';
+import { VideoCreditCard } from '@/components/media/VideoCreditCard'; // VIDEO_FREE_DAILY
+import { fetchVideoQuote, videoLang, videoQuoteLine, type VideoQuote } from '@/lib/media/videoQuote'; // VIDEO_FREE_DAILY
 import { PicuchoEntryButton } from '@/components/picucho/PicuchoParts'; // Picucho (desligado sem VITE_VERTAL_PICUCHO)
 import { VertalSensesPanel } from '@/components/vertal-code-ai/VertalSensesPanel';
 import { VertalTeamProgress } from '@/components/vertal-code-ai/VertalTeamProgress';
@@ -149,15 +151,25 @@ function VertalCodeAIScreen() {
     })();
   }, []);
 
+  // VIDEO_FREE_DAILY: aviso de preço/saldo antes de gerar o vídeo (cartão com Gerar / Recarregar).
+  const [videoAsk, setVideoAsk] = useState<{ prompt: string; quote: VideoQuote } | null>(null);
   /** Vertal Imagem / Vertal Vídeo: gera e mostra no balão do agente. */
   const runMedia = useCallback(
-    async (prompt: string, kind: 'imagem' | 'video') => {
+    async (prompt: string, kind: 'imagem' | 'video', confirmed = false) => {
       const text = prompt.trim();
       if (!text || running) return;
       const t = await token();
       if (!t) {
         setNotice('Sign in to use VERTAL Code AI.');
         return;
+      }
+      if (kind === 'video' && !confirmed) {
+        // VIDEO_FREE_DAILY: pergunta o preço primeiro; regra desligada (404) = segue como antes.
+        const q = await fetchVideoQuote(functionUrl(), t).catch(() => null);
+        if (q) {
+          setVideoAsk({ prompt: text, quote: q });
+          return;
+        }
       }
       const runId = `r${Date.now()}`;
       const patch = (p: Partial<Extract<ChatItem, { type: 'agent' }>>) =>
@@ -175,7 +187,18 @@ function VertalCodeAIScreen() {
           const res = await postAction<{ images: string[]; text?: string; model: { label: string; cost?: string } }>(t, { action: 'image', prompt: text, images });
           patch({ media: { kind: 'image', urls: res.images }, reply: res.text || undefined, steps: [{ text: `Model: ${res.model.label} (${res.model.cost === 'self_hosted' ? 'own' : 'paid'})` }] });
         } else {
-          const sub = await postAction<{ job: string; model: { label: string; cost?: string } }>(t, { action: 'video', prompt: text });
+          let sub: { job: string; model: { label: string; cost?: string }; billing?: VideoQuote };
+          try {
+            sub = await postAction<{ job: string; model: { label: string; cost?: string }; billing?: VideoQuote }>(t, { action: 'video', prompt: text, app: 'vertal_dev' });
+          } catch (e) {
+            // VIDEO_FREE_DAILY: sem saldo → mostra o cartão "precisa de X, tem Y" com Recarregar.
+            if (e instanceof Error && e.message === 'insufficient_credits') {
+              const q = await fetchVideoQuote(functionUrl(), t).catch(() => null);
+              if (q) setVideoAsk({ prompt: text, quote: q });
+            }
+            throw e;
+          }
+          if (sub.billing?.low_balance || sub.billing?.advise_short) setNotice(videoQuoteLine(videoLang(), sub.billing)); // VIDEO_FREE_DAILY
           patch({ steps: [{ text: `Model: ${sub.model.label} (${sub.model.cost === 'self_hosted' ? 'own' : 'paid'})` }, { text: 'In the queue…' }] });
           for (let i = 0; i < 60; i++) {
             await new Promise((r) => setTimeout(r, 10_000));
@@ -484,6 +507,20 @@ function VertalCodeAIScreen() {
         <div ref={endRef} />
       </main>
 
+      {videoAsk && (
+        <div className="mx-auto w-full max-w-3xl px-4 pb-2">
+          <VideoCreditCard
+            quote={videoAsk.quote}
+            lang={videoLang()}
+            onConfirm={() => {
+              const p = videoAsk.prompt;
+              setVideoAsk(null);
+              void runMedia(p, 'video', true);
+            }}
+            onCancel={() => setVideoAsk(null)}
+          />
+        </div>
+      )}
       {notice && (
         <div role="status" className="mx-3 mb-2 rounded-lg border border-border/60 bg-secondary/50 px-3 py-2 text-xs">
           {notice}
