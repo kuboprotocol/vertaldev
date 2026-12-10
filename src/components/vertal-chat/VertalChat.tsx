@@ -53,6 +53,7 @@ import { VertalTradeEntryButton } from '@/components/vertal-trade/VertalTradeEnt
 import { ChatPlusSlot } from '@/components/picucho/ChatPlusSlot'; // VERTAL Code AI · ação picucho (melhorias do chat: escolhas, /btw, 10x, /swarm; desligado sem VITE_VERTAL_CHAT_PLUS)
 import { chatPlusIntercept } from '@/lib/picucho/chatPlus'; // VERTAL Code AI · ação picucho (/btw e /swarm)
 import { PicuchoEntryButton } from '@/components/picucho/PicuchoParts'; // VERTAL Code AI · ação picucho (botão Picucho)
+import { ChatLowCreditSlot } from '@/components/persona-kit/ChatLowCreditSlot'; // VERTAL Code AI · ação persona_kit (aviso de crédito baixo; desligado sem VITE_VERTAL_CHAT_LOW_CREDIT)
 import { AgentKitSlot } from '@/components/agent-kit/AgentKitSlot'; // VERTAL Code AI · Agent Kit (botão Criar agente + janela; desligado sem VITE_VERTAL_AGENT_KIT)
 import { agentKitIntercept } from '@/lib/agentKit/client'; // VERTAL Code AI · Agent Kit ("crie um agente que…")
 // Preset do chat (marca, textos e contexto do agente): a mesma tela vira outro produto sem duplicar código (ex.: Dona Maria Pix).
@@ -530,6 +531,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
                 <DomainBuyChatSlot onFollowUp={(domainBuyText) => void chat.send(domainBuyText)} /> {/* DOMAIN_BUY: só aparece com a ação domain_buy (flag no servidor) ou ?buy_domain= */}
                 <AgentPayChatSlot userTurns={chat.messages.filter((m) => m.role === 'user').length} /> {/* AGENT_PAY: só com a ação agent_pay (flag no servidor), só no turno do pedido */}
                 <ChatPlusSlot messages={chat.messages} busy={chat.busy} onSend={(chatPlusText) => void chat.send(chatPlusText)} onFill={fill} /> {/* VERTAL Code AI · ação picucho: não renderiza nada sem VITE_VERTAL_CHAT_PLUS + servidor */}
+                <ChatLowCreditSlot turns={chat.messages.filter((m) => m.role === 'user').length} /> {/* VERTAL Code AI · ação persona_kit: crédito baixo + recarga em um toque; nada sem VITE_VERTAL_CHAT_LOW_CREDIT + servidor */}
                 <div ref={endRef} />
               </div>
             </div>
