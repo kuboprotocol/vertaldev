@@ -1,6 +1,8 @@
-// VIDEO_FREE_DAILY: regra única do vídeo nos chats (1 grátis/dia até 10 s; pago = preço de sempre; aviso; devolução).
+// VIDEO_FREE_DAILY + VIDEO_DAILY_CHARGED: regra única do vídeo nos chats (plano grátis = 1 vídeo/dia até 10 s COBRADO dos
+// créditos que a conta tem; pago = quantos quiser; preço fixo opcional VERTAL_VIDEO_PRICE_CREDITS; aviso; devolução).
 import { describe, expect, it } from 'vitest';
 import {
+  dailyLimitError,
   insufficientCreditsError,
   quoteVideoFree,
   videoFreeAllowed,
@@ -8,6 +10,7 @@ import {
   videoFreeResetAt,
   videoFreeTestAccount,
   videoPriceCredits,
+  videoPriceOverride,
   videoQuoteLine,
   VIDEO_FREE_OWNER_IDS,
 } from '../../supabase/functions/_shared/media/videoFree';
@@ -99,28 +102,42 @@ describe('VIDEO_FREE_DAILY · dia e preço', () => {
     expect(videoPriceCredits(5)).toBe(5);
     expect(videoPriceCredits(0)).toBe(1);
   });
+  it('preço fixo pela config (VERTAL_VIDEO_PRICE_CREDITS) ganha da estimativa', () => {
+    expect(videoPriceOverride({})).toBeNull();
+    expect(videoPriceOverride({ VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_VIDEO_PRICE_CREDITS: '6' }) })).toBe(6);
+    expect(videoPriceOverride({ VERTAL_VIDEO_PRICE_CREDITS: 'abc' })).toBeNull();
+    expect(videoPriceOverride({ VERTAL_VIDEO_PRICE_CREDITS: '0' })).toBeNull();
+  });
 });
 
-describe('VIDEO_FREE_DAILY · cotação', () => {
-  const base = { modelSeconds: 4, cost: 5, rechargeUrl: 'https://vertal.dev/pricing#topup-title', resetAt: 'x' };
-  it('grátis do dia para quem nunca pagou', () => {
-    const q = quoteVideoFree({ ...base, balance: 0, paidUser: false, freeUsedToday: false });
-    expect(q).toMatchObject({ cost: 0, free: true, enough: true, free_today_available: true, max_free_seconds: 10, reason: 'free_today' });
+describe('VIDEO_DAILY_CHARGED · cotação', () => {
+  const base = { modelSeconds: 4, cost: 6, rechargeUrl: 'https://vertal.dev/pricing#topup-title', resetAt: 'x' };
+  it('plano grátis: vídeo do dia é cobrado dos créditos (não é custo zero)', () => {
+    const q = quoteVideoFree({ ...base, balance: 20, paidUser: false, freeUsedToday: false });
+    expect(q).toMatchObject({ cost: 6, free: false, daily: true, blocked: null, enough: true, free_today_available: true, max_free_seconds: 10, reason: 'free_today' });
+    expect(videoQuoteLine('pt', q)).toContain('Seu vídeo do dia (até 10 s) custa 6 créditos');
+    expect(videoQuoteLine('pt', q)).not.toMatch(/grátis de hoje|sai pelo grátis/);
   });
-  it('segundo do dia sem saldo → insufficient_credits com precisa/tem', () => {
-    const q = quoteVideoFree({ ...base, balance: 2, paidUser: false, freeUsedToday: true });
-    expect(q).toMatchObject({ cost: 5, enough: false, needed: 5, missing: 3, reason: 'insufficient_credits' });
-    expect(insufficientCreditsError(q)).toMatchObject({ error: 'insufficient_credits', needed: 5, balance: 2, recharge_url: base.rechargeUrl });
-    expect(videoQuoteLine('pt', q)).toContain('Você precisa de 5 créditos e tem 2');
+  it('plano grátis sem saldo → insufficient_credits com precisa/tem', () => {
+    const q = quoteVideoFree({ ...base, balance: 2, paidUser: false, freeUsedToday: false });
+    expect(q).toMatchObject({ cost: 6, enough: false, needed: 6, missing: 4, reason: 'insufficient_credits', free_today_available: true });
+    expect(insufficientCreditsError(q)).toMatchObject({ error: 'insufficient_credits', needed: 6, balance: 2, recharge_url: base.rechargeUrl });
+    expect(videoQuoteLine('pt', q)).toContain('Seu vídeo do dia custa 6 créditos e você tem 2');
   });
-  it('mais de 10 s não sai pelo grátis', () => {
+  it('plano grátis: 2º do dia bloqueado mesmo com saldo (429 daily_video_used)', () => {
+    const q = quoteVideoFree({ ...base, balance: 100, paidUser: false, freeUsedToday: true });
+    expect(q).toMatchObject({ enough: false, blocked: 'daily_used', reason: 'free_used', free_today_available: false, missing: 0 });
+    expect(dailyLimitError(q)).toMatchObject({ error: 'daily_video_used' });
+    expect(videoQuoteLine('pt', q)).toContain('Você já fez seu vídeo do dia');
+  });
+  it('plano grátis: mais de 10 s bloqueado', () => {
     const q = quoteVideoFree({ ...base, requestedSeconds: 15, balance: 100, paidUser: false, freeUsedToday: false });
-    expect(q.free).toBe(false);
-    expect(q.reason).toBe('free_too_long');
+    expect(q).toMatchObject({ enough: false, blocked: 'too_long', reason: 'free_too_long' });
+    expect(dailyLimitError(q).error).toBe('daily_video_too_long');
   });
-  it('usuário pago paga sempre; saldo acabando e conselho de vídeo curto', () => {
-    const q = quoteVideoFree({ ...base, balance: 12, paidUser: true, freeUsedToday: false });
-    expect(q).toMatchObject({ cost: 5, free: false, free_today_available: false, enough: true, low_balance: true, advise_short: true, reason: 'paid' });
+  it('usuário pago: quantos quiser no preço; saldo acabando e conselho de vídeo curto', () => {
+    const q = quoteVideoFree({ ...base, balance: 12, paidUser: true, freeUsedToday: true });
+    expect(q).toMatchObject({ cost: 6, free: false, daily: false, blocked: null, free_today_available: false, enough: true, low_balance: true, advise_short: true, reason: 'paid' });
     const rich = quoteVideoFree({ ...base, balance: 1000, paidUser: true, freeUsedToday: false });
     expect(rich.low_balance).toBe(false);
     expect(rich.advise_short).toBe(false);
@@ -135,39 +152,49 @@ describe('VIDEO_FREE_DAILY · banco (reserva atômica, débito, devolução)', (
     expect((await readVideoAccount(fakeDb({ subs: [{ user_id: OWNER, is_active: true, plan: 'free', edits_limit: 10, edits_used: 0 }], orders: [{ user_id: OWNER, status: 'paid' }] }).admin, env, OWNER)).paidUser).toBe(true);
     expect((await readVideoAccount(fakeDb({ subs: [{ user_id: OWNER, is_active: true, plan: 'free', edits_limit: 10, edits_used: 0 }], tx: [{ user_id: OWNER, reason: 'credit_purchase', delta: 100 }] }).admin, env, OWNER)).paidUser).toBe(true);
   });
-  it('1 grátis por dia; o 2º sem saldo dá 402; falha devolve a cota', async () => {
-    const db = fakeDb({ subs: [{ user_id: OWNER, is_active: true, plan: 'free', edits_limit: 3, edits_used: 0 }] });
+  it('plano grátis: 1 por dia cobrado; o 2º dá 429; falha devolve créditos e libera o dia', async () => {
+    const db = fakeDb({ subs: [{ user_id: OWNER, is_active: true, plan: 'free', edits_limit: 20, edits_used: 0 }] });
     const a = await videoStart(db.admin, env, OWNER, PRICE);
     expect(a.ok && a.mode).toBe('free');
+    expect(a.ok && a.credits).toBe(5);
+    expect(db.tables.subscriptions[0].edits_used).toBe(5);
     const b = await videoStart(db.admin, env, OWNER, PRICE);
     expect(b.ok).toBe(false);
-    if (!b.ok) { expect(b.status).toBe(402); expect(b.body).toMatchObject({ error: 'insufficient_credits', needed: 5, balance: 3 }); }
-    // trabalho grátis falhou → cota volta
+    if (!b.ok) { expect(b.status).toBe(429); expect(b.body).toMatchObject({ error: 'daily_video_used' }); }
     const row = db.tables.video_charge_jobs[0];
     row.status = 'running';
-    expect(await videoSettleRow(db.admin, row as any, 'failed')).toEqual({ refunded: 0, released: true });
+    expect(await videoSettleRow(db.admin, row as any, 'failed')).toEqual({ refunded: 5, released: true });
+    expect(db.tables.subscriptions[0].edits_used).toBe(0);
     const c = await videoStart(db.admin, env, OWNER, PRICE);
     expect(c.ok && c.mode).toBe('free');
   });
-  it('pago debita o preço de sempre e devolve se falhar (idempotente)', async () => {
+  it('plano grátis sem saldo → 402 e nada reservado', async () => {
+    const db = fakeDb({ subs: [{ user_id: OWNER, is_active: true, plan: 'free', edits_limit: 3, edits_used: 0 }] });
+    const s = await videoStart(db.admin, { VERTAL_VIDEO_PRICE_CREDITS: '6' }, OWNER, PRICE);
+    expect(!s.ok && s.status).toBe(402);
+    if (!s.ok) expect(s.body).toMatchObject({ error: 'insufficient_credits', needed: 6, balance: 3 });
+    expect(db.tables.video_charge_jobs).toHaveLength(0);
+  });
+  it('pago debita o preço (fixo 6 pela config), vários por dia, e devolve se falhar (idempotente)', async () => {
     const db = fakeDb({ subs: [{ user_id: OWNER, is_active: true, plan: 'pro', edits_limit: 100, edits_used: 0 }] });
-    const s = await videoStart(db.admin, env, OWNER, PRICE);
+    const penv = { VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_VIDEO_PRICE_CREDITS: '6' }) };
+    const s = await videoStart(db.admin, penv, OWNER, PRICE);
     expect(s.ok && s.mode).toBe('paid');
-    expect(db.tables.subscriptions[0].edits_used).toBe(5);
+    expect((await videoStart(db.admin, penv, OWNER, PRICE)).ok).toBe(true);
+    expect(db.tables.subscriptions[0].edits_used).toBe(12);
     const row = db.tables.video_charge_jobs[0];
     row.status = 'running';
-    expect(await videoSettleRow(db.admin, row as any, 'failed')).toEqual({ refunded: 5, released: false });
-    expect(db.tables.subscriptions[0].edits_used).toBe(0);
+    expect(await videoSettleRow(db.admin, row as any, 'failed')).toEqual({ refunded: 6, released: false });
+    expect(db.tables.subscriptions[0].edits_used).toBe(6);
     expect(await videoSettleRow(db.admin, row as any, 'failed')).toEqual({ refunded: 0, released: false });
     expect(db.rpcs.filter((r) => r.fn === 'execute_atomic_credit_topup')).toHaveLength(1);
   });
-  it('conta de teste: tratada como grátis com saldo 0, nunca debita', async () => {
+  it('conta de teste: tratada como plano grátis com saldo 0, nunca debita', async () => {
     const db = fakeDb({ subs: [{ user_id: OWNER, is_active: true, plan: 'enterprise', edits_limit: 9e6, edits_used: 0 }], admins: [OWNER] });
     const tenv = { VERTAL_VIDEO_FREE_DAILY_TEST_FREE_IDS: OWNER };
-    expect((await videoStart(db.admin, tenv, OWNER, PRICE)).ok).toBe(true);
     const b = await videoStart(db.admin, tenv, OWNER, PRICE);
     expect(!b.ok && b.status).toBe(402);
-    if (!b.ok) expect(b.body).toMatchObject({ needed: 5, balance: 0, quote: { test_mode: true } });
+    if (!b.ok) expect(b.body).toMatchObject({ needed: 5, balance: 0, quote: { test_mode: true, daily: true } });
     expect(db.rpcs.some((r) => r.fn === 'execute_atomic_credit_deduction')).toBe(false);
   });
   it('trabalho sem fim depois de 15 min = expirado', () => {

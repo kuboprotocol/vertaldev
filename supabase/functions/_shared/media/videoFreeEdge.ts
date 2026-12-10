@@ -1,6 +1,7 @@
 // VIDEO_FREE_DAILY — parte de banco (cliente admin do Supabase passado de fora; o Vitest usa um falso).
 // Ver videoFree.ts (regra) e supabase/migrations/20261210230000_video_free_daily.sql (tabela video_charge_jobs).
 import {
+  dailyLimitError,
   insufficientCreditsError,
   quoteVideoFree,
   type VideoQuote,
@@ -9,6 +10,7 @@ import {
   videoFreeResetAt,
   videoFreeTestAccount,
   videoPriceCredits,
+  videoPriceOverride,
   videoRechargeUrl,
 } from "./videoFree.ts";
 
@@ -61,7 +63,7 @@ export function buildQuote(env: Env, acc: VideoAccount, p: VideoPriceInput, now:
   return quoteVideoFree({
     requestedSeconds: p.requestedSeconds,
     modelSeconds: p.modelSeconds,
-    cost: videoPriceCredits(p.retailCredits),
+    cost: videoPriceOverride(env) ?? videoPriceCredits(p.retailCredits),
     balance: acc.balance,
     paidUser: acc.paidUser,
     freeUsedToday: acc.freeUsedToday,
@@ -80,23 +82,16 @@ export type VideoStart =
   | { ok: false; status: number; body: Record<string, unknown> };
 
 /**
- * Reserva o vídeo ANTES de chamar o motor: grátis (índice único = 1 por dia) ou débito dos créditos (RPC atômica).
- * Falhou o envio ao motor → videoSettle(..., "failed") devolve tudo.
+ * Reserva o vídeo ANTES de chamar o motor e debita o preço (RPC atômica). Plano grátis: a reserva ocupa o "vídeo do dia"
+ * (índice único = 1 por dia) e TAMBÉM é cobrada (VIDEO_DAILY_CHARGED). Falhou o envio ao motor → videoSettle(..., "failed")
+ * devolve créditos e libera o vídeo do dia.
  */
 export async function videoStart(admin: Admin, env: Env, userId: string, p: VideoPriceInput & { app?: string | null }, now: Date = new Date()): Promise<VideoStart> {
   const acc = await readVideoAccount(admin, env, userId, now);
-  let q = buildQuote(env, acc, p, now);
+  const q = buildQuote(env, acc, p, now);
   const day = videoFreeDay(now);
   const app = typeof p.app === "string" ? p.app.slice(0, 24) : null;
-  if (q.free) {
-    const { data, error } = await admin.from("video_charge_jobs")
-      .insert({ user_id: userId, day, mode: "free", seconds: q.seconds, credits: 0, status: "reserved", app })
-      .select("id").single();
-    if (!error && data?.id) return { ok: true, rowId: data.id, mode: "free", credits: 0, quote: q };
-    if (error && String(error.code) !== "23505") return { ok: false, status: 500, body: { error: "video_quota_failed" } };
-    // Outro pedido levou o grátis de hoje ao mesmo tempo: segue como pago.
-    q = buildQuote(env, { ...acc, freeUsedToday: true }, p, now);
-  }
+  if (q.blocked) return { ok: false, status: 429, body: { ...dailyLimitError(q), quote: q } };
   if (!q.enough) return { ok: false, status: 402, body: { ...insufficientCreditsError(q), quote: q } };
   if (acc.isAdmin) {
     const { data, error } = await admin.from("video_charge_jobs")
@@ -105,9 +100,15 @@ export async function videoStart(admin: Admin, env: Env, userId: string, p: Vide
     if (error || !data?.id) return { ok: false, status: 500, body: { error: "video_quota_failed" } };
     return { ok: true, rowId: data.id, mode: "admin", credits: 0, quote: q };
   }
+  const mode: "free" | "paid" = q.daily ? "free" : "paid";
   const { data: row, error: insErr } = await admin.from("video_charge_jobs")
-    .insert({ user_id: userId, day, mode: "paid", seconds: q.seconds, credits: q.cost, status: "reserved", app })
+    .insert({ user_id: userId, day, mode, seconds: q.seconds, credits: q.cost, status: "reserved", app })
     .select("id").single();
+  if (insErr && mode === "free" && String(insErr.code) === "23505") {
+    // Outro pedido levou o vídeo do dia ao mesmo tempo.
+    const q2 = buildQuote(env, { ...acc, freeUsedToday: true }, p, now);
+    return { ok: false, status: 429, body: { ...dailyLimitError(q2), quote: q2 } };
+  }
   if (insErr || !row?.id) return { ok: false, status: 500, body: { error: "video_quota_failed" } };
   const chargeKey = `video_free:charge:${row.id}`;
   const { data: ded, error: dedErr } = await admin.rpc("execute_atomic_credit_deduction", {
@@ -115,7 +116,7 @@ export async function videoStart(admin: Admin, env: Env, userId: string, p: Vide
     _amount: q.cost,
     _reason: "video_chat",
     _category: "creative_economy",
-    _metadata: { video_job_row: row.id, seconds: q.seconds, app },
+    _metadata: { video_job_row: row.id, seconds: q.seconds, app, daily: q.daily },
     _idempotency_key: chargeKey,
   });
   if (dedErr || !(ded as { success?: boolean } | null)?.success) {
@@ -123,14 +124,14 @@ export async function videoStart(admin: Admin, env: Env, userId: string, p: Vide
     if (/insufficient_credits|subscription_not_found/i.test(String(dedErr?.message ?? ""))) {
       // O saldo mudou entre a leitura e o débito (outro gasto ao mesmo tempo): mesma resposta estruturada.
       const fresh = await readVideoAccount(admin, env, userId, now);
-      const q2 = buildQuote(env, { ...fresh, freeUsedToday: true }, p, now);
+      const q2 = buildQuote(env, fresh, p, now);
       return { ok: false, status: 402, body: { ...insufficientCreditsError(q2), quote: q2 } };
     }
     return { ok: false, status: 500, body: { error: "video_charge_failed" } };
   }
   await admin.from("video_charge_jobs").update({ charge_key: chargeKey, updated_at: new Date().toISOString() }).eq("id", row.id);
   const balanceAfter = Number((ded as { balance_after?: number }).balance_after);
-  return { ok: true, rowId: row.id, mode: "paid", credits: q.cost, quote: { ...q, balance: Number.isFinite(balanceAfter) ? balanceAfter : q.balance - q.cost } };
+  return { ok: true, rowId: row.id, mode, credits: q.cost, quote: { ...q, balance: Number.isFinite(balanceAfter) ? balanceAfter : q.balance - q.cost } };
 }
 
 /** Liga a reserva ao trabalho do motor (o job assinado que o cliente consulta). */
@@ -165,7 +166,7 @@ export async function videoSettleRow(admin: Admin, row: Pick<VideoJobRow, "id" |
     await admin.from("video_charge_jobs").update({ status: "done", updated_at: ts }).eq("id", row.id).in("status", ["reserved", "running"]);
     return { refunded: 0, released: false };
   }
-  if (row.mode !== "paid" || !(row.credits > 0)) {
+  if (row.mode === "admin" || !(row.credits > 0)) {
     await admin.from("video_charge_jobs").update({ status: "released", updated_at: ts }).eq("id", row.id).in("status", ["reserved", "running"]);
     return { refunded: 0, released: row.mode === "free" };
   }
@@ -181,8 +182,9 @@ export async function videoSettleRow(admin: Admin, row: Pick<VideoJobRow, "id" |
     console.error("[video-free] refund failed:", error.message ?? error);
     return { refunded: 0, released: false };
   }
+  // "refunded" fica fora do índice do vídeo do dia: o plano grátis pode tentar de novo hoje.
   await admin.from("video_charge_jobs").update({ status: "refunded", updated_at: ts }).eq("id", row.id).in("status", ["reserved", "running"]);
-  return { refunded: row.credits, released: false };
+  return { refunded: row.credits, released: row.mode === "free" };
 }
 
 export async function videoSettleById(admin: Admin, rowId: string, outcome: "done" | "failed") {

@@ -9,6 +9,13 @@
 //  - VERTAL_VIDEO_FREE_DAILY_USER_IDS: lista; vazio = só a conta do Laércio.
 //  - VERTAL_VIDEO_FREE_DAILY_TEST_FREE_IDS: contas tratadas como plano grátis E com saldo 0 (teste ao vivo sem gastar crédito).
 //  - VERTAL_VIDEO_FREE_DAILY_RECHARGE_URL: página de recarga (padrão https://vertal.dev/pricing#topup-title).
+//  - VERTAL_VIDEO_PRICE_CREDITS: preço fixo do vídeo em créditos (inteiro > 0); vazio = estimativa de sempre arredondada.
+//
+// VIDEO_DAILY_CHARGED (2026-12-10 20:11, correção do Laércio: "Grátis entre aspas é descontado os créditos que a gente dá a eles"):
+//  o "vídeo do dia" do plano grátis NÃO é custo zero. Plano grátis = 1 vídeo por dia, até 10 s, cobrado no preço normal dos
+//  créditos que a conta tem (inclusive os de boas-vindas/presente). Sem saldo → "precisa de X, tem Y" + recarga.
+//  Pago = quantos quiser, mesmo preço. Os nomes antigos (free, free_today_available, mode "free") ficam por compatibilidade:
+//  "free" agora é sempre false; free_today_available = o vídeo do dia ainda está disponível.
 
 export const VIDEO_FREE_OWNER_IDS = ["5441b397-7be8-44fc-87e8-8057fdb79a0e"];
 export const VIDEO_FREE_MAX_SECONDS = 10;
@@ -46,6 +53,12 @@ export function videoFreeAllowed(env: Env, userId: string | null | undefined): b
 /** Conta em modo de teste: tratada como plano grátis e com saldo 0 (nunca debita). */
 export function videoFreeTestAccount(env: Env, userId: string | null | undefined): boolean {
   return !!userId && idList(readFlag(env, "VERTAL_VIDEO_FREE_DAILY_TEST_FREE_IDS")).includes(String(userId).toLowerCase());
+}
+
+/** Preço fixo do vídeo (VERTAL_VIDEO_PRICE_CREDITS) ou null para usar a estimativa de sempre. */
+export function videoPriceOverride(env: Env): number | null {
+  const n = Number(readFlag(env, "VERTAL_VIDEO_PRICE_CREDITS"));
+  return Number.isFinite(n) && n >= 1 && n <= 1000 ? Math.ceil(n) : null;
 }
 
 export function videoRechargeUrl(env: Env): string {
@@ -89,7 +102,7 @@ export interface VideoQuoteInput {
 
 export interface VideoQuote {
   ok: true;
-  /** Créditos que ESTE vídeo vai custar agora (0 quando sai pelo grátis do dia). */
+  /** Créditos que ESTE vídeo vai custar (sempre o preço: o vídeo do dia também é cobrado). */
   cost: number;
   /** Preço normal do vídeo em créditos (o que custa quando não é grátis). */
   price: number;
@@ -107,6 +120,10 @@ export interface VideoQuote {
   recharge_url: string;
   free_resets_at: string;
   reason: "free_today" | "paid" | "free_used" | "free_too_long" | "insufficient_credits";
+  /** Plano grátis: este é o vídeo do dia (1/dia, até 10 s), cobrado em créditos. */
+  daily: boolean;
+  /** Plano grátis sem poder gerar agora por limite (não por saldo): "daily_used" ou "too_long". */
+  blocked: "daily_used" | "too_long" | null;
   test_mode?: boolean;
 }
 
@@ -116,39 +133,56 @@ export function quoteVideoFree(i: VideoQuoteInput): VideoQuote {
   const wanted = Number(i.requestedSeconds) > 0 ? Math.round(Number(i.requestedSeconds)) : seconds;
   const price = Math.max(1, Math.round(i.cost));
   const balance = Math.max(0, Math.floor(Number(i.balance) || 0));
-  const freeAvailable = !i.paidUser && !i.freeUsedToday;
-  const tooLongForFree = Math.max(wanted, seconds) > VIDEO_FREE_MAX_SECONDS;
-  const free = freeAvailable && !tooLongForFree;
-  const cost = free ? 0 : price;
-  const enough = balance >= cost;
+  const daily = !i.paidUser;
+  const dailyAvailable = daily && !i.freeUsedToday;
+  const tooLong = Math.max(wanted, seconds) > VIDEO_FREE_MAX_SECONDS;
+  const blocked: VideoQuote["blocked"] = !daily ? null : i.freeUsedToday ? "daily_used" : tooLong ? "too_long" : null;
+  const cost = price;
+  const hasCredits = balance >= cost;
+  const enough = !blocked && hasCredits;
   const after = balance - cost;
   let reason: VideoQuote["reason"];
-  if (free) reason = "free_today";
-  else if (!enough) reason = "insufficient_credits";
-  else if (i.paidUser) reason = "paid";
-  else if (tooLongForFree && freeAvailable) reason = "free_too_long";
-  else reason = "free_used";
+  if (blocked === "daily_used") reason = "free_used";
+  else if (blocked === "too_long") reason = "free_too_long";
+  else if (!hasCredits) reason = "insufficient_credits";
+  else reason = i.paidUser ? "paid" : "free_today";
   return {
     ok: true,
     cost,
     price,
     balance,
     enough,
-    free,
-    free_today_available: freeAvailable,
+    free: false,
+    free_today_available: dailyAvailable,
     max_free_seconds: VIDEO_FREE_MAX_SECONDS,
     seconds,
     paid_user: i.paidUser,
     needed: cost,
-    missing: enough ? 0 : cost - balance,
+    missing: blocked || hasCredits ? 0 : cost - balance,
     // Saldo acabando: depois deste vídeo sobra menos que 3 vídeos.
-    low_balance: !free && enough && after < price * 3,
+    low_balance: enough && after < price * 3,
     // Pouco crédito: não vale pedir vídeo longo (cada vídeo a mais custa `price`).
-    advise_short: !free && balance < price * 5,
+    advise_short: !blocked && balance < price * 5,
     recharge_url: i.rechargeUrl,
     free_resets_at: i.resetAt,
     reason,
+    daily,
+    blocked,
     ...(i.testMode ? { test_mode: true } : {}),
+  };
+}
+
+/** Corpo do erro 429 do plano grátis (vídeo do dia já feito, ou pedido acima de 10 s). */
+export function dailyLimitError(q: VideoQuote) {
+  return {
+    error: q.blocked === "too_long" ? "daily_video_too_long" : "daily_video_used",
+    needed: q.needed,
+    balance: q.balance,
+    recharge_url: q.recharge_url,
+    free_today_available: q.free_today_available,
+    free_resets_at: q.free_resets_at,
+    max_free_seconds: q.max_free_seconds,
+    message: videoQuoteLine("pt", q),
   };
 }
 
@@ -179,35 +213,38 @@ export function videoCreditMessage(lang: VideoLang, v: { needed: number; balance
 export function videoQuoteLine(lang: VideoLang, q: VideoQuote): string {
   const L = {
     pt: {
-      free: `Este vídeo sai pelo grátis de hoje (até ${q.max_free_seconds} s). Depois dele, o próximo grátis volta amanhã às 00:00.`,
+      daily: `Seu vídeo do dia (até ${q.max_free_seconds} s) custa ${q.cost} créditos, descontados do seu saldo (${q.balance}). No plano grátis é 1 vídeo por dia; o próximo libera amanhã às 00:00.`,
       paid: `Este vídeo custa ${q.cost} créditos. Saldo: ${q.balance}.`,
       low: " Seu saldo está acabando: vale recarregar.",
       short: " Com pouco crédito, prefira vídeos curtos.",
-      used: "O vídeo grátis de hoje já foi usado. ",
-      long: `O grátis vale só até ${q.max_free_seconds} s. `,
+      used: "Você já fez seu vídeo do dia. No plano grátis é 1 por dia; o próximo libera amanhã às 00:00. Recarregue para fazer quantos quiser.",
+      long: `No plano grátis o vídeo do dia vai até ${q.max_free_seconds} s. Peça um mais curto ou recarregue para vídeos maiores.`,
       no: `Você precisa de ${q.needed} créditos e tem ${q.balance}.`,
+      noDaily: `Seu vídeo do dia custa ${q.needed} créditos e você tem ${q.balance}. Recarregue para continuar.`,
     },
     en: {
-      free: `This video uses today's free video (up to ${q.max_free_seconds} s). The next free one comes back tomorrow at 00:00 (São Paulo).`,
+      daily: `Your video of the day (up to ${q.max_free_seconds} s) costs ${q.cost} credits, taken from your balance (${q.balance}). The free plan includes 1 video per day; the next one unlocks tomorrow at 00:00 (São Paulo).`,
       paid: `This video costs ${q.cost} credits. Balance: ${q.balance}.`,
       low: " Your balance is running low: consider topping up.",
       short: " With few credits, prefer short videos.",
-      used: "Today's free video was already used. ",
-      long: `The free video is up to ${q.max_free_seconds} s only. `,
+      used: "You already made your video of the day. The free plan includes 1 per day; the next one unlocks tomorrow at 00:00 (São Paulo). Top up to make as many as you like.",
+      long: `On the free plan the video of the day is up to ${q.max_free_seconds} s. Ask for a shorter one or top up for longer videos.`,
       no: `You need ${q.needed} credits and have ${q.balance}.`,
+      noDaily: `Your video of the day costs ${q.needed} credits and you have ${q.balance}. Top up to continue.`,
     },
     es: {
-      free: `Este video usa el gratis de hoy (hasta ${q.max_free_seconds} s). El próximo gratis vuelve mañana a las 00:00 (São Paulo).`,
+      daily: `Tu video del día (hasta ${q.max_free_seconds} s) cuesta ${q.cost} créditos, descontados de tu saldo (${q.balance}). En el plan gratis es 1 video por día; el próximo se libera mañana a las 00:00 (São Paulo).`,
       paid: `Este video cuesta ${q.cost} créditos. Saldo: ${q.balance}.`,
       low: " Tu saldo se está acabando: conviene recargar.",
       short: " Con pocos créditos, prefiere videos cortos.",
-      used: "El video gratis de hoy ya se usó. ",
-      long: `El gratis es solo hasta ${q.max_free_seconds} s. `,
+      used: "Ya hiciste tu video del día. En el plan gratis es 1 por día; el próximo se libera mañana a las 00:00 (São Paulo). Recarga para hacer todos los que quieras.",
+      long: `En el plan gratis el video del día es de hasta ${q.max_free_seconds} s. Pide uno más corto o recarga para videos más largos.`,
       no: `Necesitas ${q.needed} créditos y tienes ${q.balance}.`,
+      noDaily: `Tu video del día cuesta ${q.needed} créditos y tienes ${q.balance}. Recarga para continuar.`,
     },
   }[lang];
-  if (q.free) return L.free;
-  const pre = q.reason === "free_used" || (q.reason === "insufficient_credits" && !q.paid_user && !q.free_today_available) ? L.used : q.reason === "free_too_long" ? L.long : "";
-  if (!q.enough) return pre + L.no;
-  return pre + L.paid + (q.low_balance ? L.low : "") + (q.advise_short ? L.short : "");
+  if (q.blocked === "daily_used") return L.used;
+  if (q.blocked === "too_long") return L.long;
+  if (!q.enough) return q.daily ? L.noDaily : L.no;
+  return (q.daily ? L.daily : L.paid) + (q.low_balance ? L.low : "") + (q.advise_short ? L.short : "");
 }

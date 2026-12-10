@@ -191,8 +191,8 @@ function VertalCodeAIScreen() {
           try {
             sub = await postAction<{ job: string; model: { label: string; cost?: string }; billing?: VideoQuote }>(t, { action: 'video', prompt: text, app: 'vertal_dev' });
           } catch (e) {
-            // VIDEO_FREE_DAILY: sem saldo → mostra o cartão "precisa de X, tem Y" com Recarregar.
-            if (e instanceof Error && e.message === 'insufficient_credits') {
+            // VIDEO_FREE_DAILY / VIDEO_DAILY_CHARGED: sem saldo ou vídeo do dia já feito → mostra o cartão "precisa de X, tem Y" com Recarregar.
+            if (e instanceof Error && ['insufficient_credits', 'daily_video_used', 'daily_video_too_long'].includes(e.message)) {
               const q = await fetchVideoQuote(functionUrl(), t).catch(() => null);
               if (q) setVideoAsk({ prompt: text, quote: q });
             }

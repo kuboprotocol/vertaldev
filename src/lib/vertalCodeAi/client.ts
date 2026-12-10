@@ -199,7 +199,9 @@ export const ERROR_TEXT: Record<string, string> = {
   job_not_found: 'Esse vídeo não foi encontrado.',
   vertal_code_ai_team_disabled: 'A Equipe Vertal ainda não foi liberada na sua conta.',
   insufficient_credits: 'Créditos insuficientes para este pedido.',
-  video_timeout: 'O vídeo passou do tempo e não ficou pronto. Os créditos (ou o grátis do dia) voltaram para a sua conta.', // VIDEO_FREE_DAILY
+  daily_video_used: 'Você já fez seu vídeo do dia. Recarregue para fazer mais ou volte amanhã.',
+  daily_video_too_long: 'No plano grátis o vídeo do dia vai até 10 s.',
+  video_timeout: 'O vídeo passou do tempo e não ficou pronto. Os créditos voltaram para a sua conta (e o vídeo do dia fica liberado de novo).', // VIDEO_FREE_DAILY
 };
 
 export function errorText(code: string): string {
