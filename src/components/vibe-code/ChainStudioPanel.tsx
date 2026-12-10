@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, Copy, ExternalLink, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { focusRing, primaryButton, secondaryButton, surface } from '@/components/site'
-import { useSchedulerUiLang } from '@/lib/chatScheduler/client'
-import { CS_UI, csLang } from '@/lib/chainStudio/ui'
+import { getSchedulerLangSetting, useSchedulerUiLang } from '@/lib/chatScheduler/client'
+import { CS_UI, chainUiLang } from '@/lib/chainStudio/ui'
 import type { ChainProject } from '@/lib/chainStudio/project'
 import { changedContracts, deployAllowed, planDeploy, runDeploy, type DeployResult, type Eip1193Like } from '@/lib/chainStudio/deploy'
 import { addNetworkParams } from '../../../supabase/functions/_shared/chainStudio/blueprints'
@@ -46,7 +46,8 @@ function Row({ k, v, copyLabel, copiedLabel }: { k: string; v: string; copyLabel
 }
 
 export function ChainStudioPanel({ project }: { project: ChainProject }) {
-  const t = CS_UI[csLang(useSchedulerUiLang())]
+  const appLang = useSchedulerUiLang()
+  const t = CS_UI[chainUiLang(getSchedulerLangSetting(), project.marker.spec.lang, appLang)] // Ajustes → idioma do pedido → app
   const { marker, config, sources, startCommand } = project
   const spec = marker.spec
   const evm = STACK_INFO[spec.stack]?.evm ?? false

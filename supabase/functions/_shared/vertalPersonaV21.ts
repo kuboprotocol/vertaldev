@@ -492,7 +492,7 @@ export function vibeStreamTruncated(out: VibeStreamOutcome): boolean {
   return !out.reply && !out.done && !out.error;
 }
 
-/** Arquivos de uma mensagem guardada do Vibe Code (passos "diff"/"commit" com path). */
+/** Arquivos de uma mensagem guardada do Vibe Code (passos "diff"/"commit" com path), todos. */
 export function filesFromVibeSteps(steps: unknown): string[] {
   if (!Array.isArray(steps)) return [];
   const out: string[] = [];
@@ -501,7 +501,7 @@ export function filesFromVibeSteps(steps: unknown): string[] {
     const st = s as { kind?: unknown; path?: unknown };
     if ((st.kind === "diff" || st.kind === "commit") && typeof st.path === "string" && !out.includes(st.path)) out.push(st.path);
   }
-  return out.slice(0, 40);
+  return out; // sem teto: quem mostra a lista corta (o cartão do Chat mostra até 40, mas conta todos)
 }
 
 /** Texto honesto quando o build ainda não terminou depois da espera. */

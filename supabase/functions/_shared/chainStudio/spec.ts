@@ -200,6 +200,27 @@ export function specToText(spec: ChainSpec): string {
   ].join("\n");
 }
 
+const SPEC_LINE = /^\s*(?:CHAIN SPEC\b.*|(?:Stack|Name|Chain ID|Layer|Settlement|Token|Contracts|Block time|Gas limit|Language)\s*:.*)$/i;
+
+/** A ficha do texto deixou o "Chain ID:" vazio (o Vertal escolhe)? */
+export function specChainIdBlank(text: string): boolean {
+  const s = String(text ?? "");
+  const at = s.search(/CHAIN SPEC/i);
+  if (at < 0) return false;
+  const m = s.slice(at, at + 4000).match(/^\s*Chain ID\s*:(.*)$/im);
+  return !m || !m[1].trim();
+}
+
+/** Troca a ficha do texto pela ficha completa (mesmo formato de specToText). Sem ficha → texto igual. */
+export function replaceSpecText(text: string, spec: ChainSpec): string {
+  const lines = String(text ?? "").split(/\r?\n/);
+  const start = lines.findIndex((l) => /CHAIN SPEC/i.test(l));
+  if (start < 0) return String(text ?? "");
+  let end = start + 1;
+  while (end < lines.length && SPEC_LINE.test(lines[end])) end++;
+  return [...lines.slice(0, start), specToText(spec), ...lines.slice(end)].join("\n");
+}
+
 /** Lê a ficha de um texto (pedido do usuário/Chat). null se o texto não tiver a ficha. */
 export function parseSpecText(text: string): ChainSpec | null {
   const s = String(text ?? "");

@@ -12,6 +12,7 @@ const T = {
   interactivePreview: { pt: 'Prévia interativa', en: 'Interactive preview', es: 'Vista previa interactiva' },
   vibeProject: { pt: 'Projeto no Vibe Code', en: 'Project in Vibe Code', es: 'Proyecto en Vibe Code' },
   requestSent: { pt: 'Pedido enviado ao Vibe Code.', en: 'Request sent to Vibe Code.', es: 'Pedido enviado a Vibe Code.' },
+  filesApplied: { pt: 'Arquivos gravados no projeto do Vibe Code', en: 'Files saved to the Vibe Code project', es: 'Archivos guardados en el proyecto de Vibe Code' },
   filesReview: { pt: 'Arquivos na prévia (revise e aplique no Vibe Code)', en: 'Files in the preview (review and apply them in Vibe Code)', es: 'Archivos en la vista previa (revísalos y aplícalos en Vibe Code)' },
   appSaved: { pt: 'Este app está salvo no Dev Code. Abra por lá para ver a prévia.', en: 'This app is saved in Dev Code. Open it there to see the preview.', es: 'Esta app está guardada en Dev Code. Ábrela allí para ver la vista previa.' },
   appKind: { pt: 'Aplicativo', en: 'App', es: 'Aplicación' },
@@ -30,6 +31,20 @@ export function filesInPreview(n: number, lang: CardLang | null | undefined): st
   if (lang === 'en') return `${n} file${n === 1 ? '' : 's'} in the preview`;
   if (lang === 'es') return `${n} archivo${n === 1 ? '' : 's'} en la vista previa`;
   return `${n} arquivo${n === 1 ? '' : 's'} na prévia`;
+}
+
+/** "3 arquivos aplicados" / "3 files applied" (o Vibe Code gravou; não ficou só na prévia). */
+export function filesApplied(n: number, lang: CardLang | null | undefined): string {
+  if (lang === 'en') return `${n} file${n === 1 ? '' : 's'} applied`;
+  if (lang === 'es') return `${n} archivo${n === 1 ? '' : 's'} aplicado${n === 1 ? '' : 's'}`;
+  return `${n} arquivo${n === 1 ? '' : 's'} aplicado${n === 1 ? '' : 's'}`;
+}
+
+/** "+18 arquivos" depois da lista cortada. */
+export function moreFiles(n: number, lang: CardLang | null | undefined): string {
+  if (lang === 'en') return `+${n} more file${n === 1 ? '' : 's'}`;
+  if (lang === 'es') return `+${n} archivo${n === 1 ? '' : 's'} más`;
+  return `+${n} arquivo${n === 1 ? '' : 's'}`;
 }
 
 /** Rótulo do tipo no cartão (só app/vibe mudam; o resto fica como sempre). */

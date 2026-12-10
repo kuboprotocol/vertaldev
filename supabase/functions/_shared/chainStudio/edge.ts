@@ -2,7 +2,7 @@
 // Só leitura e validação: não cria nada no banco, não cobra crédito, não guarda chave. Quem gera o projeto é o Vibe Code.
 import { addNetworkParams, buildChainProject, contractMeta } from "./blueprints.ts";
 import { chainStudioAllowed, chainStudioConfig } from "./kit.ts";
-import { CHAIN_STACKS, type ChainSpec, type ChainSpecInput, normalizeSpec, RESERVED_CHAIN_IDS, SETTLEMENTS, specToText, STACK_INFO, validateSpec } from "./spec.ts";
+import { CHAIN_STACKS, type ChainSpec, type ChainSpecInput, normalizeSpec, RESERVED_CHAIN_IDS, SETTLEMENTS, specToText, STACK_INFO, suggestChainId, validateSpec } from "./spec.ts";
 import { VERSIONS } from "./versions.ts";
 
 type Env = Record<string, string | undefined>;
@@ -16,19 +16,34 @@ export interface ChainStudioEdgeCtx {
   fetch?: typeof fetch;
 }
 
-/** chainid.network (lista pública do ethereum-lists/chains): o chain ID já existe? null = não deu para conferir. */
-export async function chainIdTaken(id: number, f: typeof fetch = fetch): Promise<{ taken: boolean; name?: string } | null> {
-  if (RESERVED_CHAIN_IDS.has(id)) return { taken: true };
+/** chainid.network (lista pública do ethereum-lists/chains): chain IDs já usados. null = não deu para conferir. */
+export async function knownChainIds(f: typeof fetch = fetch): Promise<Map<number, string> | null> {
   try {
     const timeout = typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(8000) : undefined;
     const r = await f("https://chainid.network/chains_mini.json", timeout ? { signal: timeout } : undefined);
     if (!r.ok) return null;
     const list = (await r.json()) as Array<{ chainId: number; name: string }>;
-    const hit = list.find((c) => Number(c.chainId) === id);
-    return hit ? { taken: true, name: hit.name } : { taken: false };
+    return new Map(list.map((c) => [Number(c.chainId), String(c.name ?? "")]));
   } catch {
     return null;
   }
+}
+
+/** O chain ID já existe? null = não deu para conferir. */
+export async function chainIdTaken(id: number, f: typeof fetch = fetch, known?: Map<number, string> | null): Promise<{ taken: boolean; name?: string } | null> {
+  if (RESERVED_CHAIN_IDS.has(id)) return { taken: true };
+  const list = known === undefined ? await knownChainIds(f) : known;
+  if (!list) return null;
+  return list.has(id) ? { taken: true, name: list.get(id) } : { taken: false };
+}
+
+/** Ficha sem chain ID (o Vertal escolhe): sorteia a partir do nome e pula os já usados na lista ao vivo. */
+export function pickFreeChainId(slug: string, known: Map<number, string> | null): number {
+  for (let i = 0; i < 50; i++) {
+    const id = suggestChainId(i ? `${slug}#${i}` : slug);
+    if (!RESERVED_CHAIN_IDS.has(id) && !known?.has(id)) return id;
+  }
+  return suggestChainId(`${slug}#${Date.now()}`);
 }
 
 export async function chainStudioEdge(user: { id: string; email?: string | null }, raw: unknown, ctx: ChainStudioEdgeCtx): Promise<Response> {
@@ -52,19 +67,25 @@ export async function chainStudioEdge(user: { id: string; email?: string | null 
   }
 
   if (op === "plan" || op === "check_chain_id") {
-    const spec: ChainSpec = normalizeSpec((b.spec ?? {}) as ChainSpecInput);
+    const input = (b.spec ?? {}) as ChainSpecInput;
+    const spec: ChainSpec = normalizeSpec(input);
+    // Ficha sem chain ID (ex.: o Chat deixou "Chain ID:" vazio) → o Vertal escolhe um LIVRE na lista ao vivo e devolve.
+    const auto = STACK_INFO[spec.stack].evm && String(input.chainId ?? "").trim() === "";
+    let known: Map<number, string> | null | undefined;
+    if (auto) { known = await knownChainIds(ctx.fetch ?? fetch); spec.chainId = pickFreeChainId(spec.slug, known); }
     const problems = validateSpec(spec);
     let live: { taken: boolean; name?: string } | null = null;
     if (STACK_INFO[spec.stack].evm && !problems.some((p) => p.field === "chainId")) {
-      live = await chainIdTaken(Number(spec.chainId), ctx.fetch ?? fetch);
+      live = await chainIdTaken(Number(spec.chainId), ctx.fetch ?? fetch, known);
       if (live?.taken) problems.push({ field: "chainId", message: `O chain ID ${spec.chainId} já é usado${live.name ? ` por ${live.name}` : ""}. Escolha outro.` });
     }
-    if (op === "check_chain_id") return json(200, { ok: true, spec, problems, chainIdCheck: live === null ? "unverified" : live.taken ? "taken" : "free" });
+    if (op === "check_chain_id") return json(200, { ok: true, spec, problems, chainIdAuto: auto, chainIdCheck: live === null ? "unverified" : live.taken ? "taken" : "free" });
     const files = problems.length ? [] : Object.keys(buildChainProject(spec).files).sort();
     return json(200, {
       ok: problems.length === 0,
       spec,
       problems,
+      chainIdAuto: auto,
       chainIdCheck: live === null ? "unverified" : live.taken ? "taken" : "free",
       specText: specToText(spec),
       files,
