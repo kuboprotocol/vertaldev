@@ -1,7 +1,8 @@
 // Vertal Chat · Arquivos — operações do servidor (lógica pura; banco, storage e visão injetados → testável no Vitest).
 //
 // Rota: creative-router, body { tool: "chat_files", files: { op, … } }. Grátis (nenhum crédito), com limite por usuário.
-// Ops: config | register | describe_image | attach | list | search | read | get | delete
+// Ops: config | register | describe_image | transcribe | attach | list | search | read | get | delete
+// transcribe (2026-12-09): áudio/vídeo guardado → Whisper (Groq) → texto pesquisável. Grátis para o usuário.
 //
 // Divisão do trabalho (ver docs/VERTAL-CHAT-ARQUIVOS.md):
 //   • O navegador lê o texto de PDF/Office/ZIP/EPUB com as bibliotecas que o app já usa (pdfjs, xlsx, jszip,
@@ -12,7 +13,7 @@
 //     Formatos de texto (txt/código/html/eml/rtf) ele mesmo lê quando o navegador não mandou texto.
 //   • Imagens: o navegador reduz para JPEG e o servidor manda à Vertal Visão (descrição + texto da imagem/OCR).
 import { chatFilesAllowed, publicChatFilesConfig, type ChatFilesConfig } from "./config.ts";
-import { describeChatFile } from "./catalog.ts";
+import { describeChatFile, isTranscribable } from "./catalog.ts";
 import { verdictFor } from "./sniff.ts";
 import { chunkText, cleanText, queryTerms, rankChunks, READ, readParts, snippetAround, tsQueryFor, type ChunkCandidate } from "./text.ts";
 import { emailToText, htmlToText, parseEml, rtfToText } from "./archive.ts";
@@ -67,6 +68,8 @@ export interface ChatFilesDeps {
   cfg: ChatFilesConfig;
   /** Vertal Visão: imagem (data URL) → texto. null = indisponível. */
   vision?: (imageDataUrl: string, prompt: string) => Promise<{ text: string; costUsd: number; source: string; ms?: number } | null>;
+  /** Transcrição de áudio/vídeo (bytes do arquivo → texto). null = indisponível. */
+  transcribe?: (bytes: Uint8Array, name: string, mime: string) => Promise<{ text: string; costUsd: number; source: string; lang?: string; seconds?: number } | null>;
   rateLimit?: (bucket: string, max: number, windowSeconds: number) => Promise<boolean>;
   log?: (m: string) => void;
   /** Vibe Code · Arquivos: a conta também pode usar o "+" do Vibe Code? (só entra no op "config"). */
@@ -81,6 +84,16 @@ const DATA_IMAGE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_IMAGE_DATA_URL = 4_000_000;
 /** Até quanto o servidor lê sozinho um arquivo de texto (o resto vem do navegador). */
 export const SERVER_TEXT_MAX = 2 * 1024 * 1024;
+
+/** Nome aceito pela API (ela decide o formato pela extensão). */
+export function transcribeUploadName(name: string): string {
+  const base = (name.split(/[\\/]/).pop() ?? "audio").replace(/[^\w.-]+/g, "_").slice(0, 80) || "audio";
+  const m = /\.([a-z0-9]+)$/i.exec(base);
+  const ext = (m?.[1] ?? "").toLowerCase();
+  const map: Record<string, string> = { opus: "ogg", oga: "ogg", weba: "webm", wave: "wav", m4v: "mp4", mpg: "mpeg" };
+  const out = map[ext] ?? ext;
+  return m ? `${base.slice(0, -ext.length)}${out}` : `${base}.mp3`;
+}
 
 export const VISION_PROMPT =
   "Descreva esta imagem para que outra IA possa responder perguntas sobre ela sem vê-la. Responda em português, em texto simples, com: 1) uma descrição objetiva (o que aparece, pessoas/objetos, cores, layout); 2) TODO o texto visível na imagem, transcrito fielmente (OCR), incluindo números, tabelas e legendas; 3) se for documento, nota fiscal, print de tela, gráfico ou tabela, os dados principais. Não invente o que não dá para ver.";
@@ -153,7 +166,7 @@ export async function handleChatFilesOp(user: { id: string }, raw: unknown, deps
   if (op === "config") return [200, { ...publicChatFilesConfig(deps.cfg, allowed), ...(allowed && deps.vibeAllowed?.(user.id) ? { vibe: true } : {}) }];
   // Fora da lista: mesma resposta de "desligado" (a tela não mostra nada).
   if (!allowed) return [404, { error: "chat_files_disabled" }];
-  const heavy = op === "register" || op === "describe_image" || op === "delete" || op === "attach";
+  const heavy = op === "register" || op === "describe_image" || op === "transcribe" || op === "delete" || op === "attach";
   if (deps.rateLimit && !(await deps.rateLimit(heavy ? "chat_files_write" : "chat_files_read", heavy ? 120 : 240, 60))) {
     return [429, { error: "rate_limit_exceeded:chat_files" }];
   }
@@ -277,6 +290,37 @@ export async function handleChatFilesOp(user: { id: string }, raw: unknown, deps
       const meta = { ...file.meta, vision: { source: r.source, usd: Math.round(r.costUsd * 1e6) / 1e6, ...(typeof r.ms === "number" ? { ms: Math.round(r.ms) } : {}) } };
       await store.updateFile(file.id, user.id, { ...idx, status: "ready", status_detail: null, meta });
       log(`[chat-files] visão ${r.source} usd=${r.costUsd.toFixed(6)}${typeof r.ms === "number" ? ` ms=${Math.round(r.ms)}` : ""}`);
+      return [200, { file: publicRow({ ...file, ...idx, status: "ready", status_detail: null, meta }) }];
+    }
+
+    if (op === "transcribe") {
+      const id = str(input.file_id, 40);
+      if (!isChatFileId(id)) return [400, { error: "invalid_file" }];
+      const file = await store.getFile(id.toLowerCase(), user.id);
+      if (!file) return [404, { error: "not_found" }];
+      if (!isTranscribable(file.name)) return [400, { error: "not_transcribable" }];
+      const done = file.meta?.transcribe;
+      if (done && typeof done === "object") return [200, { file: publicRow(file) }];
+      if (file.status === "blocked") return [400, { error: "not_transcribable" }];
+      if (!file.storage_path || file.meta?.openable === false) return [400, { error: "not_transcribable" }];
+      if (!cfg.transcribe || !deps.transcribe) return [200, { file: publicRow(file), skipped: "transcribe_off" }];
+      if (file.size_bytes > cfg.transcribeMaxBytes) return [200, { file: publicRow(file), skipped: "too_big_for_transcription", max_bytes: cfg.transcribeMaxBytes }];
+      const bytes = await store.download(file.storage_path, cfg.transcribeMaxBytes);
+      if (!bytes) return [404, { error: "object_not_found" }];
+      const r = await deps.transcribe(bytes, file.name, file.mime);
+      if (!r?.text?.trim()) {
+        const meta = { ...file.meta, transcribe: "failed" };
+        await store.updateFile(file.id, user.id, { meta });
+        return [200, { file: publicRow({ ...file, meta }), skipped: "transcribe_failed" }];
+      }
+      const label = file.category === "video" ? "Transcrição do áudio do vídeo" : "Transcrição do áudio";
+      // A linha de metadados que o navegador mandou (duração, tamanho) fica no topo, sem o "(Sem transcrição.)".
+      const head = typeof file.excerpt === "string" && /^Arquivo de (áudio|vídeo)/.test(file.excerpt) ? `${file.excerpt.split("\n")[0].replace(/\s*\(Sem transcrição\.\)\s*$/, "")}\n\n` : "";
+      const idx = await indexText(deps, file, `${head}[${label}${r.lang ? ` · idioma ${r.lang}` : ""}]\n${r.text.trim()}`);
+      const info = typeof file.meta?.info === "string" && file.meta.info ? file.meta.info : r.seconds ? `${Math.round(r.seconds)} s` : undefined;
+      const meta = { ...file.meta, ...(info ? { info } : {}), transcribe: { source: r.source, usd: Math.round(r.costUsd * 1e6) / 1e6, ...(r.lang ? { lang: r.lang } : {}) } };
+      await store.updateFile(file.id, user.id, { ...idx, status: "ready", status_detail: null, meta });
+      log(`[chat-files] transcrição ${r.source} usd=${r.costUsd.toFixed(6)}`);
       return [200, { file: publicRow({ ...file, ...idx, status: "ready", status_detail: null, meta }) }];
     }
 

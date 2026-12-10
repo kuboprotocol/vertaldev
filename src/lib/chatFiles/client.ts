@@ -13,6 +13,9 @@ export interface ChatFilesPublicConfig {
   quota_bytes?: number;
   max_text_chars?: number;
   vision?: boolean;
+  /** Transcrição de áudio/vídeo (2026-12-09). */
+  transcribe?: boolean;
+  transcribe_max_bytes?: number;
   zip?: { max_entries: number; max_total_bytes: number; max_depth: number; max_ratio: number };
   /** Vibe Code · Arquivos: a conta também pode usar o "+" do Vibe Code. */
   vibe?: boolean;
@@ -119,6 +122,11 @@ export async function registerChatFile(input: RegisterInput): Promise<{ file: Ch
 
 export async function describeChatImage(fileId: string, image: string): Promise<{ file: ChatFileRecord }> {
   return chatFilesOp({ op: 'describe_image', file_id: fileId, image });
+}
+
+/** Áudio/vídeo guardado → transcrição pesquisável (servidor; grátis). */
+export async function transcribeChatFile(fileId: string): Promise<{ file: ChatFileRecord; skipped?: string }> {
+  return chatFilesOp({ op: 'transcribe', file_id: fileId });
 }
 
 export async function attachChatFiles(fileIds: string[], conversationId: string): Promise<void> {

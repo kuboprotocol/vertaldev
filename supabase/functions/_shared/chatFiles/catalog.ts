@@ -47,6 +47,9 @@ const ROWS: Row[] = [
   ["rtf", "document", "application/rtf", "text", "rtf"],
   ["pages", "document", "application/vnd.apple.pages", "none", "none"],
   ["wpd wps", "document", "application/octet-stream", "none", "strings"],
+  // Catálogo v2 (2026-12-09): mais documentos guardados/lidos como texto bruto quando der.
+  ["hwp hwpx xps oxps odg fodt", "document", "application/octet-stream", "none", "strings"],
+  ["abw zabw", "document", "application/x-abiword", "text", "text"],
   // Planilhas
   ["xlsx xlsm xltx xlsb", "spreadsheet", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "sheet", "sheet"],
   ["xls xlt", "spreadsheet", "application/vnd.ms-excel", "sheet", "sheet"],
@@ -76,6 +79,8 @@ const ROWS: Row[] = [
   ["sql psql", "data", "application/sql", "code", "text", "sql"],
   ["graphql gql proto prisma", "data", "text/plain", "code", "text", "graphql"],
   ["ics vcf", "data", "text/plain", "text", "text"],
+  ["sdp m3u m3u8 pls cue", "data", "text/plain", "text", "text"],
+  ["dbf sav dta sas7bdat rdata rds npy npz h5 hdf5 nc mat orc", "data", "application/octet-stream", "none", "none"],
   ["sqlite db mdb accdb parquet avro feather", "data", "application/octet-stream", "none", "none"],
   // Código
   ["js mjs cjs jsx", "code", "text/javascript", "code", "text", "javascript"],
@@ -97,6 +102,7 @@ const ROWS: Row[] = [
   ["dockerfile makefile mk cmake tf hcl nix", "code", "text/plain", "code", "text", "shell"],
   ["gitignore gitattributes dockerignore npmrc nvmrc lock", "code", "text/plain", "code", "text", "ini"],
   ["diff patch", "code", "text/x-diff", "code", "text", "diff"],
+  ["coffee cr d ada adb ads f for f77 f95 asm s vhdl sv svh tcl awk rkt scm lisp el purs re res gleam hx gd wgsl glsl hlsl frag vert cu metal pyx", "code", "text/plain", "code", "text", "generic"],
   // Imagens
   ["jpg jpeg jpe jfif", "image", "image/jpeg", "image", "vision"],
   ["png apng", "image", "image/png", "image", "vision"],
@@ -108,12 +114,15 @@ const ROWS: Row[] = [
   ["svg", "image", "image/svg+xml", "svg", "vision"],
   ["heic heif", "image", "image/heic", "image", "vision"],
   ["tif tiff", "image", "image/tiff", "image", "vision"],
-  ["raw cr2 nef arw dng orf rw2", "image", "application/octet-stream", "none", "none"],
+  ["raw cr2 nef arw dng orf rw2 cr3 crw raf pef srw x3f 3fr mrw nrw kdc dcr erf mef mos rwl sr2 srf iiq", "image", "application/octet-stream", "none", "none"],
+  ["jxl jp2 j2k jpf qoi pcx tga ppm pgm pbm pnm exr hdr dds", "image", "application/octet-stream", "none", "none"],
   // Design e 3D/CAD
   ["psd psb ai eps sketch fig xd indd cdr afdesign", "design", "application/octet-stream", "none", "none"],
+  ["xcf kra ora procreate afphoto afpub cpt pdn idml vsd vsdx", "design", "application/octet-stream", "none", "none"],
   ["dwg dxf stl obj fbx 3mf blend step stp iges", "model3d", "application/octet-stream", "none", "none"],
   ["gltf", "model3d", "model/gltf+json", "code", "text", "json"],
   ["glb", "model3d", "model/gltf-binary", "none", "none"],
+  ["ply dae usdz usd 3ds max c4d ma mb skp abc x3d wrl ifc vox", "model3d", "application/octet-stream", "none", "none"],
   // Áudio
   ["mp3", "audio", "audio/mpeg", "audio", "media"],
   ["wav wave", "audio", "audio/wav", "audio", "media"],
@@ -122,6 +131,7 @@ const ROWS: Row[] = [
   ["flac", "audio", "audio/flac", "audio", "media"],
   ["weba", "audio", "audio/webm", "audio", "media"],
   ["aiff aif mid midi amr wma", "audio", "application/octet-stream", "none", "media"],
+  ["ape wv mka ac3 dts caf au snd ra spx mpga", "audio", "application/octet-stream", "none", "media"],
   // Vídeo
   ["mp4 m4v", "video", "video/mp4", "video", "media"],
   ["mov qt", "video", "video/quicktime", "video", "media"],
@@ -129,19 +139,23 @@ const ROWS: Row[] = [
   ["mkv", "video", "video/x-matroska", "video", "media"],
   ["ogv", "video", "video/ogg", "video", "media"],
   ["avi wmv flv 3gp 3g2 mpg mpeg m2ts", "video", "application/octet-stream", "none", "media"],
+  ["vob mxf rm rmvb asf divx f4v", "video", "application/octet-stream", "none", "media"],
   // Compactados
   ["zip", "archive", "application/zip", "archive", "zip"],
   ["tar", "archive", "application/x-tar", "archive", "tar"],
   ["gz tgz", "archive", "application/gzip", "archive", "gzip"],
   ["7z rar bz2 tbz2 xz txz zst lz cab iso dmg", "archive", "application/octet-stream", "none", "none"],
+  ["lzh lha arj z lz4 lzma tlz wim cpio", "archive", "application/octet-stream", "none", "none"],
   // Ebooks
   ["epub", "ebook", "application/epub+zip", "archive", "epub"],
   ["mobi azw azw3 fb2 djvu cbz cbr", "ebook", "application/octet-stream", "none", "none"],
+  ["lit pdb ibooks cb7 kfx", "ebook", "application/octet-stream", "none", "none"],
   // E-mail
   ["eml mbox", "email", "message/rfc822", "email", "eml"],
   ["msg", "email", "application/vnd.ms-outlook", "none", "strings"],
   // Fontes
   ["ttf otf woff woff2", "font", "font/ttf", "font", "none"],
+  ["eot ttc dfont pfb pfm fon", "font", "application/octet-stream", "none", "none"],
   // Executáveis e pacotes: guardados só para baixar.
   ["exe msi dll com scr apk aab ipa deb rpm jar app bin elf so dylib", "executable", "application/octet-stream", "none", "none"],
 ];
@@ -207,4 +221,11 @@ export function describeChatFile(name: string, browserMime?: string | null): { e
     return { ext, cat: "other", mime: m, preview: "none", extract: "none", known: false };
   }
   return { ext, cat: t.cat, mime: t.mime, preview: t.preview, extract: t.extract, known: true, ...(t.lang ? { lang: t.lang } : {}) };
+}
+
+/** Formatos que a API de transcrição aceita (o resto fica só guardado). */
+export const TRANSCRIBE_EXTS = new Set(["mp3", "mpga", "mpeg", "mpg", "mp4", "m4a", "m4v", "wav", "wave", "ogg", "oga", "opus", "flac", "webm", "weba"]);
+export function isTranscribable(name: string): boolean {
+  const t = describeChatFile(name);
+  return (t.cat === "audio" || t.cat === "video") && TRANSCRIBE_EXTS.has(t.ext);
 }

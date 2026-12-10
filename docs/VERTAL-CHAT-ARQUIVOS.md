@@ -1,6 +1,6 @@
 # Vertal Chat · Arquivos
 
-Botão **+ → Enviar arquivos** no compositor do Vertal Chat: o usuário envia ZIP, PDF, JPG/JPEG e mais **316 tipos**
+Botão **+ → Enviar arquivos** no compositor do Vertal Chat: o usuário envia ZIP, PDF, JPG/JPEG e mais **473 tipos**
 (catálogo único em `supabase/functions/_shared/chatFiles/catalog.ts`), abre/pré-visualiza qualquer um deles no próprio
 chat, os arquivos ficam guardados, e o chat consulta esses arquivos (e os documentos que ele mesmo cria) sempre que
 precisar, em qualquer conversa.
@@ -163,3 +163,15 @@ a foto escolhida sumia do compositor. Causas e correção (`src/lib/chatFiles/pi
    (`image/jpeg` → `.jpg`) para ter prévia e leitura.
 
 Teste: `src/test/vertal-chat-files-android-upload.test.tsx`. Sem migração, sem flag nova, sem mudança no servidor.
+
+## Catálogo v2 + transcrição (2026-12-09)
+
+- Catálogo: 316 → **473 extensões** (RAW de câmera como CR3/RAF/PEF…, JXL/JP2/TGA/EXR, design XCF/KRA/Procreate/Affinity/VSDX,
+  3D PLY/DAE/USDZ/3DS/C4D/SKP/IFC, fontes EOT/TTC, áudio APE/WV/AC3/CAF, vídeo VOB/MXF/RM/F4V, compactados LZH/ARJ/LZ4/WIM,
+  ebooks LIT/KFX, ~40 linguagens de código a mais, dados científicos Parquet/NPY/HDF5/MAT). Tipos sem leitor ficam guardados e baixáveis.
+  `.ts`/`.mts` continuam TypeScript.
+- Transcrição de áudio/vídeo: op `transcribe` (Whisper large-v3-turbo na Groq, segredo GROQ_API_KEY que já existe;
+  ~US$0,04 por hora de áudio, **grátis para o usuário**). Formatos: mp3, m4a, wav, ogg/opus, flac, webm, mp4/m4v, mpeg.
+  Até 25 MB (VERTAL_CHAT_FILES_TRANSCRIBE_MAX_MB, teto 100). Desliga com VERTAL_CHAT_FILES_TRANSCRIBE="off".
+  Vale para Vertal Chat, Vibe Code e LOUCA (mesmo compositor): o chip mostra "Lendo…/Transcrevendo…" até o texto chegar.
+- Ainda fora: abrir RAR/7z (ficam guardados), OCR de PDF escaneado, MOV/MKV/AVI sem transcrição, HEIC sem visão no navegador.

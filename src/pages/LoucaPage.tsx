@@ -26,6 +26,10 @@ import {
   LOUCA_CLOSING, LOUCA_COVER, LOUCA_MODE_UI, LOUCA_MODES, LOUCA_MOODS, LOUCA_TAGLINE, type LoucaSettings, modeFromSearch,
 } from '@/lib/louca/config'
 import { LoucaMediaButton, LoucaMediaStudio, LoucaMessageImage, useLoucaMediaOn } from '@/components/louca/LoucaMediaStudio' // MEDIA_V2
+import { LoucaFilesButton, LoucaFilesChips, useLoucaDrop } from '@/components/louca/LoucaFilesBar' // LOUCA_FILES
+import { ChatFilesChips } from '@/components/vertal-chat/files/ChatFilesUserMessage' // LOUCA_FILES
+import { loucaDefaultFilePrompt, loucaFileIdsForSend, loucaFilesStore, useLoucaFilesOn } from '@/lib/louca/files' // LOUCA_FILES
+import type { ChatFileRef } from '../../supabase/functions/_shared/chatFiles/prompt' // LOUCA_FILES
 
 const browserLang = () => (typeof navigator !== 'undefined' ? navigator.language : 'pt-BR')
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
@@ -72,6 +76,10 @@ export default function LoucaPage() {
   const endRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const vibeOn = status?.vibeCode === true
+  const filesOn = useLoucaFilesOn(status?.files) // LOUCA_FILES
+  const attachments = loucaFilesStore.useItems() // LOUCA_FILES
+  const [opening, setOpening] = useState(false) // LOUCA_FILES: esperando os anexos ficarem prontos
+  const drop = useLoucaDrop(filesOn) // LOUCA_FILES
   const base = useRef('')
   const dict = useDictation({ lang: browserLang(), onText: (t) => setText(base.current ? `${base.current} ${t}` : t) })
 
@@ -111,9 +119,21 @@ export default function LoucaPage() {
   }
 
   const send = async (raw?: string, opts?: { vibe?: boolean }) => {
-    const content = (raw ?? text).trim()
-    if (!content || busy || !uid) return
-    const mine: LoucaChatMsg = { id: newId(), role: 'user', content }
+    let content = (raw ?? text).trim()
+    const withFiles = filesOn && loucaFilesStore.has() // LOUCA_FILES
+    if ((!content && !withFiles) || busy || !uid) return
+    let refs: ChatFileRef[] = []
+    if (withFiles) {
+      // Espera envio/leitura (e a descrição das imagens) antes de mandar; o texto some do campo na hora.
+      setText(''); setBusy(true); setOpening(true)
+      await loucaFilesStore.wait()
+      refs = loucaFilesStore.take()
+      setOpening(false)
+      if (!content) content = loucaDefaultFilePrompt(refs)
+      if (!content) { setBusy(false); return }
+    }
+    const mine: LoucaChatMsg = { id: newId(), role: 'user', content, ...(refs.length ? { files: refs } : {}) }
+    const fileIds = filesOn ? loucaFileIdsForSend(refs, msgs) : []
     const next = [...msgs, mine]
     setMsgs(next); setText(''); setBusy(true)
     vtrackCustom('LoucaMessage')
@@ -121,6 +141,7 @@ export default function LoucaPage() {
       messages: historyForServer(next), mode: settings.mode, mood: settings.mood, humor: settings.humor, sarcasm: settings.sarcasm,
       lang: browserLang(), ownerName: (user?.user_metadata?.full_name as string | undefined)?.split(' ')[0],
       ...(opts?.vibe && vibeOn ? { vibe: true } : {}),
+      ...(fileIds.length ? { files: fileIds } : {}), // LOUCA_FILES
     })
     setBusy(false)
     const reply: LoucaChatMsg = r.ok && r.data
@@ -188,7 +209,7 @@ export default function LoucaPage() {
           </p>
         </aside>
 
-        <section className="flex min-h-[70vh] flex-col" aria-label="Conversa com a LOUCA">
+        <section className={cn('flex min-h-[70vh] flex-col rounded-lg', drop.dragging && 'ring-2 ring-primary/50')} aria-label="Conversa com a LOUCA" {...drop.props}>
           <div className="mb-3 flex items-center justify-between gap-3">
             <p className="flex items-center gap-2 text-sm text-muted-foreground"><PersonaAvatar src={mode.img} size={24} />Modo: <span className="text-foreground">{mode.label}</span>{lastAssistant?.mood ? <> · humor: <span className="text-foreground">{lastAssistant.mood}</span></> : null}</p>
             {msgs.length > 0 && <button type="button" className={smallButton} onClick={reset}><RotateCcw className="h-3.5 w-3.5" aria-hidden /> Nova conversa</button>}
@@ -202,7 +223,10 @@ export default function LoucaPage() {
               </li>
             )}
             {msgs.map((m) => m.role === 'user' ? (
-              <li key={m.id} className="flex justify-end"><p className="max-w-[85%] whitespace-pre-wrap rounded-lg bg-primary/10 px-4 py-3 text-[15px]">{m.content}</p></li>
+              <li key={m.id} className="flex flex-col items-end gap-2">
+                {m.files?.length ? <ChatFilesChips files={m.files} /> : null}{/* LOUCA_FILES */}
+                <p className="max-w-[85%] whitespace-pre-wrap rounded-lg bg-primary/10 px-4 py-3 text-[15px]">{m.content}</p>
+              </li>
             ) : (
               <li key={m.id} className="flex gap-3">
                 <PersonaAvatar src={LOUCA_MODE_UI[(m.mode as LoucaSettings['mode']) ?? settings.mode]?.img ?? mode.img} />
@@ -214,11 +238,14 @@ export default function LoucaPage() {
                 </div>
               </li>
             ))}
-            {busy && <li className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> {professional ? 'Trabalhando…' : 'Ela está revirando os olhos e digitando…'}</li>}
+            {busy && <li className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> {opening ? (professional ? 'Lendo os anexos…' : 'Ela está abrindo seus arquivos e já reclamando…') : professional ? 'Trabalhando…' : 'Ela está revirando os olhos e digitando…'}</li>}
           </ol>
           <div ref={endRef} />
           {mediaOn && mediaOpen && <LoucaMediaStudio msgs={msgs} settings={settings} lang={browserLang()} ownerName={(user?.user_metadata?.full_name as string | undefined)?.split(' ')[0]} onClose={() => setMediaOpen(false)} onAppend={(added) => commit((prev) => [...prev, ...added])} />}{/* MEDIA_V2 */}
-          <form className="sticky bottom-0 mt-4 flex items-end gap-2 bg-background pb-2 pt-2" onSubmit={(e) => { e.preventDefault(); void send() }}>
+          <div className="sticky bottom-0 mt-4 bg-background pb-2 pt-2">
+          {filesOn && <LoucaFilesChips disabled={busy} />}{/* LOUCA_FILES */}
+          <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void send() }}>
+            {filesOn && <LoucaFilesButton disabled={busy} />}{/* LOUCA_FILES */}
             <textarea ref={inputRef} aria-label="Mensagem para a LOUCA" rows={2} value={text} onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() } }}
               placeholder={professional ? 'Descreva a tarefa…' : 'Fala comigo, dono…'}
@@ -232,8 +259,9 @@ export default function LoucaPage() {
                 <Code2 className="h-4 w-4" />
               </button>
             )}
-            <button type="submit" aria-label="Enviar" disabled={busy || !text.trim()} className={cn(secondaryButton, 'h-[52px] px-3')}><Send className="h-4 w-4" /></button>
+            <button type="submit" aria-label="Enviar" disabled={busy || (!text.trim() && !(filesOn && attachments.length > 0))} className={cn(secondaryButton, 'h-[52px] px-3')}><Send className="h-4 w-4" /></button>
           </form>
+          </div>
         </section>
       </div>
     </AppShell>

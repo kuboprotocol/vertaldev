@@ -104,6 +104,9 @@ import { handlePicucho, type PicuchoTier } from "../_shared/picucho/handler.ts";
 // LOUCA · Crazy Woman Chat (aditivo, desligado: VERTAL_LOUCA_* no VERTAL_GPU_CONFIG). Ação "louca". Não cobra, só lê o saldo.
 import { expandLoucaEnv } from "../_shared/louca/config.ts";
 import { handleLouca } from "../_shared/louca/handler.ts";
+import { buildLoucaFilesContext, isLoucaFilesEnabled } from "../_shared/louca/files.ts"; // LOUCA_FILES: "+" da LOUCA
+import { chatFilesAllowed, loadChatFilesConfig } from "../_shared/chatFiles/config.ts"; // LOUCA_FILES
+import { supabaseChatFilesStore } from "../_shared/chatFiles/store.ts"; // LOUCA_FILES
 import { referenceTopUp } from "../_shared/louca/persona.ts";
 // Persona Kit · aviso de crédito baixo no Vertal Chat (VERTAL_CHAT_LOW_CREDIT_*; desligado; só lê o saldo).
 import { expandChatCreditEnv, handleChatCredit, isChatLowCreditEnabled } from "../_shared/personaKit/chatCredit.ts";
@@ -814,9 +817,22 @@ Deno.serve(async (req) => {
   // LOUCA: 404 se VERTAL_LOUCA_ENABLED/lista não liberar este usuário. Mesma cadeia de modelos do Picucho (só lida).
   if (action === "louca") {
     try {
+      const loucaEnv = expandLoucaEnv(env());
+      // LOUCA_FILES: anexos do "+" (mesmo Vertal Chat · Arquivos). Precisa das duas listas: LOUCA_FILES e CHAT_FILES.
+      const filesOn = !!userId && isLoucaFilesEnabled(loucaEnv, userId) && chatFilesAllowed(loadChatFilesConfig(Deno.env.toObject()), userId);
+      const filesStore = filesOn ? supabaseChatFilesStore(admin) : null;
       const r = await handleLouca(body, {
-        env: expandLoucaEnv(env()),
+        env: loucaEnv,
         userId,
+        ...(filesStore && userId ? {
+          files: {
+            context: (ids: string[]) => buildLoucaFilesContext(ids, {
+              getFile: (id) => filesStore.getFile(id, userId),
+              readChunks: (id, from, count) => filesStore.readChunks(id, userId, from, count),
+              listChildren: (parentId, limit) => filesStore.listFiles(userId, { parentId, limit, offset: 0 }),
+            }),
+          },
+        } : {}),
         // Só leitura do saldo que já existe (subscriptions) e das entradas dos últimos 30 dias (credit_transactions).
         credits: () => readCreditState(admin, userId),
         llm: async (messages, o) => {

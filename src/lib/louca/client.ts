@@ -5,16 +5,17 @@ import { supabase } from '@/integrations/supabase/client'
 import { functionUrl } from '@/lib/vertalCodeAi/client'
 import { friendlyError } from '@/components/persona-kit/PersonaKit'
 import { isLoucaEnabled, LOUCA_DEFAULT_SETTINGS, type LoucaSettings } from './config'
+import type { ChatFileRef } from '../../../supabase/functions/_shared/chatFiles/prompt'
 
 export interface LoucaCall<T> { ok: boolean; data?: T; status: number; error?: string }
 export interface LoucaCredit { level: 'low' | 'critical' | 'empty'; text: string; cta: string; url: string; balance: number; pct: number | null }
-export interface LoucaReply { reply: string; mode: string; mood: string | null; serious: boolean; crisis?: boolean; credit: LoucaCredit | null; model: string | null; handoff?: LoucaHandoff }
-export interface LoucaStatus { enabled: boolean; credit: LoucaCredit | null; vibeCode?: boolean }
+export interface LoucaReply { filesRead?: number; reply: string; mode: string; mood: string | null; serious: boolean; crisis?: boolean; credit: LoucaCredit | null; model: string | null; handoff?: LoucaHandoff }
+export interface LoucaStatus { enabled: boolean; credit: LoucaCredit | null; vibeCode?: boolean; /** LOUCA_FILES: "+" liberado */ files?: boolean }
 /** LOUCA → Vibe Code: o servidor mandou construir (pedido do dono, no idioma dele). */
 export interface LoucaHandoff { prompt: string; lang: 'pt' | 'en' | 'es' }
 /** Cartão do build no Vibe Code dentro da conversa. */
 export interface LoucaVibeCard { status: 'running' | 'done' | 'error' | 'interrupted'; lang: 'pt' | 'en' | 'es'; conversationId?: string; title?: string; files?: number; progress?: string }
-export interface LoucaChatMsg { id: string; role: 'user' | 'assistant'; content: string; mood?: string | null; mode?: string; credit?: LoucaCredit | null; error?: boolean; vibe?: LoucaVibeCard; /** MEDIA_V2 */ image?: { url: string; aspect: string; promptUsed?: string; edited?: boolean } }
+export interface LoucaChatMsg { id: string; role: 'user' | 'assistant'; content: string; mood?: string | null; mode?: string; credit?: LoucaCredit | null; error?: boolean; vibe?: LoucaVibeCard; /** MEDIA_V2 */ image?: { url: string; aspect: string; promptUsed?: string; edited?: boolean }; /** LOUCA_FILES: anexos do "+" */ files?: ChatFileRef[] }
 
 export async function callLouca<T>(op: string, payload: Record<string, unknown> = {}, fetchImpl: typeof fetch = fetch): Promise<LoucaCall<T>> {
   const { data } = await supabase.auth.getSession()

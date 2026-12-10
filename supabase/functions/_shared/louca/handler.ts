@@ -8,8 +8,11 @@
 //   Com VERTAL_LOUCA_VIBECODE_* ligado: status traz vibeCode:true; um pedido de construir app/site/jogo/código (ou
 //   vibe:true, o botão "Vibe Code") volta SEM chamar o modelo, com a fala dela e handoff:{prompt, lang}. O navegador
 //   então chama o Vibe Code de sempre (créditos de sempre). Desligado: nada muda.
+//   Com VERTAL_LOUCA_FILES_* (+ VERTAL_CHAT_FILES_*) ligado: status traz files:true e chat aceita files:[ids] — os
+//   anexos do "+" (mesmo "Meus arquivos" do Vertal Chat). O texto deles entra como DADOS na última mensagem.
 import { isLoucaVibeEnabled, loucaHandoffLine, loucaVibeLang, looksBuildRequest } from "./vibe.ts";
 import { isLoucaEnabled, type LoucaEnv, lowCreditRatios } from "./config.ts";
+import { cleanFileIds } from "./files.ts";
 import {
   cleanOwnerName, isMode, isMood, level, LOUCA_MODES, LOUCA_MOODS, LOUCA_TOPUP_URL, type LoucaMood, looksCrisis,
   looksSerious, loucaSystemPrompt, lowCreditLevel, lowCreditNotice,
@@ -26,6 +29,8 @@ export interface LoucaDeps {
   llm: LoucaLlm;
   /** Só leitura do saldo existente. Falha = null (o chat segue normal, sem aviso). */
   credits?: () => Promise<LoucaCredits | null>;
+  /** Anexos do "+" (Vertal Chat · Arquivos). Ausente = desligado para esta conta. */
+  files?: { context: (ids: string[]) => Promise<{ text: string; files: number }> };
   /** Sorteio do humor quando o dono não escolhe (testável). */
   random?: () => number;
 }
@@ -71,7 +76,7 @@ export async function handleLouca(body: Record<string, unknown>, deps: LoucaDeps
 
   if (op === "status") {
     const vibeCode = isLoucaVibeEnabled(deps.env, deps.userId);
-    return { status: 200, body: { enabled: true, modes: LOUCA_MODES, moods: LOUCA_MOODS, credit: await creditState(deps, lang), ...(vibeCode ? { vibeCode: true } : {}) } };
+    return { status: 200, body: { enabled: true, modes: LOUCA_MODES, moods: LOUCA_MOODS, credit: await creditState(deps, lang), ...(vibeCode ? { vibeCode: true } : {}), ...(deps.files ? { files: true } : {}) } };
   }
   if (op !== "chat") return { status: 400, body: { error: "unknown_op" } };
 
@@ -87,8 +92,10 @@ export async function handleLouca(body: Record<string, unknown>, deps: LoucaDeps
     ? null
     : isMood(body.mood) ? body.mood : LOUCA_MOODS[Math.floor(rnd() * LOUCA_MOODS.length) % LOUCA_MOODS.length];
 
+  const fileIds = deps.files ? cleanFileIds(body.files) : [];
   // LOUCA → Vibe Code: pedido de construir (ou o botão) vira passagem para o Vibe Code, na voz dela. Crise nunca.
-  if (!crisis && isLoucaVibeEnabled(deps.env, deps.userId) && (body.vibe === true || looksBuildRequest(last.content))) {
+  // Com anexos, só o botão manda para o Vibe Code (ela lê o arquivo e responde; "faz um resumo deste app" não vira build).
+  if (!crisis && isLoucaVibeEnabled(deps.env, deps.userId) && (body.vibe === true || (!fileIds.length && looksBuildRequest(last.content)))) {
     const vlang = loucaVibeLang(last.content, lang);
     const credit = await creditState(deps, lang);
     return {
@@ -113,12 +120,27 @@ export async function handleLouca(body: Record<string, unknown>, deps: LoucaDeps
 
   // Saldo lido ANTES de responder: a LOUCA avisa, mas nunca corta a resposta no meio (ela não cobra nada).
   const credit = await creditState(deps, lang);
-  const r = await deps.llm([{ role: "system", content: system }, ...history], {
-    maxTokens: serious ? 2400 : 900,
-    timeoutMs: serious ? 90_000 : 45_000,
+  // Anexos: o texto entra como DADOS na última mensagem do dono (depois do corte de 4000 caracteres do histórico).
+  let filesUsed = 0;
+  let convo = history;
+  if (fileIds.length && deps.files) {
+    try {
+      const ctx = await deps.files.context(fileIds);
+      if (ctx.text) {
+        filesUsed = ctx.files;
+        const at = history.lastIndexOf(last);
+        convo = history.map((m, i) => (i === at ? { ...m, content: `${m.content}\n\n${ctx.text}` } : m));
+      }
+    } catch {
+      filesUsed = 0; // sem anexos agora: ela responde só com o texto
+    }
+  }
+  const r = await deps.llm([{ role: "system", content: system }, ...convo], {
+    maxTokens: serious ? 2400 : filesUsed ? 1600 : 900,
+    timeoutMs: serious ? 90_000 : filesUsed ? 60_000 : 45_000,
     serious,
   });
   const reply = cleanReply(r.content ?? "");
   if (!reply) return { status: 502, body: { error: "louca_empty" } };
-  return { status: 200, body: { reply, mode, mood, serious, crisis, credit, model: r.label ?? null } };
+  return { status: 200, body: { reply, mode, mood, serious, crisis, credit, model: r.label ?? null, ...(filesUsed ? { filesRead: filesUsed } : {}) } };
 }
