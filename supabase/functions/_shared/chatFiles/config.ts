@@ -18,8 +18,8 @@
 //   VERTAL_CHAT_FILES_ZIP_MAX_MB       total descompactado lido de um compactado (padrão 200)
 //   VERTAL_CHAT_FILES_ZIP_MAX_DEPTH    compactado dentro de compactado (padrão 2)
 //   VERTAL_CHAT_FILES_ZIP_MAX_RATIO    taxa de compressão máxima por arquivo (padrão 200; acima = bomba)
-//   VERTAL_CHAT_FILES_TRANSCRIBE       transcrição de áudio/vídeo (Whisper na Groq; padrão ligado; "off" desliga)
-//   VERTAL_CHAT_FILES_TRANSCRIBE_MAX_MB tamanho máximo do áudio/vídeo transcrito (padrão 25 = teto da API, 1–100)
+//   VERTAL_CHAT_FILES_TRANSCRIBE       transcrição de áudio/vídeo (Whisper na Groq se houver GROQ_API_KEY, senão o multimodal da Vertal Visão; padrão ligado; "off" desliga)
+//   VERTAL_CHAT_FILES_TRANSCRIBE_MAX_MB tamanho máximo do áudio/vídeo transcrito (padrão 15 = cabe inline no multimodal, 1–100)
 // Sem cobrança: nenhuma operação desconta créditos (preço é decisão do Laércio; ver docs/VERTAL-CHAT-ARQUIVOS.md).
 
 type Env = Record<string, string | undefined>;
@@ -97,7 +97,7 @@ export function loadChatFilesConfig(envIn: Env): ChatFilesConfig {
       maxRatio: int(env.VERTAL_CHAT_FILES_ZIP_MAX_RATIO, 200, 10, 10_000),
     },
     transcribe: !FALSY.test((env.VERTAL_CHAT_FILES_TRANSCRIBE ?? "").trim()),
-    transcribeMaxBytes: int(env.VERTAL_CHAT_FILES_TRANSCRIBE_MAX_MB, 25, 1, 100) * MB,
+    transcribeMaxBytes: int(env.VERTAL_CHAT_FILES_TRANSCRIBE_MAX_MB, 15, 1, 100) * MB,
   };
 }
 

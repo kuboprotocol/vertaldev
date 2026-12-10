@@ -170,8 +170,8 @@ Teste: `src/test/vertal-chat-files-android-upload.test.tsx`. Sem migração, sem
   3D PLY/DAE/USDZ/3DS/C4D/SKP/IFC, fontes EOT/TTC, áudio APE/WV/AC3/CAF, vídeo VOB/MXF/RM/F4V, compactados LZH/ARJ/LZ4/WIM,
   ebooks LIT/KFX, ~40 linguagens de código a mais, dados científicos Parquet/NPY/HDF5/MAT). Tipos sem leitor ficam guardados e baixáveis.
   `.ts`/`.mts` continuam TypeScript.
-- Transcrição de áudio/vídeo: op `transcribe` (Whisper large-v3-turbo na Groq, segredo GROQ_API_KEY que já existe;
-  ~US$0,04 por hora de áudio, **grátis para o usuário**). Formatos: mp3, m4a, wav, ogg/opus, flac, webm, mp4/m4v, mpeg.
-  Até 25 MB (VERTAL_CHAT_FILES_TRANSCRIBE_MAX_MB, teto 100). Desliga com VERTAL_CHAT_FILES_TRANSCRIBE="off".
+- Transcrição de áudio/vídeo: op `transcribe` (Whisper na Groq se um dia houver GROQ_API_KEY — hoje não há; na prática usa o multimodal barato da Vertal Visão, áudio/vídeo inline;
+  centavos por hora de áudio, **grátis para o usuário**). Formatos: mp3, m4a, wav, ogg/opus, flac, webm, mp4/m4v, mpeg.
+  Até 15 MB (VERTAL_CHAT_FILES_TRANSCRIBE_MAX_MB, teto 100). Desliga com VERTAL_CHAT_FILES_TRANSCRIBE="off".
   Vale para Vertal Chat, Vibe Code e LOUCA (mesmo compositor): o chip mostra "Lendo…/Transcrevendo…" até o texto chegar.
 - Ainda fora: abrir RAR/7z (ficam guardados), OCR de PDF escaneado, MOV/MKV/AVI sem transcrição, HEIC sem visão no navegador.

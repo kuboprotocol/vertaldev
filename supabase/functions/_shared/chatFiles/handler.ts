@@ -95,6 +95,19 @@ export function transcribeUploadName(name: string): string {
   return m ? `${base.slice(0, -ext.length)}${out}` : `${base}.mp3`;
 }
 
+export const TRANSCRIBE_PROMPT =
+  "Transcreva fielmente TODA a fala deste arquivo, no idioma original, em texto simples, sem comentários, sem resumo e sem marcação. Se não houver fala, responda exatamente: [sem fala]";
+
+/** Parte da mensagem multimodal para transcrever: áudio como input_audio; vídeo (e webm) como video_url. */
+export function transcribeMediaPart(name: string, mime: string, base64: string): Record<string, unknown> | null {
+  const t = describeChatFile(name, mime);
+  const audioFmt: Record<string, string> = { mp3: "mp3", mpga: "mp3", wav: "wav", wave: "wav", flac: "flac", ogg: "ogg", oga: "ogg", opus: "ogg", m4a: "m4a" };
+  if (audioFmt[t.ext]) return { type: "input_audio", input_audio: { data: base64, format: audioFmt[t.ext] } };
+  const videoMime: Record<string, string> = { mp4: "video/mp4", m4v: "video/mp4", mpeg: "video/mpeg", mpg: "video/mpeg", webm: "video/webm", weba: "video/webm" };
+  if (videoMime[t.ext]) return { type: "video_url", video_url: { url: `data:${videoMime[t.ext]};base64,${base64}` } };
+  return null;
+}
+
 export const VISION_PROMPT =
   "Descreva esta imagem para que outra IA possa responder perguntas sobre ela sem vê-la. Responda em português, em texto simples, com: 1) uma descrição objetiva (o que aparece, pessoas/objetos, cores, layout); 2) TODO o texto visível na imagem, transcrito fielmente (OCR), incluindo números, tabelas e legendas; 3) se for documento, nota fiscal, print de tela, gráfico ou tabela, os dados principais. Não invente o que não dá para ver.";
 
