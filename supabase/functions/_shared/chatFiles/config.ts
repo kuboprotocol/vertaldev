@@ -18,6 +18,8 @@
 //   VERTAL_CHAT_FILES_ZIP_MAX_MB       total descompactado lido de um compactado (padrão 200)
 //   VERTAL_CHAT_FILES_ZIP_MAX_DEPTH    compactado dentro de compactado (padrão 2)
 //   VERTAL_CHAT_FILES_ZIP_MAX_RATIO    taxa de compressão máxima por arquivo (padrão 200; acima = bomba)
+//   VERTAL_CHAT_FILES_TRANSCRIBE       transcrição de áudio/vídeo (Whisper na Groq; padrão ligado; "off" desliga)
+//   VERTAL_CHAT_FILES_TRANSCRIBE_MAX_MB tamanho máximo do áudio/vídeo transcrito (padrão 25 = teto da API, 1–100)
 // Sem cobrança: nenhuma operação desconta créditos (preço é decisão do Laércio; ver docs/VERTAL-CHAT-ARQUIVOS.md).
 
 type Env = Record<string, string | undefined>;
@@ -61,6 +63,9 @@ export interface ChatFilesConfig {
   visionOrder: "fast" | "own";
   visionTimeoutMs: number;
   zip: { maxEntries: number; maxTotalBytes: number; maxDepth: number; maxRatio: number };
+  /** Transcrição de áudio/vídeo (texto pesquisável). */
+  transcribe: boolean;
+  transcribeMaxBytes: number;
 }
 
 const MB = 1024 * 1024;
@@ -91,6 +96,8 @@ export function loadChatFilesConfig(envIn: Env): ChatFilesConfig {
       maxDepth: int(env.VERTAL_CHAT_FILES_ZIP_MAX_DEPTH, 2, 0, 5),
       maxRatio: int(env.VERTAL_CHAT_FILES_ZIP_MAX_RATIO, 200, 10, 10_000),
     },
+    transcribe: !FALSY.test((env.VERTAL_CHAT_FILES_TRANSCRIBE ?? "").trim()),
+    transcribeMaxBytes: int(env.VERTAL_CHAT_FILES_TRANSCRIBE_MAX_MB, 25, 1, 100) * MB,
   };
 }
 
@@ -103,6 +110,6 @@ export function chatFilesAllowed(cfg: ChatFilesConfig, userId: string | null | u
 /** O que o navegador recebe no op "config" (sem segredos). */
 export function publicChatFilesConfig(cfg: ChatFilesConfig, allowed: boolean) {
   return allowed
-    ? { enabled: true, max_bytes: cfg.maxBytes, max_files: cfg.maxFilesPerSend, quota_bytes: cfg.quotaBytes, max_text_chars: cfg.maxTextChars, vision: cfg.vision, zip: { max_entries: cfg.zip.maxEntries, max_total_bytes: cfg.zip.maxTotalBytes, max_depth: cfg.zip.maxDepth, max_ratio: cfg.zip.maxRatio } }
+    ? { enabled: true, max_bytes: cfg.maxBytes, max_files: cfg.maxFilesPerSend, quota_bytes: cfg.quotaBytes, max_text_chars: cfg.maxTextChars, vision: cfg.vision, transcribe: cfg.transcribe, transcribe_max_bytes: cfg.transcribeMaxBytes, zip: { max_entries: cfg.zip.maxEntries, max_total_bytes: cfg.zip.maxTotalBytes, max_depth: cfg.zip.maxDepth, max_ratio: cfg.zip.maxRatio } }
     : { enabled: false };
 }

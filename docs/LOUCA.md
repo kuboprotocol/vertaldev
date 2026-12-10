@@ -117,3 +117,14 @@ de 20% / 5% da recarga de referência ou zerado, mostra o `LowCreditBanner` em v
 Servidor: ação `persona_kit` (op `credit`) do `vertal-code-ai`, só leitura (`readCreditState`, o mesmo da LOUCA).
 Interruptores: `VERTAL_CHAT_LOW_CREDIT_ENABLED` / `_USER_IDS` (vazio = só a conta do Laércio) / `_PCTS` no `VERTAL_GPU_CONFIG`;
 front `VITE_VERTAL_CHAT_LOW_CREDIT`. Testes: `src/test/chat-low-credit.test.tsx`.
+
+## "+" de anexos (2026-12-09)
+
+Botão **+** ao lado do campo: Câmera (capture), Foto/Imagem, Vídeo, Documento, Arquivo (qualquer um dos 473 tipos) e
+Meus arquivos; vários arquivos por vez; chips com Enviando → Lendo/Transcrevendo → Pronto. Reaproveita o Vertal Chat ·
+Arquivos inteiro (bucket privado chat-files, mesmo "Meus arquivos", limites 50 MB/arquivo, 2 GB/conta, 10 por envio).
+O servidor (ação `louca`, `files:[ids]`) monta um bloco de DADOS com o texto dos anexos (PDF/Office/código, descrição
+das imagens pela Vertal Visão, arquivos de dentro do ZIP, transcrição de áudio/vídeo) e cola na última mensagem; a
+persona continua. Com anexo, só o botão Vibe Code manda para o Vibe Code (ela lê o arquivo em vez de virar build).
+Flags: VERTAL_LOUCA_FILES_ENABLED ("off" desliga) / VERTAL_LOUCA_FILES_USER_IDS (vazio = só a conta do Laércio),
+mais VERTAL_CHAT_FILES_*. Sem cobrança. Código: _shared/louca/files.ts, src/lib/louca/files.ts, LoucaFilesBar.tsx.
