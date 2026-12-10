@@ -6,7 +6,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { mat } from "./characters";
 import { pbr, setTextureQuality, tex } from "./textures";
-import type { PropDef, TimeOfDay, Vec2, WorldDef } from "./types";
+import { dressWorld, swayDecor } from "./environment";
+import type { PropDef, TimeOfDay, Vec2, Weather, WorldDef } from "./types";
 import { hills, rng } from "./util";
 
 export interface Collider { x: number; z: number; r?: number; hw?: number; hd?: number; rot?: number; h?: number; y0?: number; id?: string; kind?: string }
@@ -120,9 +121,14 @@ export class World {
     this.staticGroup = new THREE.Group();
     for (const p of def.props) this.addProp(p);
     this.buildBorder();
+    // v3.5 environment kit: kerbs, pebbles, wildflowers, flower pots and boxes, laundry lines (decor only, no colliders)
+    try { this.decor = dressWorld({ group: this.group, staticRoot: this.staticGroup!, height: (x, z) => this.height(x, z), isRoad: (x, z, m) => this.onRoad(x, z, m), insideAny: (p, pad) => this.insideAny(p, pad) }, def, quality); }
+    catch (e) { console.warn("[vgk] street dressing skipped:", e); }
     this.mergeStatic();
   }
   private staticGroup: THREE.Group | null = null;
+  /** v3.5: how many decorations the environment kit added. */
+  decor = 0;
 
   /** Merge every prop that never changes into one mesh per material (hundreds of draw calls → a few dozen). */
   private mergeStatic() {
@@ -187,6 +193,18 @@ export class World {
       this.scene.environment = this.envRT.texture;
       (this.scene as THREE.Scene & { environmentIntensity: number }).environmentIntensity = L.env;
     } catch { /* environment light is optional */ }
+  }
+
+  /** v3.5 weather on top of the time of day: rain = overcast sky, dimmer sun, closer fog; mist = low fog. Call after setTime. */
+  setWeather(w: Weather) {
+    const L = LIGHT[this.time]; const fog = this.scene.fog as THREE.Fog; const u = this.skyMat.uniforms;
+    fog.near = L.fogD[0]; fog.far = L.fogD[1]; this.sun.intensity = L.sunI; u.clouds.value = L.clouds; u.cloudC.value.set(L.cloudC);
+    if (w === "rain") {
+      fog.near = L.fogD[0] * 0.45; fog.far = L.fogD[1] * 0.5; this.sun.intensity = L.sunI * 0.4; u.clouds.value = 0.97;
+      u.cloudC.value.multiplyScalar(0.55); fog.color.lerp(new THREE.Color("#7d8794"), this.time === "noon" || this.time === "morning" ? 0.5 : 0.15);
+    } else if (w === "mist") {
+      fog.near = L.fogD[0] * 0.3; fog.far = L.fogD[1] * 0.45; (this.mist.material as THREE.PointsMaterial).opacity = 0.16;
+    }
   }
 
   /** Soft key light from the camera so faces read at night. */
@@ -265,6 +283,19 @@ export class World {
     this.group.add(inst);
   }
 
+  /** v3.5: the road surface under (x,z) ("dirt" | "cobble" | "asphalt"), or null on grass. */
+  surfaceAt(x: number, z: number): string | null {
+    for (const road of this.def.roads ?? []) {
+      const w = (road.width ?? 5) / 2;
+      for (let i = 0; i < road.points.length - 1; i++) {
+        const [x1, z1] = road.points[i], [x2, z2] = road.points[i + 1];
+        const dx = x2 - x1, dz = z2 - z1, l2 = dx * dx + dz * dz || 1;
+        const t = Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / l2));
+        if (Math.hypot(x - (x1 + dx * t), z - (z1 + dz * t)) < w) return road.surface ?? "dirt";
+      }
+    }
+    return null;
+  }
   /** Is (x,z) on a road (plus margin)? */
   private onRoad(x: number, z: number, margin = 0) {
     for (const road of this.def.roads ?? []) {
@@ -429,6 +460,7 @@ export class World {
 
   tick(t: number) {
     this.windU.value = t;
+    swayDecor(t);
     this.skyMat.uniforms.time.value = t;
     const pos = this.mist.geometry.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < pos.count; i += 7) pos.setX(i, pos.getX(i) + Math.sin(t * 0.1 + i) * 0.004);

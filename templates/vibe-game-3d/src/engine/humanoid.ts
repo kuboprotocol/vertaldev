@@ -166,6 +166,45 @@ function bindToSkeleton(mesh: THREE.SkinnedMesh, bones: Map<string, THREE.Bone>)
   mesh.bind(new THREE.Skeleton(list, mesh.skeleton.boneInverses), mesh.bindMatrix);
 }
 
+// ---------- v3.5 child body ----------
+// The library's base bodies are athletic adults; scaling bones alone gave "small muscular men". For children we pull
+// every vertex toward the bones it follows (in the bind pose, so skinning stays exact): thin arms and legs, a narrow,
+// shallower chest and waist, slimmer neck. Blended by skin weights, so there are no seams between parts.
+const SLIM: Array<[RegExp, number]> = [
+  [/upperarm/i, 0.66], [/lowerarm/i, 0.7], [/thigh/i, 0.74], [/calf/i, 0.76],
+  [/spine_0[23]/i, 0.8], [/spine_01|pelvis/i, 0.84], [/clavicle/i, 0.82], [/neck/i, 0.82],
+];
+const slimCache = new Map<string, THREE.BufferGeometry>();
+export function childGeometry(geo: THREE.BufferGeometry, skeleton: THREE.Skeleton, bindMatrix: THREE.Matrix4): THREE.BufferGeometry {
+  const hit = slimCache.get(geo.uuid); if (hit) return hit;
+  const out = geo.clone(); out.userData = { ...geo.userData };
+  const pos = out.attributes.position as THREE.BufferAttribute, si = out.attributes.skinIndex as THREE.BufferAttribute, sw = out.attributes.skinWeight as THREE.BufferAttribute;
+  if (!si || !sw) { slimCache.set(geo.uuid, out); return out; }
+  const bones = skeleton.bones;
+  const head: THREE.Vector3[] = [], tail: Array<THREE.Vector3 | null> = [], fac: number[] = [];
+  const inv = new THREE.Matrix4();
+  bones.forEach((b, i) => {
+    head[i] = new THREE.Vector3().setFromMatrixPosition(inv.copy(skeleton.boneInverses[i]).invert());
+    const f = SLIM.find(([re]) => re.test(b.name)); fac[i] = f ? f[1] : 1;
+  });
+  bones.forEach((b, i) => { const c = b.children.find((x) => (x as THREE.Bone).isBone); const j = c ? bones.indexOf(c as THREE.Bone) : -1; tail[i] = j >= 0 ? head[j] : null; });
+  const bindInv = bindMatrix.clone().invert(); const v = new THREE.Vector3(), acc = new THREE.Vector3(), q = new THREE.Vector3(), seg = new THREE.Vector3();
+  for (let k = 0; k < pos.count; k++) {
+    v.fromBufferAttribute(pos, k).applyMatrix4(bindMatrix); acc.set(0, 0, 0); let wsum = 0;
+    for (let c = 0; c < 4; c++) {
+      const w = sw.getComponent(k, c); if (w <= 0) continue; const bi = si.getComponent(k, c); const f = fac[bi] ?? 1; const a = head[bi]; const t = tail[bi];
+      if (f === 1 || !a) { acc.addScaledVector(v, w); wsum += w; continue; }
+      if (t) { seg.subVectors(t, a); const l2 = seg.lengthSq() || 1; const u = THREE.MathUtils.clamp(v.clone().sub(a).dot(seg) / l2, 0, 1); q.copy(a).addScaledVector(seg, u); }
+      else q.copy(a);
+      acc.addScaledVector(q.clone().add(v.clone().sub(q).multiplyScalar(f)), w); wsum += w;
+    }
+    if (wsum > 0) { acc.multiplyScalar(1 / wsum).applyMatrix4(bindInv); pos.setXYZ(k, acc.x, acc.y, acc.z); }
+  }
+  pos.needsUpdate = true; out.computeVertexNormals(); out.computeBoundingBox(); out.computeBoundingSphere();
+  slimCache.set(geo.uuid, out);
+  return out;
+}
+
 /** Builds the dressed, animated body for a character and puts it on its rig. Returns null if the library is not loaded. */
 export function dressRig(rig: Rig, def: CharacterDef, opts: { stylized?: boolean } = {}): Skinned | null {
   const sty = !!opts.stylized;
@@ -193,6 +232,11 @@ export function dressRig(rig: Rig, def: CharacterDef, opts: { stylized?: boolean
     else if (/Hair/i.test(sm.name)) m.material = hairMaterial(sm, browC);
     else { const c = sm.clone(); c.metalness = 0; c.metalnessMap = null; m.material = c; }
   });
+  // v3.5: real child proportions (thin limbs, narrow chest) for kids, body and garment shell alike
+  if (kid) {
+    model.traverse((o) => { const m = o as THREE.SkinnedMesh; if (m.isSkinnedMesh && /Superhero/i.test((m.material as THREE.Material).name)) m.geometry = childGeometry(m.geometry, m.skeleton, m.bindMatrix); });
+    for (const pair of shells) pair[1].geometry = childGeometry(pair[1].geometry, pair[0].skeleton, pair[0].bindMatrix);
+  }
   for (const [body, sh] of shells) { sh.castShadow = true; sh.receiveShadow = true; sh.frustumCulled = false; body.parent!.add(sh); sh.bind(body.skeleton, body.bindMatrix); }
   const addHair = (url: string | undefined, color: string) => {
     const g = url ? lib!.hair.get(url) : undefined; if (!g) return;

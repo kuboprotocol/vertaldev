@@ -6,7 +6,7 @@
 // Cost: the normal image price on the user's credits, at most `max` images per run; images already in assets.ts are kept.
 // Flag: VERTAL_VIBE_GAME_ASSETS_ENABLED / _USER_IDS (default only Laércio). Off = nothing changes.
 
-export interface AssetCharacter { id: string; name: string; look: string; role?: string; voice?: "female" | "male" }
+export interface AssetCharacter { id: string; name: string; look: string; role?: string; voice?: "female" | "male"; voicePreset?: string }
 export interface AssetJob { kind: "portrait" | "cover" | "texture"; id: string; prompt: string; size: string }
 export interface GameAssetsData { cover?: string; music?: string; portraits?: Record<string, string>; chapters?: Record<string, string>; textures?: Record<string, string>; voices?: Record<string, string>; notes?: string[]; online?: { project: string; leaderboard?: { title: string; score: "time" | "choices" } } }
 
@@ -42,7 +42,8 @@ export function readCharacters(world: string): AssetCharacter[] {
     const li = obj.search(/\blook\s*:\s*\{/);
     const look = li >= 0 ? describeLook(block(obj, obj.indexOf("{", li))) : "";
     const voice = str(obj.match(/\bvoice\s*:\s*["'`](female|male)["'`]/)) as AssetCharacter["voice"];
-    out.push({ id: m[1], name, look, role, ...(voice ? { voice } : {}) });
+    const voicePreset = str(obj.match(/\bvoicePreset\s*:\s*["'`]([\w-]{2,40})["'`]/));
+    out.push({ id: m[1], name, look, role, ...(voice ? { voice } : {}), ...(voicePreset ? { voicePreset } : {}) });
     re.lastIndex = m.index + obj.length;
   }
   return out;

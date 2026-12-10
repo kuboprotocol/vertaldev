@@ -12,7 +12,7 @@
 export type VoiceLang = "en" | "pt" | "es";
 export type VoiceGender = "female" | "male";
 export interface VoiceLine { key: string; who: string; text: string }
-export interface CastCharacter { id: string; name: string; role?: string; voice?: VoiceGender; look?: string }
+export interface CastCharacter { id: string; name: string; role?: string; voice?: VoiceGender; look?: string; voicePreset?: string }
 export interface VoiceJob extends VoiceLine { voice: string }
 export interface VoiceReply { lines: VoiceJob[]; totalChars: number }
 
@@ -98,13 +98,41 @@ export function guessGender(c: CastCharacter): VoiceGender {
   return "male";
 }
 
-/** Character id → preset voice id. The narrator reads in the game language's female voice (storybook narrator). */
+/**
+ * v3.5 character voices per language: kids, elders and a narrator, so a cast does not share one voice
+ * (chatVoice.ts GAME_VOICE_PRESETS; Spanish falls back to the two adult presets).
+ */
+export const GAME_CAST_PRESETS: Record<VoiceLang, { boys: string[]; girls: string[]; elderMale: string; elderFemale: string; narrator: string }> = {
+  en: { boys: ["en-boy", "en-boy-bold", "en-boy-small"], girls: ["en-girl"], elderMale: "en-elder-male", elderFemale: "en-elder-female", narrator: "en-narrator" },
+  pt: { boys: ["pt-br-menino"], girls: ["pt-br-menina"], elderMale: "pt-br-idoso", elderFemale: "pt-br-idosa", narrator: "pt-br-feminina" },
+  es: { boys: ["es-masculina"], girls: ["es-femenina"], elderMale: "es-masculina", elderFemale: "es-femenina", narrator: "es-femenina" },
+};
+const ELDER = /\b(old|elder|elderly|grandma|granny|grandmother|grandpa|granddad|grandfather|aged|idos[oa]|velh[oa]|av[óô]|vov[óô]|anci[aã]n[oa]|abuel[oa])\b/i;
+/** Child or elder from the cast line: look height (kids < 1.55 m), "child"/"kid"/age words, hunch/cane, elder words. */
+export function castAge(c: CastCharacter): "child" | "elder" | "adult" {
+  const look = c.look ?? ""; const words = `${c.name} ${c.role ?? ""} ${look}`;
+  const h = Number(look.match(/height\D{0,4}(\d(?:\.\d+)?)/i)?.[1] ?? NaN);
+  if ((h > 0 && h < 1.55) || /\b(child|kid|boy|girl|menin[oa]|crian[çc]a|ni[ñn][oa]|\d{1,2}[- ]?(years?|anos|años)[- ]old)\b/i.test(words) || /\b([5-9]|1[0-3])\s*(years? old|anos|años)\b/i.test(words)) return "child";
+  if (ELDER.test(words) || /\bhunch\b|\bcane\b/i.test(look)) return "elder";
+  return "adult";
+}
+
+/**
+ * Character id → preset voice id (v3.5 casting). An explicit `voicePreset` wins; otherwise children get the kid voices
+ * (boys rotate through the boy voices so friends sound different), elders the elder voices, the narrator its own voice,
+ * and two adults of the same gender share the adult preset only when there is no other choice.
+ */
 export function castVoices(chars: CastCharacter[], lang: VoiceLang): Record<string, string> {
-  const p = VOICE_PRESETS[lang];
-  const cast: Record<string, string> = { narrator: p.female };
-  // children (look "a child of about …") get the lighter female preset unless the game says otherwise; the engine
-  // also plays kids' lines a touch faster/brighter and elders' a touch slower/deeper
-  for (const c of chars) cast[c.id] = p[c.voice ? c.voice : /\bchild\b/i.test(c.look ?? "") ? "female" : guessGender(c)];
+  const p = VOICE_PRESETS[lang], g = GAME_CAST_PRESETS[lang];
+  const cast: Record<string, string> = { narrator: g.narrator };
+  let boy = 0, girl = 0;
+  for (const c of chars) {
+    if (c.voicePreset) { cast[c.id] = c.voicePreset; continue; }
+    const sex = c.voice ?? guessGender(c), age = castAge(c);
+    if (age === "child") cast[c.id] = sex === "female" ? g.girls[girl++ % g.girls.length] : g.boys[boy++ % g.boys.length];
+    else if (age === "elder") cast[c.id] = sex === "female" ? g.elderFemale : g.elderMale;
+    else cast[c.id] = p[sex];
+  }
   return cast;
 }
 

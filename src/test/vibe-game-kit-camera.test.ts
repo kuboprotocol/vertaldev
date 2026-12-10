@@ -14,14 +14,14 @@ describe('Vertal Game Kit 3.3 · dialogue camera + stylized library characters',
     expect(g).toMatch(/base = sp\.yaw \+ side \* 0\.6/);
     expect(g).toMatch(/blockers\.push\(\.\.\.a\.rig\.props\)/);
     expect(g).toMatch(/hidden \? -5 : 0/);
-    expect(g).toMatch(/this\.shot\.who !== this\.dlgSpeaker/);
+    expect(g).toMatch(/this\.shot\.key !== key/); // v3.5: the shot director re-frames on a new shot (kind/speaker/listener)
   });
   it('stylized games use the CC0 library bodies by default, storybook rig stays as opt-out and fallback', () => {
     const g = file('src/engine/game.ts');
     expect(g).toMatch(/characterModels !== "storybook"/);
     expect(g).toMatch(/dressRig\(a\.rig, a\.def, \{ stylized \}\)/);
     expect(file('src/engine/types.ts')).toMatch(/characterModels\?: "library" \| "storybook"/);
-    expect(file('src/engine/version.ts')).toContain('"3.4.0"');
+    expect(file('src/engine/version.ts')).toMatch(/"3\.([4-9]|[1-9][0-9])\.[0-9]+"/);
   });
 });
 

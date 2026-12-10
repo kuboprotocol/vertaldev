@@ -1,6 +1,9 @@
 // Vertal Game Kit 3D · procedural audio (engine file, do not edit).
 // Everything is synthesised with WebAudio: no sound files, nothing to license.
-import type { Mood, TimeOfDay } from "./types";
+import type { Mood, TimeOfDay, Weather } from "./types";
+
+export type Surface = "stone" | "earth" | "grass";
+export type Bed = "street" | "park" | "market" | "quiet";
 
 const SCALES: Record<Mood, number[]> = {
   calm: [0, 2, 4, 7, 9, 12],
@@ -51,6 +54,13 @@ export class Audio {
     this.music = ctx.createGain(); this.music.connect(this.master);
     this.sfx = ctx.createGain(); this.sfx.connect(this.master);
     this.amb = ctx.createGain(); this.amb.connect(this.master);
+    // v3.5 room echo (a short generated impulse): voices and steps send a little to it, more indoors
+    try {
+      this.verb = ctx.createConvolver(); const n = Math.floor(ctx.sampleRate * 0.9); const ir = ctx.createBuffer(2, n, ctx.sampleRate);
+      for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.2); }
+      this.verb.buffer = ir; this.verbIn = ctx.createGain(); this.verbIn.gain.value = 0.08; this.verbIn.connect(this.verb).connect(this.master);
+      this.sfx.connect(this.verbIn);
+    } catch { this.verb = null; }
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = this.noise.getChannelData(0);
@@ -68,6 +78,55 @@ export class Audio {
     this.amb.gain.value = this.vol.sfx * 0.5;
   }
   setMood(m: Mood) { this.mood = m; }
+  // ---- v3.5 ambience beds, weather, room echo, 3D voices ----
+  private verb: ConvolverNode | null = null;
+  private verbIn: GainNode | null = null;
+  private bed: Bed = "quiet";
+  private bedSrc: AudioBufferSourceNode | null = null;
+  private bedGain: GainNode | null = null;
+  private rainSrc: AudioBufferSourceNode | null = null;
+  private rainGain: GainNode | null = null;
+  private time: TimeOfDay = "dusk";
+  /** Indoors (a zone with indoor: true): more echo on voices and steps. */
+  setIndoor(on: boolean) { if (this.ctx && this.verbIn) this.verbIn.gain.setTargetAtTime(on ? 0.34 : 0.08, this.ctx.currentTime, 0.3); }
+  /** Ambience bed for the place: street (distant traffic hum + voices), market (busy murmur), park (more birds), quiet. */
+  setBed(b: Bed) {
+    if (!this.ctx || b === this.bed && this.bedSrc) return;
+    this.bed = b; const ctx = this.ctx; const t = ctx.currentTime;
+    if (this.bedGain && this.bedSrc) { const old = this.bedSrc; this.bedGain.gain.setTargetAtTime(0, t, 0.6); setTimeout(() => { try { old.stop(); } catch { /* stopped */ } }, 2500); }
+    this.bedSrc = null; this.bedGain = null;
+    if (b === "quiet" || b === "park") { this.birdsBoost = b === "park" ? 1.6 : 1; return; }
+    this.birdsBoost = 1;
+    const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = b === "market" ? 520 : 180; f.Q.value = b === "market" ? 0.9 : 0.6;
+    const g = ctx.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(b === "market" ? 0.11 : 0.07, t, 1.2);
+    // slow swell, like voices and cars far away
+    const lfo = ctx.createOscillator(); lfo.frequency.value = b === "market" ? 0.35 : 0.08; const lg = ctx.createGain(); lg.gain.value = b === "market" ? 0.03 : 0.025; lfo.connect(lg).connect(g.gain); lfo.start();
+    src.connect(f).connect(g).connect(this.amb); src.start(t, Math.random()); this.bedSrc = src; this.bedGain = g;
+  }
+  private birdsBoost = 1;
+  setWeather(w: Weather) {
+    if (!this.ctx) { this.pendingWeather = w; return; }
+    const ctx = this.ctx, t = ctx.currentTime;
+    if (w === "rain" && !this.rainSrc) {
+      const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
+      const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 900;
+      const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 7000;
+      const g = ctx.createGain(); g.gain.value = 0; g.gain.setTargetAtTime(0.16, t, 1);
+      src.connect(hp).connect(lp).connect(g).connect(this.amb); src.start(); this.rainSrc = src; this.rainGain = g;
+    } else if (w !== "rain" && this.rainSrc) {
+      const s = this.rainSrc; this.rainGain!.gain.setTargetAtTime(0, t, 0.5); setTimeout(() => { try { s.stop(); } catch { /* stopped */ } }, 2500); this.rainSrc = null; this.rainGain = null;
+    }
+    this.raining = w === "rain";
+  }
+  private pendingWeather: Weather | null = null;
+  private raining = false;
+  /** Where the ears are (the camera) — for positional voices. */
+  setListener(x: number, y: number, z: number, fx: number, fy: number, fz: number) {
+    const l = this.ctx?.listener; if (!l) return;
+    if (l.positionX) { l.positionX.value = x; l.positionY.value = y; l.positionZ.value = z; l.forwardX.value = fx; l.forwardY.value = fy; l.forwardZ.value = fz; l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0; }
+    else { (l as AudioListener & { setPosition(a: number, b: number, c: number): void }).setPosition(x, y, z); (l as AudioListener & { setOrientation(a: number, b: number, c: number, d: number, e: number, f: number): void }).setOrientation(fx, fy, fz, 0, 1, 0); }
+  }
   setAmbience(t: TimeOfDay) {
     if (!this.ctx) return;
     this.ambSrc?.stop();
@@ -79,6 +138,8 @@ export class Audio {
     src.connect(f).connect(g).connect(this.amb);
     src.start();
     this.ambSrc = src;
+    this.time = t;
+    if (this.pendingWeather) { const w = this.pendingWeather; this.pendingWeather = null; this.setWeather(w); }
     this.crickets = t === "night" || t === "moonless" || t === "dusk" ? 1 : 0;
     this.birds = t === "morning" ? 1 : t === "noon" ? 0.6 : 0;
     this.wind = t === "moonless" || t === "night" ? 1 : 0.6;
@@ -98,8 +159,8 @@ export class Audio {
         const n = root + scale[Math.floor(Math.random() * scale.length)] + (Math.random() < 0.3 ? 12 : 0);
         this.pluck(n, this.nextNote);
       }
-      if (this.crickets && Math.random() < 0.18) this.cricket(this.nextNote);
-      if (this.birds && Math.random() < 0.09 * this.birds) this.bird(this.nextNote);
+      if (this.crickets && !this.raining && Math.random() < 0.18) this.cricket(this.nextNote);
+      if (this.birds && !this.raining && Math.random() < 0.09 * this.birds * this.birdsBoost) this.bird(this.nextNote);
       if (this.wind && Math.random() < 0.02 * this.wind) this.gust(this.nextNote);
       this.nextNote += beat;
       this.step++;
@@ -156,8 +217,9 @@ export class Audio {
     g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     s.connect(f).connect(g).connect(this.sfx); s.start(t, Math.random()); s.stop(t + dur);
   }
-  /** Footstep: left/right feet differ a little; stone paving is brighter and clickier than earth/grass. */
-  step_(quiet: boolean, left = false, surface: "stone" | "earth" = "earth") {
+  /** Footstep: left/right feet differ a little; stone paving is brighter and clickier than earth; grass is a soft swish. */
+  step_(quiet: boolean, left = false, surface: Surface = "earth") {
+    if (surface === "grass") { const f = 3200 * (left ? 0.9 : 1.1) * (0.9 + Math.random() * 0.2); this.noiseBurst(0.13, quiet ? f * 0.7 : f, (quiet ? 0.03 : 0.07) * (this.raining ? 1.4 : 1), 0.5); return; }
     const f = (surface === "stone" ? 1500 : 750) * (left ? 0.9 : 1.08) * (0.94 + Math.random() * 0.12);
     this.noiseBurst(surface === "stone" ? 0.06 : 0.1, quiet ? f * 0.6 : f, (quiet ? 0.05 : 0.13) * (surface === "stone" ? 1.1 : 1), surface === "stone" ? 1.6 : 0.8);
     if (surface === "stone" && !quiet) this.tone(30 + Math.random() * 4, 0.05, "sine", 0.05);
@@ -175,6 +237,39 @@ export class Audio {
   }
   // ---- v3.1 voiced dialogue: one recorded line at a time, music ducked while it plays ----
   private lineEl: HTMLAudioElement | null = null;
+  // v3.5: decoded recordings, played through a 3D panner at the speaker's head (falls back to a plain <audio> element)
+  private bufs = new Map<string, Promise<AudioBuffer | null>>();
+  private lineSrc: AudioBufferSourceNode | null = null;
+  private lineTok = 0;
+  /** Fetches and decodes a recording ahead of time (next lines), so playback starts at once. */
+  preload(url: string) {
+    if (!this.ctx || this.bufs.has(url)) return this.bufs.get(url);
+    const ctx = this.ctx;
+    const p = fetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((b) => ctx.decodeAudioData(b)).catch(() => null);
+    this.bufs.set(url, p); return p;
+  }
+  /** Plays a line at a place in the world (x, y, z = the speaker's head); null position = centred (narrator). */
+  speakAt(url: string, rate: number, at: { x: number; y: number; z: number } | null) {
+    this.stopLine();
+    if (!this.ctx) return;
+    const ctx = this.ctx, tok = ++this.lineTok;
+    this.duck(true); this.lineEl = null;
+    void this.preload(url)!.then((buf) => {
+      if (tok !== this.lineTok) return;
+      if (!buf) { this.speakLine(url, rate); return; }
+      const src = ctx.createBufferSource(); src.buffer = buf; src.playbackRate.value = rate;
+      const g = ctx.createGain(); g.gain.value = 1.15;
+      let out: AudioNode = g;
+      if (at) {
+        const pn = ctx.createPanner(); pn.panningModel = "HRTF"; pn.distanceModel = "inverse"; pn.refDistance = 2.2; pn.rolloffFactor = 0.5; pn.maxDistance = 40;
+        if (pn.positionX) { pn.positionX.value = at.x; pn.positionY.value = at.y; pn.positionZ.value = at.z; } else (pn as PannerNode & { setPosition(a: number, b: number, c: number): void }).setPosition(at.x, at.y, at.z);
+        g.connect(pn); out = pn;
+      }
+      src.connect(g); out.connect(this.master); if (this.verbIn) out.connect(this.verbIn);
+      src.onended = () => { if (this.lineSrc === src) { this.lineSrc = null; this.duck(false); } };
+      this.lineSrc = src; src.start();
+    });
+  }
   /** Plays the recording of a dialogue line (rate < 1 deeper/slower for elders, > 1 brighter for kids). Needs unlock(). */
   speakLine(url: string, rate = 1) {
     this.stopLine();
@@ -189,10 +284,12 @@ export class Audio {
     void a.play().catch(() => { if (this.lineEl === a) this.stopLine(); });
   }
   stopLine() {
+    this.lineTok++;
+    if (this.lineSrc) { const s = this.lineSrc; this.lineSrc = null; s.onended = null; try { s.stop(); } catch { /* not started */ } }
     if (this.lineEl) { this.lineEl.onended = null; this.lineEl.pause(); this.lineEl.removeAttribute("src"); this.lineEl = null; }
     this.duck(false);
   }
-  get lineSpeaking() { return !!this.lineEl && !this.lineEl.paused; }
+  get lineSpeaking() { return !!this.lineSrc || (!!this.lineEl && !this.lineEl.paused); }
   private duck(on: boolean) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;

@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { GAME_KIT_FILES } from '../../supabase/functions/_shared/vibeGameKit/index';
-import { castVoices, detectVoiceLang, generateVoices, guessGender, lineKey, planVoiceReplies, readVoiceLines, voicePlanCost, VOICE_MAX_REPLY_LINES } from '../../supabase/functions/_shared/vibeGameKit/voices';
+import { CHAT_VOICE_PRESETS, chatVoicePreset, GAME_VOICE_PRESETS } from '../../supabase/functions/_shared/chatVoice';
+import { castAge, castVoices, detectVoiceLang, generateVoices, guessGender, lineKey, planVoiceReplies, readVoiceLines, voicePlanCost, VOICE_MAX_REPLY_LINES } from '../../supabase/functions/_shared/vibeGameKit/voices';
 import { planGameAssets, readCharacters } from '../../supabase/functions/_shared/vibeGameKit/assets';
 import { lineKey as engineLineKey } from '../../templates/vibe-game-3d/src/engine/util';
 
@@ -36,8 +37,23 @@ describe('Vertal Game Kit 3D v3.1 · voiced dialogue (Asset Studio)', () => {
       { id: "bento", name: "Seu Bento", role: "Old carpenter", look: { height: 1.7, beard: true } },
       { id: "mom", name: "Mom", look: { height: 1.65 } }, { id: "lia", name: "Lia", voice: "female", look: { height: 1.4 } } ]`;
     const cast = castVoices(readCharacters(world), 'en');
-    expect(cast).toMatchObject({ narrator: 'en-female', joao: 'en-female', bento: 'en-male', mom: 'en-female', lia: 'en-female' });
-    expect(castVoices(readCharacters(world), 'pt').bento).toBe('pt-br-masculina');
+    // v3.5 casting: kids, elders and the narrator get their own voices
+    expect(cast).toMatchObject({ narrator: 'en-narrator', joao: 'en-boy', bento: 'en-elder-male', mom: 'en-female', lia: 'en-girl' });
+    expect(castVoices(readCharacters(world), 'pt').bento).toBe('pt-br-idoso');
+    expect(castVoices(readCharacters(world), 'es').bento).toBe('es-masculina');
+  });
+
+  it('v3.5: friends get different boy voices, explicit voicePreset wins, every cast preset is a real voice', () => {
+    const world = `characters: [ { id: "a", name: "Ana", look: { height: 1.3 }, voice: "female" }, { id: "b", name: "Beto", look: { height: 1.3 } },
+      { id: "c", name: "Caio", look: { height: 1.4 } }, { id: "d", name: "Davi", look: { height: 1.2 } },
+      { id: "g", name: "Grandma", look: { height: 1.6, hunch: 0.3 } }, { id: "x", name: "Xavier", voicePreset: "en-narrator", look: { height: 1.8 } } ]`;
+    const cast = castVoices(readCharacters(world), 'en');
+    expect(new Set([cast.b, cast.c, cast.d]).size).toBe(3);
+    expect(cast).toMatchObject({ a: 'en-girl', g: 'en-elder-female', x: 'en-narrator' });
+    for (const lang of ['en', 'pt', 'es'] as const) for (const id of Object.values(castVoices(readCharacters(world), lang))) expect(chatVoicePreset(id), `${lang} ${id}`).not.toBeNull();
+    // game voices are not offered in the chat voice picker
+    expect(CHAT_VOICE_PRESETS.some((p) => GAME_VOICE_PRESETS.includes(p))).toBe(false);
+    expect(castAge({ id: 't', name: 'Tico', look: 'a small child of about 8 years old' })).toBe('child');
   });
 
   it('plans paid replies (≤ 60 lines each), skips recorded lines, caps the run, prices like chat voice', () => {
