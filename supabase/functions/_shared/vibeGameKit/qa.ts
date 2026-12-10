@@ -44,7 +44,7 @@ export const QA_PROMPT =
   '{"ok":true} or {"ok":false,"problems":[{"what":"short description","who":"name or null","fix":"short data-level fix","confidence":0.0,"severity":"high"}]} (max 3 problems).';
 
 /** v3.6.2: the engine's facts about one frame (see QaContext in templates/vibe-game-3d/src/engine/director.ts). */
-export interface QaPersonCtx { name: string; role: string; m?: number; where?: string; pose?: string; fromBehind?: boolean }
+export interface QaPersonCtx { name: string; role: string; m?: number; where?: string; pose?: string; fromBehind?: boolean; view?: "partly" | "blocked" }
 export interface QaContextIn {
   player?: { name: string; inFrame?: boolean; fromBehind?: boolean; m?: number } | null;
   speaker?: { name: string; m?: number; inFrame?: boolean } | null;
@@ -53,6 +53,10 @@ export interface QaContextIn {
   objective?: { inFrame?: boolean; where?: string; on?: string | null } | null;
   time?: string;
   shot?: string;
+  /** v3.8.1: people the engine measured inside a solid prop in this frame ([] = measured, nobody). */
+  clipping?: { who: string; prop: string }[];
+  /** v3.8.1: the engine measured each person's line of sight (view absent = clear). */
+  sight?: boolean;
 }
 export interface QaShotIn { chapter: string; label?: string; image: string; context?: QaContextIn }
 export interface QaProblem { chapter: string; what: string; who?: string | null; fix?: string; confidence?: number; severity?: "high" | "low"; chapters?: string[] }
@@ -98,13 +102,16 @@ export function parseContext(raw: unknown): QaContextIn | undefined {
   if (Array.isArray(o.people)) {
     c.people = o.people.slice(0, 8).map((x) => x as Record<string, unknown>).filter((x) => x && str(x.name)).map((x) => {
       const role = x.role === "player" || x.role === "speaker" || x.role === "listener" ? x.role : "bystander";
-      return { name: str(x.name)!, role, m: num(x.m), where: side(x.where), pose: str(x.pose, 12), fromBehind: bool(x.fromBehind) };
+      return { name: str(x.name)!, role, m: num(x.m), where: side(x.where), pose: str(x.pose, 12), fromBehind: bool(x.fromBehind), view: x.view === "partly" || x.view === "blocked" ? x.view : undefined };
     });
   }
   const ob = o.objective as Record<string, unknown> | null | undefined;
   if (ob && typeof ob === "object") c.objective = { inFrame: ob.inFrame === true, where: side(ob.where), on: str(ob.on) ?? null };
   if (str(o.time, 12)) c.time = str(o.time, 12);
   if (str(o.shot, 24)) c.shot = str(o.shot, 24);
+  // v3.8.1: collision facts (who stands inside which prop; whether each person's line of sight was measured)
+  if (Array.isArray(o.clipping)) c.clipping = o.clipping.slice(0, 6).map((x) => x as Record<string, unknown>).filter((x) => x && str(x.name ?? x.who)).map((x) => ({ who: str(x.who ?? x.name)!, prop: str(x.prop, 40) ?? "a prop" }));
+  if (o.sight === true) c.sight = true;
   return Object.keys(c).length ? c : undefined;
 }
 
@@ -117,21 +124,37 @@ export function framePrompt(ctx?: QaContextIn): string {
   if (ctx.narrator) f.push("The narrator is speaking (no person talks in this frame).");
   else if (ctx.speaker) f.push(`${ctx.speaker.name} is speaking${ctx.speaker.m !== undefined ? `, ${m(ctx.speaker.m)}` : ""}${ctx.speaker.inFrame === false ? " (off screen: a voice from out of the frame is fine)" : ""}.`);
   else if (ctx.shot === "chapter start") f.push("This is the opening view of a chapter while exploring (nobody is talking).");
-  const ppl = (ctx.people ?? []).map((p) => `${p.name} (${p.role}${p.where ? `, ${p.where}` : ""}${p.m !== undefined ? `, ${p.m} m` : ""}${p.pose ? `, ${p.pose}` : ""}${p.fromBehind ? ", seen from behind" : ""})`);
+  const ppl = (ctx.people ?? []).map((p) => `${p.name} (${p.role}${p.where ? `, ${p.where}` : ""}${p.m !== undefined ? `, ${p.m} m` : ""}${p.pose ? `, ${p.pose}` : ""}${p.fromBehind ? ", seen from behind" : ""}${p.view === "blocked" ? ", behind something" : p.view === "partly" ? ", partly behind something" : ctx.sight ? ", clear view" : ""})`);
   if (ppl.length) f.push(`People in the frame: ${ppl.join("; ")}.`);
   if (ctx.objective?.inFrame) f.push(`The objective marker (faint golden light beam with a glowing diamond) is in the frame${ctx.objective.where ? ` at the ${ctx.objective.where}` : ""}${ctx.objective.on ? `, on ${ctx.objective.on}: ${ctx.objective.on} standing inside the light is normal` : ""}.`);
   if (ctx.time) f.push(`Time of day: ${ctx.time}.`);
+  // v3.8.1: the engine measures people against every solid (trees, bushes, houses, walls, fences, stalls, rocks)
+  if (ctx.clipping?.length) f.push(`The engine measured someone INSIDE a solid prop in this frame: ${ctx.clipping.map((c) => `${c.who} inside ${c.prop}`).join("; ")}. Report it as a problem (high).`);
+  else if (ctx.clipping) f.push("The engine measured collisions: nobody in this frame stands inside a tree, bush, house, wall, fence or other solid prop; a person in front of or beside a tree or wall is depth, not a person passing through it.");
   return `${QA_PROMPT}\nScene facts from the game engine for THIS frame (trust them; report a person as hidden or missing only if these facts say they should be visible): ${f.join(" ")}`;
 }
 
 const BEAM_WORDS = /\b(bubble|beam|pillar|column|cylinder|halo|aura|ghost|ghostly|transparent|translucent|see[- ]through|spotlight|shaft of light|light shaft|glow(ing)? (light|column|cone|cylinder|tube)|diamond|crystal|gem|hologram|force ?field|cone of light)\b/i;
 const BEHIND_WORDS = /\b(hidden|obscured|from behind|back (is )?(turned|to the camera|facing)|facing away|turned away|face (is )?(not visible|hidden|cut|obscured|not shown)|can(no|')?t see (his|her|their|the) face|only (the )?back)\b/i;
+const PROP_WORDS = /\b(tree|trees|trunk|bush|bushes|hedge|wall|walls|house|building|fence|stall|rock|post|pole|lamp|bench|table)\b/i;
+const CLIP_WORDS = /\b(inside|through|intersect(s|ing)?|clip(s|ping)?|merg(ed|ing) (with|into)|embedded|stuck in|half in|passing through|walks? through|overlap(s|ping)?)\b/i;
+const BEHIND_PROP = /\b(hidden|obscured|blocked|covered|occluded|partially behind|partly behind|behind (a|the) )/i;
+const sameName = (a?: string | null, b?: string | null) => { const x = (a ?? "").toLowerCase().trim(), y = (b ?? "").toLowerCase().trim(); if (!x || !y) return false; return x === y || x.includes(y) || y.includes(x) || x.split(/\s+/)[0] === y.split(/\s+/)[0]; };
 /**
  * v3.6.2: drops findings the engine's facts explain: the objective light beam read as a bubble/ghost, and the player
  * seen from behind read as hidden. "keep" = real finding; "drop" = explained; "low" = beam-like but no facts (not auto).
  */
 export function knownFalsePositive(p: QaProblem, ctx?: QaContextIn): "keep" | "drop" | "low" {
   const text = `${p.what} ${p.who ?? ""}`;
+  // v3.8.1: "inside / through / behind a tree (wall, bush…)" is checked against the engine's measurements: nobody clips
+  // and that person's line of sight is clear → it is depth in a small frame, not a bug
+  if (ctx && PROP_WORDS.test(p.what) && !/\b(camera|lens|view|screen|frame)\b/i.test(p.what) && (CLIP_WORDS.test(p.what) || BEHIND_PROP.test(p.what))) {
+    const clipped = (ctx.clipping ?? []).some((c) => sameName(c.who, p.who));
+    if (clipped) return "keep";
+    const person = (ctx.people ?? []).find((x) => sameName(x.name, p.who));
+    if (CLIP_WORDS.test(p.what) && !BEHIND_PROP.test(p.what) && ctx.clipping !== undefined) return "drop"; // measured: nobody inside a prop
+    if (BEHIND_PROP.test(p.what) && ctx.sight && person && !person.view) return "drop"; // measured: clear line of sight to face + chest
+  }
   if (BEAM_WORDS.test(text)) {
     if (ctx?.objective?.inFrame) return "drop";
     if (!ctx) return "low";

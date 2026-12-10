@@ -9,6 +9,8 @@
 //   tiny             the speaker is so far away the face can't be read
 //   empty            a conversation frame with nobody in it
 //   offscreen        v3.6.1: the speaker talks from far away (> 14 m), so the frame can't show them (low: staging hint)
+//   clipping         v3.8.1: someone stands or walks inside a tree, bush, house, wall, fence, stall or rock (measured
+//                    against the colliders every self-test frame + a walk-into sweep per chapter; always high)
 // Each problem becomes "[autoqa] …" with a data-level hint, sent to "Fix errors" in the Vertal Preview (the agent
 // fixes spots/poses/props in src/game/*). It also keeps one small JPEG per chapter for the optional vision check.
 // v3.6.1: frames are only judged once the camera has settled (no glide, no cut/fade in progress); a frame that never
@@ -20,13 +22,13 @@
 // a far speaker framed with a long lens (readable face) is judged like any other speaker instead of "offscreen".
 import * as THREE from "three";
 
-export type QaKind = "camera-in-wall" | "hidden" | "face-cut" | "floating" | "tiny" | "empty" | "offscreen";
+export type QaKind = "camera-in-wall" | "hidden" | "face-cut" | "floating" | "tiny" | "empty" | "offscreen" | "clipping";
 export type QaSeverity = "high" | "low";
 export interface QaIssue { kind: QaKind; chapter: string; who?: string; at: string; hint: string; severity?: QaSeverity; chapters?: string[] }
 export interface QaShot { chapter: string; label: string; image: string; context?: QaContext }
 export interface QaActor { id: string; name: string; pos: THREE.Vector3; height: number; pose: string; visible: boolean; yaw?: number }
 /** v3.6.2: what the engine knows about one frame, sent with the shot to the vision check (game_qa). */
-export interface QaPersonCtx { name: string; role: "player" | "speaker" | "listener" | "bystander"; m: number; where: "left" | "center" | "right"; pose?: string; fromBehind?: boolean }
+export interface QaPersonCtx { name: string; role: "player" | "speaker" | "listener" | "bystander"; m: number; where: "left" | "center" | "right"; pose?: string; fromBehind?: boolean; /** v3.8.1: line of sight from the lens to face + chest, measured against the colliders (absent = clear) */ view?: "partly" | "blocked" }
 export interface QaContext {
   player?: { name: string; inFrame: boolean; fromBehind: boolean; m: number } | null;
   speaker?: { name: string; m: number; inFrame: boolean } | null;
@@ -35,6 +37,10 @@ export interface QaContext {
   objective?: { inFrame: boolean; where?: "left" | "center" | "right"; on?: string | null } | null;
   time?: string;
   shot?: string;
+  /** v3.8.1: people the engine measured inside a solid in this frame (empty = nobody clips; a tree in front is depth). */
+  clipping?: { who: string; prop: string }[];
+  /** v3.8.1: true when `view` was measured for every person listed (absent view = clear line of sight). */
+  sight?: boolean;
 }
 export interface QaWorld { insideAny(p: THREE.Vector3, pad?: number): boolean; rayHit(o: THREE.Vector3, d: THREE.Vector3, max: number): number; height(x: number, z: number): number }
 
@@ -46,7 +52,7 @@ export function seenFromBehind(a: QaActor, lens: THREE.Vector3): boolean {
 }
 const where = (n: THREE.Vector3): "left" | "center" | "right" => (n.x < -0.33 ? "left" : n.x > 0.33 ? "right" : "center");
 /** v3.6.2: scene facts for one frame (pure, no rendering). `marker` = the objective light beam's base, null when hidden. */
-export function frameContext(o: { camera: THREE.PerspectiveCamera; player: QaActor | null; speaker: QaActor | null; listener?: QaActor | null; people: QaActor[]; marker?: THREE.Vector3 | null; narrator?: boolean; time?: string; shot?: string }): QaContext {
+export function frameContext(o: { camera: THREE.PerspectiveCamera; player: QaActor | null; speaker: QaActor | null; listener?: QaActor | null; people: QaActor[]; marker?: THREE.Vector3 | null; narrator?: boolean; time?: string; shot?: string; clipping?: { who: string; prop: string }[]; sight?: (a: QaActor) => "clear" | "partly" | "blocked" }): QaContext {
   const cam = o.camera; cam.updateMatrixWorld(); cam.updateProjectionMatrix();
   const lens = cam.position.clone();
   const proj = (p: THREE.Vector3) => p.clone().project(cam);
@@ -62,6 +68,7 @@ export function frameContext(o: { camera: THREE.PerspectiveCamera; player: QaAct
     const r = role(a); const pc: QaPersonCtx = { name: a.name, role: r, m: m(a), where: where(proj(body(a))) };
     if (a.pose && a.pose !== "stand") pc.pose = a.pose;
     if (seenFromBehind(a, lens)) pc.fromBehind = true;
+    if (o.sight) { const v = o.sight(a); if (v !== "clear") pc.view = v; }
     people.push(pc);
   }
   people.sort((a, b) => (a.role === "bystander" ? 1 : 0) - (b.role === "bystander" ? 1 : 0) || a.m - b.m);
@@ -78,6 +85,8 @@ export function frameContext(o: { camera: THREE.PerspectiveCamera; player: QaAct
   }
   if (o.time) ctx.time = o.time;
   if (o.shot) ctx.shot = o.shot;
+  if (o.clipping) ctx.clipping = o.clipping.slice(0, 6);
+  if (o.sight) ctx.sight = true;
   return ctx;
 }
 
@@ -92,7 +101,12 @@ const HINT: Record<QaKind, string> = {
   tiny: "bring the speaker within ~5 m of the player for this conversation (talk step to the character, or a closer spot)",
   empty: "make sure the people in this conversation are placed in this chapter (npcs/at) and near the player",
   offscreen: "if they should be seen talking, place this character within ~5 m of the player for this conversation (npcs/at or a talk step); a voice from far away is fine otherwise",
+  clipping: "move that spot (world.spots / npcs at) 1–2 m into the open, away from the prop; or give a prop people should walk through `solid: false`",
 };
+/** v3.8.1: one clipping finding (someone inside a solid prop) as an issue. */
+export function clipIssue(chapter: string, who: string, prop: string, at: string): QaIssue {
+  return { kind: "clipping", chapter, who, at: `${at}: inside ${prop}`, hint: HINT.clipping, severity: "high" };
+}
 
 /**
  * Checks one frame. `speaker` is the person talking (null = narrator or exploring); `cast` = visible people near the
@@ -155,6 +169,7 @@ export function issueText(i: QaIssue): string {
     tiny: `${i.who ?? "the speaker"} is too far away to read`,
     empty: "the conversation frame shows nobody",
     offscreen: `${i.who ?? "the speaker"} talks from far away, off screen`,
+    clipping: `${i.who ?? "someone"} passes through a solid prop (${i.at})`,
   };
   const more = i.chapters && i.chapters.length > 1 ? `chapters ${i.chapters.map((c) => `"${c}"`).join(", ")}` : `chapter "${i.chapter}" (${i.at})`;
   return `[autoqa] ${more}: ${what[i.kind]}. Fix: ${i.hint}.`;

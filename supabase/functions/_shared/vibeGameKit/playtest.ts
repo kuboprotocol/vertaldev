@@ -31,9 +31,18 @@ export function readSolids(world: string): { solids: Solid[]; props: Map<string,
     const id = sv(o, "id"); if (id) props.set(id, [at[0], at[1]]);
     const size = vec(o, "size") ?? []; const rot = ((num(o.match(/\brotation\s*:\s*(-?[\d.]+)/)?.[1]) ?? 0) * Math.PI) / 180;
     const box = (w: number, d: number) => solids.push({ id, kind, x: at[0], z: at[1], hw: w / 2, hd: d / 2, rot });
+    if (/\bsolid\s*:\s*false\b/.test(o)) continue; // v3.8.1: walk-through on purpose
     if (kind === "house") box(size[0] || 7, size[2] || 6);
     else if (kind === "wall") box(size[0] || 6, size[2] || 0.4);
     else if (kind === "stall") box(size[0] || 2.4, (size[2] || 1.1) + 0.4);
+    // v3.8.1: the engine's other solids (same sizes as its colliders; circles as squares, good enough for "inside?")
+    else if (kind === "table" || kind === "workbench") box(size[0] || 2.2, size[2] || 1);
+    else if (kind === "fence") box(size[0] || 4, 0.2);
+    else if (kind === "bench") box(2, 0.6);
+    else if (kind === "swing") box(2.4, 0.7);
+    else if (kind === "bigTree") box(2, 2);
+    else if (kind === "bush") box(1.2, 1.2);
+    else if (kind === "tree" || kind === "bin" || kind === "crate" || kind === "rock") box(kind === "tree" ? 0.8 : 0.9, kind === "tree" ? 0.8 : 0.9);
   }
   return { solids, props, size: num(world.match(/\bsize\s*:\s*([\d.]+)/)?.[1]) };
 }

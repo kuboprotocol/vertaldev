@@ -58,6 +58,8 @@ export interface GameConfig {
   recap?: boolean;
   photoMode?: boolean;
   markerStyle?: "gold" | "contrast";
+  /** v3.8.1: draw every collider as a red outline on the ground (also `?colliders=1`). Debug only. */
+  debugColliders?: boolean;
   /** v3.3: "library" (default) = rigged CC0 bodies (storybook proportions, soft painted skin) also in the stylized tier; "storybook" = the procedural rig. */
   characterModels?: "library" | "storybook";
   /** Genre, e.g. "story adventure", "mystery", "exploration", "cozy life sim" (used by Vertal for art and music). */
@@ -174,6 +176,10 @@ export interface PropDef {
   look?: string;
   /** v3.8: a small thing the player can pick up and keep (shown in the chapter recap). Needs `look` or `label`. */
   pickup?: boolean;
+  /** v3.8.1: is it solid to walk into? Default by kind (trees, bushes, houses, walls, fences, stalls, rocks, posts…
+   * are solid; flowers, toys, letters, cardboard are not). false = people walk through it; a number = round solid of
+   * that radius (m). */
+  solid?: boolean | number;
 }
 
 export interface Road {

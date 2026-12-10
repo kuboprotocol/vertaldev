@@ -1,4 +1,4 @@
-# Vertal Game Kit 3D · v3.7 (2026-12-10) · liberado para todos (2026-12-10)
+# Vertal Game Kit 3D · v3.8.1 (2026-12-10) · liberado para todos (2026-12-10)
 
 Laércio's ask (2026-12-09): make "The Old Man with the Big Sack" look much more realistic, and make game creation in
 Vertal Chat and Vibe Code significantly better. Everything here is behind the existing kit flag
@@ -181,6 +181,37 @@ Existing games: on a game's next Vibe Code run `applyGameKit` sees the older `VG
 Not done in 3.8 (honest list): no pick-up inventory screen (picked things only count in the recap); photo mode has no filters/frames; one-handed mode keeps the same buttons (no remapping); the easy-read font is a system font (no OpenDyslexic file shipped offline).
 
 Rollback: `config.recap/photoMode/lookAround: false`, `config.hints: 0` per game; engine: revert the template and run `node scripts/game-kit/build-template.mjs`.
+
+## Engine v3.8.1 · nobody walks through trees, houses or fences (2026-12-10, phase 7b)
+
+Laércio (2026-12-10 17:41 BRT): "O menino passa por meio da árvore e isso não pode acontecer, melhore a tecnologia e o jogo
+espalhando ao Vertal Dev". Generic for every kit game; no new prices, quotas or flags; open to all (kit open since #578).
+
+What clipped before (measured on The Old Man with the Big Sack, engine 3.8): bushes and goal posts had no collider (walk
+straight through: 0.7 m deep into a bush), the square map's corners reached 88 m out, past the border tree line (67 m),
+two solids side by side (stall + table) pushed the player 0.1 m into one, NPCs walked into the mango tree and stalls and
+stayed stuck (77 of 104 test walks), and five story spots sat inside a house/stall/workbench/swing — "Go home" (goto the
+house's own centre, radius 3) and "Look at the wooden horse" (a prop inside the house) could not be done by walking; the
+old self-test only passed them because it teleported the player inside the house.
+
+| Area | What changed |
+| --- | --- |
+| Colliders (`engine/collision.ts`, `world.ts`) | Every solid prop keeps a collider whatever the mesh merging does: trunk circles (tree 0.4 m, big tree 1.0 m), **bushes 0.6 m** (new), **goal posts** (new, two posts), boxes for houses, walls, fences, stalls, tables, benches, swings; the **border trees** get "edge" colliders (block walking; the camera and spot checks ignore them) and people stay inside the tree line (`world.bound`, never cutting off a story spot). `PropDef.solid`: `false` = walk-through, a number = round solid of that radius. |
+| Lookup | `SpatialGrid` (4 m cells): resolve/insideAny/overlap touch only nearby colliders (cheap on phones). |
+| Player | Capsule slide (`world.move`): 0.2 m sub-steps, push out of every solid (4 passes), a step that would still end inside something is retried along x / z or dropped; the push off other people never pushes into a solid. |
+| NPCs | `steer()` for every walk (wander, patrol, follow, walk-in, step-out, cutscene moves): straight when the line is clear, else a small **A\*** on a 0.7 m grid around the walk (string-pulled), re-planned when the target moves or they are stuck for 0.8 s. Followers that fall behind re-appear on free ground; wander targets are free ground. |
+| Spots & objectives | At boot every `world.spots` entry inside a solid is moved to the nearest free ground (door side for houses) and logged `[collision] spot … the engine uses [x, z]`; a prop to look at / pick up that sits inside a house/stall is used from the nearest free ground (`reachAt`). Everyone placed (`place`) ends on free ground. The engine playtest turns those cases into `[playtest] note: …` (fixed by the engine, still worth fixing in data). |
+| Auto-QA | Self-test: every frame, anyone standing (not sitting/sleeping) inside a solid → **`clipping`** issue (high, data fix) + once per chapter a **walk-into sweep** (the player walks into the 6 nearest solids from 4 sides with the real movement; every person walks past the solid next to them). Result `collision: { colliders, checks, sweepWalks, sweepStuck, clips }`. The self-test now stands where a walking player could (no teleports into walls). |
+| game_qa | Frame facts add `clipping` (who is inside what, `[]` = measured nobody) and each person's measured line of sight (`view: partly/blocked`, `sight: true`). "X inside/through a tree" is dropped when the engine measured no clipping; "X hidden behind a tree" is dropped when the engine measured a clear line of sight to face and chest; real clips stay high. |
+| Debug | `?colliders=1` or `config.debugColliders: true`: every collider drawn as a red outline. Test API: `__game.clipping()`, `collisionSweep()`, `colliders`, `free(x, z)`, `showColliders()`. |
+| Vibe Code / Chat | Prompt: trees, bushes, houses, walls, fences, stalls, tables, rocks, goals are solid; people spots 1–2 m from trees/bushes; `solid: false` for walk-through props. Static playtest knows trees, bushes, fences, benches, tables, swings, rocks. Chat rule: the engine already stops clipping; reopen the game in Vibe Code to get it. |
+
+Existing games: on their next Vibe Code run `applyGameKit` sees the older template hash and rewrites `src/engine/*`
+(`src/game/*` untouched). `VGK_VERSION` stays "3.8.0" (patch in `VGK_PATCH = "3.8.1"`).
+
+Absorbed for every 3D Vibe Code app: `src/lib/vertalCollision.ts` (same geometry, see docs/TECNOLOGIAS-ABSORVIDAS.md).
+
+Rollback: `solid: false` per prop; engine: revert the template and run `node scripts/game-kit/build-template.mjs`.
 
 ## Rollout para todos (2026-12-10)
 

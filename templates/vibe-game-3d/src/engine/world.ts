@@ -12,8 +12,10 @@ import { pbr, setTextureQuality, tex } from "./textures";
 import { dressWorld, swayDecor } from "./environment";
 import type { PropDef, TimeOfDay, Vec2, Weather, WorldDef } from "./types";
 import { hills, rng } from "./util";
+import { SpatialGrid, findPath, penetration, type V2 } from "./collision";
 
-export interface Collider { x: number; z: number; r?: number; hw?: number; hd?: number; rot?: number; h?: number; y0?: number; id?: string; kind?: string }
+/** `edge` = v3.8.1 border tree: blocks walking only (the camera and the dialogue spots ignore it). */
+export interface Collider { x: number; z: number; r?: number; hw?: number; hd?: number; rot?: number; h?: number; y0?: number; id?: string; kind?: string; edge?: boolean }
 
 interface Light { sky: [string, string, string]; fog: string; fogD: [number, number]; sun: string; sunI: number; hemi: [string, string, number]; sunPos: [number, number, number]; lamps: number; windows: number; stars: number; moon: boolean; exposure: number; clouds: number; cloudC: string; env: number; glow: string }
 const LIGHT: Record<TimeOfDay, Light> = {
@@ -124,6 +126,10 @@ export class World {
     this.staticGroup = new THREE.Group();
     for (const p of def.props) this.addProp(p);
     this.buildBorder();
+    // v3.8.1: keep people inside the border tree line (the square's corners reached past it); never cut off a story spot
+    { const S = def.size; let far = 0; const at = (v: Vec2) => { if (Math.abs(v[0]) <= S && Math.abs(v[1]) <= S) far = Math.max(far, Math.hypot(v[0], v[1])); };
+      for (const p of def.props) at(p.at); for (const v of Object.values(def.spots ?? {})) at(v as Vec2);
+      this.bound = Math.max(S + 3.5, far + 1.5); }
     // v3.5 environment kit: kerbs, pebbles, wildflowers, flower pots and boxes, laundry lines (decor only, no colliders)
     try { this.decor = dressWorld({ group: this.group, staticRoot: this.staticGroup!, height: (x, z) => this.height(x, z), isRoad: (x, z, m) => this.onRoad(x, z, m), insideAny: (p, pad) => this.insideAny(p, pad) }, def, quality); }
     catch (e) { console.warn("[vgk] street dressing skipped:", e); }
@@ -385,17 +391,15 @@ export class World {
     if (this.staticGroup && !p.id && !p.hidden) this.staticGroup.add(o); else { compactRig(o); this.group.add(o); } // v3.7: props the story moves/shows keep one group but few meshes
     if (p.id) { this.props.set(p.id, o); this.propDefs.set(p.id, p); }
     if (p.hidden) o.visible = false;
-    if (collide) {
-      const c = colliderFor(p);
-      if (c) { const rot = ((p.rotation ?? 0) * Math.PI) / 180, lx = c.x, lz = c.z; c.x = x + lx * Math.cos(rot) + lz * Math.sin(rot); c.z = z - lx * Math.sin(rot) + lz * Math.cos(rot); c.rot = -rot; c.kind = p.kind; c.id = p.id; c.y0 = this.height(x, z); this.colliders.push(c); } // v2.1: -rot = the inverse turn resolve()/rayHit() expect (boxes at 15°/20° were mirrored before)
-    }
+    // v3.8.1: border trees (collide = false) now block walking too, as edge colliders the camera ignores
+    for (const c of collidersFor(p)) { const rot = ((p.rotation ?? 0) * Math.PI) / 180, lx = c.x, lz = c.z; c.x = x + lx * Math.cos(rot) + lz * Math.sin(rot); c.z = z - lx * Math.sin(rot) + lz * Math.cos(rot); c.rot = -rot; c.kind = p.kind; c.id = p.id; c.y0 = this.height(x, z); if (!collide) c.edge = true; this.colliders.push(c); } // v2.1: -rot = the inverse turn resolve()/rayHit() expect (boxes at 15°/20° were mirrored before)
     return o;
   }
 
   /** v2.1: is this point inside any solid (box or trunk), at its height? Used to reject camera spots. */
   insideAny(pos: THREE.Vector3, pad = 0.25): boolean {
-    for (const c of this.colliders) {
-      if (!this.active(c)) continue;
+    for (const c of this.near(pos.x, pos.z, pad + 0.5)) {
+      if (c.edge || !this.active(c)) continue;
       const y0 = c.y0 ?? 0; if (pos.y < y0 - pad || pos.y > y0 + (c.h ?? 2.5) + pad) continue;
       if (c.r !== undefined) { if (Math.hypot(pos.x - c.x, pos.z - c.z) < c.r + pad) return true; continue; }
       if (c.hw === undefined || c.hd === undefined) continue;
@@ -423,38 +427,108 @@ export class World {
 
   private active(c: Collider) { return !(c.id && this.props.get(c.id) && !this.props.get(c.id)!.visible); }
 
-  /** Push a circle (x,z,radius) out of colliders. */
-  resolve(pos: THREE.Vector3, radius: number) {
+  // ---------------- v3.8.1 collision: grid lookup, capsule slide, free spots, paths ----------------
+  private grid = new SpatialGrid<Collider>(4);
+  private nearBuf: Collider[] = [];
+  /** Playable radius: the square ±size, but never out past the border tree line (corners used to walk through it). */
+  bound = Infinity;
+  /** Colliders whose bounding circle reaches within r of (x, z) (grid lookup; rebuilt when colliders change). */
+  near(x: number, z: number, r: number): Collider[] {
+    if (this.grid.count !== this.colliders.length) this.grid.rebuild(this.colliders);
+    return this.grid.near(x, z, r, this.nearBuf).slice();
+  }
+  private clampBound(pos: THREE.Vector3) {
     const S = this.def.size;
     pos.x = Math.max(-S, Math.min(S, pos.x)); pos.z = Math.max(-S, Math.min(S, pos.z));
-    for (const c of this.colliders) {
-      if (!this.active(c)) continue;
-      if (c.r !== undefined) {
-        const dx = pos.x - c.x, dz = pos.z - c.z, d = Math.hypot(dx, dz), m = c.r + radius;
-        if (d < m && d > 1e-4) { pos.x = c.x + (dx / d) * m; pos.z = c.z + (dz / d) * m; }
-      } else if (c.hw !== undefined && c.hd !== undefined) {
-        const cos = Math.cos(-(c.rot ?? 0)), sin = Math.sin(-(c.rot ?? 0));
-        const lx = (pos.x - c.x) * cos - (pos.z - c.z) * sin, lz = (pos.x - c.x) * sin + (pos.z - c.z) * cos;
-        const hw = c.hw + radius, hd = c.hd + radius;
-        if (Math.abs(lx) < hw && Math.abs(lz) < hd) {
-          const px = hw - Math.abs(lx), pz = hd - Math.abs(lz);
-          let nx = lx, nz = lz;
-          if (px < pz) nx = Math.sign(lx || 1) * hw; else nz = Math.sign(lz || 1) * hd;
-          const c2 = Math.cos(c.rot ?? 0), s2 = Math.sin(c.rot ?? 0);
-          pos.x = c.x + nx * c2 - nz * s2; pos.z = c.z + nx * s2 + nz * c2;
-        }
+    const l = Math.hypot(pos.x, pos.z); if (l > this.bound) { pos.x *= this.bound / l; pos.z *= this.bound / l; }
+  }
+  /** Push a circle (x,z,radius) out of colliders (a few passes, so two solids side by side never wedge it inside one). */
+  resolve(pos: THREE.Vector3, radius: number) {
+    this.clampBound(pos);
+    for (let pass = 0; pass < 4; pass++) {
+      let moved = false;
+      for (const c of this.near(pos.x, pos.z, radius + 0.5)) {
+        if (!this.active(c)) continue;
+        const p = penetration(c, pos.x, pos.z, radius);
+        if (p.d > 1e-4) { pos.x += p.nx * (p.d + 1e-3); pos.z += p.nz * (p.d + 1e-3); moved = true; }
+      }
+      if (!moved) break;
+      this.clampBound(pos);
+    }
+  }
+  /** Deepest overlap of a circle with any solid (0 = clear) and what it overlaps. */
+  overlap(x: number, z: number, radius: number): { d: number; c: Collider | null } {
+    let best = 0, bc: Collider | null = null;
+    for (const c of this.near(x, z, radius + 0.5)) { if (!this.active(c)) continue; const d = penetration(c, x, z, radius).d; if (d > best) { best = d; bc = c; } }
+    return { d: best, c: bc };
+  }
+  /** Is a point inside any solid (used to check that story spots are reachable). */
+  blocked(x: number, z: number, radius = 0.3) { return this.overlap(x, z, radius).d > 0.05; }
+  /** Can a person of this radius stand here (inside the playable area, touching nothing)? */
+  free(x: number, z: number, radius = 0.35) { const S = this.def.size; return Math.abs(x) <= S && Math.abs(z) <= S && Math.hypot(x, z) <= this.bound && this.overlap(x, z, radius).d <= 0.01; }
+  /**
+   * v3.8.1 capsule slide: move a person by (dx, dz) in small sub-steps, pushing out of every solid after each one. A
+   * step that would still leave them inside something (wedged in a corner) is retried along x, then z, then dropped, so
+   * nobody is ever pushed through a trunk, a fence or a wall.
+   */
+  move(pos: THREE.Vector3, dx: number, dz: number, radius: number) {
+    const l = Math.hypot(dx, dz), n = Math.max(1, Math.ceil(l / 0.2));
+    const sx = dx / n, sz = dz / n;
+    for (let i = 0; i < n; i++) {
+      const ox = pos.x, oz = pos.z;
+      for (const [ax, az] of [[sx, sz], [sx, 0], [0, sz]] as const) {
+        if (!ax && !az) continue;
+        pos.x = ox + ax; pos.z = oz + az; this.resolve(pos, radius);
+        if (this.overlap(pos.x, pos.z, radius).d <= 0.02) break;
+        pos.x = ox; pos.z = oz;
       }
     }
   }
-
-  /** Is a point inside any solid (used to check that story spots are reachable). */
-  blocked(x: number, z: number, radius = 0.3) { const p = new THREE.Vector3(x, 0, z); this.resolve(p, radius); return Math.hypot(p.x - x, p.z - z) > 0.05; }
+  /** Is the straight walk from a to b clear for a person of this radius? (sampled every 0.35 m) */
+  lineFree(ax: number, az: number, bx: number, bz: number, radius = 0.35) {
+    const l = Math.hypot(bx - ax, bz - az), n = Math.ceil(l / 0.35);
+    for (let k = 1; k <= n; k++) { const t = k / n; if (this.overlap(ax + (bx - ax) * t, az + (bz - az) * t, radius).d > 0.02) return false; }
+    return true;
+  }
+  /** Nearest spot where a person can stand (rings out to maxR m); inside a house it prefers the door side. */
+  freeSpot(x: number, z: number, radius = 0.35, maxR = 8): V2 | null {
+    if (this.free(x, z, radius)) return [x, z];
+    const p = new THREE.Vector3(x, 0, z);
+    if (this.outside(p) && this.free(p.x, p.z, radius)) return [p.x, p.z];
+    for (let r = 0.35; r <= maxR; r += 0.35) {
+      const n = Math.max(8, Math.round((r * Math.PI * 2) / 0.5));
+      let best: V2 | null = null, bd = Infinity;
+      for (let k = 0; k < n; k++) { const a = (k / n) * Math.PI * 2, qx = x + Math.cos(a) * r, qz = z + Math.sin(a) * r; if (!this.free(qx, qz, radius)) continue; const d = Math.hypot(qx - x, qz - z); if (d < bd) { bd = d; best = [qx, qz]; } }
+      if (best) return best;
+    }
+    return null;
+  }
+  /** A walkable path (corner points, last = target) around solids, or null when there is none nearby. */
+  path(from: V2, to: V2, radius = 0.35): V2[] | null {
+    return findPath(from, to, (x, z) => this.free(x, z, radius), { size: this.def.size });
+  }
+  /** v3.8.1 debug overlay (?colliders=1 or config.debugColliders): every collider drawn as a wire outline. */
+  private debugLines: THREE.LineSegments | null = null;
+  showColliders(on: boolean) {
+    if (!on) { if (this.debugLines) this.debugLines.visible = false; return; }
+    if (this.debugLines) { this.debugLines.visible = true; return; }
+    const pts: number[] = [];
+    for (const c of this.colliders) {
+      const y = (c.y0 ?? this.height(c.x, c.z)) + 0.08, ring: [number, number][] = [];
+      if (c.r !== undefined) for (let k = 0; k <= 16; k++) { const a = (k / 16) * Math.PI * 2; ring.push([c.x + Math.cos(a) * c.r, c.z + Math.sin(a) * c.r]); }
+      else if (c.hw !== undefined && c.hd !== undefined) { const r2 = c.rot ?? 0, co = Math.cos(r2), si = Math.sin(r2); for (const [lx, lz] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]) { const px = lx * c.hw, pz = lz * c.hd; ring.push([c.x + px * co - pz * si, c.z + px * si + pz * co]); } }
+      for (let k = 0; k + 1 < ring.length; k++) pts.push(ring[k][0], y, ring[k][1], ring[k + 1][0], y, ring[k + 1][1]);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    this.debugLines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: "#ff3b6b", depthTest: false, transparent: true, opacity: 0.85 }));
+    this.debugLines.renderOrder = 999; this.group.add(this.debugLines);
+  }
 
   /** Distance along a ray to the first wall/house/stall/trunk (or terrain), up to max. */
   rayHit(o: THREE.Vector3, d: THREE.Vector3, max: number): number {
     let best = max;
     for (const c of this.colliders) {
-      if (!this.active(c)) continue;
+      if (c.edge || !this.active(c)) continue;
       const y0 = c.y0 ?? 0, y1 = y0 + (c.h ?? 2.5);
       if (c.r !== undefined) {
         const ox = o.x - c.x, oz = o.z - c.z; const a = d.x * d.x + d.z * d.z; if (a < 1e-6) continue;
@@ -487,6 +561,13 @@ export class World {
   }
 }
 
+/** v3.8.1: every solid prop's colliders (several for goals). `solid: false` = none, a number = a round solid of that radius. */
+function collidersFor(p: PropDef): Collider[] {
+  if (p.solid === false) return [];
+  if (typeof p.solid === "number" && p.solid > 0) return [{ x: 0, z: 0, r: p.solid, h: (p.size?.[1] || 1.5) }];
+  if (p.kind === "goal") return [{ x: -1.8, z: 0, r: 0.12, h: 2 }, { x: 1.8, z: 0, r: 0.12, h: 2 }]; // the two posts (the bar is overhead)
+  const c = colliderFor(p); return c ? [c] : [];
+}
 function colliderFor(p: PropDef): Collider | null {
   const [w, h, d] = p.size ?? [0, 0, 0];
   switch (p.kind) {
@@ -496,6 +577,7 @@ function colliderFor(p: PropDef): Collider | null {
     case "table": case "workbench": return { x: 0, z: 0, hw: (w || 2.2) / 2, hd: (d || 1) / 2, h: 1 };
     case "awning": return { x: 0, z: -(d || 3) / 2, hw: (w || 8) / 2, hd: 0.3, h: (h || 3.2) + 1 };
     case "tree": return { x: 0, z: 0, r: 0.4, h: 2.4 };
+    case "bush": return { x: 0, z: 0, r: 0.6, h: 1.1 }; // v3.8.1: bushes were walk-through (people passed through the leaves)
     case "bigTree": return { x: 0, z: 0, r: 1.0, h: 4 };
     case "lamp": case "mailbox": case "sign": return { x: 0, z: 0, r: 0.22, h: 3.5 };
     case "bench": return { x: 0, z: 0, hw: 1, hd: 0.3, h: 0.9 };
