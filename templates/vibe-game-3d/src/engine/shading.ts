@@ -13,7 +13,7 @@ import type { Mood, TimeOfDay } from "./types";
 /** Shared rim uniforms (one update per time of day reaches every character). */
 export const RIM = { color: { value: new THREE.Color("#ffd2a0") }, strength: { value: 0.32 } };
 const RIM_BY_TIME: Record<TimeOfDay, [string, number]> = {
-  morning: ["#fff0d8", 0.14], noon: ["#fff7ea", 0.1], dusk: ["#ffc890", 0.22], night: ["#9fb8ff", 0.24], moonless: ["#8ea4e8", 0.2],
+  morning: ["#fff0d8", 0.14], noon: ["#fff7ea", 0.1], dusk: ["#ffd9bc", 0.18], night: ["#9fb8ff", 0.24], moonless: ["#8ea4e8", 0.2],
 };
 export function setRimTime(t: TimeOfDay) { const [c, s] = RIM_BY_TIME[t] ?? RIM_BY_TIME.dusk; RIM.color.value.set(c); RIM.strength.value = s; }
 
@@ -71,7 +71,7 @@ function upgrade(src: THREE.MeshStandardMaterial, kind: Kind, shine: boolean): T
     m.normalMap = strandNormal(); m.normalScale.setScalar(0.22); m.roughness = 0.66;
     m.anisotropy = 0.35; m.anisotropyRotation = Math.PI / 2; m.sheen = 0.12; m.sheenColor = tint(0.25); m.sheenRoughness = 0.6;
   }
-  m.userData = { ...src.userData, vgk37: kind, vgkShine: shine };
+  m.userData = { ...src.userData, vgk37: kind, vgkShine: shine, vgkSrc: src };
   patch(m, kind);
   return m;
 }
@@ -86,15 +86,23 @@ function kindOf(m: THREE.Material): Kind | null {
  * and the hair strand highlight; off by default.
  */
 export function shadeCharacter(root: THREE.Object3D, quality: string, shine = false) {
-  if (quality === "low") return;
   root.traverse((o) => {
     const mesh = o as THREE.Mesh; if (!mesh.isMesh || Array.isArray(mesh.material)) return;
-    const src = mesh.material as THREE.MeshStandardMaterial; if (!(src as THREE.MeshStandardMaterial).isMeshStandardMaterial || src.userData?.vgk37) return;
+    let src = mesh.material as THREE.MeshStandardMaterial;
+    // v3.8: the shine can change at runtime (Settings) and low drops the upgrade: start from the original material
+    if (src.userData?.vgk37) {
+      if (quality !== "low" && src.userData.vgkShine === shine) return;
+      const orig = src.userData.vgkSrc as THREE.MeshStandardMaterial | undefined; if (!orig) return;
+      src = orig; mesh.material = orig;
+    }
+    if (quality === "low" || !(src as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
     const kind = kindOf(src); if (!kind) return;
-    let up = upgraded.get(src); if (!up) { up = upgrade(src, kind, shine); upgraded.set(src, up); }
+    const cache = shine ? upgradedShine : upgraded;
+    let up = cache.get(src); if (!up) { up = upgrade(src, kind, shine); cache.set(src, up); }
     mesh.material = up;
   });
 }
+const upgradedShine = new Map<THREE.Material, THREE.Material>();
 
 // ---------- colour grading per time of day + chapter mood ----------
 export interface GradeLook { saturation: number; contrast: number; warmth: number; vignette: number; lift: number }
@@ -102,7 +110,7 @@ export type GradingStyle = "storybook" | "film" | "vivid" | "soft" | "none";
 const MOOD_SHIFT: Record<Mood, Partial<GradeLook>> = {
   calm: {},
   curious: { saturation: 0.02, vignette: 0.03 },
-  warm: { warmth: 0.03, saturation: 0.04, lift: 0.004 },
+  warm: { warmth: 0.02, saturation: 0.03, lift: 0.004 }, // v3.8: less orange on faces
   joy: { saturation: 0.07, warmth: 0.02, contrast: 0.02, lift: 0.006 },
   sad: { saturation: -0.12, warmth: -0.03, contrast: -0.03, lift: 0.012, vignette: 0.06 },
   tense: { saturation: -0.06, contrast: 0.06, warmth: -0.025, vignette: 0.1 },

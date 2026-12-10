@@ -32,7 +32,7 @@ describe('Vertal Game Kit 3D v3 · realism tier "cinematic"', () => {
   it('cinematic preset: settings, adaptive fallback to high, HDRI, grading, depth of field, stools, free spots', () => {
     const g = file('src/engine/game.ts');
     expect(file('src/engine/save.ts')).toMatch(/"cinematic"/);
-    expect(file('src/engine/ui.ts')).toMatch(/value="cinematic"/);
+    expect(file('src/engine/ui.ts')).toMatch(/value="cinematic"|\["cinematic", tr\("Cinematic"\)\]/);
     expect(g).toMatch(/quality === "cinematic" \? "high"/); // steps down by itself on slow machines
     expect(g).toMatch(/hdriEnvironment/);
     expect(g).toMatch(/BokehPass/);

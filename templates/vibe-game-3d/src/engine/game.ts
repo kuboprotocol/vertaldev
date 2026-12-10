@@ -30,11 +30,12 @@ import { basePixelRatio, deviceInfo, DynamicResolution, type DeviceInfo } from "
 import { gradeFor, setRimTime, shadeCharacter, type GradingStyle } from "./shading";
 import { Ambient, contactShadow } from "./environment";
 import { validate } from "./validate";
+import { directionWord, hintFor, lookables, MARKER_COLORS, photoName, storyPropIds, type Lookable } from "./comfort";
 export { VGK_VERSION } from "./version";
 
-type State = "title" | "card" | "play" | "dialogue" | "mini" | "modal" | "ending" | "fade";
+type State = "title" | "card" | "play" | "dialogue" | "mini" | "modal" | "ending" | "fade" | "photo";
 
-interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean } }
+interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean; /** v3.8: a listener stepping out of a doorway (no camera change on arrival) */ side?: boolean } }
 
 export interface GameData { config: GameConfig; world: WorldDef; story: StoryDef }
 
@@ -115,6 +116,18 @@ export class Game {
   private dynres!: DynamicResolution;
   private grading: GradingStyle = "storybook";
   private materialShine = false; // v3.7: cloth sheen + hair highlight only when the game opts in
+  // v3.8 kids' comfort: hints when stuck, look-around moments, chapter recap, photo mode
+  private hintT = 0;
+  private hintPulse = 0;
+  private looks: Lookable[] = [];
+  private lookNear: Lookable | null = null;
+  private lookT = 0;
+  private noticed = new Set<string>();
+  private noticedCh = 0;
+  private picked = new Set<string>();
+  private chChoices: string[] = [];
+  private chPlayed = 0;
+  private photo = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, n: 0, prev: "play" as State };
 
   constructor(private app: HTMLElement, private data: GameData) {
     const style = document.createElement("style"); style.textContent = CSS; document.head.appendChild(style);
@@ -143,6 +156,12 @@ export class Game {
     }
     this.grading = data.config.grading ?? (this.cinematic ? "film" : "storybook");
     this.materialShine = data.config.materialShine === true;
+    // v3.8: a new player's comfort defaults come from the game (hints, marker) and the device (reduced motion)
+    if (!this.save.hasSettings()) {
+      if (typeof data.config.hints === "number") this.settings.hints = Math.max(0, data.config.hints);
+      if (data.config.markerStyle) this.settings.markerStyle = data.config.markerStyle;
+      try { if (matchMedia("(prefers-reduced-motion: reduce)").matches) this.settings.reduceMotion = true; } catch { /* old browsers */ }
+    }
     if (this.cinematic) data.config = { ...data.config, licenses: [...(data.config.licenses ?? []), ...LIBRARY_LICENSES] };
     const qp = new URLSearchParams(location.search).get("q"); if (qp === "low" || qp === "medium" || qp === "high" || qp === "cinematic") this.settings.quality = qp;
     this.renderer = new THREE.WebGLRenderer({ antialias: this.settings.quality !== "low", powerPreference: "high-performance", preserveDrawingBuffer: /[?&]test=1/.test(location.search) });
@@ -187,6 +206,9 @@ export class Game {
       void loadHumanoidLibrary().then((ok) => { finish(); if (ok) for (const a of this.actors.values()) if (wantLib(a.def)) dressRig(a.rig, a.def, { stylized }); });
     }
     this.marker = this.buildMarker(); this.scene.add(this.marker);
+    // v3.8 look-around: props with the game's own `look` line, plus neutral defaults for benches, swings, signs… (config.lookAround)
+    const used = new Set<string>(); for (const c of data.story.chapters) storyPropIds(c.steps ?? [], used);
+    this.looks = lookables(data.world.props, used, data.config.lookAround !== false, (x, z) => this.world.height(x, z));
     this.faceLight = new THREE.PointLight("#ffd9a8", 0, 7, 1.8); this.faceLight.castShadow = false; this.scene.add(this.faceLight);
     this.applyQuality();
     addEventListener("resize", () => this.resize()); this.resize();
@@ -291,7 +313,7 @@ export class Game {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.42, 0.55, 0.82);
     c.addPass(this.bloom);
     // v3.7: gentle depth of field on dialogue close-ups for every game on high (cinematic: the whole conversation)
-    if (hi) { try { this.bokeh = new BokehPass(this.scene, this.camera, { focus: 4, aperture: q === "cinematic" ? 0.0016 : 0.0011, maxblur: q === "cinematic" ? 0.006 : 0.0045 }); this.bokeh.enabled = false; c.addPass(this.bokeh); } catch { /* depth of field is optional */ } }
+    if (hi && !this.settings.reduceMotion) { try { this.bokeh = new BokehPass(this.scene, this.camera, { focus: 4, aperture: q === "cinematic" ? 0.0016 : 0.0011, maxblur: q === "cinematic" ? 0.006 : 0.0045 }); this.bokeh.enabled = false; c.addPass(this.bokeh); } catch { /* depth of field is optional */ } }
     c.addPass(new OutputPass());
     // v3.7: colour grading for every game from medium up (time of day + chapter mood; config.grading = "none" turns it off)
     if (this.grading !== "none") { this.grade = gradePass(); tickGrade(this.grade, this.gradeLook(this.world?.time ?? "dusk"), false, 10, this.cinematic); c.addPass(this.grade); }
@@ -310,12 +332,27 @@ export class Game {
     this.renderer.setPixelRatio(basePixelRatio(q, this.device.mobile) * (this.dynres?.scale ?? 1));
     this.renderer.shadowMap.enabled = q !== "low";
     this.setupPost();
-    for (const a of this.actors.values()) shadeCharacter(a.rig.root, q, this.materialShine); // v3.7 skin / cloth / hair shading (medium and up)
+    for (const a of this.actors.values()) shadeCharacter(a.rig.root, q, this.shine()); // v3.7 skin / cloth / hair shading (medium and up); v3.8 Settings toggle
     this.camera.fov = this.settings.fov; this.camera.updateProjectionMatrix();
     this.audio.setVolumes(this.settings);
     this.ui.textSpeed = this.settings.textSpeed;
     this.ui.applyText(this.settings);
+    this.input.setLayout(this.settings.touchLayout ?? "two"); // v3.8 one-handed touch
+    this.styleMarker(); // v3.8 golden or colour-blind-safe marker
   }
+  /** v3.8: cloth + hair shine = the player's Settings choice, else the game's config.materialShine. */
+  private shine() { return this.settings.shine ?? this.materialShine; }
+  /** v3.8: golden light (default) or high-visibility sky blue + white with a dark ground ring (colour-blind safe). */
+  private styleMarker() {
+    const c = MARKER_COLORS[this.settings.markerStyle === "contrast" ? "contrast" : "gold"];
+    const [gem, beam, glow, ring] = this.marker.children as [THREE.Mesh, THREE.Mesh, THREE.Sprite, THREE.Mesh];
+    (gem.material as THREE.MeshBasicMaterial).color.set(c.gem); (beam.material as THREE.MeshBasicMaterial).color.set(c.beam);
+    (glow.material as THREE.SpriteMaterial).color.set(c.glow); (ring.material as THREE.MeshBasicMaterial).color.set(c.ring);
+    ring.visible = this.settings.markerStyle === "contrast";
+    gem.scale.setScalar(this.settings.markerStyle === "contrast" ? 1.35 : 1);
+    this.markerBeam = c.beamOpacity;
+  }
+  private markerBeam = 0.12;
   private buildMarker() {
     const g = new THREE.Group();
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), new THREE.MeshBasicMaterial({ color: "#ffd77a" }));
@@ -324,6 +361,9 @@ export class Game {
     beam.position.y = 3; g.add(beam);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: "#ffd77a", transparent: true, opacity: 0.7, depthWrite: false }));
     glow.scale.set(1.4, 1.4, 1); glow.position.y = 2.4; g.add(glow);
+    // v3.8: a ground ring (high-visibility marker only): shape as well as colour, readable for colour-blind players
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.78, 40), new THREE.MeshBasicMaterial({ color: "#0b3d91", transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06; ring.visible = false; g.add(ring);
     g.visible = false; return g;
   }
 
@@ -370,7 +410,7 @@ export class Game {
         { label: tr("Back"), action: () => { this.ui.closeModal(); this.showTitle(); } }], () => { this.ui.closeModal(); this.showTitle(); });
   }
   private openSettings(back: () => void) {
-    this.ui.settings({ ...this.settings }, (s) => { const qChanged = s.quality !== this.settings.quality; this.settings = s; this.save.saveSettings(s); this.applyQuality(); if (qChanged) this.ui.toast(tr("Graphics updated.")); }, back, this.settingsRows());
+    this.ui.settings({ ...this.settings }, (s) => { const qChanged = s.quality !== this.settings.quality; this.settings = s; this.save.saveSettings(s); this.applyQuality(); if (qChanged) this.ui.toast(tr("Graphics updated.")); }, back, this.settingsRows(), { shine: this.materialShine, touch: this.input.hasTouch });
     // v3.2: the stats choice lives outside Settings (it is the player's consent, kept even when settings reset)
     this.ui.root.querySelector<HTMLInputElement>('input[data-vgk-stats]')?.addEventListener("change", (e) => this.online.setConsent((e.target as HTMLInputElement).checked));
     this.ui.root.querySelector<HTMLSelectElement>("select[data-vgk-dub]")?.addEventListener("change", (e) => { this.settings = { ...this.settings, dub: (e.target as HTMLSelectElement).value }; this.save.saveSettings(this.settings); });
@@ -402,6 +442,7 @@ export class Game {
     this.ui.openModal(`<h2>${tr("Paused")}</h2><p class="vgk-small">${tr("Chapter")} ${ch.number} · ${ch.title}</p>`, [
       { label: tr("Resume"), action: resume },
       { label: tr("Settings"), action: () => this.openSettings(() => { this.state = "play"; this.pause(); }) },
+      ...(this.data.config.photoMode !== false ? [{ label: tr("Photo mode"), action: () => { this.ui.closeModal(); this.enterPhoto(); } }] : []),
       { label: tr("Restart chapter"), action: () => { this.ui.closeModal(); this.startChapter(this.chapterI); } },
       { label: tr("Save and quit to title"), action: () => { this.persist(); this.ui.closeModal(); this.showTitle(); } },
     ], resume);
@@ -412,6 +453,7 @@ export class Game {
   private startChapter(i: number, step = 0, player?: string) {
     const ch = this.data.story.chapters[i]; if (!ch) return this.finishGame();
     this.chapterI = i; this.stepI = 0; this.steps = [...ch.steps]; this.stepState = {};
+    this.chChoices = []; this.noticedCh = 0; this.chPlayed = this.played; this.hintT = 0; this.ui.hideCaption(); // v3.8 recap + hints
     this.audio.theme(false);
     for (const a of this.actors.values()) { a.rig.root.visible = false; a.lens = false; a.pose = "stand"; a.behavior = { type: "idle" }; }
     for (const [id, o] of this.items) { this.scene.remove(o); this.items.delete(id); }
@@ -434,7 +476,7 @@ export class Game {
     this.persist();
   }
   private beginPlay() {
-    this.estT = this.stepI === 0 && !this.selfTesting && !/[?&]test=1/.test(location.search) ? 3.4 : 0;
+    this.estT = this.stepI === 0 && !this.selfTesting && !this.settings.reduceMotion && !/[?&]test=1/.test(location.search) ? 3.4 : 0;
     this.camCut = true; this.estOff = null; this.shot = null;
     this.ui.hideCard(); this.state = "play"; this.ui.showHud(true); this.ui.setHelp(this.input.device); this.input.setTouchVisible(true);
     this.activateStep();
@@ -457,7 +499,7 @@ export class Game {
     return false;
   }
   private activateStep() {
-    this.stepT = 0;
+    this.stepT = 0; this.hintT = 0; this.hintPulse = 0;
     while (this.stepI < this.steps.length && this.applyInstant(this.steps[this.stepI])) this.stepI++;
     const s = this.steps[this.stepI];
     this.stepState = {};
@@ -497,8 +539,13 @@ export class Game {
     const go = () => { if (this.chapterI + 1 < this.data.story.chapters.length) this.startChapter(this.chapterI + 1); else this.finishGame(); };
     // fade to black, swap the scene behind it, then the chapter card (or ending) fades in over it
     const next = () => this.fadeThen(go);
-    if (ch.reflection?.length) { this.state = "modal"; this.input.setTouchVisible(false); this.ui.reflection(`${ch.title}`, ch.reflection, null, next); }
-    else next();
+    const reflect = () => { if (ch.reflection?.length) { this.state = "modal"; this.input.setTouchVisible(false); this.ui.reflection(`${ch.title}`, ch.reflection, null, next); } else next(); };
+    // v3.8: chapter recap card (what happened, the choices made, little things noticed), then the reflection
+    if (this.data.config.recap !== false) {
+      this.state = "modal"; this.input.setTouchVisible(false); this.ui.hideCaption();
+      const done = ch.recap ? [ch.recap] : [...new Set(ch.steps.map((s) => ("objective" in s ? s.objective : "")).filter(Boolean))].slice(0, 5);
+      this.ui.recap(ch.number, ch.title, done, this.chChoices.slice(0, 4), this.noticedCh, Math.round((this.played - this.chPlayed) / 60), reflect);
+    } else reflect();
   }
   private fadeThen(fn: () => void) {
     this.state = "fade"; this.ui.showHud(false); this.input.setTouchVisible(false); this.ui.fade(true);
@@ -562,6 +609,8 @@ export class Game {
     this.state = "dialogue"; this.input.setTouchVisible(false); this.ui.setPrompt(null);
     this.lineQueue = [...(d.lines ?? [])]; this.pendingChoice = d.choice ?? null; this.afterDialogue = after;
     this.dlgLineI = 0; this.shotKind = "two"; this.shotSp = null; this.shotLs = null; this.lastTalker = null;
+    this.ui.hideCaption();
+    this.doorwayListeners();
     this.nextLine();
   }
   private nextLine() {
@@ -592,6 +641,7 @@ export class Game {
       const c = this.pendingChoice; this.pendingChoice = null;
       this.ui.showChoices(c.prompt, c.options, (i) => {
         const o = c.options[i];
+        this.chChoices.push(o.text); // v3.8 recap
         Object.assign(this.flags, o.set ?? {});
         for (const [k, v] of Object.entries(o.set ?? {})) if (v) this.unlockFor(`flag:${k}`);
         if (o.note) this.ui.toast(o.note, 4200);
@@ -644,6 +694,7 @@ export class Game {
         break;
       case "mini": if (this.mini) { this.mini.update(dt); if (this.mini.done) this.completeStep(); } break;
       case "fade": if ((this.fadeT -= dt) <= 0 && this.fadeFn) { const f = this.fadeFn; this.fadeFn = null; f(); } break;
+      case "photo": this.updatePhoto(dt); break;
     }
     if (this.state !== "play") this.marker.visible = false; // the objective marker never shows during talks, cards or menus
     this.cardClick = false; this.dlgClick = false;
@@ -665,8 +716,9 @@ export class Game {
     }
     this.world.cull(this.camPos); // v3.7: far world cells hidden / no far shadows
     this.world.follow(this.actors.get(this.playerId)!.pos);
-    this.marker.rotation.y += dt * 1.5;
-    (this.marker.children[0] as THREE.Mesh).position.y = 2.4 + Math.sin(t * 2.4) * 0.12;
+    // v3.8: reduced motion = a still marker; a hint makes it pulse for a few seconds
+    if (!this.settings.reduceMotion) { this.marker.rotation.y += dt * 1.5; (this.marker.children[0] as THREE.Mesh).position.y = 2.4 + Math.sin(t * 2.4) * 0.12; }
+    if (this.hintPulse > 0) { this.hintPulse -= dt; const k = 1 + (this.settings.reduceMotion ? 0.5 : 0.5 + 0.5 * Math.sin(t * 7)) * 0.6 * Math.min(1, this.hintPulse); (this.marker.children[2] as THREE.Sprite).scale.set(1.4 * k, 1.4 * k, 1); }
     this.fadeMarker();
     this.ui.tick(dt);
     this.ui.setFps(this.settings.showFps ? this.fpsAvg : null);
@@ -713,6 +765,7 @@ export class Game {
       if (this.stepT > 1.1) { this.stepT = 0; this.audio.step_(sneak, (this.stepFoot ^= 1) === 1, this.surfaceAt(p.pos)); }
     }
     p.pose = this.carried ? "carry" : sneak ? "crouch" : "stand";
+    this.tickHint(dt, p);
     this.updateZone(p);
     this.updateStep(dt, p, moving, sprint, sneak);
   }
@@ -816,6 +869,21 @@ export class Game {
         if (a === p || !a.rig.root.visible || a.pose === "sleep") continue;
         const idle = this.data.story.dialogues[`idle:${a.def.id}`];
         if (idle && this.near(p, a.pos, 2)) { prompt = tr("Talk to {name}", { name: a.def.name }); if (act) { this.faceEachOther(p, a); this.playDialogue(`idle:${a.def.id}`, () => {}); } break; }
+      }
+    }
+    // v3.8 look-around: a gentle "Look" / "Pick up" next to benches, signs, flowers… (the game's own `look` lines first)
+    if (!prompt && s.type !== "sneak") {
+      if ((this.lookT -= dt) <= 0) { this.lookT = 0.2; this.lookNear = this.nearestLook(p); }
+      const lk = this.lookNear;
+      if (lk) {
+        prompt = lk.pickup ? tr("Pick up") : tr("Look");
+        if (act) {
+          p.yaw = Math.atan2(lk.at.x - p.pos.x, lk.at.z - p.pos.z);
+          this.ui.caption(lk.text);
+          if (!this.noticed.has(lk.key)) { this.noticed.add(lk.key); this.noticedCh++; this.audio.chime(); }
+          if (lk.pickup && lk.id) { this.world.setVisible(lk.id, false); this.picked.add(lk.id); this.ui.toast(tr("Found: {name}", { name: lk.name }), 1800); this.lookNear = null; }
+          this.hintT = 0;
+        }
       }
     }
     this.ui.setPrompt(prompt);
@@ -955,6 +1023,7 @@ export class Game {
   private arrived(a: Actor) {
     const ap = a.approach; if (!ap) return; ap.done = true; a.speed = 0;
     const pl = this.actors.get(this.playerId); if (!pl) return;
+    if (ap.side) { a.yaw = Math.atan2(pl.pos.x - a.pos.x, pl.pos.z - a.pos.z); return; } // v3.8 doorway listener: just face the talk
     a.yaw = Math.atan2(pl.pos.x - a.pos.x, pl.pos.z - a.pos.z);
     if (pl.pose === "stand") pl.yaw = Math.atan2(a.pos.x - pl.pos.x, a.pos.z - pl.pos.z);
     if (this.state === "dialogue") { this.cam.focus = a.pos.clone().add(pl.pos).multiplyScalar(0.5); this.shotKind = "two"; this.shotSp = a.def.id; this.shotLs = this.playerId; this.shot = null; this.far = null; this.farCut = ""; this.fovWant = 0; }
@@ -971,13 +1040,7 @@ export class Game {
     // v3.7: someone talking from a doorway / against a wall (half hidden by the frame) first steps out toward the player
     const solidAt = (v: THREE.Vector3, pad: number) => this.world.insideAny(new THREE.Vector3(v.x, v.y + 1, v.z), pad);
     if (d < 7 && solidAt(sp.pos, 0.8)) {
-      let best: THREE.Vector3 | null = null, bestD = Infinity;
-      for (const k of [1.3, 0.9]) for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2, to = sp.pos.clone().add(new THREE.Vector3(Math.sin(a) * k, 0, Math.cos(a) * k)); to.y = this.world.height(to.x, to.z);
-        const dp = Math.hypot(to.x - pl.pos.x, to.z - pl.pos.z);
-        if (dp < 1.1 || solidAt(to, 0.5)) continue;
-        if (dp < bestD) { bestD = dp; best = to; }
-      }
+      const best = this.stepOutSpot(sp, pl);
       if (best) sp.approach = { to: best, home: sp.pos.clone(), t: 0, done: false, back: false };
       return;
     }
@@ -993,7 +1056,108 @@ export class Game {
     }
   }
 
+  // ---------------- v3.8 comfort ----------------
+  /** Nearest look-around spot within reach (1.7 m) and roughly in front of the player. */
+  private nearestLook(p: Actor): Lookable | null {
+    let best: Lookable | null = null, bd = 1.7;
+    for (const l of this.looks) {
+      if (l.id && (this.picked.has(l.id) || !(this.world.props.get(l.id)?.visible ?? true))) continue;
+      const d = Math.hypot(l.at.x - p.pos.x, l.at.z - p.pos.z); if (d > bd) continue;
+      best = l; bd = d;
+    }
+    return best;
+  }
+  /** Where the current objective is (null when it has no place, e.g. a minigame). */
+  private objectiveAt(): { at: THREE.Vector3; who: string | null } | null {
+    const s = this.steps[this.stepI]; if (!s) return null;
+    if (s.type === "talk") { const a = this.actors.get(s.to); return a ? { at: a.pos.clone(), who: a.def.name } : null; }
+    if (s.type === "collect") { const it = s.items.find((i) => this.items.get(i.id)?.visible); return it ? { at: this.items.get(it.id)!.position.clone(), who: null } : null; }
+    if (s.type === "carry" && !this.carried) { const o = this.world.props.get(s.prop); return o ? { at: o.position.clone(), who: null } : null; }
+    const name = s.type === "goto" ? s.at : s.type === "sneak" || s.type === "carry" ? s.to : s.type === "interact" ? s.prop : null;
+    if (!name) return null;
+    const o = s.type === "interact" ? this.world.props.get(s.prop) : null; if (o) return { at: o.position.clone(), who: null };
+    const sp = this.spot(name); return { at: new THREE.Vector3(sp[0], 0, sp[1]), who: null };
+  }
+  /** The hint text right now (also the test API's `hint`). */
+  private hintText(p: Actor): string | null {
+    const o = this.objectiveAt(); const s = this.steps[this.stepI]; if (!o && s?.type !== "sneak") return null;
+    const at = o?.at ?? p.pos, d = Math.hypot(at.x - p.pos.x, at.z - p.pos.z);
+    const key = this.input.device === "gamepad" ? "A" : this.input.device === "touch" ? tr("Tap") : "E";
+    return hintFor(s, o?.who ?? null, directionWord(this.camPos, this.camTarget, p.pos, at), d, d < 2.6 && s?.type !== "goto", key);
+  }
+  /** v3.8: no progress for `settings.hints` seconds → a gentle hint (where to go, which way) and the marker pulses. */
+  private tickHint(dt: number, p: Actor) {
+    const n = this.settings.hints ?? 45;
+    if (!n || this.selfTesting || (/[?&](test|autoplay)=1/.test(location.search) && !/[?&]hints=1/.test(location.search))) return;
+    if (this.input.hit("interact")) this.hintT = Math.min(this.hintT, n * 0.5);
+    if ((this.hintT += dt) < n) return;
+    this.hintT = 0;
+    const h = this.hintText(p); if (!h) return;
+    this.ui.caption(`💡 ${h}`, 6000); this.hintPulse = 6; this.audio.blip();
+  }
+  /** v3.8: people in this conversation's group who stand flat in a doorway / against a wall step out onto clear ground. */
+  private doorwayListeners() {
+    const pl = this.actors.get(this.playerId); if (!pl) return;
+    for (const a of this.actors.values()) {
+      if (a === pl || a.approach || !a.rig.root.visible || a.pose !== "stand" || a.behavior.type === "follow" || a.behavior.type === "sit" || a.behavior.type === "sleep") continue;
+      if (Math.hypot(a.pos.x - pl.pos.x, a.pos.z - pl.pos.z) > 6) continue;
+      const to = this.stepOutSpot(a, pl); if (to) a.approach = { to, home: a.pos.clone(), t: 0, done: false, back: false, side: true };
+    }
+  }
+  /** Clear ground ~1 m out of a doorway / off a wall, on the player's side (null = not in a doorway, or no room). */
+  private stepOutSpot(sp: Actor, pl: Actor): THREE.Vector3 | null {
+    const solidAt = (v: THREE.Vector3, pad: number) => this.world.insideAny(new THREE.Vector3(v.x, v.y + 1, v.z), pad);
+    if (!solidAt(sp.pos, 0.8)) return null;
+    let best: THREE.Vector3 | null = null, bestD = Infinity;
+    for (const k of [1.3, 0.9]) for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2, to = sp.pos.clone().add(new THREE.Vector3(Math.sin(a) * k, 0, Math.cos(a) * k)); to.y = this.world.height(to.x, to.z);
+      const dp = Math.hypot(to.x - pl.pos.x, to.z - pl.pos.z);
+      if (dp < 1.1 || solidAt(to, 0.5)) continue;
+      if ([...this.actors.values()].some((o) => o !== sp && o.rig.root.visible && Math.hypot(o.pos.x - to.x, o.pos.z - to.z) < 0.7)) continue; // not onto someone
+      if (dp < bestD) { bestD = dp; best = to; }
+    }
+    return best;
+  }
+  /** v3.8 photo mode: free camera around the scene (within 25 m of the player), HUD hidden, Save photo → PNG. */
+  private enterPhoto() {
+    this.photo.prev = this.state === "modal" ? "play" : this.state; this.state = "photo";
+    this.photo.pos.copy(this.camPos); const f = this.camTarget.clone().sub(this.camPos).normalize();
+    this.photo.yaw = Math.atan2(-f.x, -f.z); this.photo.pitch = Math.asin(clamp(-f.y, -1, 1));
+    this.input.setTouchVisible(true); this.ui.hideCaption();
+    this.ui.photoMode(true, () => this.savePhoto(), () => this.exitPhoto());
+  }
+  private exitPhoto() {
+    if (this.state !== "photo") return;
+    this.ui.photoMode(false); this.state = "play"; this.camCut = true; this.input.setTouchVisible(true);
+  }
+  private updatePhoto(dt: number) {
+    if (this.input.hit("pause") || this.input.hit("back")) { this.exitPhoto(); return; }
+    if (this.input.hit("confirm") && !this.input.held("KeyE")) this.savePhoto(); // Enter / Space / A (E is "up" here)
+    const sens = this.settings.sensitivity * 0.0042;
+    this.photo.yaw -= this.input.look.x * sens; this.photo.pitch = clamp(this.photo.pitch + this.input.look.y * sens * (this.settings.invertY ? -1 : 1), -1.3, 1.3);
+    const fwd = new THREE.Vector3(-Math.sin(this.photo.yaw) * Math.cos(this.photo.pitch), -Math.sin(this.photo.pitch), -Math.cos(this.photo.yaw) * Math.cos(this.photo.pitch));
+    const right = new THREE.Vector3(-fwd.z, 0, fwd.x).normalize();
+    const up = (this.input.held("KeyE") ? 1 : 0) - (this.input.held("KeyQ") ? 1 : 0);
+    const v = fwd.clone().multiplyScalar(this.input.move.y).add(right.multiplyScalar(this.input.move.x)).add(new THREE.Vector3(0, up, 0)).multiplyScalar(4 * dt);
+    const p = this.photo.pos.add(v), pl = this.actors.get(this.playerId)!.pos;
+    const off = p.clone().sub(pl); if (off.length() > 25) p.copy(pl).add(off.setLength(25));
+    p.y = clamp(p.y, this.world.height(p.x, p.z) + 0.3, pl.y + 18);
+    this.camPos.copy(p); this.camTarget.copy(p).add(fwd);
+    this.camera.position.copy(p); this.camera.lookAt(this.camTarget);
+  }
+  /** Draws one frame and saves the canvas as a PNG (download; the Android app shows its own save prompt). */
+  private savePhoto(): string | null {
+    try {
+      if (this.composer) this.composer.render(0); else this.renderer.render(this.scene, this.camera);
+      const url = this.renderer.domElement.toDataURL("image/png");
+      const a = document.createElement("a"); a.href = url; a.download = photoName(this.data.config.title, ++this.photo.n); document.body.appendChild(a); a.click(); a.remove();
+      this.ui.flash(); this.ui.toast(tr("Photo saved."), 1600); this.audio.click();
+      return url;
+    } catch (e) { console.warn("[vgk] photo failed", e); return null; }
+  }
+
   private updateCamera(dt: number) {
+    if (this.state === "photo") return; // v3.8: photo mode drives the camera itself
     const p = this.actors.get(this.playerId)!;
     const sens = this.settings.sensitivity * 0.0042;
     this.cam.yaw -= this.input.look.x * sens;
@@ -1028,7 +1192,8 @@ export class Game {
         if (!this.shot || this.shot.key !== key || (jump > 0.05 && this.world.rayHit(this.camPos, d, jump) < jump - 0.2)) { this.camPos.copy(pos); this.camTarget.copy(aim); }
         this.shot = { focus: f.clone(), pos, aim, t: 1.2, key };
       }
-      this.camPos.lerp(this.shot.pos, 1 - Math.exp(-4 * dt)); this.camTarget.lerp(this.shot.aim, 1 - Math.exp(-4 * dt));
+      const gk = this.settings.reduceMotion ? 1 : 1 - Math.exp(-4 * dt); // v3.8 reduced motion: shots cut, never glide
+      this.camPos.lerp(this.shot.pos, gk); this.camTarget.lerp(this.shot.aim, gk);
       if (this.world.insideAny(this.camPos, 0.12)) { this.camPos.copy(this.shot.pos); this.camTarget.copy(this.shot.aim); } // v3.6.1: never inside a wall mid-glide
       // soft key light from the camera side, slightly above, so faces read in dusk/night conversations
       const night = this.world.time !== "noon" && this.world.time !== "morning";
@@ -1038,7 +1203,8 @@ export class Game {
       // v3.6.2: a line from someone visible but far away (no two-shot): over the player's shoulder with a long lens on them
       const fs = this.far!.shot!;
       if (this.farCut !== this.far!.key) { this.farCut = this.far!.key; this.camPos.copy(fs.pos); this.camTarget.copy(fs.aim); this.camera.fov = fs.fov; this.camera.updateProjectionMatrix(); }
-      this.camPos.lerp(fs.pos, 1 - Math.exp(-4 * dt)); this.camTarget.lerp(fs.aim, 1 - Math.exp(-4 * dt));
+      const gk = this.settings.reduceMotion ? 1 : 1 - Math.exp(-4 * dt);
+      this.camPos.lerp(fs.pos, gk); this.camTarget.lerp(fs.aim, gk);
       this.fovWant = fs.fov;
     } else if (this.cam.first) {
       this.camPos.copy(head).add(new THREE.Vector3(Math.sin(p.yaw) * 0.15, 0.05, Math.cos(p.yaw) * 0.15));
@@ -1047,6 +1213,10 @@ export class Game {
       this.camTarget.copy(this.camPos).add(look);
     } else {
       if (this.state !== "dialogue") this.cam.focus = null;
+      // v3.8 one-handed touch: while walking (and no finger turns the camera) it swings gently behind the player
+      if (this.state === "play" && this.input.device === "touch" && this.input.layout !== "two" && p.speed > 0.4 && !this.input.looking) {
+        this.cam.yaw = angleLerp(this.cam.yaw, p.yaw + Math.PI, 1 - Math.exp(-1.6 * dt));
+      }
       this.faceLight.intensity = damp(this.faceLight.intensity, 0, 5, dt);
       const off = new THREE.Vector3(Math.sin(this.cam.yaw) * Math.cos(this.cam.pitch), Math.sin(this.cam.pitch), Math.cos(this.cam.yaw) * Math.cos(this.cam.pitch));
       // keep the camera out of houses, walls, stalls and trunks: ray from the head, pull in fast, ease back out
@@ -1121,7 +1291,7 @@ export class Game {
     const mk = this.marker.position, dl = Math.hypot(mk.x - this.camPos.x, mk.z - this.camPos.z);
     const k = THREE.MathUtils.smoothstep(dl, 1.5, 4); this.markerFade = k;
     const [gem, beam, glow] = this.marker.children as [THREE.Mesh, THREE.Mesh, THREE.Sprite];
-    if (beam) (beam.material as THREE.MeshBasicMaterial).opacity = 0.12 * k;
+    if (beam) (beam.material as THREE.MeshBasicMaterial).opacity = this.markerBeam * k;
     if (glow) (glow.material as THREE.SpriteMaterial).opacity = 0.7 * k;
     if (gem) gem.visible = k > 0.15;
   }
@@ -1362,6 +1532,14 @@ export class Game {
       meshStats: () => { let world = 0, chars = 0, scene = 0; const n = (o: THREE.Object3D) => ((o as THREE.Mesh).isMesh || (o as THREE.InstancedMesh).isInstancedMesh ? 1 : 0); g.world.group.traverseVisible((o) => { world += n(o); }); for (const a of g.actors.values()) a.rig.root.traverseVisible((o) => { chars += n(o); }); g.scene.traverseVisible((o) => { scene += n(o); }); return { world, chars, scene }; },
       get approaching() { return [...g.actors.values()].filter((a) => a.approach).map((a) => ({ id: a.def.id, done: a.approach!.done, back: a.approach!.back })); },
       get onlinePending() { return g.online?.pending ?? 0; },
+      /** v3.8: comfort + accessibility state, the hint text right now, look-around spots, settings / photo mode for tests. */
+      get comfort() { const s = g.settings; return { textSize: s.textSize, easyFont: !!s.easyFont, boldText: s.boldText, markerStyle: s.markerStyle, reduceMotion: !!s.reduceMotion, hints: s.hints, touchLayout: s.touchLayout, shine: g.shine(), bokeh: !!g.bokeh, looks: g.looks.length, noticed: g.noticed.size, photo: g.state === "photo" }; },
+      hint: () => g.hintText(g.actors.get(g.playerId)!),
+      setSettings: (patch: Partial<Settings>) => { g.settings = { ...g.settings, ...patch }; g.applyQuality(); return g.settings; },
+      openSettings: () => { g.state = "modal"; g.openSettings(() => { g.ui.closeModal(); g.state = "play"; }); },
+      photo: (on = true) => { if (on) g.enterPhoto(); else g.exitPhoto(); return g.state; },
+      savePhoto: () => (g.savePhoto() ?? "").length,
+      nearLook: () => { const l = g.looks[0]; if (!l) return null; const p = g.actors.get(g.playerId)!; p.pos.set(l.at.x + 1, g.world.height(l.at.x + 1, l.at.z), l.at.z); return l.text; },
       get actors() { return [...g.actors.values()].filter((a) => a.rig.root.visible).map((a) => ({ id: a.def.id, x: +a.pos.x.toFixed(2), z: +a.pos.z.toFixed(2), yaw: +a.yaw.toFixed(2), pose: a.pose })); },
       get player() { const p = g.actors.get(g.playerId)!; return { id: g.playerId, x: p.pos.x, z: p.pos.z, yaw: p.yaw }; },
       get camera() { return { yaw: g.cam.yaw, pitch: g.cam.pitch, dist: g.cam.dist, first: g.cam.first, pos: g.camPos.toArray().map((v) => +v.toFixed(2)), focus: g.cam.focus?.toArray().map((v) => +v.toFixed(2)) ?? null, shot: g.shot?.pos.toArray().map((v) => +v.toFixed(2)) ?? null }; },

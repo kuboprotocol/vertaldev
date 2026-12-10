@@ -14,7 +14,7 @@ import { GAME_KIT_FILES, GAME_KIT_HASH } from "./template.generated.ts";
 export { GAME_KIT_FILES, GAME_KIT_HASH };
 export * from "./core.ts";
 export * from "./assets.ts";
-import { GAME_KIT_MARKER_PATH, gameLook, gameRealism } from "./core.ts";
+import { GAME_KIT_MARKER_PATH, gameComfort, gameLook, gameRealism } from "./core.ts";
 import { GAME_ASSETS_PATH } from "./assets.ts";
 import { staticPlaytest } from "./playtest.ts";
 export { staticPlaytest } from "./playtest.ts";
@@ -37,6 +37,15 @@ export function lookLine(prompt: string): string {
   const l = gameLook(prompt); const out: string[] = [];
   if (l.quality && l.quality !== "auto") out.push(`\`quality: "${l.quality}"\``);
   if (l.grading) out.push(`\`grading: "${l.grading}"\``);
+  return out.length ? `- ESTE pedido pede ${out.join(" e ")} em src/game/config.ts.` : "";
+}
+/** v3.8: the request's comfort options (hints, marker, photo mode, recap) as a hard hint (empty when it asks for nothing). */
+export function comfortLine(prompt: string): string {
+  const c = gameComfort(prompt); const out: string[] = [];
+  if (c.hints !== null && c.hints !== 45) out.push(`\`hints: ${c.hints}\``);
+  if (c.marker === "contrast") out.push('`markerStyle: "contrast"`');
+  if (c.photoMode === false) out.push("`photoMode: false`");
+  if (c.recap === false) out.push("`recap: false`");
   return out.length ? `- ESTE pedido pede ${out.join(" e ")} em src/game/config.ts.` : "";
 }
 export function gameRealismBlock(prompt: string): string {
@@ -112,7 +121,7 @@ export function gameKitPromptBlock(opts: { existing: boolean; prompt?: string })
     "- Dublagem (v3.6, opcional): se o pedido quiser o jogo dublado em outra língua, escreva `src/game/dubs.ts` com",
     "  `export const dubs = { \"pt-BR\": { label: \"Português (BR)\", lines: { \"<fala original exata>\": \"<tradução>\" } } };` (TODAS as falas);",
     "  o Estúdio de Assets grava a dublagem e o jogador escolhe em Ajustes → Vozes.",
-    "- Visual v3.7 (o motor já faz sozinho): pele com luz suave por dentro, roupas de tecido/lã com brilho de pano, cabelo com fios e brilho,",
+    "- Visual v3.7 (o motor já faz sozinho): pele com luz suave por dentro, roupa e cabelo pintados (brilho de pano/mecha só com materialShine),",
     "  contorno de luz suave por hora do dia, rostos de criança mais delicados, olhos que piscam e olham para quem fala, cabeça que acompanha a fala,",
     "  desfoque suave atrás do close na conversa (gráficos altos), cor do jogo por hora do dia + `mood` do capítulo, e quem fala de longe (7–30 m)",
     "  vem andando até o jogador para a conversa (câmera, sem mexer nos dados). Desempenho: começa no preset do aparelho (celular fraco = leve),",
@@ -122,6 +131,14 @@ export function gameKitPromptBlock(opts: { existing: boolean; prompt?: string })
     "  SÓ quando o pedido/ficha pedir (Graphics / Color grading na GAME SPEC). Nunca fixe quality alto em jogo para celular.",
     "  `config.materialShine: true` (brilho de tecido e mecha no cabelo) SÓ se o pedido pedir roupa/cabelo brilhante; padrão desligado.",
     lookLine(opts.prompt ?? ""),
+    "- Conforto e acessibilidade v3.8 (o motor já faz sozinho, para todo jogo, e o jogador muda em Ajustes): legenda/texto até extra grande,",
+    "  fonte fácil de ler (dislexia), texto em alto contraste, marcador do objetivo dourado ou de alta visibilidade (azul/branco com anel, daltônicos),",
+    "  menos movimento (sem desfoque, câmera corta em vez de deslizar), controles de toque com uma mão (câmera segue sozinha), dica gentil quando",
+    "  o jogador fica parado (padrão 45 s: para onde ir e de que lado), cartão de resumo no fim de cada capítulo e modo foto (pausa → câmera livre → PNG).",
+    "  Você só ESCREVE: `look` em 3–8 props por jogo (banco, placa, flores, janela, caixa de correio…) com um pensamento curto, gentil e fiel à",
+    "  história, na língua do jogo (ex.: `look: \"A placa diz: Padaria do Seu Zé.\"`); `pickup: true` só para coisinhas que a história não usa (com id);",
+    "  `recap` em cada capítulo (1 frase, o que a criança fez). `config.hints` / `markerStyle` / `photoMode` / `recap` SÓ se o pedido pedir.",
+    comfortLine(opts.prompt ?? ""),
     "- Água (v3): lagos/rios com `world.water: [{ at: [x, z], size: [largura, profundidade] }]` ou prop kind \"pond\" (size [w, 0, d]); ninguém anda por cima.",
     "- Sentar (v3): behavior sit sem banco/muro perto ganha um banquinho do motor; mesmo assim prefira um spot ao lado de um bench.",
     realism === "cinematic" ? "- ESTE pedido pede realismo: escreva `realism: \"cinematic\"` em src/game/config.ts." : realism === "stylized" && !opts.existing ? "- ESTE pedido é estilizado/infantil: deixe realism de fora (stylized)." : "",

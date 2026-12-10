@@ -19,6 +19,15 @@ export class Input {
   private lookTouch = { id: -1, x: 0, y: 0 };
   private touchSneak = false;
   enabled = true;
+  /** v3.8: "two" thumbs (stick left, buttons right) or one hand: stick and buttons on the "left" / "right" half. */
+  layout: "two" | "left" | "right" = "two";
+  get hasTouch() { return !!this.touchUi; }
+  /** v3.8: true while a finger or the mouse turns the camera (the one-handed auto camera waits for it). */
+  get looking() { return this.lookTouch.id >= 0 || this.dragging; }
+  setLayout(l: "two" | "left" | "right") {
+    this.layout = l === "left" || l === "right" ? l : "two";
+    if (this.touchUi) { this.touchUi.classList.toggle("one-left", this.layout === "left"); this.touchUi.classList.toggle("one-right", this.layout === "right"); }
+  }
 
   constructor(private canvas: HTMLElement, private root: HTMLElement) {
     addEventListener("keydown", (e) => {
@@ -54,6 +63,8 @@ export class Input {
     if (code === "Space") this.pressed.add("interact");
   }
 
+  /** v3.8: is this key held down right now (photo mode up/down). */
+  held(code: string) { return this.keys.has(code); }
   /** True once per press. */
   hit(a: Action) { return this.pressed.has(a); }
   press(a: Action) { this.pressed.add(a); }
@@ -125,7 +136,8 @@ export class Input {
     t.addEventListener("touchstart", (e) => {
       this.device = "touch";
       for (const touch of Array.from(e.changedTouches)) {
-        if (touch.clientX < innerWidth * 0.45 && this.stick.id < 0) {
+        const stickSide = this.layout === "right" ? touch.clientX > innerWidth * 0.5 : touch.clientX < innerWidth * (this.layout === "left" ? 0.5 : 0.45);
+        if (stickSide && this.stick.id < 0) {
           this.stick = { id: touch.identifier, ox: touch.clientX, oy: touch.clientY, x: 0, y: 0 };
           pad.style.left = `${touch.clientX - 60}px`; pad.style.top = `${touch.clientY - 60}px`; pad.classList.add("on");
         } else if (this.lookTouch.id < 0) this.lookTouch = { id: touch.identifier, x: touch.clientX, y: touch.clientY };

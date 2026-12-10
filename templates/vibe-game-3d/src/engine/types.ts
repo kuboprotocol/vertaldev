@@ -46,6 +46,18 @@ export interface GameConfig {
    * storybook characters keep their painted cloth and hair; skin warmth and the soft rim light stay on either way.
    */
   materialShine?: boolean;
+  /**
+   * v3.8 kids' comfort + accessibility. Every option is on by default and the player can change each one in Settings:
+   * hints = seconds without progress before a gentle hint (0 = off; default 45) · lookAround = small "look at" moments on
+   * props (default true; PropDef.look adds the game's own lines) · recap = chapter recap card (default true) ·
+   * photoMode = free camera + save PNG from the pause menu (default true) · markerStyle = "gold" | "contrast" (blue/white,
+   * colour-blind safe) default for new players.
+   */
+  hints?: number;
+  lookAround?: boolean;
+  recap?: boolean;
+  photoMode?: boolean;
+  markerStyle?: "gold" | "contrast";
   /** v3.3: "library" (default) = rigged CC0 bodies (storybook proportions, soft painted skin) also in the stylized tier; "storybook" = the procedural rig. */
   characterModels?: "library" | "storybook";
   /** Genre, e.g. "story adventure", "mystery", "exploration", "cozy life sim" (used by Vertal for art and music). */
@@ -158,6 +170,10 @@ export interface PropDef {
   litWindows?: boolean;
   /** Hidden until a story step shows it. */
   hidden?: boolean;
+  /** v3.8: a short line the player "thinks" when they look at it (a gentle prompt nearby). "" = nothing to look at here. */
+  look?: string;
+  /** v3.8: a small thing the player can pick up and keep (shown in the chapter recap). Needs `look` or `label`. */
+  pickup?: boolean;
 }
 
 export interface Road {
@@ -261,6 +277,8 @@ export interface ChapterDef {
   steps: Step[];
   /** "Let's talk?" questions shown at the end of the chapter. */
   reflection?: string[];
+  /** v3.8: one or two sentences for the chapter recap card ("You told Mom and Dad the truth."); default = the objectives done. */
+  recap?: string;
 }
 
 export interface StoryDef {

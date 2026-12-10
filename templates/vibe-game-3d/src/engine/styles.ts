@@ -124,5 +124,29 @@ canvas.vgk-canvas { position: absolute; inset: 0; width: 100%; height: 100%; dis
 .vgk-bold .vgk-dialog { background: #fffaf0; color: #120d08; box-shadow: 0 0 0 3px #120d08; }
 .vgk-bold .vgk-dialog.narrator { background: #0c0a07; color: #ffffff; }
 .vgk-bold .vgk-obj { background: rgba(0,0,0,.72); padding: 8px 12px; border-radius: 8px; }
+/* v3.8 settings groups, easy-read font, captions, recap, photo mode, one-handed touch, reduced motion */
+.vgk-sec { font: 800 11px "Nunito", sans-serif; letter-spacing: .14em; text-transform: uppercase; opacity: .55; margin: 18px 0 2px; }
+.vgk-settings .vgk-row { grid-template-columns: 1fr 200px; }
+.vgk-easy, .vgk-easy .vgk-dialog .txt, .vgk-easy .vgk-obj .t, .vgk-easy .vgk-choice, .vgk-easy .vgk-item, .vgk-easy .vgk-caption, .vgk-easy .vgk-toast, .vgk-easy .vgk-card p, .vgk-easy .vgk-reflect li, .vgk-easy .vgk-modal h2, .vgk-easy .vgk-recap li {
+  font-family: Verdana, "Atkinson Hyperlegible", Tahoma, "Trebuchet MS", system-ui, sans-serif !important; font-style: normal !important; letter-spacing: .03em; word-spacing: .12em; }
+.vgk-easy .vgk-dialog .txt { line-height: 1.65; }
+.vgk-caption { position: absolute; left: 50%; bottom: 24%; transform: translate(-50%, 6px); max-width: min(620px, 88vw); background: rgba(20,16,12,.8); color: #f8eed8; padding: 10px 18px; border-radius: 12px; font: italic 500 calc(17px * var(--vgk-ts, 1))/1.4 "Fraunces", Georgia, serif; text-align: center; opacity: 0; transition: opacity .35s, transform .35s; pointer-events: none; }
+.vgk-caption.on { opacity: 1; transform: translate(-50%, 0); }
+.vgk-bold .vgk-caption { background: #0c0a07; color: #fff; font-weight: 800; box-shadow: 0 0 0 2px #fff; }
+.vgk-recap ul { list-style: none; padding: 0; margin: 0 0 14px; } .vgk-recap li { margin: 0 0 8px; font: 500 calc(16px * var(--vgk-ts, 1))/1.45 "Fraunces", Georgia, serif; display: flex; gap: 10px; }
+.vgk-recap li .m { color: var(--accent); font-weight: 800; flex: none; width: 16px; } .vgk-rh { font: 800 11px "Nunito", sans-serif; letter-spacing: .14em; text-transform: uppercase; opacity: .55; margin: 12px 0 8px; }
+.vgk-photo { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; background: rgba(244,234,214,.92); color: var(--ink); padding: 10px 14px; border-radius: 999px; box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.vgk-photo-on .vgk-hud, .vgk-photo-on .vgk-dialog, .vgk-photo-on .vgk-caption, .vgk-photo-on .vgk-toast { display: none !important; }
+.vgk-flash { position: absolute; inset: 0; background: #fff; opacity: .7; animation: vgk-flash .45s ease-out forwards; pointer-events: none; }
+@keyframes vgk-flash { to { opacity: 0; } }
+.vgk-touch.one-left .vgk-tbtn.act, .vgk-touch.one-right .vgk-tbtn.act { width: 84px; height: 84px; bottom: 210px; }
+.vgk-touch.one-left .vgk-tbtn.act { left: 40px; right: auto; } .vgk-touch.one-left .vgk-tbtn.sneak { left: 140px; right: auto; bottom: 236px; }
+.vgk-touch.one-left .vgk-tbtn.cam { left: 46px; right: auto; bottom: 312px; } .vgk-touch.one-left .vgk-tbtn.swap { left: 132px; right: auto; bottom: 318px; }
+.vgk-touch.one-left .vgk-tbtn.pause { left: 18px; right: auto; }
+.vgk-touch.one-right .vgk-tbtn.act { right: 40px; } .vgk-touch.one-right .vgk-tbtn.sneak { right: 140px; bottom: 236px; }
+.vgk-touch.one-right .vgk-tbtn.cam { right: 46px; bottom: 312px; } .vgk-touch.one-right .vgk-tbtn.swap { right: 132px; bottom: 318px; }
+.vgk-touch.one-right .vgk-stick { left: auto; right: 40px; }
+@media (pointer: coarse) { .vgk-item { min-height: 46px; } .vgk-choice { min-height: 48px; } .vgk-row input[type=checkbox] { width: 26px; height: 26px; } .vgk-row select { min-height: 38px; } }
+.vgk-reduce *, .vgk-reduce *::before, .vgk-reduce *::after { animation: none !important; transition: none !important; }
 @media (max-width: 720px) { .vgk-title .cover { display: none; } .vgk-title .shade { background: rgba(8,10,20,.72); } .vgk-help { display: none; } .vgk-dialog { padding-left: 22px; } .vgk-dialog .por { display: none; } }
 `;
