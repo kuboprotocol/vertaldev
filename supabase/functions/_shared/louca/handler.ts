@@ -10,6 +10,10 @@
 //   então chama o Vibe Code de sempre (créditos de sempre). Desligado: nada muda.
 //   Com VERTAL_LOUCA_FILES_* (+ VERTAL_CHAT_FILES_*) ligado: status traz files:true e chat aceita files:[ids] — os
 //   anexos do "+" (mesmo "Meus arquivos" do Vertal Chat). O texto deles entra como DADOS na última mensagem.
+//   Com VERTAL_LOUCA_NAVIGATOR_* ligado: status traz navigator:true; se a tela manda navigator:true (mostra o cartão),
+//   um pedido de navegar ("/navegar …", "abra example.com e …") volta SEM chamar o modelo, com a fala dela e
+//   navigator:{task, url?, lang}. A tela então roda o Vertal Navigator de sempre (minutos de sempre). Desligado: nada muda.
+import { isLoucaNavigatorEnabled, loucaBrowseAsk, loucaBrowseLang, loucaBrowseLine } from "./navigator.ts";
 import { isLoucaVibeEnabled, loucaHandoffLine, loucaVibeLang, looksBuildRequest } from "./vibe.ts";
 import { isLoucaEnabled, type LoucaEnv, lowCreditRatios } from "./config.ts";
 import { cleanFileIds } from "./files.ts";
@@ -76,7 +80,8 @@ export async function handleLouca(body: Record<string, unknown>, deps: LoucaDeps
 
   if (op === "status") {
     const vibeCode = isLoucaVibeEnabled(deps.env, deps.userId);
-    return { status: 200, body: { enabled: true, modes: LOUCA_MODES, moods: LOUCA_MOODS, credit: await creditState(deps, lang), ...(vibeCode ? { vibeCode: true } : {}), ...(deps.files ? { files: true } : {}) } };
+    const navigator = isLoucaNavigatorEnabled(deps.env, deps.userId);
+    return { status: 200, body: { enabled: true, modes: LOUCA_MODES, moods: LOUCA_MOODS, credit: await creditState(deps, lang), ...(vibeCode ? { vibeCode: true } : {}), ...(deps.files ? { files: true } : {}), ...(navigator ? { navigator: true } : {}) } };
   }
   if (op !== "chat") return { status: 400, body: { error: "unknown_op" } };
 
@@ -93,6 +98,20 @@ export async function handleLouca(body: Record<string, unknown>, deps: LoucaDeps
     : isMood(body.mood) ? body.mood : LOUCA_MOODS[Math.floor(rnd() * LOUCA_MOODS.length) % LOUCA_MOODS.length];
 
   const fileIds = deps.files ? cleanFileIds(body.files) : [];
+  // LOUCA → navegador na nuvem: só quando a tela mostra o cartão (navigator:true). Crise, anexos e o botão Vibe Code nunca.
+  const browse = !crisis && body.navigator === true && body.vibe !== true && !fileIds.length && isLoucaNavigatorEnabled(deps.env, deps.userId)
+    ? loucaBrowseAsk(last.content) : null;
+  if (browse) {
+    const blang = loucaBrowseLang(last.content, lang);
+    const credit = await creditState(deps, lang);
+    return {
+      status: 200,
+      body: {
+        reply: loucaBrowseLine(mode, blang), mode, mood, serious: false, crisis: false, credit, model: null,
+        navigator: { task: browse.task, ...(browse.url ? { url: browse.url } : {}), lang: blang },
+      },
+    };
+  }
   // LOUCA → Vibe Code: pedido de construir (ou o botão) vira passagem para o Vibe Code, na voz dela. Crise nunca.
   // Com anexos, só o botão manda para o Vibe Code (ela lê o arquivo e responde; "faz um resumo deste app" não vira build).
   if (!crisis && isLoucaVibeEnabled(deps.env, deps.userId) && (body.vibe === true || (!fileIds.length && looksBuildRequest(last.content)))) {

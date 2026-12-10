@@ -30,6 +30,10 @@ import { LoucaFilesButton, LoucaFilesChips, useLoucaDrop } from '@/components/lo
 import { ChatFilesChips } from '@/components/vertal-chat/files/ChatFilesUserMessage' // LOUCA_FILES
 import { loucaDefaultFilePrompt, loucaFileIdsForSend, loucaFilesStore, useLoucaFilesOn } from '@/lib/louca/files' // LOUCA_FILES
 import type { ChatFileRef } from '../../supabase/functions/_shared/chatFiles/prompt' // LOUCA_FILES
+import { VibeNavigatorCard } from '@/components/vibe-code/VibeNavigatorCard' // LOUCA_NAVIGATOR: o mesmo cartão ao vivo do Vibe Code
+import { loucaRunNavigator } from '@/lib/louca/navigator' // LOUCA_NAVIGATOR
+import type { NavigatorCardData } from '@/lib/navigator/vibeCard' // LOUCA_NAVIGATOR
+import type { LoucaNavRequest } from '@/lib/louca/client' // LOUCA_NAVIGATOR
 
 const browserLang = () => (typeof navigator !== 'undefined' ? navigator.language : 'pt-BR')
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`)
@@ -76,6 +80,8 @@ export default function LoucaPage() {
   const endRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const vibeOn = status?.vibeCode === true
+  const navOn = status?.navigator === true // LOUCA_NAVIGATOR
+  const [navBusy, setNavBusy] = useState(false) // LOUCA_NAVIGATOR
   const filesOn = useLoucaFilesOn(status?.files) // LOUCA_FILES
   const attachments = loucaFilesStore.useItems() // LOUCA_FILES
   const [opening, setOpening] = useState(false) // LOUCA_FILES: esperando os anexos ficarem prontos
@@ -118,6 +124,14 @@ export default function LoucaPage() {
     }
   }
 
+  /** LOUCA_NAVIGATOR: o cartão do Vertal Navigator fica na mensagem dela (ao vivo e, no fim, resposta + captura + passos). */
+  const patchNav = (id: string, nav: NavigatorCardData) => commit((prev) => prev.map((m) => (m.id === id ? { ...m, nav } : m)))
+  const browse = async (id: string, req: LoucaNavRequest) => {
+    setNavBusy(true)
+    vtrackCustom('LoucaNavigator')
+    try { await loucaRunNavigator(req, (c) => patchNav(id, c)) } finally { setNavBusy(false) }
+  }
+
   const send = async (raw?: string, opts?: { vibe?: boolean }) => {
     let content = (raw ?? text).trim()
     const withFiles = filesOn && loucaFilesStore.has() // LOUCA_FILES
@@ -142,6 +156,7 @@ export default function LoucaPage() {
       lang: browserLang(), ownerName: (user?.user_metadata?.full_name as string | undefined)?.split(' ')[0],
       ...(opts?.vibe && vibeOn ? { vibe: true } : {}),
       ...(fileIds.length ? { files: fileIds } : {}), // LOUCA_FILES
+      ...(navOn && !navBusy ? { navigator: true } : {}), // LOUCA_NAVIGATOR: esta tela mostra o cartão do navegador
     })
     setBusy(false)
     const reply: LoucaChatMsg = r.ok && r.data
@@ -153,7 +168,9 @@ export default function LoucaPage() {
       commit(() => [...next, reply, { id: newId(), role: 'assistant', mode: r.data?.mode, content: loucaVibeBusyLine(handoff.lang) }])
       return
     }
+    const navReq = r.ok && navOn ? r.data?.navigator : undefined // LOUCA_NAVIGATOR
     commit(() => [...next, reply])
+    if (navReq) { await browse(reply.id, navReq); return }
     if (handoff) await build(handoff, r.data?.mode ?? settings.mode)
   }
 
@@ -234,6 +251,7 @@ export default function LoucaPage() {
                   {m.image && <LoucaMessageImage image={m.image} title={m.image.promptUsed ?? 'LOUCA'} />}{/* MEDIA_V2 */}
                   <p className={cn('whitespace-pre-wrap rounded-lg px-4 py-3 text-[15px]', m.error ? 'bg-destructive/10 text-destructive' : 'bg-muted/50')}>{m.content}</p>
                   {m.vibe && <LoucaVibeCardView card={m.vibe} />}
+                  {m.nav && <VibeNavigatorCard card={m.nav} disabled={navBusy} />}{/* LOUCA_NAVIGATOR */}
                   {!m.error && m.vibe?.status !== 'running' && <ChatVoiceReplyButton messageId={m.id} text={m.content} />}
                 </div>
               </li>

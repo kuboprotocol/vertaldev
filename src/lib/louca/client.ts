@@ -6,16 +6,19 @@ import { functionUrl } from '@/lib/vertalCodeAi/client'
 import { friendlyError } from '@/components/persona-kit/PersonaKit'
 import { isLoucaEnabled, LOUCA_DEFAULT_SETTINGS, type LoucaSettings } from './config'
 import type { ChatFileRef } from '../../../supabase/functions/_shared/chatFiles/prompt'
+import type { NavigatorCardData } from '@/lib/navigator/vibeCard' // LOUCA_NAVIGATOR
 
 export interface LoucaCall<T> { ok: boolean; data?: T; status: number; error?: string }
 export interface LoucaCredit { level: 'low' | 'critical' | 'empty'; text: string; cta: string; url: string; balance: number; pct: number | null }
-export interface LoucaReply { filesRead?: number; reply: string; mode: string; mood: string | null; serious: boolean; crisis?: boolean; credit: LoucaCredit | null; model: string | null; handoff?: LoucaHandoff }
-export interface LoucaStatus { enabled: boolean; credit: LoucaCredit | null; vibeCode?: boolean; /** LOUCA_FILES: "+" liberado */ files?: boolean }
+export interface LoucaReply { filesRead?: number; reply: string; mode: string; mood: string | null; serious: boolean; crisis?: boolean; credit: LoucaCredit | null; model: string | null; handoff?: LoucaHandoff; /** LOUCA_NAVIGATOR */ navigator?: LoucaNavRequest }
+/** LOUCA → navegador na nuvem (VERTAL_LOUCA_NAVIGATOR_*): o servidor mandou abrir o Vertal Navigator com esta tarefa. */
+export interface LoucaNavRequest { task: string; url?: string; lang: 'pt' | 'en' | 'es' }
+export interface LoucaStatus { enabled: boolean; credit: LoucaCredit | null; vibeCode?: boolean; /** LOUCA_FILES: "+" liberado */ files?: boolean; /** LOUCA_NAVIGATOR: navegador na nuvem liberado */ navigator?: boolean }
 /** LOUCA → Vibe Code: o servidor mandou construir (pedido do dono, no idioma dele). */
 export interface LoucaHandoff { prompt: string; lang: 'pt' | 'en' | 'es' }
 /** Cartão do build no Vibe Code dentro da conversa. */
 export interface LoucaVibeCard { status: 'running' | 'done' | 'error' | 'interrupted'; lang: 'pt' | 'en' | 'es'; conversationId?: string; title?: string; files?: number; progress?: string }
-export interface LoucaChatMsg { id: string; role: 'user' | 'assistant'; content: string; mood?: string | null; mode?: string; credit?: LoucaCredit | null; error?: boolean; vibe?: LoucaVibeCard; /** MEDIA_V2 */ image?: { url: string; aspect: string; promptUsed?: string; edited?: boolean }; /** LOUCA_FILES: anexos do "+" */ files?: ChatFileRef[] }
+export interface LoucaChatMsg { id: string; role: 'user' | 'assistant'; content: string; mood?: string | null; mode?: string; credit?: LoucaCredit | null; error?: boolean; vibe?: LoucaVibeCard; /** LOUCA_NAVIGATOR: cartão do Vertal Navigator */ nav?: NavigatorCardData; /** MEDIA_V2 */ image?: { url: string; aspect: string; promptUsed?: string; edited?: boolean }; /** LOUCA_FILES: anexos do "+" */ files?: ChatFileRef[] }
 
 export async function callLouca<T>(op: string, payload: Record<string, unknown> = {}, fetchImpl: typeof fetch = fetch): Promise<LoucaCall<T>> {
   const { data } = await supabase.auth.getSession()
@@ -78,6 +81,8 @@ export function loadChat(uid: string): LoucaChatMsg[] {
 }
 /** Build que estava rodando quando a página fechou: segue no Vibe Code; o cartão vira "interrompido" com o link. */
 export function reviveVibe(m: LoucaChatMsg): LoucaChatMsg {
+  // LOUCA_NAVIGATOR: cartão do navegador que estava rodando quando a página fechou vira "cancelado" (a sessão segue no Vertal).
+  if (m.nav && (m.nav.state === 'running' || m.nav.state === 'requested')) m = { ...m, nav: { ...m.nav, state: 'cancelled', finishedAt: m.nav.finishedAt ?? Date.now() } }
   return m.vibe?.status === 'running' ? { ...m, vibe: { ...m.vibe, status: 'interrupted', progress: undefined } } : m
 }
 export function saveChat(uid: string, msgs: LoucaChatMsg[]): void {
