@@ -77,10 +77,11 @@ describe('persona', () => {
   })
   it('prompt: sempre obedece o dono, Bíblia e Alcorão com respeito, regras de segurança', () => {
     const p = loucaSystemPrompt({ mode: 'crazy', humor: 90, sarcasm: 90, mood: 'surtada', lang: 'pt-BR' })
-    expect(p).toMatch(/SEMPRE faz o que o dono pede/)
+    expect(p).toMatch(/SEMPRE faz o que a pessoa pede/)
+    expect(p).not.toMatch(/\bdono\b(?! nem)/)
     expect(p).toMatch(/Bíblia inteira e o Alcorão inteiro/)
     expect(p).toMatch(/surtada/)
-    expect(p).toMatch(/zoa o dono/)
+    expect(p).toMatch(/zoa a pessoa/)
     for (const r of LOUCA_SAFETY) expect(p).toContain(r)
     expect(p).toMatch(/conteúdo sexual/)
     expect(p).toMatch(/autoridade/)

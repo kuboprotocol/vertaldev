@@ -31,7 +31,7 @@ const BUILD_RE = new RegExp(String.raw`(?<!${L})${VERB}(?!${L})[^.?!\n]{0,60}?(?
 /** Perguntas sobre COMO fazer ("como crio um app?", "how do I build a site?") não são pedido de construir. */
 const HOW_RE = /^\s*(?:como|how|c[óo]mo|o que [ée]|what(?:'s| is)?|why|por ?qu[eé]|qual|quais|cu[aá]l|explica|explique|explain)(?![\p{L}])/iu;
 
-/** O dono pediu para CONSTRUIR um app, site, jogo ou projeto de código? */
+/** A pessoa pediu para CONSTRUIR um app, site, jogo ou projeto de código? */
 export function looksBuildRequest(text: string | null | undefined): boolean {
   const t = String(text ?? "").trim();
   if (t.length < 6) return false;
@@ -99,7 +99,7 @@ const FAIL: Record<LoucaVibeLang, Record<Tone, string>> = {
   es: { fun: "Vibe Code falló: {e} No fue culpa mía. Mándalo otra vez y lo intento.", professional: "Vibe Code no terminó: {e}" },
 };
 const BUSY: Record<LoucaVibeLang, string> = {
-  pt: "Um build de cada vez, dono. Espera esse terminar.",
+  pt: "Um build de cada vez, criatura. Espera esse terminar.",
   en: "One build at a time, boss. Wait for this one to finish.",
   es: "Un build a la vez, jefe. Espera a que termine este.",
 };
