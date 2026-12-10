@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { VibeSidebar } from "./VibeSidebar";
 import { VibeTopBar } from "./VibeTopBar";
+import { useVibeUiT } from "@/lib/vibeUiText"; // VIBE_UI_I18N: abas e títulos no idioma do usuário
 import { VibeCodeAgentChat } from "./VibeCodeAgentChat";
 import { VibeConnectorPanel } from "./VibeConnectorPanel";
 import { VibeDomainsPanel } from "./VibeDomainsPanel";
@@ -211,6 +212,7 @@ function DesktopView({
   projectId = vibeInstantPreviewRequestProject(projectId, vibeInstantPreviewState); // VIBE_INSTANT_PREVIEW: conversa de um projeto → os pedidos saem com esse projeto (sem o aviso "o pedido veio com o projeto…")
   const chain = useChainProject(projectId || null, chainRefreshKey(conversations)); // CHAIN_STUDIO: projeto comum → nada muda
   const chainAppLang = useSchedulerUiLang(); // CHAIN_STUDIO
+  const vibeUiT = useVibeUiT(); // VIBE_UI_I18N
   const chainLabel = CS_UI[chainUiLang(getSchedulerLangSetting(), chain.project?.marker.spec.lang, chainAppLang)].tab; // CHAIN_STUDIO: Ajustes → idioma do pedido → app
   if (activeTab === 'agent' || activeTab === 'files' || activeTab === 'code') {
     return (
@@ -225,10 +227,10 @@ function DesktopView({
           <Tabs value={centerTab} onValueChange={setCenterTab} className="flex-1 flex flex-col min-h-[480px]">{/* VIBE_HEALTH: Live Preview não encolhe a uma faixa quando o painel de conectores ocupa a coluna */}
             <div className="flex flex-wrap items-center justify-between gap-2">{/* GAME_PUBLISH: linha das abas + botão Publicar jogo */}
             <TabsList className="bg-white/5 border border-white/10">
-              <TabsTrigger value="code">Código</TabsTrigger>
-              <TabsTrigger value="preview">Live Preview</TabsTrigger>
-              <TabsTrigger value="console">Console</TabsTrigger>
-              <TabsTrigger value="network">Network</TabsTrigger>
+              <TabsTrigger value="code">{vibeUiT.tabCode}</TabsTrigger>
+              <TabsTrigger value="preview">{vibeUiT.tabPreview}</TabsTrigger>
+              <TabsTrigger value="console">{vibeUiT.tabConsole}</TabsTrigger>
+              <TabsTrigger value="network">{vibeUiT.tabNetwork}</TabsTrigger>
               {chain.project && <TabsTrigger value="chain" data-testid="vibe-chain-tab">{chainLabel}</TabsTrigger>}{/* CHAIN_STUDIO */}
             </TabsList>
             <PublishGameButton projectId={projectId} />{/* GAME_PUBLISH */}
@@ -243,7 +245,7 @@ function DesktopView({
               <VibePreviewConsole />
             </TabsContent>
             <TabsContent value="network" className="mt-4 flex-1 rounded-2xl border border-dashed border-border/40 flex items-center justify-center data-[state=inactive]:hidden">{/* VIBE_HEALTH: aba Rede fechada não divide a altura com o Live Preview */}
-              <p className="text-xs text-muted-foreground/60">Aba de rede em breve.</p>
+              <p className="text-xs text-muted-foreground/60">{vibeUiT.networkSoon}</p>
             </TabsContent>
             {chain.project && (
               <TabsContent value="chain" className="mt-4 min-h-0 flex-1 overflow-hidden rounded-2xl border border-border/40 bg-card/20">
@@ -255,7 +257,7 @@ function DesktopView({
         </div>
         <div className="flex min-h-0 flex-col gap-4">
           <div className="flex h-56 min-h-0 flex-col rounded-2xl border border-border/40 bg-card/20 p-3">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Conversas</h3>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{vibeUiT.conversations}</h3>
             <VibeConversationList
               api={conversations}
               className="min-h-0 flex-1"

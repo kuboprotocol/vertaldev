@@ -86,6 +86,7 @@ import { currentTaskEvents, getNavigatorState, runNavigatorTask } from "@/lib/na
 import { useKycChatLangSync } from "@/lib/kyc/useKycChatLang"; // KYC no celular: idioma da conversa (flag)
 import { useNavLang } from "@/lib/navigator/navLang"; // VIBE_UI_LANG: rótulos no idioma da conversa (flag; null = de sempre)
 import { vibeActivityToggleLabel, vibeLangSourceMessages } from "@/lib/vibeConversationLang"; // VIBE_UI_LANG
+import { vibeUiStrings } from "@/lib/vibeUiText"; // VIBE_UI_I18N: cabeçalho do agente no idioma do usuário
 import { vibeApplyBarText, vibeUiLangOrApp } from "@/lib/vibeConversationLang"; // VIBE_APPLY_BAR: barra "Aplicar alterações" no idioma do usuário
 import { useSchedulerUiLang } from "@/lib/chatScheduler/client"; // VIBE_APPLY_BAR: idioma do app (Ajustes → perfil → navegador)
 import { NavigatorApprovalDialog } from "@/components/vertal-chat/NavigatorApprovalDialog";
@@ -1155,10 +1156,10 @@ export function VibeCodeAgentChat({
             <Bot className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-xs font-bold uppercase tracking-widest text-foreground/90">Vibe Code Agent</h2>
+            <h2 className="text-xs font-bold uppercase tracking-widest text-foreground/90">{vibeUiStrings(vibeUiLangOrApp(vibeUiLang, vibeApplyBarAppLang)).agentTitle}</h2>
             <div className="flex items-center gap-1.5">
               <span className="flex h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <p className="text-[10px] font-medium text-muted-foreground/80">Active in Branch: main</p>
+              <p className="text-[10px] font-medium text-muted-foreground/80">{vibeUiStrings(vibeUiLangOrApp(vibeUiLang, vibeApplyBarAppLang)).activeBranch("main")}</p>
             </div>
           </div>
         </div>

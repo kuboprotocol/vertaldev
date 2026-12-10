@@ -110,7 +110,7 @@ describe("VibeCodeAgentChat", () => {
   it("oferece conectores e o cofre de chaves a partir do chat", () => {
     renderChat();
     fireEvent.click(screen.getByRole("button", { name: "Conectores e chaves" }));
-    expect(screen.getByText("Cofre de segredos")).toBeTruthy();
+    expect(screen.getByText(/^(Cofre de segredos|Secrets vault|Bóveda de secretos)$/)).toBeTruthy(); // VIBE_UI_I18N: segue o idioma do app (jsdom = en-US)
     const vaultLink = screen.getAllByRole("link").find((a) => a.getAttribute("href") === "/secrets");
     expect(vaultLink).toBeTruthy();
   });
