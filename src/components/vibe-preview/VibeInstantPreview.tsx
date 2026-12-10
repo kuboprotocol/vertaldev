@@ -8,7 +8,10 @@ import { injectPreviewNotice, isPreviewEnvError, planPreviewEnv, previewEnvNotic
 import { loadPublicEnvFromVault } from "@/lib/vibePreview/vaultEnv";
 import { loadProjectSnapshot } from "@/lib/vibePreview/loadProject";
 import { VibeLivePreview } from "@/components/vibe-code/VibeLivePreview";
-import { VIBE_INSTANT_PREVIEW_OFF, VibeInstantPreviewContext } from "@/lib/vibePreview/context";
+import { VIBE_INSTANT_PREVIEW_OFF, VibeInstantPreviewContext, useVibeInstantPreview } from "@/lib/vibePreview/context";
+import { useNavLang } from "@/lib/navigator/navLang";
+import { useSchedulerUiLang } from "@/lib/chatScheduler/client";
+import { vibePreviewStagedText, vibeUiLangOrApp } from "@/lib/vibeConversationLang";
 import { GameSelfTest, isKitGameHtml } from "./GameSelfTest"; // VIBE_GAME_KIT v2: self-test do jogo
 
 type State =
@@ -42,7 +45,7 @@ async function e2bAvailable(): Promise<boolean> {
  * Funciona no celular, sem sandbox E2B; o E2B só aparece como opção avançada quando está configurado.
  */
 export function VibeInstantPreview({ projectId, refreshKey }: { projectId: string | null | undefined; refreshKey?: string | number }) {
-  const [state, setState] = useState<State>(projectId ? { kind: "loading" } : { kind: "no-project" });
+  const [state, setStateRaw] = useState<State>(projectId ? { kind: "loading" } : { kind: "no-project" });
   const [nonce, setNonce] = useState(0);
   const [e2b, setE2b] = useState(false);
   const [mode, setMode] = useState<"instant" | "e2b">("instant");
@@ -50,9 +53,19 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
   const lastStamp = useRef<string>("");
   /** VIBE_PREVIEW_ENV: troca automática para o E2B (uma vez por projeto) quando há rota de servidor; "Voltar" respeita a escolha. */
   const autoE2b = useRef<{ project: string | null; done: boolean }>({ project: null, done: false });
+  /** VIBE_PREVIEW_RESET: só a leitura mais nova pinta o Preview (uma leitura lenta do projeto anterior nunca volta por cima). */
+  const loadSeq = useRef(0);
+  const ctx = useVibeInstantPreview();
+  const stagedCount = ctx.stagedCount ?? 0;
+  const stagedText = vibePreviewStagedText(vibeUiLangOrApp(useNavLang(), useSchedulerUiLang()));
 
   const load = useCallback(
     async (force: boolean) => {
+      const seq = ++loadSeq.current;
+      const stale = () => seq !== loadSeq.current;
+      const setState = (next: State) => {
+        if (!stale()) setStateRaw(next);
+      };
       if (!projectId) {
         setState({ kind: "no-project" });
         return;
@@ -60,6 +73,7 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
       if (force || !lastStamp.current) setState({ kind: "loading" });
       try {
         const snap = await loadProjectSnapshot(projectId);
+        if (stale()) return;
         if (!force && snap.stamp === lastStamp.current) return;
         const plan = planPreview(snap.files, snap.generatedCode);
         // VIBE_PREVIEW_ENV: variáveis públicas reais (.env do projeto) + substitutos só no Preview para as que faltam.
@@ -68,11 +82,13 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
         const envPlan: PreviewEnvPlan = planPreviewEnv(snap.files, fromVault);
         const notice = previewEnvNoticeText(envPlan) || undefined;
         if (plan.kind === "empty") {
+          if (stale()) return;
           lastStamp.current = snap.stamp;
           setState({ kind: "empty", title: snap.title });
           return;
         }
         if (plan.kind === "html") {
+          if (stale()) return;
           lastStamp.current = snap.stamp;
           setState({ kind: "ready", html: plan.source === "vault" ? injectPreviewNotice(plan.html, envPlan, { banner: false }) : plan.html, title: snap.title, source: plan.source, stamp: snap.stamp, notice: plan.source === "vault" ? notice : undefined, serverRoutes: envPlan.serverRoutes });
           return;
@@ -81,9 +97,11 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
         try {
           const { bundleProject } = await import("@/lib/vibePreview/bundle");
           const out = await bundleProject([...snap.files, ...(plan.extraFiles ?? [])], plan.moduleEntries, undefined, { env: envPlan.env });
+          if (stale()) return;
           lastStamp.current = snap.stamp;
           setState({ kind: "ready", html: injectPreviewNotice(applyBundle(plan, out), envPlan, { banner: false }), title: snap.title, source: "vault", stamp: snap.stamp, notice, serverRoutes: envPlan.serverRoutes });
         } catch (e) {
+          if (stale()) return;
           lastStamp.current = snap.stamp;
           setState({
             kind: "error",
@@ -189,23 +207,33 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
         </div>
       )}
       <div className="relative min-h-0 flex-1">
-        {state.kind === "no-project" && (
+        {ctx.pending && (
+          <Centered>
+            <Loader2 className="h-5 w-5 animate-spin opacity-60" />
+          </Centered>
+        )}
+        {!ctx.pending && (state.kind === "no-project" || state.kind === "empty") && stagedCount > 0 && (
+          <Centered>
+            <p className="text-xs" data-testid="vibe-preview-apply-hint">{stagedText}</p>
+          </Centered>
+        )}
+        {!ctx.pending && state.kind === "no-project" && stagedCount === 0 && (
           <Centered>
             <p className="text-xs">Abra um projeto ou uma conversa para ver o app aqui.</p>
           </Centered>
         )}
-        {state.kind === "loading" && (
+        {!ctx.pending && state.kind === "loading" && (
           <Centered>
             <Loader2 className="h-5 w-5 animate-spin opacity-60" />
             <p className="text-xs">{state.note ?? "Carregando o app…"}</p>
           </Centered>
         )}
-        {state.kind === "empty" && (
+        {!ctx.pending && state.kind === "empty" && stagedCount === 0 && (
           <Centered>
             <p className="text-xs">Este projeto ainda não tem arquivos. Peça ao agente para criar o app e ele aparece aqui.</p>
           </Centered>
         )}
-        {state.kind === "error" && (
+        {!ctx.pending && state.kind === "error" && (
           <Centered>
             <AlertTriangle className="h-5 w-5 text-amber-400" />
             <p className="max-w-sm text-xs text-foreground/80">{state.message}</p>
@@ -217,7 +245,7 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
             )}
           </Centered>
         )}
-        {state.kind === "ready" && (
+        {!ctx.pending && state.kind === "ready" && (
           <iframe
             key={state.stamp}
             ref={iframeRef}
@@ -228,7 +256,7 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
             allow="clipboard-write; fullscreen"
           />
         )}
-        {state.kind === "ready" && isKitGameHtml(state.html) && <GameSelfTest html={state.html} stamp={state.stamp} />}
+        {!ctx.pending && state.kind === "ready" && isKitGameHtml(state.html) && <GameSelfTest html={state.html} stamp={state.stamp} />}
       </div>
     </div>
   );

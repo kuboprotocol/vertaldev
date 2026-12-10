@@ -19,6 +19,8 @@ export function vibeInstantPreviewAllowed(
 export interface ConversationsLike {
   activeId: string | null;
   activeProjectId?: string | null;
+  /** VIBE_PREVIEW_RESET: projeto da conversa recém-aberta ainda sendo lido. */
+  projectPending?: boolean;
   messages: Array<{ steps?: unknown[] }>;
 }
 

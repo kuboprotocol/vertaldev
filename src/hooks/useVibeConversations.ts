@@ -17,6 +17,8 @@ export function useVibeConversations(projectId?: string) {
   const [activeId, setActiveId] = useState<string | null>(null);
   /** Projeto da conversa aberta (pode ser outro que o "projeto ativo" guardado no navegador). */
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
+  /** VIBE_PREVIEW_RESET: conversa trocada e o projeto dela ainda está sendo lido (o Preview espera em vez de mostrar o anterior). */
+  const [projectPending, setProjectPending] = useState(false);
   const [messages, setMessages] = useState<VibeChatMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const activeIdRef = useRef<string | null>(null);
@@ -57,6 +59,7 @@ export function useVibeConversations(projectId?: string) {
   useEffect(() => {
     setActiveId(null);
     setActiveProjectId(null);
+    setProjectPending(false);
     setMessages([]);
     void refresh();
   }, [refresh]);
@@ -92,6 +95,7 @@ export function useVibeConversations(projectId?: string) {
   const open = useCallback(
     async (id: string) => {
       setActiveId(id);
+      if (id !== activeIdRef.current) setProjectPending(true); // VIBE_PREVIEW_RESET
       const known = conversationsRef.current.find((c) => c.id === id);
       const projectLookup = known
         ? Promise.resolve((known as { project_id?: string | null }).project_id ?? null)
@@ -99,9 +103,13 @@ export function useVibeConversations(projectId?: string) {
           .then(({ data }) => ((data as { project_id?: string | null } | null)?.project_id ?? null))
           .catch(() => null);
       if (!known && vibeFreshProjectClientOn()) { activeIdRef.current = id; void refresh(); } // VIBE_FRESH_PROJECT: conversa aberta por link (ex.: vinda do Vertal Chat) entra na lista
-      const [msgs, pid] = await Promise.all([loadMessages(id), projectLookup]);
-      if (activeIdRef.current === id) setActiveProjectId(pid);
-      setMessages(msgs);
+      try {
+        const [msgs, pid] = await Promise.all([loadMessages(id), projectLookup]);
+        if (activeIdRef.current === id) setActiveProjectId(pid);
+        setMessages(msgs);
+      } finally {
+        if (activeIdRef.current === id) setProjectPending(false); // VIBE_PREVIEW_RESET
+      }
     },
     [loadMessages, refresh],
   );
@@ -110,6 +118,7 @@ export function useVibeConversations(projectId?: string) {
   const startNew = useCallback(() => {
     setActiveId(null);
     setActiveProjectId(null);
+    setProjectPending(false);
     setMessages([]);
   }, []);
 
@@ -135,7 +144,7 @@ export function useVibeConversations(projectId?: string) {
     [refresh],
   );
 
-  return { conversations, activeId, activeProjectId, setActiveId, setActiveProjectId, messages, setMessages, loading, refresh, loadMessages, open, startNew, rename, remove };
+  return { conversations, activeId, activeProjectId, projectPending, setActiveId, setActiveProjectId, messages, setMessages, loading, refresh, loadMessages, open, startNew, rename, remove };
 }
 
 export type VibeConversationsApi = ReturnType<typeof useVibeConversations>;
