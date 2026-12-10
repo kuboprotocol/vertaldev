@@ -114,6 +114,7 @@ import { applyGameKit, GAME_KIT_ENGINE_PATHS, GAME_KIT_MARKER_PATH, gameKitAllow
 import { completenessNudge, missingPromisedFiles } from "../_shared/vibeGameKit/completeness.ts"; // VIBE_GAME_KIT v2.1: entrega todos os arquivos pedidos/prometidos
 import { gameAssetsStep } from "../_shared/vibeGameKit/assetsStep.ts"; // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): retratos/capa que faltam, gerados pelo Vertal
 import { gameRealismBlock } from "../_shared/vibeGameKit/index.ts"; // VIBE_GAME_KIT v3: realismo escolhido pelo pedido
+import { applyChainKit, chainKitForRequest, chainKitPaths, chainKitPromptBlock } from "../_shared/chainStudio/kit.ts"; // CHAIN_STUDIO: ficha da rede → projeto completo (flag VERTAL_CHAIN_STUDIO_*; desligada = nada muda)
 // Conector Vertal AI (flag VERTAL_AI_CONNECTOR_ENABLED, desligada por padrão; ver docs/VERTAL-AI-CONECTOR.md).
 import { applyVertalAiToRequirements, isVertalAiPath, vertalAiFilesFor, vertalAiPromptBlock, vertalAiSteps } from "../_shared/vertalAiConnector.ts";
 import { vertalAiRouteProblems } from "../_shared/vertalAiConnector.ts"; // Vertal AI: auto-revisão da rota própria
@@ -1272,6 +1273,8 @@ Deno.serve(async (req) => {
         if (history.length) send({ kind: "memory", status: "success", title: `Lembrando ${history.length} mensagem(ns) desta conversa` });
         const gameKitOn = gameKitAllowed(gameKitConfig(Deno.env.toObject()), userId) && wantsGameKit([prompt, ...history.filter((m) => m.role === "user").map((m) => m.content)].join("\n"), tree); // VIBE_GAME_KIT: off → false e nada muda
         const gameKitExisting = gameKitOn && tree.some((p) => p.replace(/^\.?\//, "") === GAME_KIT_MARKER_PATH); // VIBE_GAME_KIT
+        const chainKit = chainKitForRequest({ env: Deno.env.toObject(), userId, prompt, tree }); // CHAIN_STUDIO: off → CHAIN_KIT_OFF
+        if (chainKit.on) send({ kind: "chain_studio", status: chainKit.problems.length ? "skipped" : "success", title: "Vertal Chain Studio", detail: chainKit.spec ? `Rede ${chainKit.spec.name} (${chainKit.spec.stack}, chain ID ${chainKit.spec.chainId}): o Vertal gera configs oficiais, contratos testados, explorer, faucet e console.` : chainKit.problems.length ? `Ficha com problemas: ${chainKit.problems.join("; ")}` : "Projeto de rede do Vertal Chain Studio." }); // CHAIN_STUDIO
         if (gameKitOn) send({ kind: "game_kit", status: "success", title: "Vertal Game Kit 3D", detail: gameKitExisting ? "Jogo 3D com o motor do Vertal: só os dados do jogo mudam." : "Motor 3D pronto do Vertal (câmera livre, controles, NPCs, diálogos, capítulos, menus, salvar). A IA escreve a história e o mundo." }); // VIBE_GAME_KIT
 
         // Vertal Design Intelligence: regras de UI/UX, tokens e checklist no
@@ -1324,6 +1327,7 @@ Deno.serve(async (req) => {
           sniperpayPromptBlock(sniperpay.state, sniperpay.cfg) + // SNIPERPAY: off → ""
           (gameKitOn ? gameKitPromptBlock({ existing: gameKitExisting }) : "") + // VIBE_GAME_KIT: off → ""
           (gameKitOn ? gameRealismBlock(prompt) : "") + // VIBE_GAME_KIT v3: pedido realista → config.realism "cinematic" (off → "")
+          chainKitPromptBlock(chainKit) + // CHAIN_STUDIO: off → ""
           (design.enabled ? buildDesignPrompt(design.surface, { target: "react" }) : "") +
           formatMemoriesForPrompt(memories) +
           formatConnectorsForPrompt(connected) +
@@ -1406,6 +1410,7 @@ Deno.serve(async (req) => {
         const vibeFastCall = (extra: ChatMsg[], maxTokens: number) => runGateway({ kind: "code", tier: tier as AgentTier, ...vibeFastGatewayRoute(vibeFastCfg, Deno.env.get("DEEPSEEK_API_KEY"), routedProviders), json: true, maxTokens, temperature: 0.2, noCache: true, messages: [...messages, ...extra] }, { cache: supabaseGatewayCache(admin) }).then(async (res) => { await recordGatewayRun(admin, userId, projectId, res).catch(() => null); return res; }, async (err) => { await recordGatewayFailure(admin, userId, projectId, "code", err).catch(() => {}); throw err; }); // VIBE_FAST
         const vibeFastExcluded = [...vertalAiFilesFor(vertalAi.state), ...sniperpayFilesFor(sniperpay.state, sniperpay.cfg)].map((f) => f.path); // VIBE_FAST: o Vertal gera estes sozinho
         if (gameKitOn) vibeFastExcluded.push(...GAME_KIT_ENGINE_PATHS); // VIBE_GAME_KIT: motor é do Vertal
+        vibeFastExcluded.push(...chainKitPaths(chainKit)); // CHAIN_STUDIO: off → nada
         const vibeFastResult = vibeFastUser && isFastBuildCandidate({ treeLength: tree.length, hasChatSeed: !!chatAppSeed, prompt }) ? await runVibeFastBuild({ call: vibeFastCall, send, lint: lintGeneratedFile, audit: design.enabled ? (files) => auditGeneratedCode(files).findings : undefined, excluded: vibeFastExcluded, isExcluded: (p) => vibeFastExcluded.includes(p) || (authKit.enabled && isAuthKitPath(p)), concurrency: vibeFastCfg.concurrency, abort: abortIfRequested, log: (m) => console.log(m) }) : null; // VIBE_FAST
         if (vibeFastResult?.ok) { for (const [p, f] of vibeFastResult.files) proposed.set(p, f); reviewProblems = vibeFastResult.reviewProblems; repaired = vibeFastResult.repaired; firstProblems = vibeFastResult.firstProblems; finalTurn = vibeFastResult.finalTurn; vibeFastDone = true; } // VIBE_FAST: entregue → pula o loop
         const autoContinueVibeExtra = autoContinueAllowed(loadAutoContinueConfig(Deno.env.toObject()), userId); let autoContinueVibeUsed = false; // AUTO_CONTINUE (desligado = igual a antes)
@@ -1679,6 +1684,7 @@ Deno.serve(async (req) => {
           }
         }
         if (gameKitOn) { const gameKitMarker = gameKitExisting ? await store.read(GAME_KIT_MARKER_PATH).then((r) => r.content).catch(() => null) : null; const kit = applyGameKit(proposed, tree, gameKitMarker); send({ kind: "game_kit", status: "success", title: kit.added.length ? `Motor 3D do Vertal: ${kit.added.length} arquivo(s)` : "Motor 3D do Vertal já atualizado", detail: kit.dropped.length ? `Arquivos do motor mantidos pelo Vertal: ${kit.dropped.join(", ")}` : undefined }); } // VIBE_GAME_KIT: motor determinístico (o agente não escreve esses paths); exemplo só se o projeto não tiver jogo
+        if (chainKit.spec) { const ck = applyChainKit(proposed, chainKit); send({ kind: "chain_studio", status: "success", title: `Vertal Chain Studio: ${ck.added.length} arquivo(s) da rede`, detail: ck.dropped.length ? `Arquivos do kit mantidos pelo Vertal: ${ck.dropped.length}` : undefined }); } // CHAIN_STUDIO: blueprint determinístico (o agente não escreve esses paths)
         if (gameKitOn) await gameAssetsStep({ userId, token, proposed, tree, read: (p: string) => store.read(p).then((r) => r.content), send, projectId }); // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): flag própria; desligada = não faz nada
         // Kit de login: arquivos determinísticos (o agente não escreve esses paths).
         if (authKit.enabled) {

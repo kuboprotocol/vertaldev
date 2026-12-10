@@ -50,6 +50,7 @@ import { AUTOMATISCH_SECRETS, parseAutomatischOp, type AutomatischOp } from "./a
 import { HUGINN_SECRETS, parseHuginnOp, type HuginnOp } from "./huginnCore.ts";
 import { DNS_CHAT_RULES, DNS_CHAT_TOOL_LINE, parseDnsAgentAction, type DnsToolName } from "./vertalDns/core.ts"; // DNS_TOOLS (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
 import { GAME_KIT_CHAT_RULES } from "./vibeGameKit/core.ts"; // VIBE_GAME_KIT: jogo 3D → Vibe Code com o motor do Vertal
+import { CHAIN_STUDIO_CHAT_RULES, CHAIN_STUDIO_TOOL_PROMPT, parseChainStudioAction, type ChainStudioAction } from "./chainStudio/kit.ts"; // CHAIN_STUDIO (padrão desligado; só a conta do Laércio)
 import { GAME_PUBLISH_PRICE_LABEL, GAME_PUBLISH_RULES, GAME_PUBLISH_TOOL_PROMPT, parseGamePublishAction, type GamePublishAction } from "./gamePublish/chatTool.ts"; // GAME_PUBLISH (padrão: só a conta do Laércio)
 import { CAMERAS_PRICE_LABEL, CAMERAS_RULES, CAMERAS_TOOL_PROMPT, parseCamerasAction, type CamerasAction } from "./vertalCameras/chatTool.ts"; // VERTAL_CAMERAS (flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG, desligada por padrão)
 // Agendador (tarefas agendadas): só entra no prompt com ctx.scheduler (flag VERTAL_CHAT_SCHEDULER_*, desligada por padrão).
@@ -202,6 +203,7 @@ export type AgentAction =
   // Huginn do cliente (agentes que vigiam a web e reagem a eventos): login pelo Cofre, só no servidor; o usuário aprova cada chamada.
   | ({ tool: "huginn" } & HuginnOp)
   | GamePublishAction // GAME_PUBLISH: publicar jogo no itch.io/Steam; abre a tela no navegador do dono
+  | ChainStudioAction // CHAIN_STUDIO: abre a tela guiada /chain-studio no navegador do dono
   | CamerasAction // VERTAL_CAMERAS: câmeras conectadas (listar, foto, descrever, gravar, regras); executa no navegador do dono
   | { tool: "dns"; name: DnsToolName; args: Record<string, unknown> } // DNS_TOOLS: DNS do domínio do cliente; mudança arriscada só com o "sim" do cliente no cartão
   // Apps do Vertal Fluxos que o próprio usuário conectou em Conectores (Notion, Airbrake…).
@@ -311,6 +313,7 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   dns: "grátis (mudança arriscada só com a confirmação do cliente)", // DNS_TOOLS
   cameras: CAMERAS_PRICE_LABEL, // VERTAL_CAMERAS
   game_publish: GAME_PUBLISH_PRICE_LABEL, // GAME_PUBLISH
+  chain_studio: "grátis (gerar o projeto no Vibe Code usa os créditos normais)", // CHAIN_STUDIO
   fluxos: "2 créditos por ação ou busca executada (devolvidos se falhar); listar ações e opções é grátis",
   agendador: "grátis (você confirma no cartão; o que a tarefa fizer tem o custo normal de cada ferramenta)",
   voice_clone: "salvar a voz é grátis; falar 1 crédito; cantar uma música 3 créditos (devolvidos se falhar)",
@@ -368,6 +371,7 @@ export interface AgentPromptContext {
   huginn?: boolean;
   gameBrief?: string; // VIBE_GAME_KIT v2: o que a conversa já diz sobre o jogo e o que falta (gameBriefBlock). Só com gameKit.
   gameKit?: boolean; // VIBE_GAME_KIT: flag ligada para a conta E a conversa pedindo jogo 3D. Ausente = prompt igual ao de antes.
+  chainStudio?: boolean; // CHAIN_STUDIO: flag ligada para a conta E a conversa pedindo blockchain/L2/rollup. Ausente = prompt igual ao de antes.
   gamePublish?: boolean; // GAME_PUBLISH: flag ligada para a conta E a conversa falando de publicar jogo/itch.io/Steam. Ausente = prompt igual ao de antes.
   cameras?: boolean; // VERTAL_CAMERAS: flag do servidor ligada para a conta E a conversa falando de câmera/gravar/vigiar (wantsCameras). Ausente = prompt igual ao de antes.
   dns?: boolean; // DNS_TOOLS: flag VERTAL_CHAT_DNS_TOOLS_* ligada para o usuário E a conversa falando de DNS/apontar domínio (wantsDns)
@@ -635,6 +639,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.dns ? DNS_CHAT_TOOL_LINE : "", // DNS_TOOLS
     ctx.cameras ? CAMERAS_TOOL_PROMPT : "", // VERTAL_CAMERAS
     ctx.gamePublish ? GAME_PUBLISH_TOOL_PROMPT : "", // GAME_PUBLISH
+    ctx.chainStudio ? CHAIN_STUDIO_TOOL_PROMPT : "", // CHAIN_STUDIO
     ctx.fluxosApps?.length ? fluxosTool(ctx.fluxosApps) : "",
     ctx.scheduler ? SCHEDULER_TOOL_PROMPT : "",
     ctx.social ? SOCIAL_TOOL_PROMPT : "", // SOCIAL_POSTS
@@ -692,6 +697,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.dns ? `${DNS_CHAT_RULES}\n` : "", // DNS_TOOLS
     ctx.cameras ? `${CAMERAS_RULES}\n` : "", // VERTAL_CAMERAS
     ctx.gamePublish ? `${GAME_PUBLISH_RULES}\n` : "", // GAME_PUBLISH
+    ctx.chainStudio ? `${CHAIN_STUDIO_CHAT_RULES}\n` : "", // CHAIN_STUDIO
     ctx.gameKit ? `${GAME_KIT_CHAT_RULES}\n` : "", // VIBE_GAME_KIT
     ctx.gameKit && ctx.gameBrief ? `${ctx.gameBrief}\n` : "", // VIBE_GAME_KIT v2: brief do jogo (o que falta perguntar)
     ctx.automatisch || ctx.huginn ? `${BRAND_RULES}\n` : "",
@@ -1138,6 +1144,7 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
       return parseFluxosAgentAction(a);
     case "cameras": return parseCamerasAction(a); // VERTAL_CAMERAS
     case "game_publish": return parseGamePublishAction(a); // GAME_PUBLISH
+    case "chain_studio": return parseChainStudioAction(a); // CHAIN_STUDIO
     case "dns": return parseDnsAgentAction(a); // DNS_TOOLS: confirmationToken do modelo é descartado
     case "agendador":
       return parseSchedulerAction(a);

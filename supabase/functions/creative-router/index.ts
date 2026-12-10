@@ -136,6 +136,8 @@ import { gamePublishAllowedFor, gamePublishEdge, gamePublishRunnerEdge } from ".
 import { camerasAllowedFor, camerasEdge } from "../_shared/vertalCameras/edge.ts"; // VERTAL_CAMERAS: flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG (desligada por padrão)
 import { wantsCameras } from "../_shared/vertalCameras/chatTool.ts"; // VERTAL_CAMERAS
 import { wantsGamePublish } from "../_shared/gamePublish/chatTool.ts"; // GAME_PUBLISH
+import { chainStudioEdge } from "../_shared/chainStudio/edge.ts"; // CHAIN_STUDIO: Vertal Chain Studio (flag VERTAL_CHAIN_STUDIO_*; padrão desligado)
+import { chainStudioAllowed, chainStudioConfig, wantsChainStudioChat } from "../_shared/chainStudio/kit.ts"; // CHAIN_STUDIO
 import { gameQaRequest } from "../_shared/vibeGameKit/qaServer.ts"; // VIBE_GAME_KIT v3.6 Auto-QA: visão nos quadros do self-test
 import { gameKitAllowed, gameKitConfig, wantsGameKitChat } from "../_shared/vibeGameKit/core.ts"; // VIBE_GAME_KIT
 import { gameBriefBlock } from "../_shared/vibeGameKit/core.ts"; // VIBE_GAME_KIT v2: brief do jogo no Vertal Chat
@@ -252,6 +254,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
       socialPublish: async (args) => { const r = await socialPostsEdge(user, args); return { status: r.status, body: await r.json().catch(() => ({})) }; }, // WEB_GROWTH: post novo sai pela ferramenta social de sempre (approved:true só depois do cartão)
     }, idempotencyKey); // WEB_GROWTH
     if (body?.tool === "game_qa") { const [st, out] = await gameQaRequest(user, body?.game ?? {}); return jsonResponse(st, out); } // VIBE_GAME_KIT v3.6 Auto-QA (cota diária, interruptor VERTAL_VGK_KILL qa)
+    if (body?.tool === "chain_studio") return await chainStudioEdge(user, body?.chain ?? {}, { env: Deno.env.toObject(), json: jsonResponse, rateLimit: enforceRateLimit }); // CHAIN_STUDIO: fora da flag/allowlist → 404; só valida/planeja, não grava nem cobra
     if (body?.tool === "game_publish") return await gamePublishEdge(user, body?.game ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // GAME_PUBLISH: fora da flag/allowlist → 404
     if (body?.tool === "cameras") return await camerasEdge(user, body?.cameras ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // VERTAL_CAMERAS: fora da flag/allowlist → 404
     if (body?.tool === "dns") return await dnsToolsEdge(user, body?.dns ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // DNS_TOOLS: fora da flag/allowlist → 404
@@ -889,6 +892,8 @@ async function handleAgentChat(
   const camerasOk = !delegated && camerasAllowedFor(Deno.env.toObject(), user.id); // VERTAL_CAMERAS (fora da allowlist nada muda)
   const gamePublishOn = !delegated && wantsGamePublish(all.filter((m) => m.role === "user").map((m) => m.content).slice(-6)) && await gamePublishAllowedFor(Deno.env.toObject(), supaAdmin(), user.id).catch(() => false); // GAME_PUBLISH: só a conversa que fala de publicar jogo E conta liberada; senão o prompt é o mesmo
   const gameKitOn = !delegated && gameKitAllowed(gameKitConfig(Deno.env.toObject()), user.id) && wantsGameKitChat(all.filter((m) => m.role === "user").map((m) => String(m.content))); // VIBE_GAME_KIT: senão o prompt é o mesmo
+  const chainStudioOk = !delegated && chainStudioAllowed(chainStudioConfig(Deno.env.toObject()), user.id); // CHAIN_STUDIO
+  const chainStudioOn = chainStudioOk && wantsChainStudioChat(all.filter((m) => m.role === "user").map((m) => String(m.content))); // CHAIN_STUDIO: senão o prompt é o mesmo
   const camerasOn = camerasOk && wantsCameras(all.filter((m) => m.role === "user").map((m) => m.content).slice(-6)); // VERTAL_CAMERAS: senão o prompt é o mesmo
   const dnsOn = dnsAllowed && wantsDns(all.filter((m) => m.role === "user").map((m) => m.content)); // DNS_TOOLS: senão o prompt é o mesmo
   // Login com Google gerenciado pelo Vertal: a oferta só entra quando o Dev fala de login.
@@ -965,6 +970,7 @@ async function handleAgentChat(
     ...(camerasOn ? { cameras: true } : {}), // VERTAL_CAMERAS
     ...(gamePublishOn ? { gamePublish: true } : {}), // GAME_PUBLISH
     ...(gameKitOn ? { gameKit: true } : {}), // VIBE_GAME_KIT
+    ...(chainStudioOn ? { chainStudio: true } : {}), // CHAIN_STUDIO
     ...(gameKitOn ? { gameBrief: gameBriefBlock(all.filter((m) => m.role === "user").map((m) => String(m.content)).slice(-10)) } : {}), // VIBE_GAME_KIT v2: brief do jogo
     authKit: authKitOn,
     ...(vertalAiOn ? { vertalAi: true } : {}),
@@ -1191,6 +1197,7 @@ async function handleAgentChat(
     { const squadFix = ensureMarketingSquadAction({ enabled: marketingSquadOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (squadFix.forced) { actions = squadFix.actions as typeof actions; console.warn("[creative-router] MARKETING_SQUAD: pedido explícito do esquadrão virou a ação squad"); } } // MARKETING_SQUAD
     if (!camerasOk) actions = actions.filter((a) => a.tool !== "cameras"); // VERTAL_CAMERAS: conta fora da lista nunca recebe a ação
     if (!gamePublishOn) actions = actions.filter((a) => a.tool !== "game_publish"); // GAME_PUBLISH: idem
+    if (!chainStudioOk) actions = actions.filter((a) => a.tool !== "chain_studio"); // CHAIN_STUDIO: conta fora da lista nunca recebe a ação
     if (!dnsAllowed) actions = actions.filter((a) => a.tool !== "dns"); // DNS_TOOLS: conta fora da lista nunca recebe a ação
     // Pedido do Vibe Code: só leitura/pesquisa/imagem, filtrado AQUI no servidor (nunca vibe_code).
     const originFilter = filterActionsForOrigin(actions, origin);

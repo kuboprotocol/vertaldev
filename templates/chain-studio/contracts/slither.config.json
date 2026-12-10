@@ -1,0 +1,6 @@
+{
+  "filter_paths": "lib|test|script",
+  "exclude_informational": true,
+  "exclude_low": false,
+  "detectors_to_exclude": "naming-convention,solc-version,pragma"
+}

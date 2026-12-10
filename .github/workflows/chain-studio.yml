@@ -1,0 +1,60 @@
+# Vertal Chain Studio · contratos padrão (Foundry) e arquivos gerados para as edge functions.
+# freshness: templates.generated.ts precisa bater com templates/chain-studio (rápido, sem Foundry).
+# contracts: forge build + test e confere se artifacts.generated.ts (ABI + bytecode usados no deploy pela carteira
+# do usuário) ainda é o que o código compila. Opcional (continue-on-error) para não travar o CI do resto do app.
+name: Chain Studio
+
+on:
+  pull_request:
+    paths:
+      - "templates/chain-studio/**"
+      - "scripts/chain-studio-templates.mjs"
+      - "supabase/functions/_shared/chainStudio/**"
+      - ".github/workflows/chain-studio.yml"
+  push:
+    branches: [main]
+    paths:
+      - "templates/chain-studio/**"
+      - "scripts/chain-studio-templates.mjs"
+      - "supabase/functions/_shared/chainStudio/**"
+      - ".github/workflows/chain-studio.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: templates.generated.ts em dia
+        run: node scripts/chain-studio-templates.mjs --check
+
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: templates/chain-studio/contracts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: stable
+      - name: Dependências (versões fixadas)
+        run: forge install --no-git OpenZeppelin/openzeppelin-contracts@v5.7.0 foundry-rs/forge-std@v1.17.0
+      - name: Build
+        run: forge build --sizes
+      - name: Test
+        run: forge test -vv
+      - name: artifacts.generated.ts em dia
+        working-directory: .
+        run: node scripts/chain-studio-templates.mjs --artifacts templates/chain-studio/contracts/out --check
