@@ -317,9 +317,9 @@ export function buildCharacter(def: CharacterDef): Rig {
   // ---- arms: shoulder → elbow → wrist ----
   const arm = (side: number) => {
     const g = new THREE.Group(); g.position.set(side * shoulderW * 0.43, T * 0.9, 0); torso.add(g);
-    g.add(mesh(G.sphere, sleeveM, [limbR * 1.08, limbR * 1.04, limbR * 1.04])); // v3.7: rounder, not puffed
+    g.add(mesh(G.sphere, sleeveM, [limbR * 0.98, limbR * 0.96, limbR * 0.96])); // v3.7: rounder, not puffed
     g.add(mesh(limbGeo(upper, limbR * 1.15, limbR * 0.95), shortSleeve ? skinM : sleeveM));
-    if (shortSleeve) g.add(mesh(limbGeo(upper * 0.42, limbR * 1.17, limbR * 1.1), shirtM));
+    if (shortSleeve) g.add(mesh(limbGeo(upper * 0.4, limbR * 1.08, limbR * 1.05), shirtM));
     const elbow = new THREE.Group(); elbow.position.y = -upper; g.add(elbow);
     elbow.add(mesh(limbGeo(fore, limbR * 0.92, limbR * 0.72), shortSleeve ? skinM : sleeveM));
     if (!shortSleeve) elbow.add(mesh(G.cyl, sleeveM, [limbR * 0.98, fore * 0.12, limbR * 0.98], [0, -fore * 0.9, 0])); // cuff

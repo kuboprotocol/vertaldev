@@ -87,12 +87,18 @@ describe('v3.7 characters', () => {
     expect(c).not.toMatch(/\[hs \* 0\.2, hs \* 0\.48, hs \* 0\.2\]/);
     const g = file('src/engine/game.ts');
     expect(g).toMatch(/a\.rig\.gaze = this\.gazeOf\(a, pl \?\? null\)/);
-    expect(g).toMatch(/shadeCharacter\(a\.rig\.root, q\)/);
+    expect(g).toMatch(/shadeCharacter\(a\.rig\.root, q, this\.materialShine\)/);
+    expect(g).toMatch(/this\.materialShine = data\.config\.materialShine === true;/);
   });
   it('skin / cloth / hair shading only from medium up, and a rim light per time of day', () => {
     const s = file('src/engine/shading.ts');
     expect(s).toMatch(/if \(quality === "low"\) return;/);
-    expect(s).toMatch(/m\.anisotropy = 0\.65/);
+    expect(s).toMatch(/m\.anisotropy = 0\.35/);
+    // cloth sheen + hair highlight are opt-in (GameConfig.materialShine); default keeps the painted look
+    expect(s).toMatch(/export function shadeCharacter\(root: THREE\.Object3D, quality: string, shine = false\)/);
+    expect(s).toMatch(/else if \(!shine\) \{/);
+    expect(s.indexOf('else if (!shine)')).toBeLessThan(s.indexOf('kind === "fabric"'));
+    expect(file('src/engine/types.ts')).toMatch(/materialShine\?: boolean;/);
     expect(s).toMatch(/reflectedLight\.indirectDiffuse \+= diffuseColor\.rgb \* vec3\(0\.42, 0\.13, 0\.08\)/);
     expect(file('src/engine/game.ts')).toMatch(/setRimTime\(t \?\? "dusk"\)/);
   });
@@ -122,6 +128,11 @@ describe('v3.7 camera: far speakers walk up', () => {
     expect(g).toMatch(/this\.maybeApproach\(sp, pl\)/);
     expect(g).toMatch(/this\.walkTo\(a, ap\.home/);
     expect(g).toMatch(/a\.approach = undefined;\n/);
+  });
+  it('someone talking from a doorway / against a wall steps out (clear ground, not onto the player) first', () => {
+    const g = file('src/engine/game.ts');
+    expect(g).toMatch(/if \(d < 7 && solidAt\(sp\.pos, 0\.8\)\)/);
+    expect(g).toMatch(/if \(dp < 1\.1 \|\| solidAt\(to, 0\.5\)\) continue;/);
   });
   it('engine version is 3.7', () => { expect(file('src/engine/version.ts')).toMatch(/"3\.7\.\d+"/); });
 });

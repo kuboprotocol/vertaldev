@@ -2,8 +2,9 @@
 //
 // Storybook characters keep their shapes; their materials get a softer, more "real" read:
 //   skin   peach-fuzz sheen + subsurface-lite (shadowed skin stays warm instead of going grey)
-//   cloth  fabric / wool / burlap sheen (velvet-like edge light, as real cloth catches it)
-//   hair   anisotropic highlight along painted strands
+//   cloth  fabric / wool / burlap sheen (velvet-like edge light) — opt-in: GameConfig.materialShine = true
+//   hair   anisotropic highlight along painted strands — opt-in: GameConfig.materialShine = true
+//          (off by default since 3.7: on storybook characters it washed coats out and streaked hair)
 //   all    a soft rim light tinted by the time of day, so people separate from the background
 // Colour grading: one gentle look per time of day, nudged by the chapter's mood (warm, sad, tense, joy…).
 import * as THREE from "three";
@@ -12,7 +13,7 @@ import type { Mood, TimeOfDay } from "./types";
 /** Shared rim uniforms (one update per time of day reaches every character). */
 export const RIM = { color: { value: new THREE.Color("#ffd2a0") }, strength: { value: 0.32 } };
 const RIM_BY_TIME: Record<TimeOfDay, [string, number]> = {
-  morning: ["#fff0d8", 0.26], noon: ["#fff7ea", 0.2], dusk: ["#ffc890", 0.38], night: ["#9fb8ff", 0.34], moonless: ["#8ea4e8", 0.3],
+  morning: ["#fff0d8", 0.14], noon: ["#fff7ea", 0.1], dusk: ["#ffc890", 0.22], night: ["#9fb8ff", 0.24], moonless: ["#8ea4e8", 0.2],
 };
 export function setRimTime(t: TimeOfDay) { const [c, s] = RIM_BY_TIME[t] ?? RIM_BY_TIME.dusk; RIM.color.value.set(c); RIM.strength.value = s; }
 
@@ -32,7 +33,7 @@ function strandNormal(): THREE.CanvasTexture {
     img.data[o] = (n.x * 0.5 + 0.5) * 255; img.data[o + 1] = (n.y * 0.5 + 0.5) * 255; img.data[o + 2] = (n.z * 0.5 + 0.5) * 255; img.data[o + 3] = 255;
   }
   x.putImageData(img, 0, 0);
-  strands = new THREE.CanvasTexture(c); strands.wrapS = strands.wrapT = THREE.RepeatWrapping; strands.repeat.set(3, 1);
+  strands = new THREE.CanvasTexture(c); strands.wrapS = strands.wrapT = THREE.RepeatWrapping; strands.repeat.set(7, 2);
   return strands;
 }
 
@@ -44,32 +45,33 @@ function patch(m: THREE.MeshPhysicalMaterial, kind: Kind) {
     if (kind === "skin") {
       // subsurface-lite: light that went into the skin comes back warm in the shadowed parts
       sh.fragmentShader = sh.fragmentShader.replace("#include <lights_fragment_end>",
-        "#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.42, 0.13, 0.08) * 0.32;\n  reflectedLight.directDiffuse *= vec3(1.0, 0.97, 0.95);");
+        "#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.42, 0.13, 0.08) * 0.14;\n  reflectedLight.directDiffuse *= vec3(0.98, 0.95, 0.93);");
     }
     const rimK = kind === "skin" ? "0.9" : kind === "hair" ? "1.0" : "0.75";
     sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>",
-      `{ float vgkF = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);\n  outgoingLight += vgkRimColor * vgkRim * ${rimK} * vgkF * (0.35 + 0.65 * diffuseColor.rgb); }\n#include <opaque_fragment>`);
+      `{ float vgkF = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 4.0);\n  outgoingLight += vgkRimColor * vgkRim * ${rimK} * vgkF * (0.35 + 0.65 * diffuseColor.rgb); }\n#include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => `vgk37-${kind}`;
 }
 
 const upgraded = new Map<THREE.Material, THREE.Material>();
-function upgrade(src: THREE.MeshStandardMaterial, kind: Kind): THREE.MeshPhysicalMaterial {
+function upgrade(src: THREE.MeshStandardMaterial, kind: Kind, shine: boolean): THREE.MeshPhysicalMaterial {
   const m = new THREE.MeshPhysicalMaterial({
     color: src.color.clone(), map: src.map, normalMap: src.normalMap, roughnessMap: src.roughnessMap, roughness: src.roughness, metalness: src.metalness,
     side: src.side, emissive: src.emissive.clone(), emissiveIntensity: src.emissiveIntensity,
   });
   m.normalScale.copy(src.normalScale);
   const tint = (k: number, to = "#ffffff") => src.color.clone().lerp(new THREE.Color(to), k);
-  if (kind === "skin") { m.sheen = 0.35; m.sheenColor = tint(0.55, "#ffd9c4"); m.sheenRoughness = 0.55; m.roughness = Math.max(0.5, src.roughness - 0.06); }
-  else if (kind === "fabric") { m.sheen = 0.75; m.sheenColor = tint(0.4); m.sheenRoughness = 0.7; }
-  else if (kind === "wool") { m.sheen = 1; m.sheenColor = tint(0.45); m.sheenRoughness = 0.8; }
-  else if (kind === "burlap") { m.sheen = 0.5; m.sheenColor = tint(0.35, "#f3e6c8"); m.sheenRoughness = 0.85; }
+  if (kind === "skin") { m.sheen = 0.18; m.sheenColor = tint(0.4, "#ffe2d2"); m.sheenRoughness = 0.6; m.roughness = Math.max(0.55, src.roughness); }
+  else if (!shine) { /* default: cloth and hair keep their painted look (only the soft rim is added) */ }
+  else if (kind === "fabric") { m.sheen = 0.35; m.sheenColor = tint(0.18); m.sheenRoughness = 0.55; }
+  else if (kind === "wool") { m.sheen = 0.3; m.sheenColor = tint(0.12); m.sheenRoughness = 0.6; }
+  else if (kind === "burlap") { m.sheen = 0.2; m.sheenColor = tint(0.12, "#f3e6c8"); m.sheenRoughness = 0.7; }
   else if (kind === "hair") {
-    m.normalMap = strandNormal(); m.normalScale.setScalar(0.55); m.roughness = 0.5;
-    m.anisotropy = 0.65; m.anisotropyRotation = Math.PI / 2; m.sheen = 0.35; m.sheenColor = tint(0.5); m.sheenRoughness = 0.45;
+    m.normalMap = strandNormal(); m.normalScale.setScalar(0.22); m.roughness = 0.66;
+    m.anisotropy = 0.35; m.anisotropyRotation = Math.PI / 2; m.sheen = 0.12; m.sheenColor = tint(0.25); m.sheenRoughness = 0.6;
   }
-  m.userData = { ...src.userData, vgk37: kind };
+  m.userData = { ...src.userData, vgk37: kind, vgkShine: shine };
   patch(m, kind);
   return m;
 }
@@ -80,15 +82,16 @@ function kindOf(m: THREE.Material): Kind | null {
 }
 /**
  * v3.7: upgrades a character's materials (medium and up; the low preset keeps the plain ones). Materials are shared,
- * so each one is upgraded once for every character that uses it.
+ * so each one is upgraded once for every character that uses it. `shine` (GameConfig.materialShine) adds cloth sheen
+ * and the hair strand highlight; off by default.
  */
-export function shadeCharacter(root: THREE.Object3D, quality: string) {
+export function shadeCharacter(root: THREE.Object3D, quality: string, shine = false) {
   if (quality === "low") return;
   root.traverse((o) => {
     const mesh = o as THREE.Mesh; if (!mesh.isMesh || Array.isArray(mesh.material)) return;
     const src = mesh.material as THREE.MeshStandardMaterial; if (!(src as THREE.MeshStandardMaterial).isMeshStandardMaterial || src.userData?.vgk37) return;
     const kind = kindOf(src); if (!kind) return;
-    let up = upgraded.get(src); if (!up) { up = upgrade(src, kind); upgraded.set(src, up); }
+    let up = upgraded.get(src); if (!up) { up = upgrade(src, kind, shine); upgraded.set(src, up); }
     mesh.material = up;
   });
 }
@@ -113,7 +116,7 @@ export function gradeFor(base: GradeLook, mood: Mood | undefined, style: Grading
     contrast: 1 + (base.contrast - 1 + (s.contrast ?? 0)) * k,
     warmth: (base.warmth + (s.warmth ?? 0)) * k,
     vignette: (base.vignette + (s.vignette ?? 0)) * (style === "storybook" ? 0.7 : style === "soft" ? 0.55 : 1),
-    lift: base.lift + (s.lift ?? 0),
+    lift: (base.lift + (s.lift ?? 0)) * (style === "storybook" ? 0.3 : 1), // storybook keeps its blacks (no milky haze)
   };
   return g;
 }

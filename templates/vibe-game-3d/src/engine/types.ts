@@ -41,6 +41,11 @@ export interface GameConfig {
    * cinematic games), "vivid" (stronger colour), "soft" (pastel, low contrast), "none" (off). Each chapter's mood nudges it.
    */
   grading?: "storybook" | "film" | "vivid" | "soft" | "none";
+  /**
+   * v3.7: opt-in cloth sheen (fabric/wool/burlap) and hair strand highlight on characters (medium and up). Off by default:
+   * storybook characters keep their painted cloth and hair; skin warmth and the soft rim light stay on either way.
+   */
+  materialShine?: boolean;
   /** v3.3: "library" (default) = rigged CC0 bodies (storybook proportions, soft painted skin) also in the stylized tier; "storybook" = the procedural rig. */
   characterModels?: "library" | "storybook";
   /** Genre, e.g. "story adventure", "mystery", "exploration", "cozy life sim" (used by Vertal for art and music). */

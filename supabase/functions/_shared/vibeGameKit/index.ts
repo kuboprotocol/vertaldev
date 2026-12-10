@@ -120,6 +120,7 @@ export function gameKitPromptBlock(opts: { existing: boolean; prompt?: string })
     "  Você só DECIDE: `mood` em CADA capítulo (dá a cor); `grade` no capítulo só quando a cor deve diferir do mood; `config.grading`",
     "  (\"storybook\" padrão estilizado | \"film\" padrão realista | \"vivid\" | \"soft\" | \"none\") e `config.quality` (\"auto\" padrão | \"low\" | \"medium\" | \"high\" | \"cinematic\")",
     "  SÓ quando o pedido/ficha pedir (Graphics / Color grading na GAME SPEC). Nunca fixe quality alto em jogo para celular.",
+    "  `config.materialShine: true` (brilho de tecido e mecha no cabelo) SÓ se o pedido pedir roupa/cabelo brilhante; padrão desligado.",
     lookLine(opts.prompt ?? ""),
     "- Água (v3): lagos/rios com `world.water: [{ at: [x, z], size: [largura, profundidade] }]` ou prop kind \"pond\" (size [w, 0, d]); ninguém anda por cima.",
     "- Sentar (v3): behavior sit sem banco/muro perto ganha um banquinho do motor; mesmo assim prefira um spot ao lado de um bench.",

@@ -114,6 +114,7 @@ export class Game {
   private device!: DeviceInfo;
   private dynres!: DynamicResolution;
   private grading: GradingStyle = "storybook";
+  private materialShine = false; // v3.7: cloth sheen + hair highlight only when the game opts in
 
   constructor(private app: HTMLElement, private data: GameData) {
     const style = document.createElement("style"); style.textContent = CSS; document.head.appendChild(style);
@@ -141,6 +142,7 @@ export class Game {
       else if (this.cinematic) this.settings.quality = "cinematic";
     }
     this.grading = data.config.grading ?? (this.cinematic ? "film" : "storybook");
+    this.materialShine = data.config.materialShine === true;
     if (this.cinematic) data.config = { ...data.config, licenses: [...(data.config.licenses ?? []), ...LIBRARY_LICENSES] };
     const qp = new URLSearchParams(location.search).get("q"); if (qp === "low" || qp === "medium" || qp === "high" || qp === "cinematic") this.settings.quality = qp;
     this.renderer = new THREE.WebGLRenderer({ antialias: this.settings.quality !== "low", powerPreference: "high-performance", preserveDrawingBuffer: /[?&]test=1/.test(location.search) });
@@ -308,7 +310,7 @@ export class Game {
     this.renderer.setPixelRatio(basePixelRatio(q, this.device.mobile) * (this.dynres?.scale ?? 1));
     this.renderer.shadowMap.enabled = q !== "low";
     this.setupPost();
-    for (const a of this.actors.values()) shadeCharacter(a.rig.root, q); // v3.7 skin / cloth / hair shading (medium and up)
+    for (const a of this.actors.values()) shadeCharacter(a.rig.root, q, this.materialShine); // v3.7 skin / cloth / hair shading (medium and up)
     this.camera.fov = this.settings.fov; this.camera.updateProjectionMatrix();
     this.audio.setVolumes(this.settings);
     this.ui.textSpeed = this.settings.textSpeed;
@@ -964,8 +966,22 @@ export class Game {
    */
   private maybeApproach(sp: Actor, pl: Actor) {
     if (sp === pl || sp.approach || !sp.rig.root.visible || sp.pose !== "stand" || sp.behavior.type === "follow" || sp.behavior.type === "sit" || sp.behavior.type === "sleep") return;
-    const d = Math.hypot(sp.pos.x - pl.pos.x, sp.pos.z - pl.pos.z); if (d < 7 || d > 30) return;
+    const d = Math.hypot(sp.pos.x - pl.pos.x, sp.pos.z - pl.pos.z);
     const dir = new THREE.Vector3(sp.pos.x - pl.pos.x, 0, sp.pos.z - pl.pos.z).normalize();
+    // v3.7: someone talking from a doorway / against a wall (half hidden by the frame) first steps out toward the player
+    const solidAt = (v: THREE.Vector3, pad: number) => this.world.insideAny(new THREE.Vector3(v.x, v.y + 1, v.z), pad);
+    if (d < 7 && solidAt(sp.pos, 0.8)) {
+      let best: THREE.Vector3 | null = null, bestD = Infinity;
+      for (const k of [1.3, 0.9]) for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2, to = sp.pos.clone().add(new THREE.Vector3(Math.sin(a) * k, 0, Math.cos(a) * k)); to.y = this.world.height(to.x, to.z);
+        const dp = Math.hypot(to.x - pl.pos.x, to.z - pl.pos.z);
+        if (dp < 1.1 || solidAt(to, 0.5)) continue;
+        if (dp < bestD) { bestD = dp; best = to; }
+      }
+      if (best) sp.approach = { to: best, home: sp.pos.clone(), t: 0, done: false, back: false };
+      return;
+    }
+    if (d < 7 || d > 30) return;
     for (const r of [2.3, 2.8, 3.4]) {
       const to = pl.pos.clone().addScaledVector(dir, r); to.y = this.world.height(to.x, to.z);
       if (this.world.insideAny(new THREE.Vector3(to.x, to.y + 1, to.z), 0.35)) continue;
