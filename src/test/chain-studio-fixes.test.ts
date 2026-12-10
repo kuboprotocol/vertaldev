@@ -92,7 +92,7 @@ describe('(b) chain ID escolhido pelo Vertal', () => {
     const call = vi.fn(async () => ({ ok: true, spec: normalizeSpec({ stack: 'op-stack', name: 'Vertal Smoke Tres', chainId: 89043928 }), problems: [], chainIdCheck: 'free' as const }))
     const r = await resolveChainSpecPrompt(CHAT_SPEC, call as never)
     expect(chainCardTitle(r.spec!)).toBe('Vertal Smoke Tres · chain ID 89043928')
-    expect(chainCardLine(r.spec!, r.check)).toBe('**Chain ID 89043928** · chainid.network ✓')
+    expect(chainCardLine(r.spec!, r.check)).toBe('Chain ID 89043928 · chainid.network ✓')
     const given = await resolveChainSpecPrompt(specToText(normalizeSpec({ stack: 'op-stack', name: 'X Net', chainId: 777003 })), call as never)
     expect(chainCardTitle(given.spec!)).toBe('X Net · chain ID 777003')
   })
