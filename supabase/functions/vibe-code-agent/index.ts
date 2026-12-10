@@ -115,6 +115,7 @@ import { completenessNudge, missingPromisedFiles } from "../_shared/vibeGameKit/
 import { narrationEnabled, narrationPromptBlock, wantsNarration } from "../_shared/vibeAppKit/narration.ts"; // VIBE_GAME_KIT fase 7 (absorção): narração com as vozes do Vertal em qualquer app
 import { NARRATION_MANAGED_PATHS } from "../_shared/vibeAppKit/narration.ts"; // VIBE_GAME_KIT fase 7: plano rápido usa o runtime da narração
 import { appNarrationStep } from "../_shared/vibeAppKit/narrationStep.ts"; // VIBE_GAME_KIT fase 7
+import { applyCollision3d, collisionPromptBlock, wantsCollision3d } from "../_shared/vibeAppKit/collision3d.ts"; // VIBE_GAME_KIT fase 7b: colisão 3D em qualquer app
 import { gameAssetsStep } from "../_shared/vibeGameKit/assetsStep.ts"; // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): retratos/capa que faltam, gerados pelo Vertal
 import { gameRealismBlock } from "../_shared/vibeGameKit/index.ts"; // VIBE_GAME_KIT v3: realismo escolhido pelo pedido
 import { applyChainKit, chainKitForRequest, chainKitPaths, chainKitPromptBlock } from "../_shared/chainStudio/kit.ts"; // CHAIN_STUDIO: ficha da rede → projeto completo (flag VERTAL_CHAIN_STUDIO_*; desligada = nada muda)
@@ -1287,6 +1288,7 @@ Deno.serve(async (req) => {
         const gameKitOn = gameKitAllowed(gameKitConfig(Deno.env.toObject()), userId) && wantsGameKit([prompt, ...history.filter((m) => m.role === "user").map((m) => m.content)].join("\n"), tree); // VIBE_GAME_KIT: off → false e nada muda
         const gameKitExisting = gameKitOn && tree.some((p) => p.replace(/^\.?\//, "") === GAME_KIT_MARKER_PATH); // VIBE_GAME_KIT
         const narrationOn = !gameKitOn && narrationEnabled(Deno.env.toObject()) && wantsNarration([prompt, ...history.filter((m) => m.role === "user").map((m) => m.content)].join("\n"), tree); // VIBE_GAME_KIT fase 7: narração (jogos do kit já têm vozes próprias)
+        const collisionOn = !gameKitOn && wantsCollision3d([prompt, ...history.filter((m) => m.role === "user").map((m) => m.content)].join("\n"), tree); // VIBE_GAME_KIT fase 7b: app 3D com movimento → runtime de colisão do Vertal
         const chainKit = chainKitForRequest({ env: Deno.env.toObject(), userId, prompt, tree }); // CHAIN_STUDIO: off → CHAIN_KIT_OFF
         if (chainKit.on) send({ kind: "chain_studio", status: chainKit.problems.length ? "skipped" : "success", title: "Vertal Chain Studio", detail: chainKit.spec ? `Rede ${chainKit.spec.name} (${chainKit.spec.stack}, chain ID ${chainKit.spec.chainId}): o Vertal gera configs oficiais, contratos testados, explorer, faucet e console.` : chainKit.problems.length ? `Ficha com problemas: ${chainKit.problems.join("; ")}` : "Projeto de rede do Vertal Chain Studio." }); // CHAIN_STUDIO
         if (gameKitOn) send({ kind: "game_kit", status: "success", title: "Vertal Game Kit 3D", detail: gameKitExisting ? "Jogo 3D com o motor do Vertal: só os dados do jogo mudam." : "Motor 3D pronto do Vertal (câmera livre, controles, NPCs, diálogos, capítulos, menus, salvar). A IA escreve a história e o mundo." }); // VIBE_GAME_KIT
@@ -1342,6 +1344,7 @@ Deno.serve(async (req) => {
           (gameKitOn ? gameKitPromptBlock({ existing: gameKitExisting }) : "") + // VIBE_GAME_KIT: off → ""
           (gameKitOn ? gameRealismBlock(prompt) : "") + // VIBE_GAME_KIT v3: pedido realista → config.realism "cinematic" (off → "")
           (narrationOn ? narrationPromptBlock() : "") + // VIBE_GAME_KIT fase 7: narração (off → "")
+          (collisionOn ? collisionPromptBlock() : "") + // VIBE_GAME_KIT fase 7b: colisão 3D (off → "")
           chainKitPromptBlock(chainKit) + // CHAIN_STUDIO: off → ""
           (design.enabled ? buildDesignPrompt(design.surface, { target: "react" }) : "") +
           formatMemoriesForPrompt(memories) +
@@ -1701,6 +1704,7 @@ Deno.serve(async (req) => {
         }
         if (gameKitOn) { const gameKitMarker = gameKitExisting ? await store.read(GAME_KIT_MARKER_PATH).then((r) => r.content).catch(() => null) : null; const kit = applyGameKit(proposed, tree, gameKitMarker); send({ kind: "game_kit", status: "success", title: kit.added.length ? `Motor 3D do Vertal: ${kit.added.length} arquivo(s)` : "Motor 3D do Vertal já atualizado", detail: kit.dropped.length ? `Arquivos do motor mantidos pelo Vertal: ${kit.dropped.join(", ")}` : undefined }); } // VIBE_GAME_KIT: motor determinístico (o agente não escreve esses paths); exemplo só se o projeto não tiver jogo
         if (chainKit.spec) { const ck = applyChainKit(proposed, chainKit); send({ kind: "chain_studio", status: "success", title: `Vertal Chain Studio: ${ck.added.length} arquivo(s) da rede`, detail: ck.dropped.length ? `Arquivos do kit mantidos pelo Vertal: ${ck.dropped.length}` : undefined }); } // CHAIN_STUDIO: blueprint determinístico (o agente não escreve esses paths)
+        if (!gameKitOn) { const col = applyCollision3d(proposed, tree); if (col.added || col.replaced) send({ kind: "app_collision", status: "success", title: "Colisão 3D do Vertal", detail: "src/lib/vertalCollision.ts: ninguém atravessa árvores, paredes ou móveis" }); } // VIBE_GAME_KIT fase 7b
         if (!gameKitOn) { const nr = await appNarrationStep({ userId, token, projectId, proposed, tree, read: (p: string) => store.read(p).then((r) => r.content), send }); if (nr) console.log(`[app_narration] feitas=${nr.made} falhas=${nr.failed} faltam=${nr.left}${nr.stopped ? ` parou=${nr.stopped}` : ""}`); } // VIBE_GAME_KIT fase 7: só age se o app tem src/narration.ts
         if (gameKitOn) await gameAssetsStep({ userId, token, proposed, tree, read: (p: string) => store.read(p).then((r) => r.content), send, projectId }); // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): flag própria; desligada = não faz nada
         // Kit de login: arquivos determinísticos (o agente não escreve esses paths).

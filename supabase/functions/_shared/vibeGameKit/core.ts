@@ -68,6 +68,7 @@ export function wantsGameKit(prompt: string, tree: string[]): boolean {
 /** Vertal Chat (flag VIBE_GAME_KIT): a conversa pede um jogo 3D → entrevista curta (brief) → ficha do jogo → Vibe Code. */
 export const GAME_KIT_CHAT_RULES =
   "Jogo 3D (história, livro, exploração, aventura, personagens) — v2 (2026-12-09):\n" +
+  "   v3.8.1: colisão real em todo jogo do kit — ninguém atravessa árvore, arbusto, casa, muro ou cerca (as pessoas contornam; o self-test confere e acusa). Se o usuário reclamar de personagem atravessando algo, diga que o motor já impede e reabra o jogo no Vibe Code (ele recebe o motor novo).\n" +
   "1) BRIEF: antes de criar, confira a ficha abaixo (\"Brief do jogo\"). Se faltarem 2 ou mais itens essenciais e o usuário não disse \"pode fazer\"/\"just do it\", " +
   "pergunte UMA vez, numa mensagem curta, no máximo 3 perguntas, cada uma já com a sugestão padrão (o usuário responde \"sim\"). Nunca pergunte o que já está na conversa ou no arquivo/livro enviado.\n" +
   "   Na mesma mensagem (v3.4), se a conversa não disser, confirme numa linha os extras com o padrão já marcado: conquistas (sim, 5–10 gentis), falas dubladas (sim) e versão para celular Android (sim, APK + AAB; controles de toque). Isso não conta como pergunta extra.\n" +

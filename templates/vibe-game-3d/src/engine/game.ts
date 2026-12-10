@@ -1,6 +1,6 @@
 // Vertal Game Kit 3D · game loop, camera, player, NPCs and the story runner (engine file, do not edit).
 import * as THREE from "three";
-import { checkFrame, Director, frameContext, type QaActor } from "./director";
+import { checkFrame, clipIssue, Director, frameContext, type QaActor } from "./director";
 import { Atmosphere } from "./atmosphere";
 import { Audio, type Bed, type Surface } from "./audio";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -35,7 +35,7 @@ export { VGK_VERSION } from "./version";
 
 type State = "title" | "card" | "play" | "dialogue" | "mini" | "modal" | "ending" | "fade" | "photo";
 
-interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean; /** v3.8: a listener stepping out of a doorway (no camera change on arrival) */ side?: boolean } }
+interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean; /** v3.8: a listener stepping out of a doorway (no camera change on arrival) */ side?: boolean }; /** v3.8.1 walking around solids: the path being followed, where it leads, and the stuck watch */ nav?: { to: THREE.Vector3; pts: [number, number][]; t: number; stuck: number; last: THREE.Vector3 } }
 
 export interface GameData { config: GameConfig; world: WorldDef; story: StoryDef }
 
@@ -217,7 +217,9 @@ export class Game {
     this.setTime("dusk");
     const p = this.actors.get(this.playerId);
     if (p) { const s = data.world.spots[data.story.chapters[0]?.playerAt]; if (s) this.place(p, s); }
-    for (const p of playtest(data, this.world)) console.error(`[playtest] ${p}`);
+    for (const p of playtest(data, this.world)) if (p.startsWith("note:")) console.warn(`[playtest] ${p}`); else console.error(`[playtest] ${p}`);
+    this.checkSpots();
+    if (data.config.debugColliders || /[?&]colliders=1/.test(location.search)) this.world.showColliders(true);
     this.showTitle();
     this.installTestApi();
     this.renderer.setAnimationLoop(() => this.frame());
@@ -254,9 +256,36 @@ export class Game {
         if (!taken(x, z) && !this.world.insideAny(q, 0.3)) { a.pos.set(x, this.world.height(x, z), z); break; }
       }
     }
+    // v3.8.1: never start inside a tree, bush, fence or rock either (place() above only knew houses/stalls/tables)
+    if (!seated && this.world.overlap(a.pos.x, a.pos.z, 0.25).d > 0.05) { const f = this.world.freeSpot(a.pos.x, a.pos.z, 0.32, 8); if (f) a.pos.set(f[0], this.world.height(f[0], f[1]), f[1]); }
+    a.nav = undefined;
     a.rig.root.position.copy(a.pos); a.rig.root.visible = true;
   }
+  /** v3.8.1: story spots that sat inside a solid, moved to the nearest free ground (door side for houses). */
+  private freeSpots = new Map<string, Vec2>();
+  /** v3.8.1: every spot in world.spots is checked once at boot: inside a tree, house, wall, fence… → nudged out (logged). */
+  private checkSpots() {
+    for (const [name, v] of Object.entries(this.data.world.spots ?? {})) {
+      const o = this.world.overlap(v[0], v[1], 0.3); if (o.d <= 0.05) continue;
+      const f = this.world.freeSpot(v[0], v[1], 0.35, 10); if (!f) continue;
+      this.freeSpots.set(name, f);
+      console.warn(`[collision] spot "${name}" [${v[0]}, ${v[1]}] is inside ${o.c?.kind ?? "a prop"}${o.c?.id ? ` "${o.c.id}"` : ""}; the engine uses [${f[0].toFixed(1)}, ${f[1].toFixed(1)}] instead (better: move it there in world.spots).`);
+    }
+  }
+  /** v3.8.1: where a player can actually stand to use a prop. A prop placed inside a house/stall/wall is reached from
+   * the nearest free ground instead (else that objective could never be done by walking). Cached per prop. */
+  private reachCache = new Map<string, THREE.Vector3>();
+  private reachAt(key: string, at: THREE.Vector3): THREE.Vector3 {
+    const c = this.reachCache.get(key); if (c && Math.hypot(c.x - at.x, c.z - at.z) < 12) return c.distanceTo(at) < 0.01 ? at : c;
+    const own = this.world.overlap(at.x, at.z, 0.3);
+    const f = own.d > 0.05 ? this.world.freeSpot(at.x, at.z, 0.35, 10) : null;
+    if (!f || Math.hypot(f[0] - at.x, f[1] - at.z) < 1.5) { this.reachCache.set(key, at); return at; } // free ground within reach: use the prop itself
+    const r = new THREE.Vector3(f[0], this.world.height(f[0], f[1]), f[1]);
+    console.warn(`[collision] "${key}" sits inside ${own.c?.kind ?? "a prop"}${own.c?.id ? ` "${own.c.id}"` : ""}; the player uses it from [${f[0].toFixed(1)}, ${f[1].toFixed(1)}] (better: move it into the open).`);
+    this.reachCache.set(key, r); return r;
+  }
   private spot(name: string): Vec2 {
+    const fs = this.freeSpots.get(name); if (fs) return fs;
     const s = this.data.world.spots[name];
     if (s) return s;
     const pd = this.world.propDefs.get(name); if (pd) return pd.at;
@@ -756,11 +785,7 @@ export class Game {
     p.speed = damp(p.speed, target, 10, dt);
     if (moving) { dir.normalize(); p.yaw = angleLerp(p.yaw, Math.atan2(dir.x, dir.z), 1 - Math.exp(-12 * dt)); }
     if (p.speed > 0.05) {
-      const v = new THREE.Vector3(Math.sin(p.yaw), 0, Math.cos(p.yaw)).multiplyScalar(p.speed * dt);
-      p.pos.add(v);
-      this.world.resolve(p.pos, 0.32);
-      for (const a of this.actors.values()) if (a !== p && a.rig.root.visible && a.pose !== "sleep") { const d = p.pos.distanceTo(a.pos); if (d < 0.6 && d > 0) p.pos.sub(a.pos).setLength(0.6).add(a.pos); }
-      p.pos.y = this.world.height(p.pos.x, p.pos.z);
+      this.stepPlayer(p, dt);
       this.stepT += dt * p.speed;
       if (this.stepT > 1.1) { this.stepT = 0; this.audio.step_(sneak, (this.stepFoot ^= 1) === 1, this.surfaceAt(p.pos)); }
     }
@@ -768,6 +793,104 @@ export class Game {
     this.tickHint(dt, p);
     this.updateZone(p);
     this.updateStep(dt, p, moving, sprint, sneak);
+  }
+
+  /** v3.8.1: the player's step: capsule slide along solids, then a gentle push off people (never into a solid). */
+  private stepPlayer(p: Actor, dt: number) {
+    const ox = p.pos.x, oz = p.pos.z;
+    this.world.move(p.pos, Math.sin(p.yaw) * p.speed * dt, Math.cos(p.yaw) * p.speed * dt, 0.32);
+    for (const a of this.actors.values()) {
+      if (a === p || !a.rig.root.visible || a.pose === "sleep") continue;
+      const d = Math.hypot(p.pos.x - a.pos.x, p.pos.z - a.pos.z); if (d >= 0.6 || d <= 0) continue;
+      const bx = p.pos.x, bz = p.pos.z, k = 0.6 / d;
+      p.pos.x = a.pos.x + (p.pos.x - a.pos.x) * k; p.pos.z = a.pos.z + (p.pos.z - a.pos.z) * k;
+      this.world.resolve(p.pos, 0.32);
+      if (this.world.overlap(p.pos.x, p.pos.z, 0.32).d > 0.02) { p.pos.x = bx; p.pos.z = bz; }
+    }
+    if (this.world.overlap(p.pos.x, p.pos.z, 0.3).d > 0.05) { p.pos.x = ox; p.pos.z = oz; } // still wedged: stay put
+    p.pos.y = this.world.height(p.pos.x, p.pos.z);
+  }
+  /**
+   * v3.8.1 NPC walking: straight when the way is clear, else along a short A* path around trees, houses, fences and
+   * stalls (recomputed when the target moves or they get stuck); every step is a capsule slide, so nobody walks
+   * through a prop. Returns the distance still to go.
+   */
+  private steer(a: Actor, tx: number, tz: number, sp: number, dt: number, turn = 6): number {
+    const to = new THREE.Vector3(tx, 0, tz);
+    let nv = a.nav;
+    const far = Math.hypot(tx - a.pos.x, tz - a.pos.z);
+    if (nv && nv.to.distanceTo(to) > 1.2) nv = a.nav = undefined;
+    if (!nv) {
+      nv = a.nav = { to, pts: [[tx, tz]], t: 0, stuck: 0, last: a.pos.clone() };
+      if (far > 0.6 && !this.world.lineFree(a.pos.x, a.pos.z, tx, tz, 0.3)) { const path = this.world.path([a.pos.x, a.pos.z], [tx, tz], 0.33); if (path) nv.pts = path; }
+    }
+    nv.t += dt;
+    let wp = nv.pts[0];
+    while (nv.pts.length > 1 && Math.hypot(wp[0] - a.pos.x, wp[1] - a.pos.z) < 0.45) { nv.pts.shift(); wp = nv.pts[0]; }
+    const dx = wp[0] - a.pos.x, dz = wp[1] - a.pos.z, l = Math.hypot(dx, dz) || 1;
+    a.yaw = angleLerp(a.yaw, Math.atan2(dx, dz), 1 - Math.exp(-turn * dt));
+    a.speed = damp(a.speed, nv.pts.length === 1 && l < 0.8 ? sp * 0.5 : sp, 6, dt);
+    const st = Math.min(l, a.speed * dt);
+    this.world.move(a.pos, (dx / l) * st, (dz / l) * st, 0.3);
+    // stuck watch: under a third of the intended progress for 0.8 s → find a way round (or give up the straight line)
+    if (nv.t > 0.8) {
+      const moved = a.pos.distanceTo(nv.last); const want = sp * nv.t * 0.33;
+      if (moved < want && far > 0.6) { nv.stuck++; const path = this.world.path([a.pos.x, a.pos.z], [tx, tz], 0.33); nv.pts = path ?? [[tx, tz]]; }
+      nv.t = 0; nv.last.copy(a.pos);
+    }
+    return Math.hypot(tx - a.pos.x, tz - a.pos.z);
+  }
+  /** v3.8.1: can the lens see this person's face and chest (rays against houses, walls, stalls, trunks, bushes)? */
+  private sightOf(a: { pos: THREE.Vector3; height: number; pose: string }): "clear" | "partly" | "blocked" {
+    const lens = this.camera.position; let hit = 0;
+    for (const k of [a.pose === "sit" ? 0.66 : 0.9, 0.6]) {
+      const p = new THREE.Vector3(a.pos.x, a.pos.y + a.height * k, a.pos.z), d = p.clone().sub(lens), len = d.length(); if (len < 0.2) continue;
+      if (this.world.rayHit(lens, d.normalize(), len) < len - 0.4) hit++;
+    }
+    return hit === 0 ? "clear" : hit === 1 ? "partly" : "blocked";
+  }
+  /** v3.8.1: who stands inside a solid right now (people sitting/sleeping on their seat are fine). For the self-test check. */
+  private clipping(): { who: string; name: string; prop: string; depth: number }[] {
+    const out: { who: string; name: string; prop: string; depth: number }[] = [];
+    for (const a of this.actors.values()) {
+      if (!a.rig.root.visible || a.pose === "sit" || a.pose === "sleep") continue;
+      const o = this.world.overlap(a.pos.x, a.pos.z, 0.15); if (o.d <= 0.03 || !o.c) continue;
+      out.push({ who: a.def.id, name: a.def.name ?? a.def.id, prop: `${o.c.kind ?? "prop"}${o.c.id ? ` "${o.c.id}"` : ""}`, depth: Math.round(o.d * 100) / 100 });
+    }
+    return out;
+  }
+  /**
+   * v3.8.1 collision sweep (self-test and test API): the player walks straight into the nearest solids from four sides
+   * using the real movement, and every visible person walks to the far side of the solid next to them. Restores
+   * everyone afterwards. Counts how often someone ends up inside a prop (should be 0) and walks that never arrive.
+   */
+  private collisionSweep(maxSolids = 8): { walks: number; clips: { who: string; prop: string; depth: number }[]; stuck: number } {
+    const pl = this.actors.get(this.playerId); const res = { walks: 0, clips: [] as { who: string; prop: string; depth: number }[], stuck: 0 };
+    if (!pl) return res;
+    const keep = [...this.actors.values()].map((a) => ({ a, pos: a.pos.clone(), yaw: a.yaw, speed: a.speed, nav: a.nav }));
+    const dt = 1 / 30;
+    const note = (a: Actor, at: string) => { const o = this.world.overlap(a.pos.x, a.pos.z, 0.15); if (o.d > 0.03 && o.c && res.clips.length < 20) res.clips.push({ who: a.def.id, prop: `${o.c.kind}${o.c.id ? ` "${o.c.id}"` : ""} (${at})`, depth: Math.round(o.d * 100) / 100 }); return o.d > 0.03; };
+    const solids = this.world.near(pl.pos.x, pl.pos.z, 18).filter((c) => !c.edge && c.kind !== "pond").sort((u, v) => Math.hypot(u.x - pl.pos.x, u.z - pl.pos.z) - Math.hypot(v.x - pl.pos.x, v.z - pl.pos.z)).slice(0, maxSolids);
+    const ext = (c: { r?: number; hw?: number; hd?: number }) => c.r ?? Math.max(c.hw ?? 0, c.hd ?? 0);
+    for (const c of solids) for (let k = 0; k < 4; k++) {
+      const ang = (k / 4) * Math.PI * 2 + 0.3, R = ext(c) + 2.2, sx = c.x + Math.sin(ang) * R, sz = c.z + Math.cos(ang) * R;
+      if (!this.world.free(sx, sz, 0.35)) continue;
+      pl.pos.set(sx, this.world.height(sx, sz), sz); res.walks++;
+      for (let f = 0; f < 75; f++) { pl.yaw = Math.atan2(c.x - pl.pos.x, c.z - pl.pos.z); pl.speed = f % 2 ? 5.2 : 3.1; this.stepPlayer(pl, dt); if (note(pl, "player walking into it")) break; }
+    }
+    pl.pos.copy(keep.find((k) => k.a === pl)!.pos);
+    for (const a of this.actors.values()) {
+      if (a === pl || !a.rig.root.visible || a.pose !== "stand") continue;
+      const c = this.world.near(a.pos.x, a.pos.z, 10).filter((q) => !q.edge && q.kind !== "pond").sort((u, v) => Math.hypot(u.x - a.pos.x, u.z - a.pos.z) - Math.hypot(v.x - a.pos.x, v.z - a.pos.z))[0];
+      if (!c) continue;
+      const dx = c.x - a.pos.x, dz = c.z - a.pos.z, l = Math.hypot(dx, dz) || 1, E = ext(c) + 1.4;
+      const f = this.world.freeSpot(c.x + (dx / l) * E, c.z + (dz / l) * E, 0.35, 3); if (!f) continue;
+      a.nav = undefined; res.walks++; let t = 0, hit = false;
+      for (; t < 16 && Math.hypot(f[0] - a.pos.x, f[1] - a.pos.z) > 0.45; t += dt) { this.steer(a, f[0], f[1], 2.2, dt); if (!hit && note(a, "walking past it")) hit = true; }
+      if (Math.hypot(f[0] - a.pos.x, f[1] - a.pos.z) > 0.45) res.stuck++;
+    }
+    for (const k of keep) { k.a.pos.copy(k.pos); k.a.yaw = k.yaw; k.a.speed = k.speed; k.a.nav = k.nav; k.a.rig.root.position.copy(k.pos); }
+    return res;
   }
 
   private updateZone(p: Actor) {
@@ -811,7 +934,7 @@ export class Game {
         break;
       }
       case "interact": {
-        const o = this.world.props.get(s.prop); const sp = this.spot(s.prop); const at = o ? o.position : new THREE.Vector3(sp[0], 0, sp[1]);
+        const o = this.world.props.get(s.prop); const sp = this.spot(s.prop); const at = this.reachAt(s.prop, o ? o.position : new THREE.Vector3(sp[0], 0, sp[1]));
         if (o && !o.visible) o.visible = true;
         this.showMarker(at);
         if (this.near(p, at, 2.2)) { prompt = s.verb ?? tr("Look"); if (act) { if (s.dialogue) this.playDialogue(s.dialogue, () => this.completeStep()); else this.completeStep(); } }
@@ -853,8 +976,8 @@ export class Game {
         const o = this.world.props.get(s.prop);
         if (!this.carried) {
           if (!o) { this.completeStep(); return; }
-          this.showMarker(o.position);
-          if (this.near(p, o.position, 1.8)) { prompt = tr("Pick up"); if (act) { this.carried = s.prop; p.rig.body.attach(o); o.position.set(0, 0.95, 0.35); o.rotation.set(0, 0, 0); o.scale.setScalar(0.75); this.audio.blip(); } }
+          const oat = this.reachAt(s.prop, o.position); this.showMarker(oat);
+          if (this.near(p, oat, 1.8)) { prompt = tr("Pick up"); if (act) { this.carried = s.prop; p.rig.body.attach(o); o.position.set(0, 0.95, 0.35); o.rotation.set(0, 0, 0); o.scale.setScalar(0.75); this.audio.blip(); } }
         } else {
           const t = this.spot(s.to); this.showMarker(t);
           if (this.near(p, t, 1.8)) { prompt = tr("Put it down"); if (act) this.completeStep(); }
@@ -993,32 +1116,21 @@ export class Game {
       const t = this.actors.get(b.target); if (!t) return;
       const d = a.pos.distanceTo(t.pos), want = b.distance ?? 1.8;
       if (d > want) { tx = t.pos.x; tz = t.pos.z; sp = d > want + 4 ? 5 : d > want + 1 ? 3.4 : 2; }
-      if (d > 25) { a.pos.copy(t.pos).add(new THREE.Vector3(-1, 0, -1)); }
+      if (d > 25) { const f = this.world.freeSpot(t.pos.x - 1, t.pos.z - 1, 0.32, 6); a.pos.set(f ? f[0] : t.pos.x - 1, 0, f ? f[1] : t.pos.z - 1); a.pos.y = this.world.height(a.pos.x, a.pos.z); a.nav = undefined; }
       a.pose = this.input.sneak && t.def.id === this.playerId ? "crouch" : "stand";
     } else if (b.type === "patrol" && b.path.length) {
       const pt = b.path[a.patrolI % b.path.length];
       if (Math.hypot(a.pos.x - pt[0], a.pos.z - pt[1]) < 0.5) { a.t = -(b.pauseAt ?? 2); a.patrolI++; }
       else if (a.t > 0) { tx = pt[0]; tz = pt[1]; sp = b.speed ?? 1.1; }
     } else if (b.type === "wander") {
-      if (!a.target || a.pos.distanceTo(a.target) < 0.4 || a.t > 8) { const ang = Math.random() * 6.28; a.target = new THREE.Vector3(a.pos.x + Math.cos(ang) * b.radius * 0.5, 0, a.pos.z + Math.sin(ang) * b.radius * 0.5); a.t = 0; }
+      if (!a.target || a.pos.distanceTo(a.target) < 0.4 || a.t > 8) { const ang = Math.random() * 6.28; const f = this.world.freeSpot(a.pos.x + Math.cos(ang) * b.radius * 0.5, a.pos.z + Math.sin(ang) * b.radius * 0.5, 0.35, 2); a.target = f ? new THREE.Vector3(f[0], 0, f[1]) : a.pos.clone(); a.t = 0; }
       if (a.t > 2) { tx = a.target.x; tz = a.target.z; sp = 0.9; }
     }
-    if (tx !== null && tz !== null) {
-      const dx = tx - a.pos.x, dz = tz - a.pos.z, l = Math.hypot(dx, dz) || 1;
-      a.yaw = angleLerp(a.yaw, Math.atan2(dx, dz), 1 - Math.exp(-6 * dt));
-      a.speed = damp(a.speed, sp, 6, dt);
-      a.pos.x += (dx / l) * a.speed * dt; a.pos.z += (dz / l) * a.speed * dt;
-      this.world.resolve(a.pos, 0.3);
-    } else a.speed = damp(a.speed, 0, 6, dt);
+    if (tx !== null && tz !== null) this.steer(a, tx, tz, sp, dt); // v3.8.1: around solids, never through them
+    else { a.speed = damp(a.speed, 0, 6, dt); a.nav = undefined; }
   }
 
-  private walkTo(a: Actor, to: THREE.Vector3, sp: number, dt: number) {
-    const dx = to.x - a.pos.x, dz = to.z - a.pos.z, l = Math.hypot(dx, dz) || 1;
-    a.yaw = angleLerp(a.yaw, Math.atan2(dx, dz), 1 - Math.exp(-6 * dt));
-    a.speed = damp(a.speed, l < 0.8 ? sp * 0.5 : sp, 6, dt);
-    const st = Math.min(l, a.speed * dt); a.pos.x += (dx / l) * st; a.pos.z += (dz / l) * st;
-    this.world.resolve(a.pos, 0.3);
-  }
+  private walkTo(a: Actor, to: THREE.Vector3, sp: number, dt: number) { this.steer(a, to.x, to.z, sp, dt); }
   /** v3.7: the far speaker reached the player: face each other and frame them in a two-shot. */
   private arrived(a: Actor) {
     const ap = a.approach; if (!ap) return; ap.done = true; a.speed = 0;
@@ -1047,10 +1159,10 @@ export class Game {
     if (d < 7 || d > 30) return;
     for (const r of [2.3, 2.8, 3.4]) {
       const to = pl.pos.clone().addScaledVector(dir, r); to.y = this.world.height(to.x, to.z);
-      if (this.world.insideAny(new THREE.Vector3(to.x, to.y + 1, to.z), 0.35)) continue;
+      if (this.world.insideAny(new THREE.Vector3(to.x, to.y + 1, to.z), 0.35) || !this.world.free(to.x, to.z, 0.35)) continue; // v3.8.1: also trees, bushes, fences
       // the straight walk must not cross a house / wall (else they would slide along it): ray at hip height
       const from = sp.pos.clone().setY(sp.pos.y + 0.9), aim = to.clone().setY(to.y + 0.9), len = from.distanceTo(aim);
-      if (this.world.rayHit(from, aim.clone().sub(from).normalize(), len) < len - 0.5) return;
+      if (this.world.rayHit(from, aim.clone().sub(from).normalize(), len) < len - 0.5 && !this.world.path([sp.pos.x, sp.pos.z], [to.x, to.z], 0.33)) return; // v3.8.1: a way round is fine
       sp.approach = { to, home: sp.pos.clone(), t: 0, done: false, back: false };
       return;
     }
@@ -1113,6 +1225,7 @@ export class Game {
       const a = (i / 12) * Math.PI * 2, to = sp.pos.clone().add(new THREE.Vector3(Math.sin(a) * k, 0, Math.cos(a) * k)); to.y = this.world.height(to.x, to.z);
       const dp = Math.hypot(to.x - pl.pos.x, to.z - pl.pos.z);
       if (dp < 1.1 || solidAt(to, 0.5)) continue;
+      if (!this.world.free(to.x, to.z, 0.32)) continue; // v3.8.1: free ground for the whole body (trees, bushes, fences too)
       if ([...this.actors.values()].some((o) => o !== sp && o.rig.root.visible && Math.hypot(o.pos.x - to.x, o.pos.z - to.z) < 0.7)) continue; // not onto someone
       if (dp < bestD) { bestD = dp; best = to; }
     }
@@ -1555,13 +1668,20 @@ export class Game {
         let at: Vec2 | null = null;
         if (s.type === "talk") { const a = g.actors.get(s.to); if (a) at = [a.pos.x + 1.2, a.pos.z + 0.4]; }
         if (s.type === "goto" || s.type === "sneak") at = g.spot(s.type === "goto" ? s.at : s.to);
-        if (s.type === "interact") { const o = g.world.props.get(s.prop); at = o ? [o.position.x + 1, o.position.z] : g.spot(s.prop); }
-        if (s.type === "carry") { const o = g.world.props.get(s.prop); at = g.carried ? g.spot(s.to) : o ? [o.position.x + 0.8, o.position.z] : null; }
+        if (s.type === "interact") { const o = g.world.props.get(s.prop); const sp0 = g.spot(s.prop); const r = g.reachAt(s.prop, o ? o.position : new THREE.Vector3(sp0[0], 0, sp0[1])); at = [r.x, r.z]; }
+        if (s.type === "carry") { const o = g.world.props.get(s.prop); const r = o && !g.carried ? g.reachAt(s.prop, o.position) : null; at = g.carried ? g.spot(s.to) : r ? [r.x, r.z] : null; }
         if (s.type === "collect") { const it = s.items.find((i) => g.items.get(i.id)?.visible); if (it) at = g.spot(it.at); }
         // v3.3: a goto never drops the player onto someone standing or sitting on that spot (as a real walk would stop short)
         if (at && s.type === "goto") for (const a of g.actors.values()) if (a !== p && a.rig.root.visible && Math.hypot(a.pos.x - at[0], a.pos.z - at[1]) < 1.1) { at = [a.pos.x + Math.sin(a.yaw) * 1.6 + 0.5, a.pos.z + Math.cos(a.yaw) * 1.6]; break; }
-        if (at) { p.pos.set(at[0], g.world.height(at[0], at[1]), at[1]); }
+        // v3.8.1: the self-test stands where a walking player could (never inside a stall, wall or trunk)
+        if (at) { const f = g.world.freeSpot(at[0], at[1], 0.33, 6) ?? at; p.pos.set(f[0], g.world.height(f[0], f[1]), f[1]); p.nav = undefined; }
       },
+      /** v3.8.1: collision facts: colliders, people inside a solid right now, the debug overlay, a walk-into sweep. */
+      get colliders() { return g.world.colliders.length; },
+      clipping: () => g.clipping(),
+      collisionSweep: (n?: number) => g.collisionSweep(n),
+      showColliders: (on = true) => { g.world.showColliders(on); return on; },
+      free: (x: number, z: number) => g.world.free(x, z, 0.35),
       /** Finish whatever is on screen: dialogue lines, choices (first option or index), minigames. */
       advance: (choice = 0) => {
         if (g.state === "card") { g.beginPlay(); return "card"; }
@@ -1605,17 +1725,32 @@ export class Game {
       if (dialogue || this.stepI === 0) {
         // v3.6.2: scene facts for the vision check (player from behind, speaker + distance, people in frame, objective light beam)
         const others = [...this.actors.values()].filter((a) => a.rig.root.visible && a.pos.distanceTo(this.camPos) < 40).map((a) => view(a)!);
-        const context = frameContext({ camera: this.camera, player: view(this.actors.get(this.playerId)), speaker: sp, listener: dialogue ? view(this.actors.get(this.shotLs ?? "")) : null, people: others, marker: this.marker.visible && (this.fadeMarker(), this.markerFade > 0.3) ? this.marker.position.clone() : null, narrator: dialogue && !this.dlgSpeaker, time: this.world.time, shot: dialogue ? `${this.shotKind} shot` : "chapter start" });
+        const context = frameContext({ camera: this.camera, player: view(this.actors.get(this.playerId)), speaker: sp, listener: dialogue ? view(this.actors.get(this.shotLs ?? "")) : null, people: others, marker: this.marker.visible && (this.fadeMarker(), this.markerFade > 0.3) ? this.marker.position.clone() : null, narrator: dialogue && !this.dlgSpeaker, time: this.world.time, shot: dialogue ? `${this.shotKind} shot` : "chapter start", clipping: this.clipping().map((c) => ({ who: c.name, prop: c.prop })), sight: (a) => this.sightOf(a) });
         qa.snap(this.renderer, this.scene, this.camera, ch, at, context);
+      }
+    };
+    // v3.8.1 collision check: every frame, nobody may stand inside a solid; once per chapter a walk-into sweep
+    const clips = new Map<string, { chapter: string; who: string; prop: string; depth: number; frames: number; at: string }>();
+    let checks = 0, sweepWalks = 0, sweepStuck = 0; const swept = new Set<number>();
+    const clipWatch = (at: string) => {
+      checks++;
+      for (const c of this.clipping()) {
+        const ch = this.chapter?.id ?? String(this.chapterI), k = `${ch}|${c.who}|${c.prop}`;
+        const e = clips.get(k) ?? { chapter: ch, who: c.name, prop: c.prop, depth: 0, frames: 0, at }; e.frames++; e.depth = Math.max(e.depth, c.depth); clips.set(k, e);
       }
     };
     while (guard++ < 6000 && performance.now() - t0 < 120000) {
       if (this.state === "ending" || this.state === "title") break;
+      if (this.state === "play" && !swept.has(this.chapterI)) {
+        swept.add(this.chapterI);
+        try { const sw = this.collisionSweep(6); sweepWalks += sw.walks; sweepStuck += sw.stuck; for (const c of sw.clips) { const ch = this.chapter?.id ?? String(this.chapterI), k = `${ch}|${c.who}|${c.prop}`; if (!clips.has(k)) clips.set(k, { chapter: ch, who: this.actors.get(c.who)?.def.name ?? c.who, prop: c.prop, depth: c.depth, frames: 1, at: "walk-into sweep" }); } } catch { /* never breaks the self-test */ }
+      }
       if (this.state === "play") {
         reached.add(this.chapterI); api.toObjective(); this.update(0.05, 0);
         const ty = this.steps[this.stepI]?.type; if (ty === "talk" || ty === "interact" || ty === "sneak" || ty === "carry") api.advance();
       } else api.advance();
       this.update(0.05, 0); this.input.endFrame();
+      try { clipWatch(this.state === "dialogue" ? "during a conversation" : this.state === "play" ? `step ${this.stepI + 1}` : this.state); } catch { /* never breaks the self-test */ }
       try { qaLook(); } catch { /* QA never breaks the self-test */ }
       const key = `${this.chapterI}:${this.stepI}:${this.state}:${this.lineQueue.length}:${this.carried ?? ""}`; // carry = two actions on one step
       if (key === last) { stuck++; if (performance.now() - lastT > 8000) break; } else { stuck = 0; last = key; lastT = performance.now(); }
@@ -1625,9 +1760,10 @@ export class Game {
     const ok = this.state === "ending";
     const step = this.steps[this.stepI];
     if (!ok) console.error(`[selftest] the story stops at chapter "${this.chapter?.id}" step ${this.stepI + 1} (${step?.type ?? this.state}): ${step ? JSON.stringify(step).slice(0, 160) : ""}. Make sure this objective can be completed (ids exist, spot reachable, dialogue exists).`);
+    for (const c of clips.values()) qa.add([clipIssue(c.chapter, c.who, c.prop, c.at)]);
     const qaOut = qa.report();
     for (const i of qaOut.issues) console.warn(i.text);
-    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots, notes: qaOut.notes, skipped: qaOut.skipped } };
+    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots, notes: qaOut.notes, skipped: qaOut.skipped }, collision: { colliders: this.world.colliders.length, checks, sweepWalks, sweepStuck, clips: [...clips.values()].slice(0, 20) } };
     (window as unknown as Record<string, unknown>).__vgkSelfTest = result;
     try { parent.postMessage(result, "*"); } catch { /* not framed */ }
     console.error = orig;

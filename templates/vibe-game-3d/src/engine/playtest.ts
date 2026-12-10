@@ -27,8 +27,15 @@ export function playtest(d: GameData, world: World): string[] {
   const check = (ch: string, what: string, name: string, reach: number) => {
     const v = where(name); if (!v) return; // unknown ids are reported by validate()
     if (Math.abs(v[0]) > S || Math.abs(v[1]) > S) { report(`chapter "${ch}" ${what} "${name}" at ${fmt(v)} is outside the map (world.size ${S}). Move it inside ±${S}.`); return; }
-    if (!reachable(v, reach)) report(`chapter "${ch}" ${what} "${name}" at ${fmt(v)} is inside a house/wall/stall and the player cannot get within ${reach} m. Move that spot 2–3 m out, in front of the building.`);
+    if (!reachable(v, reach)) {
+      // v3.8.1: the engine moves a world.spots spot that sits inside a solid to the nearest free ground (door side), so it is
+      // playable; still worth fixing in the data (a note, not an error)
+      const f = w.spots[name] ? world.freeSpot(v[0], v[1], 0.35, 10) : null;
+      if (f) report(`note: chapter "${ch}" ${what} "${name}" at ${fmt(v)} is inside a solid prop; the engine uses [${f[0].toFixed(1)}, ${f[1].toFixed(1)}] instead. Better: move the spot there in world.spots.`);
+      else report(`chapter "${ch}" ${what} "${name}" at ${fmt(v)} is inside a house/wall/stall and the player cannot get within ${reach} m. Move that spot 2–3 m out, in front of the building.`);
+    }
   };
+  const placed = (v: Vec2, name: string) => !!w.spots[name] && !!world.freeSpot(v[0], v[1], 0.35, 10); // v3.8.1: the engine nudges it out
   const walk = (ch: string, steps: Step[]) => {
     for (const st of steps) {
       switch (st.type) {
@@ -37,17 +44,17 @@ export function playtest(d: GameData, world: World): string[] {
         case "interact": check(ch, "interact", st.prop, 2.2); break;
         case "carry": check(ch, "carry prop", st.prop, 1.8); check(ch, "carry destination", st.to, 1.8); break;
         case "collect": for (const it of st.items) check(ch, `collectible "${it.id}" at`, it.at, 1.2); break;
-        case "place": { const v = where(st.at); if (v && st.behavior?.type !== "sit" && st.behavior?.type !== "sleep" && inside(v, 0.25)) report(`chapter "${ch}" places "${st.who}" at "${st.at}" ${fmt(v)}, inside a solid prop. Move the spot out of it.`); break; }
+        case "place": { const v = where(st.at); if (v && st.behavior?.type !== "sit" && st.behavior?.type !== "sleep" && inside(v, 0.25)) report(`${placed(v, st.at) ? "note: " : ""}chapter "${ch}" places "${st.who}" at "${st.at}" ${fmt(v)}, inside a solid prop. Move the spot out of it.`); break; }
         case "if": walk(ch, st.then ?? []); walk(ch, st.else ?? []); break;
       }
     }
   };
   for (const ch of s.chapters) {
     const p = where(ch.playerAt);
-    if (p && inside(p, 0.3)) report(`chapter "${ch.id}" starts the player at "${ch.playerAt}" ${fmt(p)}, inside a house/wall/stall. Move the spot into the open.`);
+    if (p && inside(p, 0.3)) report(`note: chapter "${ch.id}" starts the player at "${ch.playerAt}" ${fmt(p)}, inside a house/wall/stall (the engine starts them on the nearest free ground). Move the spot into the open.`);
     for (const c of ch.cast ?? []) {
       const v = where(c.at); if (!v) continue;
-      if (c.behavior?.type !== "sit" && c.behavior?.type !== "sleep" && inside(v, 0.25)) report(`chapter "${ch.id}" puts "${c.who}" at "${c.at}" ${fmt(v)}, inside a solid prop (they would be stuck in a wall). Move the spot 1–2 m out.`);
+      if (c.behavior?.type !== "sit" && c.behavior?.type !== "sleep" && inside(v, 0.25)) report(`note: chapter "${ch.id}" puts "${c.who}" at "${c.at}" ${fmt(v)}, inside a solid prop (the engine moves them to the nearest free ground). Move the spot 1–2 m out.`);
       if (Math.abs(v[0]) > S || Math.abs(v[1]) > S) report(`chapter "${ch.id}" puts "${c.who}" outside the map at ${fmt(v)}.`);
     }
     walk(ch.id, ch.steps ?? []);
