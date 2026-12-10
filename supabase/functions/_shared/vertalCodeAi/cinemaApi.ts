@@ -2,6 +2,10 @@
 // src/lib/vertalCodeAi/__tests__/cinemaApi.test.ts.
 //
 // Vídeo cinema = POST /v1/videos/generations {mode:"cinema", …} (mesma rota do vídeo; os modos "ai"/"cover" não mudam).
+//   SOM = IMAGEM (dez/2026): o diretor (LLM) lista as fontes sonoras de cada plano (sound.sources/playing) e a trilha
+//   (score.lead/instruments/bpm); o motor põe o instrumento tocado como solo em destaque no ACE-Step, alinha seções e
+//   andamento aos cortes e soma o "som da cena" (HunyuanVideo-Foley, sincronizado com o movimento; licença Tencent
+//   Hunyuan Community — não vale na UE/Reino Unido/Coreia do Sul, então `region` desliga a camada lá).
 //   roteiro (LLM da Vertal) → decupagem em planos com ângulos de câmera → personagens com bíblia + semente fixa →
 //   quadro-chave FLUX → movimento Wan2.2-5B → nitidez Real-ESRGAN 1080p → trilha (ACE-Step) + falas (Chatterbox) +
 //   boca sincronizada (MuseTalk, estilo avatar) → montagem. Motor: app Modal "vertal-cinema" (infra/vertal-gpu-modal/vertal_cinema.py).
@@ -68,6 +72,8 @@ export interface CinemaConfig {
   /** Estimativa por segundo de vídeo pronto (só para o "estimate"; a cobrança usa o medido). */
   estCostUsdPerSec: number;
   steps: number;
+  /** Camada de som da cena (HunyuanVideo-Foley). VERTAL_VIDEO_API_CINEMA_FOLEY_ENABLED=false desliga. */
+  sceneSound: boolean;
 }
 
 export function loadCinemaConfig(env: Env, wholesaleMarkup = 1.2): CinemaConfig {
@@ -79,6 +85,7 @@ export function loadCinemaConfig(env: Env, wholesaleMarkup = 1.2): CinemaConfig 
     wholesaleMarkup: wholesaleMarkup > 0 ? wholesaleMarkup : 1.2,
     estCostUsdPerSec: num(env.VERTAL_VIDEO_API_CINEMA_EST_USD_PER_SEC, 0.03, 0.001, 1),
     steps: Math.floor(num(env.VERTAL_VIDEO_API_CINEMA_STEPS, 30, 12, 50)),
+    sceneSound: !falsy(env.VERTAL_VIDEO_API_CINEMA_FOLEY_ENABLED),
   };
 }
 
@@ -115,6 +122,46 @@ export function cinemaRetailPriceUsd(cfg: CinemaConfig, costUsd: number): number
 }
 
 export interface CinemaCharacter { id: string; name: string; description: string; voice?: string; seed?: number }
+/** Som do plano (o diretor/LLM preenche): fontes visíveis, instrumento sendo tocado, ambiente e energia. */
+export interface ShotSound { sources?: string[]; playing?: string; ambience?: string; energy?: string }
+export interface CinemaScore { lead?: string; instruments?: string[]; mood?: string; bpm?: number }
+
+export function normSound(raw: unknown): ShotSound | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const o = raw as Record<string, unknown>;
+  const out: ShotSound = {};
+  const src = Array.isArray(o.sources) ? o.sources.map((x) => clean(x, 40).toLowerCase()).filter(Boolean).slice(0, 8) : [];
+  if (src.length) out.sources = src;
+  const playing = clean(o.playing, 40).toLowerCase();
+  if (playing && playing !== "null" && playing !== "none") out.playing = playing;
+  const amb = clean(o.ambience, 160);
+  if (amb) out.ambience = amb;
+  const en = clean(o.energy, 40);
+  if (en) out.energy = en;
+  return Object.keys(out).length ? out : undefined;
+}
+
+export function normScore(raw: unknown): CinemaScore | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const o = raw as Record<string, unknown>;
+  const out: CinemaScore = {};
+  const lead = clean(o.lead, 40).toLowerCase();
+  if (lead && lead !== "null" && lead !== "none") out.lead = lead;
+  const ins = Array.isArray(o.instruments) ? o.instruments.map((x) => clean(x, 40).toLowerCase()).filter(Boolean).slice(0, 8) : [];
+  if (ins.length) out.instruments = ins;
+  const mood = clean(o.mood, 80);
+  if (mood) out.mood = mood;
+  const bpm = Number(o.bpm);
+  if (Number.isInteger(bpm) && bpm >= 40 && bpm <= 220) out.bpm = bpm;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** Região do usuário final (ISO-2) para a camada de som da cena (licença Hunyuan: fora da UE, Reino Unido e Coreia do Sul). */
+export function normRegion(v: unknown): string {
+  const r = String(v ?? "").trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(r) && r !== "XX" && r !== "T1" ? r : "";
+}
+
 export interface CinemaShot {
   action: string;
   camera: string;
@@ -122,6 +169,7 @@ export interface CinemaShot {
   characters?: string[];
   setting?: string;
   dialogue?: { speaker: string; text: string; voice?: string } | null;
+  sound?: ShotSound;
 }
 export interface CinemaRequest {
   style: CinemaStyle;
@@ -136,6 +184,10 @@ export interface CinemaRequest {
   narration: string;
   setting: string;
   series: { title: string; episode: number; previously: string } | null;
+  /** País do usuário final (ISO-2), quando o app manda; senão o da requisição. */
+  region: string;
+  /** false = sem a camada de som da cena (foley). */
+  sceneSound: boolean;
 }
 
 export type CinemaParse = { ok: true; req: CinemaRequest } | { ok: false; status: number; code: string; message: string };
@@ -175,6 +227,8 @@ export function normShots(raw: unknown, maxShots = 72): CinemaShot[] {
     if (d && typeof d === "object" && clean(d.text, 400)) {
       shot.dialogue = { speaker: clean(d.speaker, 40), text: clean(d.text, 400), ...(clean(d.voice, 40) ? { voice: clean(d.voice, 40) } : {}) };
     }
+    const snd = normSound(o.sound);
+    if (snd) shot.sound = snd;
     out.push(shot);
     if (out.length >= maxShots) break;
   }
@@ -205,6 +259,8 @@ export function parseCinemaRequest(cfg: CinemaConfig, body: Record<string, unkno
       narration: clean(body.narration, 1500),
       setting: clean(body.setting, 300),
       series: s ? { title: clean(s.title, 120), episode: Number.isInteger(ep) && ep > 0 && ep < 1000 ? ep : 1, previously: clean(s.previously, 800) } : null,
+      region: normRegion(body.region ?? body.country),
+      sceneSound: body.scene_sound !== false,
     },
   };
 }
@@ -223,13 +279,16 @@ export function screenplayMessages(r: CinemaRequest): { system: string; user: st
   const system = [
     "You are an award-winning film director, screenwriter and cinematographer. Write a shot list (decupagem) for an AI video engine.",
     "Return ONLY one JSON object, no markdown, with this shape:",
-    '{"title":str,"logline":str,"setting":str,"characters":[{"id":str,"name":str,"description":str,"voice":str}],"shots":[{"camera":str,"seconds":number,"action":str,"characters":[str],"dialogue":{"speaker":str,"text":str}|null}],"music":str}',
+    '{"title":str,"logline":str,"setting":str,"characters":[{"id":str,"name":str,"description":str,"voice":str}],"shots":[{"camera":str,"seconds":number,"action":str,"characters":[str],"dialogue":{"speaker":str,"text":str}|null,"sound":{"sources":[str],"playing":str|null,"ambience":str,"energy":str}}],"music":str,"score":{"lead":str|null,"instruments":[str],"mood":str,"bpm":number}}',
     `Rules: exactly ${n} shots; seconds 3-5 each and the total close to ${r.seconds}; camera is one of ${CINEMA_CAMERAS.join(", ")};`,
     "vary the coverage like a real film (establishing → medium → close-up → reaction → insert/detail → movement), respect the 180-degree rule, motivate every cut;",
     "'action' and 'description' are vivid VISUAL descriptions in English (what the camera sees: subject, action, expression, lighting, lens, mood), no text on screen;",
     "character 'description' must be very specific and permanent (age, ethnicity, face, hair, clothes, colors) so the character looks identical in every shot; max 4 characters;",
     `'voice' is one of ${CINEMA_VOICES.join(", ")}; dialogue 'text' is in the user's language (${r.language}), short (max 14 words per shot), natural; use dialogue only where it helps;`,
     "'music' describes the instrumental score (genre, instruments, mood, tempo) in English.",
+    "SOUND MUST MATCH THE PICTURE (sound director): for every shot fill 'sound': 'sources' = every sound source visible or implied in that shot, as simple English nouns (instruments like violin, piano, guitar, drums, cello, saxophone; and ambience/actions like rain, wind, city traffic, sea waves, crowd, footsteps, fire);",
+    "'playing' = the musical instrument a character is visibly PLAYING in that shot (e.g. \"violin\"), else null; 'ambience' = short English description of the background sound; 'energy' = soft | building | intense | resolving.",
+    "'score': if any character plays an instrument on screen, 'lead' MUST be that instrument (the score is a solo/featured piece for it, it must be clearly audible), 'instruments' lists every instrument seen in the film plus supporting ones, 'mood' in a few words, 'bpm' a tempo that fits the scene; 'music' must also name the lead instrument first.",
   ].join("\n");
   const user = [
     `Style: ${styleNote[r.style]}. Aspect ${r.aspect}. Duration ${r.seconds}s. Language of dialogue: ${r.language}.`,
@@ -248,6 +307,7 @@ export interface Screenplay {
   characters: CinemaCharacter[];
   shots: CinemaShot[];
   music: string;
+  score?: CinemaScore;
 }
 
 export function parseScreenplay(text: string | null | undefined, r: CinemaRequest): Screenplay | null {
@@ -276,7 +336,11 @@ export function parseScreenplay(text: string | null | undefined, r: CinemaReques
     fit.push({ ...s, seconds: left >= 2 ? Math.min(s.seconds, left) : s.seconds });
     total += fit[fit.length - 1].seconds;
   }
-  return { title: clean(o.title, 120), logline: clean(o.logline, 300), setting: clean(o.setting, 300) || r.setting, characters, shots: fit, music: clean(o.music, 400) };
+  const score = normScore(o.score);
+  return {
+    title: clean(o.title, 120), logline: clean(o.logline, 300), setting: clean(o.setting, 300) || r.setting, characters, shots: fit, music: clean(o.music, 400),
+    ...(score ? { score } : {}),
+  };
 }
 
 /** Semente estável por personagem (mesma cara em todos os planos e episódios): hash do id + descrição. */
@@ -294,11 +358,14 @@ export function withSeeds(chars: CinemaCharacter[]): CinemaCharacter[] {
 /** Corpo para o motor (POST {VERTAL_OWN_CINEMA_URL}/cinema). */
 export function cinemaEnginePayload(cfg: CinemaConfig, r: CinemaRequest, sp: Screenplay | null, budgetUsd: number) {
   const characters = withSeeds(sp?.characters ?? r.characters);
-  const music = r.music === false ? false : { ...(r.music.prompt || sp?.music ? { prompt: r.music.prompt || sp?.music } : {}), quality: r.music.quality };
+  const music = r.music === false ? false : {
+    ...(r.music.prompt || sp?.music ? { prompt: r.music.prompt || sp?.music } : {}), quality: r.music.quality, ...(sp?.score ? { score: sp.score } : {}),
+  };
   return {
     seconds: r.seconds, style: r.style, aspect: r.aspect, prompt: r.prompt || r.script.slice(0, 2000), language: r.language,
     characters, shots: sp?.shots ?? r.shots, setting: sp?.setting || r.setting, narration: r.narration, music,
     budget_usd: Math.round(budgetUsd * 1e4) / 1e4, steps: cfg.steps, title: sp?.title ?? r.series?.title ?? "",
+    region: r.region, scene_sound: r.sceneSound && cfg.sceneSound,
   };
 }
 

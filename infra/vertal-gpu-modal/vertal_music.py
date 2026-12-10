@@ -62,6 +62,14 @@ import time as _time
 _BOOT = _time.time()
 
 
+def instrumental_sections(sections: str) -> str:
+    """Seções de um instrumental ("[Intro - violin solo]\n\n[Verse]…"): só linhas de tag; sem nada → [Instrumental]."""
+    import re
+
+    tags = [t.strip() for t in re.findall(r"\[[^\[\]\n]{1,80}\]", sections or "")][:24]
+    return "\n\n".join(tags) if tags else "[Instrumental]"
+
+
 def structure_lyrics(lyrics: str, instrumental: bool) -> str:
     """Letra com seções (o ACE-Step canta melhor com [verse]/[chorus]…). Sem tags: 1º bloco verso, 2º refrão, e assim
     por diante (refrão repete), com [intro] e [outro] instrumentais."""
@@ -86,7 +94,10 @@ def structure_lyrics(lyrics: str, instrumental: bool) -> str:
     return "\n\n".join(out)
 
 
-def studio_caption(prompt: str) -> str:
+def studio_caption(prompt: str, mode: str = "") -> str:
+    if mode == "score":  # trilha de filme: o instrumento pedido na frente, sem "banda pop" por cima
+        extra = "cinematic film score recording, natural dynamics, intimate and detailed, high fidelity, mixed and mastered, wide stereo image"
+        return f"{prompt.strip().rstrip('.')}, {extra}"[:1500]
     extra = "professional studio recording, rich full arrangement, high fidelity, mixed and mastered, wide stereo image, punchy low end, crisp highs"
     return f"{prompt.strip().rstrip('.')}, {extra}"[:1500]
 
@@ -94,11 +105,11 @@ def studio_caption(prompt: str) -> str:
 def master_chain(measured: dict | None) -> str:
     """Cadeia de masterização (ffmpeg): limpa graves, EQ suave, compressão, estéreo leve, limitador e -14 LUFS."""
     pre = ("highpass=f=28,equalizer=f=60:t=q:w=1.0:g=1.5,equalizer=f=320:t=q:w=1.2:g=-1.5,equalizer=f=3500:t=q:w=1.4:g=1.2,"
-           "equalizer=f=11000:t=h:w=0.7:g=1.8,acompressor=threshold=-18dB:ratio=2.2:attack=25:release=220:makeup=1.5,"
-           "extrastereo=m=1.12,alimiter=limit=0.93:attack=5:release=60")
+           "equalizer=f=11000:t=h:w=0.7:g=1.8,acompressor=threshold=-16dB:ratio=1.5:attack=30:release=250:makeup=1.2,"
+           "extrastereo=m=1.18,alimiter=limit=0.93:attack=5:release=80")
     if not measured:
-        return pre + ",loudnorm=I=-14:TP=-1.0:LRA=9:print_format=json"
-    return (pre + ",loudnorm=I=-14:TP=-1.0:LRA=9:linear=true:measured_I={input_i}:measured_TP={input_tp}:measured_LRA={input_lra}:"
+        return pre + ",loudnorm=I=-14:TP=-1.0:LRA=11:print_format=json"
+    return (pre + ",loudnorm=I=-14:TP=-1.0:LRA=11:linear=true:measured_I={input_i}:measured_TP={input_tp}:measured_LRA={input_lra}:"
             "measured_thresh={input_thresh}:offset={target_offset}").format(**measured)
 
 # Idiomas de letra do ACE-Step 1.5 (acestep/constants.py VALID_LANGUAGES): 50 + "unknown" (fora da lista).
@@ -157,7 +168,7 @@ class AceStep:
 
         prompt = str(req.get("prompt") or "").strip()[:1500] or "pop song"
         instrumental = bool(req.get("instrumental"))
-        lyrics = "[Instrumental]" if instrumental else (str(req.get("lyrics") or "").strip()[:4000] or "[Instrumental]")
+        lyrics = instrumental_sections(str(req.get("sections") or "")) if instrumental else (str(req.get("lyrics") or "").strip()[:4000] or "[Instrumental]")
         seconds = float(max(10, min(180, int(req.get("seconds") or 60))))
         lang = str(req.get("language") or "pt").lower().split("-")[0]
         lang = lang if lang in LANGS else "unknown"
@@ -263,6 +274,8 @@ class AceStudio:
         prompt = str(req.get("prompt") or "").strip()[:1200] or "cinematic pop song"
         instrumental = bool(req.get("instrumental"))
         lyrics = structure_lyrics(str(req.get("lyrics") or "")[:4000], instrumental)
+        if instrumental and req.get("sections"):
+            lyrics = instrumental_sections(str(req.get("sections")))
         seconds = float(max(10, min(240, int(req.get("seconds") or 60))))
         lang = str(req.get("language") or "pt").lower().split("-")[0]
         lang = lang if lang in LANGS else "unknown"
@@ -271,7 +284,7 @@ class AceStudio:
         key = str(req.get("key") or "").strip()[:20] or None
         seed = int(req.get("seed") or int(t_call)) % 2**31
         steps = max(20, min(80, int(req.get("steps") or 50)))
-        kwargs = dict(prompt=studio_caption(prompt), lyrics=lyrics, audio_duration=seconds, vocal_language=lang,
+        kwargs = dict(prompt=studio_caption(prompt, str(req.get("caption_mode") or "")), lyrics=lyrics, audio_duration=seconds, vocal_language=lang,
                       num_inference_steps=steps, guidance_scale=float(req.get("guidance") or 7.0), shift=3.0,
                       generator=torch.Generator(device="cuda").manual_seed(seed))
         if bpm:
@@ -374,7 +387,7 @@ def web():
         auth(req)
         if not str(body.get("prompt") or "").strip():
             raise HTTPException(status_code=400, detail="empty_prompt")
-        keys = ("prompt", "lyrics", "instrumental", "seconds", "language", "bpm", "key", "seed", "stems", "steps")
+        keys = ("prompt", "lyrics", "instrumental", "seconds", "language", "bpm", "key", "seed", "stems", "steps", "sections", "caption_mode")
         fc = AceStudio().generate.spawn({k: body.get(k) for k in keys})
         return {"id": fc.object_id, "status": "pending"}
 

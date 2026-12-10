@@ -56,6 +56,32 @@ describe('API Vertal · vídeo cinema e música estúdio', () => {
     }
   });
 
+  it('som = imagem: o diretor lista as fontes de cada plano, o instrumento tocado vira o solo da trilha e a região liga/desliga o foley', () => {
+    const cfg = loadCinemaConfig({});
+    const p = parseCinemaRequest(cfg, { duration_seconds: 10, prompt: 'violinista no terraço ao pôr do sol', region: 'br' });
+    if (!p.ok) throw new Error('parse');
+    expect(p.req.region).toBe('BR');
+    expect(p.req.sceneSound).toBe(true);
+    const m = screenplayMessages(p.req);
+    expect(m.system).toContain('SOUND MUST MATCH THE PICTURE');
+    expect(m.system).toContain('"playing"');
+    const llm = '{"title":"T","shots":[{"camera":"drone","seconds":5,"action":"rooftop violinist","sound":{"sources":["Violin","city traffic","wind"],"playing":"violin","ambience":"distant city","energy":"soft"}},' +
+      '{"camera":"close","seconds":5,"action":"last note","sound":{"sources":[],"playing":null}}],"music":"solo violin score","score":{"lead":"violin","instruments":["violin","piano"],"mood":"emotional","bpm":76}}';
+    const sp = parseScreenplay(llm, p.req)!;
+    expect(sp.shots[0].sound).toEqual({ sources: ['violin', 'city traffic', 'wind'], playing: 'violin', ambience: 'distant city', energy: 'soft' });
+    expect(sp.shots[1].sound).toBeUndefined();
+    expect(sp.score).toEqual({ lead: 'violin', instruments: ['violin', 'piano'], mood: 'emotional', bpm: 76 });
+    const pay = cinemaEnginePayload(cfg, p.req, sp, 0.5);
+    expect(pay.music).toEqual({ prompt: 'solo violin score', quality: 'studio', score: { lead: 'violin', instruments: ['violin', 'piano'], mood: 'emotional', bpm: 76 } });
+    expect(pay.region).toBe('BR');
+    expect(pay.scene_sound).toBe(true);
+    expect(cinemaEnginePayload(loadCinemaConfig({ VERTAL_VIDEO_API_CINEMA_FOLEY_ENABLED: 'false' }), p.req, sp, 0.5).scene_sound).toBe(false);
+    const off = parseCinemaRequest(cfg, { duration_seconds: 5, prompt: 'x y z', scene_sound: false, country: 'xx' });
+    if (!off.ok) throw new Error('parse');
+    expect(off.req.sceneSound).toBe(false);
+    expect(off.req.region).toBe('');
+  });
+
   it('roteiro da LLM: JSON estrito, personagens do cliente vencem, duração ajustada', () => {
     const cfg = loadCinemaConfig({});
     const p = parseCinemaRequest(cfg, { duration_seconds: 12, prompt: 'violinista no telhado', characters: [{ id: 'ana', description: 'curly hair, white dress' }] });
