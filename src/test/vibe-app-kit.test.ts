@@ -191,3 +191,14 @@ describe('Fase 7 · export Android/PC para apps comuns', () => {
     expect(page).toMatch(/pkg\.isGame \? \{\} : \{ app_kind: 'app' \}/);
   });
 });
+
+describe('Fase 7 · plano rápido com narração', () => {
+  it('the fast plan must bring src/narration.ts and use the Vertal runtime when narration is on', async () => {
+    const { fastPlanInstruction, FAST_NARRATION_RUNTIME } = await import('../../supabase/functions/_shared/vibeFastBuild');
+    expect(FAST_NARRATION_RUNTIME).toBe(NARRATION_RUNTIME_PATH);
+    expect(fastPlanInstruction([NARRATION_AUDIO_PATH, NARRATION_RUNTIME_PATH])).toMatch(/inclua src\/narration\.ts/);
+    expect(fastPlanInstruction([])).not.toMatch(/NARRAÇÃO/);
+    const agent = fs.readFileSync('supabase/functions/vibe-code-agent/index.ts', 'utf8');
+    expect(agent).toMatch(/if \(narrationOn\) vibeFastExcluded\.push\(\.\.\.NARRATION_MANAGED_PATHS\)/);
+  });
+});
