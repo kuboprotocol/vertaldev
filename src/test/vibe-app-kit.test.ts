@@ -146,7 +146,7 @@ describe('Fase 7 · narração com as vozes do Vertal', () => {
     expect(readNarrationAudio('nothing')).toEqual({});
   });
   it('runtime + prompt: managed files, device-voice fallback, no autoplay', () => {
-    expect(NARRATION_RUNTIME).toMatch(/from "\.\.\/narration"/); expect(NARRATION_RUNTIME).toMatch(/from "\.\.\/narration\.audio"/);
+    expect(NARRATION_RUNTIME).toMatch(/import \* as narrationModule from "\.\.\/narration"/); expect(NARRATION_RUNTIME).toMatch(/from "\.\.\/narration\.audio"/);
     expect(NARRATION_RUNTIME).toMatch(/speechSynthesis/); expect(NARRATION_RUNTIME).toMatch(/export function narrate\(/);
     const b = narrationPromptBlock();
     expect(b).toContain(NARRATION_AUDIO_PATH); expect(b).toContain(NARRATION_RUNTIME_PATH); expect(b).toMatch(/nunca toque áudio sozinho/i);
