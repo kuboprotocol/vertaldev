@@ -1,9 +1,8 @@
 // Executa as ações do agente do Vertal Chat usando as MESMAS funções dos painéis
 // (creative-router, creative-design, generate-code…). Cobrança, limites e permissões
 // são os de cada ferramenta: o chat não tem atalho por fora.
-import { createImage, mediaV2BuildOn } from '@/lib/media/mediaClient'; // MEDIA_V2
-import { takeRecentSentImages } from '@/lib/chatFiles/sentMedia'; // MEDIA_V2
-import { getChatFile } from '@/lib/chatFiles/client'; // MEDIA_V2
+import { mediaV2BuildOn } from '@/lib/media/mediaClient'; // MEDIA_V2
+import { runImageV2Action } from '@/lib/media/chatImageAction'; // MEDIA_V2
 import { supabase } from '@/integrations/supabase/client';
 import { functionErrorCode } from '@/lib/functionError';
 import { runVertalSingAction, vertalSingUiLang } from '@/lib/vertalSing/chatSing'; // VERTAL_SING: desenho/foto cantando
@@ -1338,30 +1337,6 @@ async function runMcp(action: Extract<AgentAction, { tool: 'mcp_call' }>, ctx: A
   }
 }
 
-/**
- * MEDIA_V2: imagem do chat pelo módulo de mídia compartilhado. A proporção vem da ação (ou do próprio pedido) e,
- * com use_photo, a última foto enviada pelo "+" vira a base da edição. O servidor decide se a conta tem o MEDIA_V2;
- * sem ele a resposta é a de antes e o cartão fica igual.
- */
-async function runImageV2(action: Extract<AgentAction, { tool: 'image' }>, ctx: ActionContext): Promise<ActionOutcome> {
-  let referenceImage: string | null = null;
-  if (action.use_photo) {
-    const [ref] = takeRecentSentImages();
-    if (ref) referenceImage = (await getChatFile(ref.id).catch(() => null))?.url ?? null;
-  }
-  const r = await createImage({ prompt: action.prompt, aspect: action.aspect ?? null, referenceImage, source: 'vertal_chat' });
-  if (r.ok === false) return fail('image', r.message);
-  const image = await storeImage(r.data.url, ctx.userId);
-  const note = [r.data.edited ? 'foto enviada editada' : null, r.data.aspect !== '1:1' ? `proporção ${r.data.aspect}` : null].filter(Boolean).join(', ');
-  return {
-    artifact: {
-      id: ctx.newId(), kind: 'image', title: titleFrom(action.prompt), image, prompt: action.prompt,
-      ...(r.data.mediaV2 ? { mediaV2: true, aspect: r.data.aspect, promptUsed: r.data.promptUsed, edited: r.data.edited } : {}),
-    },
-    result: { tool: 'image', ok: true, summary: `Imagem gerada e mostrada ao usuário${note ? ` (${note})` : ''}. O cartão tem Baixar e "Fazer vídeo desta imagem".` },
-  };
-}
-
 /** Executa uma ação. Nunca lança: falhas voltam em `error`. */
 export async function runAction(action: AgentAction, ctx: ActionContext): Promise<ActionOutcome> {
   try {
@@ -1370,7 +1345,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
     if ((action as { tool: string }).tool === 'agent_pay') return await runAgentPayAction(action as unknown as AgentPayAction); // AGENT_PAY: só abre o cartão (cobra só no toque em "Pagar")
     switch (action.tool) {
       case 'image': {
-        if (mediaV2BuildOn()) return await runImageV2(action, ctx); // MEDIA_V2: proporção, foto enviada, pedido melhorado
+        if (mediaV2BuildOn()) return (await runImageV2Action(action, ctx)) as unknown as ActionOutcome; // MEDIA_V2: proporção, foto enviada, pedido melhorado
         const { data, error } = await supabase.functions.invoke('creative-router', {
           body: { tool: 'image', prompt: action.prompt, metadata: { source: 'vertal_chat' } },
           headers: idem(),

@@ -3,7 +3,7 @@ import { getUser, deductCredits, recordAsset, sanitizeError, withRefundOnFailure
 import { z } from "npm:zod@3";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { runGateway, GatewayError, emptyOutputFallbackProviders } from "../_shared/aiGateway.ts";
-import { acceptEnhanced, aspectFromPrompt, buildEnhanceMessages, detectMediaLang, mediaV2Allowed, normalizeAspect, sanitizeReferenceImage } from "../_shared/media/mediaV2.ts"; // MEDIA_V2
+import { handleImageV2, mediaV2Allowed } from "../_shared/media/imageV2.ts"; // MEDIA_V2
 import { agentEmptyDiag, type EmptyDiagInput } from "../_shared/agentEmptyDiag.ts"; // SPEED_FIX
 import { emptyOutputFallbackReply, loadProjectRecallConfig, projectRecallAllowed } from "../_shared/chatProjectRecall.ts"; // PROJECT_RECALL
 import { loadProjectRecall } from "../_shared/chatProjectRecallStore.ts"; // PROJECT_RECALL
@@ -434,54 +434,6 @@ async function handleImage(userId: string, prompt: string, metadata?: any, cost?
   }).catch(console.error);
 
   return jsonResponse(200, stripEngineMeta({ ok: true, image_url: imageUrl, engine: "openrouter", model: gen.model }, whiteLabel)); // PERSONA_V21
-}
-
-/**
- * MEDIA_V2: imagem dos chats (Vertal Chat, LOUCA, Vibe Code, Picucho) com proporção (1:1, 9:16, 16:9…), foto de
- * referência para editar/variar e melhoria automática do pedido no idioma do usuário. Mesmo preço de antes; falha
- * → 502/503 e o withRefundOnFailure devolve o crédito. Devolve também o pedido usado, a proporção e o id do asset.
- */
-async function handleImageV2(userId: string, prompt: string, metadata: any, cost?: number, whiteLabel = false) {
-  const original = String(prompt ?? "").trim();
-  const reference = metadata?.reference_image == null ? null : sanitizeReferenceImage(metadata.reference_image);
-  if (metadata?.reference_image != null && !reference) return jsonResponse(400, { error: "invalid_reference" });
-  const aspect = normalizeAspect(metadata?.aspect) ?? aspectFromPrompt(original);
-  const lang = detectMediaLang(original, typeof metadata?.lang === "string" ? metadata.lang : null);
-  let used = original;
-  if (metadata?.enhance !== false && original.length >= 3) {
-    try {
-      const out = await Promise.race([
-        runGateway({ messages: buildEnhanceMessages(original, reference ? "edit" : "image", lang), kind: "marketing", tier: "flash", temperature: 0.5, maxTokens: 220, noCache: true }),
-        new Promise<null>((r) => setTimeout(() => r(null), 8_000)),
-      ]);
-      used = acceptEnhanced(original, out?.content);
-    } catch (e) {
-      console.warn("[creative-router] media_v2 enhance skipped:", sanitizeError(e));
-    }
-  }
-  const gen = await generateChatImage({
-    prompt: used,
-    apiKey: Deno.env.get("OPENROUTER_API_KEY"),
-    ...(aspect ? { aspectRatio: aspect } : {}),
-    ...(reference ? { referenceImages: [reference] } : {}),
-  });
-  if (!gen.ok) {
-    console.warn("[creative-router] media_v2 image failed:", { error: gen.error, detail: gen.detail, attempts: gen.attempts, ref: !!reference });
-    return jsonResponse(gen.error === "image_provider_unavailable" ? 503 : 502, { error: gen.error });
-  }
-  const imageUrl = (await rehostChatImage(gen.url, userId)) ?? gen.url;
-  const source = typeof metadata?.source === "string" ? metadata.source.slice(0, 40) : undefined;
-  const assetId = await recordAsset(userId, {
-    tool: "nano_banana",
-    prompt: original.slice(0, 1000),
-    output_url: imageUrl.startsWith("data:") ? undefined : imageUrl,
-    credits_spent: cost ?? 1,
-    metadata: { engine: "openrouter", model: gen.model, attempts: gen.attempts, media_v2: true, aspect: aspect ?? "1:1", edited: !!reference, prompt_used: used.slice(0, 1000), lang, ...(source ? { source } : {}) },
-  }).catch((e) => { console.error(e); return undefined; });
-  return jsonResponse(200, stripEngineMeta({
-    ok: true, image_url: imageUrl, engine: "openrouter", model: gen.model,
-    media_v2: true, asset_id: assetId ?? null, aspect: aspect ?? "1:1", prompt_used: used, enhanced: used !== original, edited: !!reference, lang,
-  }, whiteLabel));
 }
 
 /** Imagem do Painel Criativo: FLUX próprio → Nano Banana (OpenRouter), hospedada em public-assets/<user>/chat/. */

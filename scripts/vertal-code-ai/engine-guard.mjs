@@ -203,6 +203,7 @@ export function checkEngine(base = 'origin/main') {
   vibeGameKitAllow(violations, mergeBase); // VIBE_GAME_KIT: Vertal Game Kit 3D (motor de jogo 3D pronto no Vibe Code + regra do Vertal Chat), só as próprias linhas novas (ver abaixo)
   navHumanCheckAllow(violations, mergeBase); // NAV_HUMAN_CHECK: caixinha "Não sou um robô" no Navigator, só a rota da flag (ver abaixo)
   navLoginCardAllow(violations, mergeBase); // NAV_LOGIN_CARD: login no cartão seguro em vez de parar, só as próprias linhas novas (ver abaixo)
+  mediaV2Allow(violations); // MEDIA_V2: fotos e vídeos nos chats (proporção, editar foto, cartão), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -868,6 +869,26 @@ export function navLoginCardAllow(violations, mergeBase) {
   return violations;
 }
 
+/**
+ * MEDIA_V2 (09/12/2026, pedido do Laércio: fotos e vídeos melhores em todos os chats; flag VERTAL_MEDIA_V2_*, vazio = só a
+ * conta dele; ver docs/MEDIA-V2.md). Mesma regra: só linhas NOVAS nestes arquivos, todas com o marcador; a lógica fica
+ * em _shared/media/ e src/lib/media/ (fora do motor). Coberta por src/test/media-v2.test.ts ("engine guard").
+ */
+export const MEDIA_V2_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/chatAgent.ts',
+  'src/lib/chatAgent/runAction.ts',
+  'src/components/vertal-chat/VertalChat.tsx',
+];
+export const MEDIA_V2_LINE = /MEDIA_V2|mediaV2|MediaV2/;
+export function mediaV2Allow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && MEDIA_V2_FLAGGED.includes(m[1]) && MEDIA_V2_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const i = process.argv.indexOf('--base');
   const base = i > -1 ? process.argv[i + 1] : 'origin/main';
@@ -878,4 +899,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   console.log(`motor intacto: ${changed.length} arquivo(s) mudados desde ${mergeBase.slice(0, 8)}, nenhum do motor (exceto linhas do VERTAL Code AI atrás do interruptor)`);
 }
+
 

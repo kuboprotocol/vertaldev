@@ -109,6 +109,8 @@ export const FIGCRAFT_COMMAND_HINT = [
 ].join("; ");
 
 export const DESIGN_FORMATS = ["post", "story", "banner", "poster"] as const;
+export const MEDIA_V2_ASPECTS: readonly string[] = ["1:1", "9:16", "16:9"]; // MEDIA_V2: proporções da ação image
+export const MEDIA_V2_IMAGE_HINT = `  image também aceita (opcional) "aspect":"9:16" (story/reels/vertical), "16:9" (YouTube/horizontal/capa) ou "1:1", e "use_photo":true quando o usuário pede para EDITAR/VARIAR a foto que acabou de enviar ("deixa essa foto em estilo anime", "troca o fundo desta foto").`; // MEDIA_V2
 export const API_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 export const SPOTIFY_CHAT_OPS = ["search", "play", "queue", "pause", "next", "previous", "now_playing", "devices"] as const;
@@ -123,7 +125,8 @@ const VIBE_CONVERSATION_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[
 export const isVibeConversationId = (v: unknown): v is string => typeof v === "string" && VIBE_CONVERSATION_RE.test(v);
 
 export type AgentAction =
-  | { tool: "image"; prompt: string; aspect?: "1:1" | "9:16" | "16:9"; use_photo?: boolean } // MEDIA_V2: proporção + editar a foto enviada
+  | { tool: "image"; prompt: string }
+  | { tool: "image"; prompt: string; aspect?: "1:1" | "9:16" | "16:9"; use_photo?: boolean } // MEDIA_V2: proporção + editar a foto enviada (campos opcionais)
   | ChatFilesAction // CHAT_FILES: list/search/read nos arquivos guardados (flag VERTAL_CHAT_FILES_*)
   | { tool: "design"; prompt: string; format: (typeof DESIGN_FORMATS)[number]; tier: "simple" | "premium" }
   | { tool: "document" | "spreadsheet" | "slides" | "email"; prompt: string; source_artifact?: string }
@@ -602,7 +605,8 @@ function buildPrompt(ctx: AgentPromptContext): string {
     '"reply" é a sua resposta ao usuário, em markdown: responda a pergunta ou diga o que vai fazer. Nunca diga que criou, buscou ou salvou algo sem incluir a ação correspondente. Não descreva o JSON.',
     `"actions" tem no máximo ${AGENT_LIMITS.maxActions} itens; use [] quando for só conversa. Cada item é uma ferramenta:`,
     "",
-    `- {"tool":"image","prompt":"descrição detalhada da imagem"} → gera imagem/desenho/ilustração (${TOOL_COSTS.image}); "desenho de…" é SEMPRE image. O prompt mantém TODOS os detalhes pedidos (cores, posições como "no meio"). Opcional: "aspect":"9:16" (story/reels/vertical), "16:9" (YouTube/horizontal/capa) ou "1:1"; "use_photo":true quando o usuário pede para EDITAR/VARIAR a foto que acabou de enviar ("deixa essa foto em estilo anime", "tira o fundo desta foto").`,
+    `- {"tool":"image","prompt":"descrição detalhada da imagem"} → gera imagem/desenho/ilustração (${TOOL_COSTS.image}); "desenho de…" é SEMPRE image. O prompt mantém TODOS os detalhes pedidos (cores, posições como "no meio").`,
+    MEDIA_V2_IMAGE_HINT, // MEDIA_V2
     `- {"tool":"design","prompt":"...","format":"post|story|banner|poster","tier":"simple|premium"} → arte pronta do Design Premium (${TOOL_COSTS.design}). Use para posts, stories, banners e cartazes.`,
     `- {"tool":"document","prompt":"o que escrever"} → documento do Vertal Office (${TOOL_COSTS.document}).`,
     `- {"tool":"spreadsheet","prompt":"que tabela montar"} → planilha do Vertal Office (${TOOL_COSTS.spreadsheet}).`,
@@ -866,13 +870,10 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
   if (!raw || typeof raw !== "object") return null;
   const a = raw as Record<string, unknown>;
   const prompt = str(a.prompt, AGENT_LIMITS.maxPromptChars);
+  if (a.tool === "image" && prompt.length >= 3 && (MEDIA_V2_ASPECTS.includes(a.aspect as never) || a.use_photo === true)) return { tool: "image", prompt, ...(MEDIA_V2_ASPECTS.includes(a.aspect as never) ? { aspect: a.aspect as "1:1" | "9:16" | "16:9" } : {}), ...(a.use_photo === true ? { use_photo: true } : {}) }; // MEDIA_V2
   switch (a.tool) {
-    case "image": {
-      if (prompt.length < 3) return null;
-      // MEDIA_V2: campos opcionais (sem eles = igual a antes). O cliente só os usa com a flag ligada.
-      const aspect = a.aspect === "9:16" || a.aspect === "16:9" || a.aspect === "1:1" ? a.aspect : undefined;
-      return { tool: "image", prompt, ...(aspect ? { aspect } : {}), ...(a.use_photo === true ? { use_photo: true } : {}) };
-    }
+    case "image":
+      return prompt.length >= 3 ? { tool: "image", prompt } : null;
     case "design":
       return prompt.length >= 3
         ? { tool: "design", prompt: prompt.slice(0, 1000), format: oneOf(a.format, DESIGN_FORMATS, "post"), tier: oneOf(a.tier, ["simple", "premium"] as const, "simple") }

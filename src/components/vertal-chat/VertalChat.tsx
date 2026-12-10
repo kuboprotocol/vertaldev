@@ -1,7 +1,7 @@
 // Vertal Chat: layout único que envolve o Painel Criativo.
 // Barra lateral (conversas e painéis), conversa no centro e, ao lado, o que o agente
 // criou ou o painel aberto (Office, Design Premium, Canvas, Notebook…).
-import { MEDIA_MAKE_VIDEO_EVENT } from '@/lib/media/mediaClient'; // MEDIA_V2
+import { useMediaV2MakeVideo } from '@/lib/media/useMediaV2MakeVideo'; // MEDIA_V2
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { takeBuilderAsk } from '@/lib/builderAsk'; // BUILDER_ASK
@@ -165,12 +165,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
     [navigate],
   );
 
-  // MEDIA_V2: "Fazer vídeo desta imagem" no cartão → abre o Video Studio com a imagem como primeira cena.
-  useEffect(() => {
-    const onMakeVideo = () => openPanel('video_studio');
-    window.addEventListener(MEDIA_MAKE_VIDEO_EVENT, onMakeVideo);
-    return () => window.removeEventListener(MEDIA_MAKE_VIDEO_EVENT, onMakeVideo);
-  }, [openPanel]);
+  useMediaV2MakeVideo(() => openPanel('video_studio')); // MEDIA_V2: "Fazer vídeo desta imagem" no cartão → Video Studio com a imagem como 1ª cena
 
   const setChatOnly = useCallback((value: boolean) => {
     setChatOnlyState(value);
