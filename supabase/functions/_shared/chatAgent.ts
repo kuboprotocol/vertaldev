@@ -51,6 +51,7 @@ import { HUGINN_SECRETS, parseHuginnOp, type HuginnOp } from "./huginnCore.ts";
 import { DNS_CHAT_RULES, DNS_CHAT_TOOL_LINE, parseDnsAgentAction, type DnsToolName } from "./vertalDns/core.ts"; // DNS_TOOLS (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
 import { APP_KIT_CHAT_RULES } from "./vibeAppKit/chat.ts"; // VIBE_GAME_KIT fase 7: voz + QA visual + export em apps
 import { GAME_KIT_CHAT_RULES } from "./vibeGameKit/core.ts"; // VIBE_GAME_KIT: jogo 3D → Vibe Code com o motor do Vertal
+import { VERTAL_STACK_CHAT_RULE } from "./vertalStack.ts"; // VERTAL_STACK: mesma regra de stack do Vibe Code (página estática → app HTML; login, banco ou várias telas → vibe_code)
 import { CHAIN_STUDIO_CHAT_RULES, CHAIN_STUDIO_TOOL_PROMPT, parseChainStudioAction, type ChainStudioAction } from "./chainStudio/kit.ts"; // CHAIN_STUDIO (padrão desligado; só a conta do Laércio)
 import { GAME_PUBLISH_PRICE_LABEL, GAME_PUBLISH_RULES, GAME_PUBLISH_TOOL_PROMPT, parseGamePublishAction, type GamePublishAction } from "./gamePublish/chatTool.ts"; // GAME_PUBLISH (padrão: só a conta do Laércio)
 import { CAMERAS_PRICE_LABEL, CAMERAS_RULES, CAMERAS_TOOL_PROMPT, parseCamerasAction, type CamerasAction } from "./vertalCameras/chatTool.ts"; // VERTAL_CAMERAS (flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG, desligada por padrão)
@@ -669,6 +670,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     // Conversa de e-mail: o comando avançado do figCraft sai para caber no orçamento (new/open/list continuam).
     mailOn ? "" : `- {"tool":"figcraft","op":"run","design_id":"uuid (opcional: o design aberto)","commands":[{"command":"nome.do.comando","params":{}}]} → executa comandos do engine do figCraft no design, em ordem, até ${FIGCRAFT_MAX_COMMANDS} por pedido. Comandos: ${FIGCRAFT_COMMAND_HINT}. Se o design não estiver aberto, o figCraft abre ao lado e aplica os comandos.`,
     `- {"tool":"vibe_code","op":"start|continue|ask|status","prompt":"...","conversationId":"uuid"} → cria/continua projeto de app/site no Vertal Vibe Code; continue/status usam o conversationId (${TOOL_COSTS.vibe_code}).`,
+    `  ${VERTAL_STACK_CHAT_RULE}`, // VERTAL_STACK
     `- {"tool":"cad","op":"new","prompt":"o que o arquiteto quer: cômodos, medidas, área, orientação"} → desenha uma planta baixa profissional no Auto Cadê (CAD, com carimbo e escala) e abre ao lado. Use quando pedirem planta, desenho técnico, layout de casa/apartamento/escritório (${TOOL_COSTS.cad}). Com "op":"edit", ajusta o desenho que está aberto no Auto Cadê. {"tool":"cad","op":"open"} abre o editor vazio para desenhar à mão.`,
     `- {"tool":"world_time","places":["Tóquio","Lisboa"]} → hora local agora em outras cidades (${TOOL_COSTS.world_time}).`,
     `- {"tool":"schedule_alarm","time":"07:30","label":"...","repeatDays":[1,2,3,4,5],"soundId":"nome do som (opcional)","ringTimes":1} → agenda um alarme no Vertal Clock; "repeatDays" 0=domingo…6=sábado, vazio = uma vez (${TOOL_COSTS.schedule_alarm}).`,
