@@ -153,9 +153,16 @@ export function fastPlanInstruction(excludedPaths: string[]): string {
       : "",
     "- Siga o guia de design e as regras de código que vieram antes. Nada de código aqui: só o plano.",
     isGameKitPlan(excludedPaths) ? FAST_GAME_KIT_PLAN_RULE : "", // VIBE_GAME_KIT
+    excludedPaths.includes(FAST_NARRATION_RUNTIME) ? FAST_NARRATION_PLAN_RULE : "", // VIBE_GAME_KIT fase 7: narração com as vozes do Vertal
     '- Só se for impossível construir sem uma resposta do usuário: devolva "question" com UMA pergunta e "files": [].',
   ].filter(Boolean).join("\n");
 }
+
+// VIBE_GAME_KIT fase 7 (2026-12-10): app com narração. O plano rápido escrevia a própria Web Speech API e ignorava o
+// bloco de narração; com o runtime do Vertal na lista de excluídos, o plano tem que trazer src/narration.ts e usar o runtime.
+export const FAST_NARRATION_RUNTIME = "src/lib/vertalNarration.ts";
+export const FAST_NARRATION_PLAN_RULE =
+  "- NARRAÇÃO com as vozes do Vertal (obrigatório neste pedido): inclua src/narration.ts com as falas de cada língua (formato do bloco do sistema) e faça os componentes chamarem narrate()/narrateAll()/stopNarration()/readAloud() de src/lib/vertalNarration.ts (o Vertal grava as falas e escreve esse arquivo). Não crie API de voz própria (nada de speechSynthesis direto).";
 
 // VIBE_GAME_KIT (2026-12-09): jogo do Vertal Game Kit 3D. O motor (src/engine/*) é do Vertal; o plano rápido só
 // pode ter os arquivos de DADOS (src/game/*). Antes o plano inventava App.tsx/story.ts próprios, o kit descartava tudo
