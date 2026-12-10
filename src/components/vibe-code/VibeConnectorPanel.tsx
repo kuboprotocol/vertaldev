@@ -9,6 +9,7 @@ import type { VibeConnectorState } from "@/lib/vibeCodeAgentTypes";
 import { fetchPlanForKeys } from "@/hooks/useKuboSecrets";
 import { newSecretPath, SECRETS_PATH } from "@/lib/secretsVaultLinks";
 import { surfaceCard, surfaceCardConnected } from "@/components/vibe-code/surface";
+import { useVibeUiT } from "@/lib/vibeUiText"; // VIBE_UI_I18N: textos dos conectores no idioma do usuário
 import { VertalAiConnectorRow } from "@/components/vibe-code/VertalAiConnectorRow"; // VERTAL_AI_PANEL: Vertal AI no painel (só com a flag + conta liberada)
 
 const ICONS = {
@@ -53,6 +54,7 @@ export function VibeConnectorPanel({ projectId }: { projectId?: string }) {
   const [inVault, setInVault] = useState<Set<string> | null>(null);
   // false enquanto a checagem do GitHub não terminou: o contador mostra "…" em vez de um número provisório.
   const [loaded, setLoaded] = useState(false);
+  const vibeUiT = useVibeUiT(); // VIBE_UI_I18N
 
   useEffect(() => {
     const keys = [...new Set(pending.flatMap((r) => r.secrets))].slice(0, 50);
@@ -125,12 +127,12 @@ export function VibeConnectorPanel({ projectId }: { projectId?: string }) {
     <Card className="p-4 space-y-3 bg-card/60 backdrop-blur border-border/60">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold tracking-wide uppercase text-muted-foreground">
-          Connectors
+          {vibeUiT.connectors}
         </h3>
         <Badge
           variant="outline"
           className="text-[10px]"
-          title={loaded ? undefined : "Verificando conectores…"}
+          title={loaded ? undefined : vibeUiT.checkingConnectors}
           data-testid="connectors-count"
         >
           {loaded ? connectors.filter((c) => c.connected).length : "…"}/{connectors.length}
@@ -140,7 +142,7 @@ export function VibeConnectorPanel({ projectId }: { projectId?: string }) {
       {pending.length > 0 && (
         <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3" data-testid="pending-requirements">
           <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-400">
-            <KeyRound className="h-3.5 w-3.5" /> Exigidos pelo seu app ({pending.length})
+            <KeyRound className="h-3.5 w-3.5" /> {vibeUiT.requiredByApp(pending.length)}
           </p>
           {pending.map((r) => (
             <div key={r.id} className="text-xs">
@@ -154,7 +156,7 @@ export function VibeConnectorPanel({ projectId }: { projectId?: string }) {
                         key={s}
                         className="inline-flex items-center gap-1 rounded border border-emerald-500/30 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400"
                       >
-                        <CheckCircle2 className="h-2.5 w-2.5" /> {s} no cofre
+                        <CheckCircle2 className="h-2.5 w-2.5" /> {vibeUiT.inVault(s)}
                       </span>
                     ) : (
                       <Link
@@ -162,7 +164,7 @@ export function VibeConnectorPanel({ projectId }: { projectId?: string }) {
                         to={newSecretPath(s, r.name)}
                         className="inline-flex items-center gap-1 rounded border border-amber-500/30 px-1.5 py-0.5 font-mono text-[10px] text-amber-300 hover:bg-amber-500/10"
                       >
-                        <KeyRound className="h-2.5 w-2.5" /> Guardar {s}
+                        <KeyRound className="h-2.5 w-2.5" /> {vibeUiT.saveKey(s)}
                       </Link>
                     ),
                   )}
@@ -176,13 +178,13 @@ export function VibeConnectorPanel({ projectId }: { projectId?: string }) {
       <div className="flex items-start gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
         <KeyRound className="h-4 w-4 mt-0.5 text-primary shrink-0" />
         <div className="min-w-0 flex-1">
-          <span className="text-sm font-medium">Cofre de segredos</span>
+          <span className="text-sm font-medium">{vibeUiT.vaultTitle}</span>
           <p className="text-xs text-muted-foreground leading-snug">
-            Onde ficam as chaves de API, tokens e senhas do app. Separado dos conectores.
+            {vibeUiT.vaultDescription}
           </p>
         </div>
         <Button asChild size="sm" variant="ghost" className="h-7 text-xs">
-          <Link to={SECRETS_PATH}>Abrir</Link>
+          <Link to={SECRETS_PATH}>{vibeUiT.open}</Link>
         </Button>
       </div>
 
@@ -205,11 +207,11 @@ export function VibeConnectorPanel({ projectId }: { projectId?: string }) {
                     <Circle className="h-3.5 w-3.5 text-muted-foreground" />
                   )}
                 </div>
-                <p className="text-xs text-muted-foreground leading-snug">{c.description}</p>
+                <p className="text-xs text-muted-foreground leading-snug">{vibeUiT.connectorDescription[c.slug] ?? c.description}</p>
               </div>
               {!c.connected && (
                 <Button asChild size="sm" variant="ghost" className="h-7 text-xs">
-                  <Link to={TARGETS[c.slug].to}>{TARGETS[c.slug].action}</Link>
+                  <Link to={TARGETS[c.slug].to}>{vibeUiT.connectorAction[c.slug] ?? TARGETS[c.slug].action}</Link>
                 </Button>
               )}
             </div>

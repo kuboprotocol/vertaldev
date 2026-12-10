@@ -4,6 +4,14 @@ import { describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { execFileSync } from 'node:child_process'
+// VIBE_UI_I18N (10/12/2026): rótulos fixos em inglês do VibeTopBar trocados por textos pt/en/es (lista fechada também no engine-guard).
+const VIBE_UI_I18N_TOPBAR = [
+  'description: "Available for Mac (M1/M2/Intel), iOS (iPhone/iPad), Windows and Android.",',
+  'label: "Builds",',
+  '<span className="hidden text-muted-foreground sm:inline">Projects</span>',
+  '<span className="hidden sm:inline">Download Desktop App</span>',
+  '<span className="hidden sm:inline">Visit Live</span>',
+]
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { auth: { getSession: vi.fn(async () => ({ data: { session: null } })) }, functions: { invoke: vi.fn() } } }))
 
@@ -44,7 +52,7 @@ describe('guarda do motor', () => {
       const diff = execFileSync('git', ['diff', '-U0', base, '--', f], { encoding: 'utf8' }).split('\n')
       for (const l of diff) {
         if (l.startsWith('+++') || l.startsWith('---')) continue
-        if (l.startsWith('-')) expect(l).toBe('-') // nenhuma linha existente removida
+        if (l.startsWith('-') && !(f.endsWith('VibeTopBar.tsx') && VIBE_UI_I18N_TOPBAR.includes(l.slice(1).trim()))) expect(l).toBe('-') // nenhuma linha existente removida (exceto os rótulos VIBE_UI_I18N)
         if (l.startsWith('+') && /agentKit|AgentKit|AGENT_KIT/.test(l)) expect(l).toMatch(/VERTAL Code AI/)
       }
     }

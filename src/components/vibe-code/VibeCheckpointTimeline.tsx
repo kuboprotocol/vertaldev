@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import type { VibeCheckpoint } from "@/lib/vibeCodeAgentTypes";
 import { surfaceCard } from "@/components/vibe-code/surface";
+import { useVibeUiT } from "@/lib/vibeUiText"; // VIBE_UI_I18N: textos da timeline no idioma do usuário
 
 const AGENT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/vibe-code-agent`;
 
@@ -19,6 +20,7 @@ export function VibeCheckpointTimeline({ projectRepo, projectId }: { projectRepo
   const [checkpoints, setCheckpoints] = useState<VibeCheckpoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [revertingId, setRevertingId] = useState<string | null>(null);
+  const vibeUiT = useVibeUiT(); // VIBE_UI_I18N
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -41,7 +43,7 @@ export function VibeCheckpointTimeline({ projectRepo, projectId }: { projectRepo
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) {
-        toast.error("Faça login para reverter.");
+        toast.error(vibeUiT.loginToRevert);
         return;
       }
       const resp = await fetch(AGENT_URL, {
@@ -54,7 +56,7 @@ export function VibeCheckpointTimeline({ projectRepo, projectId }: { projectRepo
         body: JSON.stringify({ revertCheckpointId: checkpoint.id, ...(projectId ? { projectId } : {}) }), // VIBE_HEALTH: rollback no cofre do projeto (sem projeto o servidor lia/gravava fora dele)
       });
       if (!resp.ok || !resp.body) {
-        toast.error("Falha ao reverter checkpoint.");
+        toast.error(vibeUiT.revertFailed);
         return;
       }
       // Drena o stream SSE até o fim (a UI de progresso vive no chat principal).
@@ -62,10 +64,10 @@ export function VibeCheckpointTimeline({ projectRepo, projectId }: { projectRepo
       while (!(await reader.read()).done) {
         /* consumir */
       }
-      toast.success(`Revertido para o checkpoint de ${new Date(checkpoint.created_at).toLocaleString("pt-BR")}`);
+      toast.success(vibeUiT.reverted(new Date(checkpoint.created_at).toLocaleString(vibeUiT.dateLocale), 0));
       await load();
     } catch {
-      toast.error("Falha ao reverter checkpoint.");
+      toast.error(vibeUiT.revertFailed);
     } finally {
       setRevertingId(null);
     }
@@ -75,7 +77,7 @@ export function VibeCheckpointTimeline({ projectRepo, projectId }: { projectRepo
     <div className="flex h-full flex-col overflow-hidden border-l border-border/30 bg-[#0a0a0a]/60">
       <div className="flex items-center gap-2 border-b border-border/30 px-3 py-2.5">
         <History className="h-3.5 w-3.5 text-primary" />
-        <h3 className="text-[10px] font-bold uppercase tracking-widest text-foreground/80">Checkpoints</h3>
+        <h3 className="text-[10px] font-bold uppercase tracking-widest text-foreground/80">{vibeUiT.checkpoints}</h3>
       </div>
 
       <ScrollArea className="flex-1">
@@ -88,7 +90,7 @@ export function VibeCheckpointTimeline({ projectRepo, projectId }: { projectRepo
 
           {!loading && checkpoints.length === 0 && (
             <p className="px-1 py-4 text-center text-[11px] text-muted-foreground/60">
-              Nenhum checkpoint ainda — aplique uma mudança para começar a timeline.
+              {vibeUiT.checkpointsEmpty}
             </p>
           )}
 
@@ -110,10 +112,10 @@ export function VibeCheckpointTimeline({ projectRepo, projectId }: { projectRepo
               </div>
 
               <div className="mt-1.5 flex items-center justify-between text-[9px] text-muted-foreground/60">
-                <span>{new Date(cp.created_at).toLocaleString("pt-BR")}</span>
+                <span>{new Date(cp.created_at).toLocaleString(vibeUiT.dateLocale)}</span>
                 <span>
                   {cp.model_used ? `${cp.model_used} · ` : ""}
-                  {cp.credits_spent} crédito{cp.credits_spent === 1 ? "" : "s"}
+                  {vibeUiT.credits(cp.credits_spent)}
                 </span>
               </div>
 
@@ -129,7 +131,7 @@ export function VibeCheckpointTimeline({ projectRepo, projectId }: { projectRepo
                 ) : (
                   <RotateCcw className="h-3 w-3" />
                 )}
-                Reverter para aqui
+                {vibeUiT.revertHere}
               </Button>
             </div>
           ))}

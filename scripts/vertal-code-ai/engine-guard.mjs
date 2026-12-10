@@ -207,6 +207,7 @@ export function checkEngine(base = 'origin/main') {
   vibeApplyBarAllow(violations); // VIBE_APPLY_BAR: barra "Aplicar alterações" no idioma do usuário, só as próprias linhas (ver abaixo)
   vibeHandoffProjectAllow(violations); // VIBE_HANDOFF_PROJECT: conversa do Vertal Chat com projeto próprio, só as próprias linhas novas (ver abaixo)
   vibeHealthAllow(violations, mergeBase); // VIBE_HEALTH: correções da revisão do Vibe Code (resposta, checkpoints, Live Preview), só as próprias linhas (ver abaixo)
+  vibeUiI18nAllow(violations, mergeBase); // VIBE_UI_I18N: rótulos da tela do Vibe Code em pt/en/es, só as próprias linhas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -975,6 +976,101 @@ export function vibeHealthAllow(violations, mergeBase) {
     }
     const removed = /^(.+?): linha existente removida\/alterada: (.*)$/.exec(violations[i]);
     if (removed && VIBE_HEALTH_FLAGGED.includes(removed[1]) && VIBE_HEALTH_REPLACED.some((r) => r.slice(0, 120) === removed[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * VIBE_UI_I18N (10/12/2026, "quero que o Vibe Code funcione direito assim como o chat"): a tela do Vibe Code em português
+ * mostrava rótulos em inglês (Projects, Download Desktop App, Visit Live, Live Preview, Console, Network, CONNECTORS,
+ * CHECKPOINTS, "Turn on/Connect/Open", "Active in Branch: main"). Os textos moram em src/lib/vibeUiText.ts (pt/en/es).
+ * Lista fechada: nestes arquivos só entram linhas novas com o marcador (VIBE_UI_I18N, vibeUiT, vibeUiStrings) e só
+ * estas linhas antigas (os textos fixos trocados) podem sair. Coberta por src/test/vibe-ui-i18n-guard.test.ts ("engine guard").
+ */
+export const VIBE_UI_I18N_FLAGGED = [
+  'src/components/vibe-code/VibeTopBar.tsx',
+  'src/components/vibe-code/VibeCodeLayout.tsx',
+  'src/components/vibe-code/VibeConnectorPanel.tsx',
+  'src/components/vibe-code/VertalAiConnectorRow.tsx',
+  'src/components/vibe-code/VibeCheckpointTimeline.tsx',
+  'src/components/vibe-code/VibeCodeAgentChat.tsx',
+];
+export const VIBE_UI_I18N_LINE = /VIBE_UI_I18N|\bvibeUiT\b|\bvibeUiStrings\(/;
+export const VIBE_UI_I18N_REPLACED = [
+  "<CheckCircle2 className=\"h-2.5 w-2.5\" /> {s} no cofre",
+  "<KeyRound className=\"h-2.5 w-2.5\" /> Guardar {s}",
+  "<KeyRound className=\"h-3.5 w-3.5\" /> Exigidos pelo seu app ({pending.length})",
+  "<Link to={SECRETS_PATH}>Abrir</Link>",
+  "<Link to={TARGETS[c.slug].to}>{TARGETS[c.slug].action}</Link>",
+  "<TabsTrigger value=\"code\">Código</TabsTrigger>",
+  "<TabsTrigger value=\"console\">Console</TabsTrigger>",
+  "<TabsTrigger value=\"network\">Network</TabsTrigger>",
+  "<TabsTrigger value=\"preview\">Live Preview</TabsTrigger>",
+  "<h2 className=\"text-xs font-bold uppercase tracking-widest text-foreground/90\">Vibe Code Agent</h2>",
+  "<h3 className=\"mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground\">Conversas</h3>",
+  "<h3 className=\"text-[10px] font-bold uppercase tracking-widest text-foreground/80\">Checkpoints</h3>",
+  "<p className=\"text-[10px] font-medium text-muted-foreground/80\">Active in Branch: main</p>",
+  "<p className=\"text-xs text-muted-foreground leading-snug\">{c.description}</p>",
+  "<p className=\"text-xs text-muted-foreground/60\">Aba de rede em breve.</p>",
+  "<span className=\"hidden sm:inline\">Download Desktop App</span>",
+  "<span className=\"hidden sm:inline\">Visit Live</span>",
+  "<span className=\"hidden text-muted-foreground sm:inline\">Projects</span>",
+  "<span className=\"text-sm font-medium\">Cofre de segredos</span>",
+  "<span>{new Date(cp.created_at).toLocaleString(\"pt-BR\")}</span>",
+  "Connectors",
+  "Nenhum checkpoint ainda — aplique uma mudança para começar a timeline.",
+  "Onde ficam as chaves de API, tokens e senhas do app. Separado dos conectores.",
+  "Reverter para aqui",
+  "description: \"Available for Mac (M1/M2/Intel), iOS (iPhone/iPad), Windows and Android.\",",
+  "label: \"Builds\",",
+  "setError(e instanceof Error ? e.message : \"Não consegui ativar agora.\");",
+  "title={loaded ? undefined : \"Verificando conectores…\"}",
+  "toast.error(\"Falha ao reverter checkpoint.\");",
+  "toast.error(\"Faça login para reverter.\");",
+  "toast.success(`Revertido para o checkpoint de ${new Date(checkpoint.created_at).toLocaleString(\"pt-BR\")}`);",
+  "{busy ? \"…\" : \"Turn on\"}",
+  "{cp.credits_spent} crédito{cp.credits_spent === 1 ? \"\" : \"s\"}",
+  "{state.active ? \"AI for this app is on. The key stays in the Vault, never in the code.\" : \"AI for your app with one click. Usage comes from your Vertal credits.\"}"
+];
+export function vibeUiI18nAllow(violations, mergeBase) {
+  if (!mergeBase) {
+    // Sem base (teste unitário): só a checagem por texto.
+    for (let i = violations.length - 1; i >= 0; i--) {
+      const added = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+      if (added && VIBE_UI_I18N_FLAGGED.includes(added[1]) && VIBE_UI_I18N_LINE.test(added[2])) { violations.splice(i, 1); continue; }
+      const removed = /^(.+?): linha existente removida\/alterada: (.*)$/.exec(violations[i]);
+      if (removed && VIBE_UI_I18N_FLAGGED.includes(removed[1]) && VIBE_UI_I18N_REPLACED.some((r) => r.slice(0, 120) === removed[2])) violations.splice(i, 1);
+    }
+    return violations;
+  }
+  const own = new Map();
+  for (const f of VIBE_UI_I18N_FLAGGED) {
+    const set = new Set();
+    let diff = '';
+    try { diff = git(['diff', '-U0', mergeBase, '--', f]); } catch { diff = ''; }
+    for (const l of diff.split('\n')) {
+      if (l.startsWith('+') && !l.startsWith('+++') && VIBE_UI_I18N_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+    }
+    own.set(f, set);
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && VIBE_UI_I18N_FLAGGED.includes(whole[1])) {
+      const f = whole[1];
+      const out = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        const t = l.slice(1).trim();
+        if (l.startsWith('-') && !VIBE_UI_I18N_REPLACED.includes(t)) out.push(`${f}: linha existente removida/alterada: ${t.slice(0, 120)}`);
+        else if (l.startsWith('+') && t && !VIBE_UI_I18N_LINE.test(t)) out.push(`${f}: linha nova fora dos rótulos do Vibe Code: ${t.slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...out);
+      continue;
+    }
+    const added = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (added && own.get(added[1])?.has(added[2])) { violations.splice(i, 1); continue; }
+    const removed = /^(.+?): linha existente removida\/alterada: (.*)$/.exec(violations[i]);
+    if (removed && VIBE_UI_I18N_FLAGGED.includes(removed[1]) && VIBE_UI_I18N_REPLACED.some((r) => r.slice(0, 120) === removed[2])) violations.splice(i, 1);
   }
   return violations;
 }

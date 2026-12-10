@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Sparkles, CheckCircle2, Circle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { surfaceCard, surfaceCardConnected } from "@/components/vibe-code/surface";
+import { useVibeUiT } from "@/lib/vibeUiText"; // VIBE_UI_I18N
 import { vertalAiConnectorApi, vertalAiConnectorUiEnabled } from "@/lib/vertalAiConnector";
 
 /**
@@ -13,6 +14,7 @@ export function VertalAiConnectorRow({ projectId }: { projectId?: string }) {
   const [state, setState] = useState<{ allowed: boolean; active: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const vibeUiT = useVibeUiT(); // VIBE_UI_I18N
 
   useEffect(() => {
     if (!vertalAiConnectorUiEnabled()) return;
@@ -39,7 +41,7 @@ export function VertalAiConnectorRow({ projectId }: { projectId?: string }) {
       const r = await vertalAiConnectorApi.activate(projectId ?? null);
       setState({ allowed: true, active: !!r.active });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Não consegui ativar agora.");
+      setError(e instanceof Error ? e.message : vibeUiT.aiError);
     } finally {
       setBusy(false);
     }
@@ -54,13 +56,13 @@ export function VertalAiConnectorRow({ projectId }: { projectId?: string }) {
           {state.active ? <CheckCircle2 className="h-3.5 w-3.5 text-primary" /> : <Circle className="h-3.5 w-3.5 text-muted-foreground" />}
         </div>
         <p className="text-xs text-muted-foreground leading-snug">
-          {state.active ? "AI for this app is on. The key stays in the Vault, never in the code." : "AI for your app with one click. Usage comes from your Vertal credits."}
+          {state.active ? vibeUiT.aiOnDescription : vibeUiT.aiOffDescription}
         </p>
         {error && <p className="text-xs text-destructive mt-1">{error}</p>}
       </div>
       {!state.active && (
         <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={busy} onClick={() => void activate()}>
-          {busy ? "…" : "Turn on"}
+          {busy ? "…" : vibeUiT.aiTurnOn}
         </Button>
       )}
     </div>
