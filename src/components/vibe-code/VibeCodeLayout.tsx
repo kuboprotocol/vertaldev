@@ -222,7 +222,7 @@ function DesktopView({
           openedPath={openedFile?.path ?? null}
         />
         <div className="flex flex-col gap-6 min-w-0">
-          <Tabs value={centerTab} onValueChange={setCenterTab} className="flex-1 flex flex-col min-h-0">
+          <Tabs value={centerTab} onValueChange={setCenterTab} className="flex-1 flex flex-col min-h-[480px]">{/* VIBE_HEALTH: Live Preview não encolhe a uma faixa quando o painel de conectores ocupa a coluna */}
             <div className="flex flex-wrap items-center justify-between gap-2">{/* GAME_PUBLISH: linha das abas + botão Publicar jogo */}
             <TabsList className="bg-white/5 border border-white/10">
               <TabsTrigger value="code">Código</TabsTrigger>
@@ -263,7 +263,7 @@ function DesktopView({
               onNew={conversations.startNew}
             />
           </div>
-          <VibeCheckpointTimeline projectRepo={undefined} />
+          <VibeCheckpointTimeline projectRepo={projectId ? `cofre:${projectId}` : undefined} projectId={projectId || undefined} />{/* VIBE_HEALTH: só os checkpoints DESTE projeto (antes listava os de todos e o rollback ia sem projeto) */}
         </div>
       </div>
     );
