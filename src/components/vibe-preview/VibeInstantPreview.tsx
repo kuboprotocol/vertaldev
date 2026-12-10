@@ -61,7 +61,10 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
   const loadSeq = useRef(0);
   const ctx = useVibeInstantPreview();
   const stagedCount = ctx.stagedCount ?? 0;
-  const stagedText = vibePreviewStagedText(vibeUiLangOrApp(useNavLang(), useSchedulerUiLang()));
+  const previewLang = vibeUiLangOrApp(useNavLang(), useSchedulerUiLang()); // VIBE_PREVIEW_STUCK: aviso do app preso no idioma do usuário
+  const stagedText = vibePreviewStagedText(previewLang);
+  const previewLangRef = useRef(previewLang);
+  previewLangRef.current = previewLang;
 
   const load = useCallback(
     async (force: boolean) => {
@@ -94,7 +97,7 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
         if (plan.kind === "html") {
           if (stale()) return;
           lastStamp.current = snap.stamp;
-          setState({ kind: "ready", html: plan.source === "vault" ? injectPreviewNotice(plan.html, envPlan, { banner: false }) : plan.html, title: snap.title, source: plan.source, stamp: snap.stamp, notice: plan.source === "vault" ? notice : undefined, serverRoutes: envPlan.serverRoutes });
+          setState({ kind: "ready", html: plan.source === "vault" ? injectPreviewNotice(plan.html, envPlan, { banner: false, lang: previewLangRef.current }) : plan.html, title: snap.title, source: plan.source, stamp: snap.stamp, notice: plan.source === "vault" ? notice : undefined, serverRoutes: envPlan.serverRoutes });
           return;
         }
         setState({ kind: "loading", note: "Montando o app React no navegador…" });
@@ -103,7 +106,7 @@ export function VibeInstantPreview({ projectId, refreshKey }: { projectId: strin
           const out = await bundleProject([...snap.files, ...(plan.extraFiles ?? [])], plan.moduleEntries, undefined, { env: envPlan.env });
           if (stale()) return;
           lastStamp.current = snap.stamp;
-          setState({ kind: "ready", html: injectPreviewNotice(applyBundle(plan, out), envPlan, { banner: false }), title: snap.title, source: "vault", stamp: snap.stamp, notice, serverRoutes: envPlan.serverRoutes });
+          setState({ kind: "ready", html: injectPreviewNotice(applyBundle(plan, out), envPlan, { banner: false, lang: previewLangRef.current }), title: snap.title, source: "vault", stamp: snap.stamp, notice, serverRoutes: envPlan.serverRoutes });
         } catch (e) {
           if (stale()) return;
           lastStamp.current = snap.stamp;

@@ -194,10 +194,50 @@ export function previewNoticeBanner(plan: Pick<PreviewEnvPlan, "stubbed" | "serv
   return `<div data-vibe-env-notice style="position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483646;display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:10px;background:rgba(20,20,24,.92);color:#f1f1f3;font:12px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.35)"><span style="flex:1">Preview: ${text}</span><button type="button" aria-label="Fechar aviso" onclick="this.parentNode.remove()" style="background:none;border:0;color:inherit;font-size:16px;line-height:1;cursor:pointer">×</button></div>`;
 }
 
+export type PreviewLang = "pt" | "en" | "es";
+
+/**
+ * VIBE_PREVIEW_STUCK (10/12/2026): texto do aviso quando o app fica preso numa tela de carregamento porque o servidor
+ * (Supabase, Firebase…) não está configurado e o Preview usa valores de teste. pt/en/es.
+ */
+export function previewStuckText(stubbed: string[], lang: PreviewLang | null | undefined): { title: string; body: string; close: string } {
+  const vars = listOf(stubbed, 4);
+  if (lang === "en") return {
+    title: "This app is waiting for its server",
+    body: `It needs ${vars} to get past this screen, and they aren't set in the Preview yet. Save them in the Secrets vault and reload the preview. Your code is saved.`,
+    close: "Keep looking",
+  };
+  if (lang === "es") return {
+    title: "Esta app está esperando su servidor",
+    body: `Necesita ${vars} para pasar de esta pantalla y aún no están configuradas en la vista previa. Guárdalas en la Bóveda de secretos y recarga la vista previa. Tu código está guardado.`,
+    close: "Seguir viendo",
+  };
+  return {
+    title: "Este app está esperando o servidor",
+    body: `Ele precisa de ${vars} para passar desta tela, e elas ainda não estão configuradas no Preview. Guarde no Cofre de segredos e recarregue a prévia. O código está salvo.`,
+    close: "Continuar vendo",
+  };
+}
+
+const LOADING_WORDS = "carregando|loading|cargando|aguarde|espere|please wait|verificando|checking|conectando|connecting";
+
+/**
+ * Vigia do Preview: se depois de alguns segundos a tela do app ainda é só "Carregando…"/spinner e há variável com
+ * valor de teste, mostra um aviso claro (fecha no botão). Não vale para o app publicado (só entra no HTML do Preview).
+ */
+export function previewStuckWatch(plan: Pick<PreviewEnvPlan, "stubbed">, lang: PreviewLang | null | undefined, delayMs = 8000): string {
+  if (!plan.stubbed.length) return "";
+  const t = previewStuckText(plan.stubbed, lang);
+  const data = JSON.stringify(t).replace(/</g, "\\u003c");
+  return `<script data-vibe-stuck>(function(){var T=${data};setTimeout(function(){try{if(document.getElementById("__vibe_err")||document.getElementById("__vibe_stuck"))return;var r=document.getElementById("root")||document.getElementById("app")||document.body;if(!r)return;var x=(r.innerText||r.textContent||"").replace(/\\s+/g," ").trim();var busy=x?(x.length<=60&&new RegExp("^("+${JSON.stringify(LOADING_WORDS)}+")","i").test(x)):!!r.querySelector("[class*=spin],[class*=loader],[class*=loading],[role=progressbar],[aria-busy=true]");if(!busy)return;var d=document.createElement("div");d.id="__vibe_stuck";d.setAttribute("role","status");d.setAttribute("style","position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(10,10,12,.86);z-index:2147483646;font:14px/1.5 system-ui,sans-serif");var c=document.createElement("div");c.setAttribute("style","max-width:420px;padding:20px 22px;border-radius:12px;background:#151518;color:#ececef;border:1px solid #2a2a30;text-align:left");var h=document.createElement("p");h.setAttribute("style","margin:0 0 8px;font-weight:600;font-size:15px");h.textContent=T.title;var p=document.createElement("p");p.setAttribute("style","margin:0 0 16px;color:#b8b8c0");p.textContent=T.body;var b=document.createElement("button");b.type="button";b.textContent=T.close;b.setAttribute("style","background:#ececef;color:#151518;border:0;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer");b.onclick=function(){d.remove()};c.appendChild(h);c.appendChild(p);c.appendChild(b);d.appendChild(c);document.body.appendChild(d)}catch(e){}},${Math.max(1000, Math.floor(delayMs))})})()</script>`;
+}
+
 /** Põe a faixa logo antes do último </body> (ou no fim). */
-export function injectPreviewNotice(html: string, plan: Pick<PreviewEnvPlan, "stubbed" | "serverRoutes">, opts: { banner?: boolean } = {}): string {
-  const banner = (opts.banner === false ? "" : previewNoticeBanner(plan)) + (plan.serverRoutes.length ? `<script data-vibe-server>window.__vibePreviewServer=1</script>` : "");
-  if (!banner || html.includes("data-vibe-env-notice") || html.includes("data-vibe-server")) return html;
+export function injectPreviewNotice(html: string, plan: Pick<PreviewEnvPlan, "stubbed" | "serverRoutes">, opts: { banner?: boolean; lang?: PreviewLang | null } = {}): string {
+  const stuck = html.includes("data-vibe-stuck") ? "" : previewStuckWatch(plan, opts.lang); // VIBE_PREVIEW_STUCK
+  const server = plan.serverRoutes.length && !html.includes("data-vibe-server") ? `<script data-vibe-server>window.__vibePreviewServer=1</script>` : "";
+  const banner = (opts.banner === false || html.includes("data-vibe-env-notice") ? "" : previewNoticeBanner(plan)) + server + stuck;
+  if (!banner) return html;
   const i = html.toLowerCase().lastIndexOf("</body>");
   return i >= 0 ? `${html.slice(0, i)}${banner}${html.slice(i)}` : `${html}${banner}`;
 }

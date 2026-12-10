@@ -114,11 +114,14 @@ export function inlineLocalAssets(html: string, htmlPath: string, files: Preview
 
 /**
  * Roda antes de tudo dentro do iframe: storage em memória (origem opaca) e relato de erros ao pai.
+ * VIBE_PREVIEW_STUCK (10/12/2026): na origem opaca navigator.locks.request rejeita com SecurityError; o login do
+ * Supabase (auth-js usa Web Locks) nunca terminava e o app ficava em "Carregando…". Aqui vira uma fila em memória.
  * Fica numa linha só e sem dependências.
  */
 export const PREVIEW_RUNTIME = `<script data-vibe-runtime>(function(){
 function mem(){var d={};return{getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(d,k)?d[k]:null},setItem:function(k,v){d[String(k)]=String(v)},removeItem:function(k){delete d[String(k)]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}
 ["localStorage","sessionStorage"].forEach(function(n){var ok=true;try{var s=window[n];s.setItem("__v","1");s.removeItem("__v")}catch(e){ok=false}if(!ok){try{Object.defineProperty(window,n,{value:mem(),configurable:true})}catch(e){}}});
+if(String(window.origin)==="null"&&navigator.locks){try{var H={},Q={};Object.defineProperty(navigator,"locks",{configurable:true,value:{request:function(n,o,cb){if(typeof o==="function"){cb=o;o={}}o=o||{};n=String(n);if(o.ifAvailable&&H[n])return Promise.resolve().then(function(){return cb(null)});var prev=Q[n]||Promise.resolve(),run=prev.catch(function(){}).then(function(){H[n]=1;return cb({name:n,mode:o.mode||"exclusive"})});var done=run.then(function(){},function(){});Q[n]=done;done.then(function(){if(Q[n]===done){delete Q[n];delete H[n]}});return run},query:function(){return Promise.resolve({held:Object.keys(H).map(function(k){return{name:k,mode:"exclusive"}}),pending:[]})}}})}catch(e){}}
 function show(msg,env){setTimeout(function(){try{var b=document.body;if(!b||(b.innerText||"").trim()||document.getElementById("__vibe_err"))return;var d=document.createElement("div");d.id="__vibe_err";d.setAttribute("style","position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:#0b0b0c;color:#e8e8ea;font:14px/1.5 system-ui,sans-serif;text-align:center;z-index:2147483647");d.textContent=env?"Preview: este app precisa de uma configuração de servidor que não existe aqui ("+msg+"). O código está salvo e isso não foi para a fila de correções.":"O app parou com um erro: "+msg+" — ele foi para a fila de correções do agente.";b.appendChild(d)}catch(e){}},400)}
 var ENV=new RegExp(${JSON.stringify(PREVIEW_ENV_ERROR_SOURCE)},"i"),NET=/Failed to fetch|NetworkError|Load failed|ERR_NAME_NOT_RESOLVED|Unexpected token '?<'?/i;
 function post(m){var t=String(m&&m.message||"")+" "+String(m&&m.stack||"");var env=ENV.test(t)||(window.__vibePreviewServer&&NET.test(t));try{parent.postMessage(Object.assign({type:env?"vibe-preview-notice":"vibe-preview-error"},m),"*")}catch(e){}show(String(m&&m.message||"erro"),env)}
