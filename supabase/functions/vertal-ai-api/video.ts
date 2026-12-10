@@ -291,7 +291,7 @@ async function createCinema(
   const id = await signMediaJob(secret(), "cin", claims);
   const estCost = Math.min(costCap, ccfg.estCostUsdPerSec * r.seconds + 0.15);
   const est = priceRequest(billing, { channel: "wholesale", kind: "video", costUsd: estCost });
-  const shots = (payload.shots as Array<Record<string, unknown>>) ?? [];
+  const shots = payload.shots ?? [];
   return json(202, {
     id, object: "video.job", mode: "cinema", status: "processing", style: r.style, aspect: r.aspect, duration_seconds: r.seconds, end_user: endUser,
     eta_seconds: 150 + Math.ceil(Math.max(1, shots.length || r.seconds / 5) / 2) * 130,
