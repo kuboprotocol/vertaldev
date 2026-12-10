@@ -109,11 +109,13 @@ export function pruneNarrationAudio(langs: NarrationLang[], audio: NarrationAudi
 export const NARRATION_RUNTIME = `// Vertal: narração do app (vozes prontas do Vertal + voz do aparelho como reserva). Arquivo do Vertal: não edite.
 // narrate("id") toca a fala gravada na língua do app; sem gravação usa a voz do aparelho (speechSynthesis).
 // readAloud(texto) lê qualquer texto em voz alta com a voz do aparelho (acessibilidade, grátis, sem internet).
-import { narration } from "../narration";
-import { narrationAudio } from "../narration.audio";
+import * as narrationModule from "../narration";
+import * as audioModule from "../narration.audio";
 
 type Lines = { label?: string; voice?: string; lines: Record<string, string> };
-const table = narration as unknown as Record<string, Lines>;
+// import * : o app continua compilando mesmo se src/narration.ts sair fora do formato (sem export "narration")
+const table = (((narrationModule as Record<string, unknown>).narration ?? {}) as Record<string, Lines>);
+const narrationAudio = (((audioModule as Record<string, unknown>).narrationAudio ?? {}) as Record<string, Record<string, { url: string }>>);
 let current: HTMLAudioElement | null = null;
 let lang: string | null = null;
 const listeners = new Set<(playing: boolean) => void>();
