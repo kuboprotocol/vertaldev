@@ -1,7 +1,8 @@
 # Publicar jogo · itch.io + Steam + versão para PC (2026-12-08)
 
 Pedido do Laércio: quem cria um jogo no Vertal Chat ou no Vibe Code publica no itch.io e na Steam.
-Ligado **só para a conta do Laércio** (`5441b397-7be8-44fc-87e8-8057fdb79a0e`).
+Ligado **para todos** desde 10/12/2026 (antes só a conta do Laércio), com cota diária por usuário e interruptor por recurso
+(ver "Cotas e interruptores" abaixo e docs/VERTAL-GAME-KIT.md → Rollout para todos).
 
 ## Onde aparece
 
@@ -105,3 +106,13 @@ Desligada = `cloudflare-publish` igual a antes (projeto sem `generated_code` →
 ## Android (2026-12-09)
 
 Aba **Android** / botão **Exportar Android** no Vibe Code: o executor monta um APK (chave de teste, instala direto) e um AAB sem assinatura (para a Google Play, assinado pelo criador no Play Console) com o Android SDK do runner (`scripts/game-publish/android.mjs`). Nada é enviado para a Play; conta da Play (US$ 25) e chave de upload são do criador. Links de download assinados como na versão para PC.
+
+
+## Cotas e interruptores (10/12/2026)
+
+Por usuário por dia (UTC): PC 3, Android 3, Steam 5, itch.io 10, link web 20, teste online 20 (conta do Laércio 10×).
+Passou do teto → `daily_quota` (429) e a tela explica que libera amanhã. Ajuste sem deploy: `VERTAL_VGK_QUOTAS` no
+`VERTAL_GPU_CONFIG` (ex.: `{"build_android":5}`). Pausar um tipo de envio para todos: `VERTAL_VGK_KILL` = `desktop`, `android`,
+`steam`, `itch`, `web` (lista; `all` = tudo) → `feature_paused` (503). Builds não cobram crédito (executor do GitHub).
+Cada criador continua usando a própria conta: Steamworks (Steam Direct US$ 100 por jogo, pago por ele), chave de API do itch.io,
+e conta/chave de upload da Google Play (o Vertal não envia nada para a Play).

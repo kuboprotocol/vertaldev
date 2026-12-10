@@ -1,4 +1,4 @@
-# Vertal Game Kit 3D · v3.5 (2026-12-09)
+# Vertal Game Kit 3D · v3.5 (2026-12-09) · liberado para todos (2026-12-10)
 
 Laércio's ask (2026-12-09): make "The Old Man with the Big Sack" look much more realistic, and make game creation in
 Vertal Chat and Vibe Code significantly better. Everything here is behind the existing kit flag
@@ -108,6 +108,47 @@ then replicate it in Vibe Code and Vertal Chat. Same flags as before (kit defaul
 Not done in 3.5 (honest list): compressed GPU textures (KTX2) — textures are still procedural or 1024 px JPEG; true volumetric light shafts; a soft walkable boundary (the edge is still the tree line); music stems.
 
 Rollback: `world.dressing: false`, `weather` off, `model`/`voicePreset` removed from a game; engine: revert the template + `node scripts/game-kit/build-template.mjs`.
+
+## Rollout para todos (2026-12-10)
+
+Pedido do Laércio (2026-12-10 07:12): "espalhe essa tecnologia para a base do Vertal Dev". Todos os usuários recebem o kit
+(template de jogo no Vibe Code, Asset Studio com imagens, tema e falas gravadas, serviços online, publicar web/itch.io/Steam/PC/Android
+e o `game_publish` do Vertal Chat). **Nenhum preço novo**: imagens, música e falas cobram os créditos de sempre; builds rodam no
+executor do GitHub e não cobram crédito.
+
+**Cotas diárias por usuário** (UTC, tabela `vgk_daily_usage` + função `vgk_quota_take`, migration aditiva
+`20261210120000_vgk_quotas.sql`, RLS ligado sem policies, função só para o service role). Reserva antes de gastar e devolve o
+que falhou. A conta do Laércio tem 10× o teto. Sem a função no banco, nega para os outros (o custo nunca dispara sem teto).
+
+| Recurso | Chave | Padrão/dia | Onde |
+| --- | --- | --- | --- |
+| Falas gravadas | `voice_lines` | 300 | Asset Studio (`assetsStep.ts`) |
+| Imagens (retratos, capa, texturas) | `images` | 24 | Asset Studio |
+| Tema musical | `music` | 3 | Asset Studio |
+| Build PC (Windows/Linux/macOS) | `build_desktop` | 3 | `game_publish` publish |
+| Build Android (APK + AAB) | `build_android` | 3 | `game_publish` publish |
+| Envio Steam | `build_steam` | 5 | `game_publish` publish |
+| Envio itch.io | `push_itch` | 10 | `game_publish` publish |
+| Publicar no link web | `web_publish` | 20 | `cloudflare-publish` (projeto do cofre) |
+| Teste online ao vivo | `online_check` | 20 | `game_publish` online_check |
+| Escritas de um jogo publicado (save, conquista, placar, estatística) | `online_writes` | 20.000 **por jogo** | `get-games?vgk=1` |
+
+Ajustar sem deploy: `VERTAL_VGK_QUOTAS = {"voice_lines": 500, "build_android": 5}` (segredo avulso ou chave no `VERTAL_GPU_CONFIG`).
+Quem passa do teto: o Asset Studio avisa "Limite diário de … atingido" e o jogo usa os recursos do motor (retrato 3D, textura
+procedural, legenda); a tela Publicar jogo mostra "Você chegou ao limite de hoje…" (erro `daily_quota`, HTTP 429).
+
+**Interruptores do admin** (sem deploy): `VERTAL_VGK_KILL = "voices,images,music,desktop,android,steam,itch,web,online"` (qualquer
+subconjunto; `all` = todos) no `VERTAL_GPU_CONFIG`. Recurso desligado → Asset Studio pula, publicar devolve `feature_paused` (503),
+jogo publicado roda offline. Os flags antigos continuam: `VERTAL_VIBE_GAME_KIT_ENABLED=false` (kit inteiro),
+`VERTAL_VIBE_GAME_VOICES_ENABLED=false`, `VERTAL_VIBE_GAME_ASSETS_ENABLED=false`, `VERTAL_VGK_ONLINE_ENABLED=false`,
+`VERTAL_GAME_PUBLISH_ENABLED=false`, `VERTAL_PUBLISH_WEB_VAULT_ENABLED=false`; cliente `VITE_GAME_PUBLISH=false`.
+
+Ligado com (VERTAL_GPU_CONFIG): `VERTAL_VIBE_GAME_KIT_ENABLED`, `VERTAL_VIBE_GAME_ASSETS_ENABLED`, `VERTAL_VIBE_GAME_VOICES_ENABLED`,
+`VERTAL_VGK_ONLINE_ENABLED`, `VERTAL_GAME_PUBLISH_ENABLED`, `VERTAL_PUBLISH_WEB_VAULT_ENABLED` = `all`; cliente
+`VITE_GAME_PUBLISH_USER_IDS=*`.
+
+Continua do criador: Steam exige a conta Steamworks dele (taxa Steam Direct paga por ele à Valve) e itch.io a chave de API dele;
+a Google Play, a conta e a chave de upload dele (o Vertal nunca envia para a Play).
 
 ## Creation system
 

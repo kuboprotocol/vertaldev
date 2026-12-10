@@ -5,6 +5,7 @@
 // the same project overwrites the same Worker, so the URL stays stable.
 import { corsHeaders } from "../_shared/cors.ts";
 import * as creative from "../_shared/creative.ts";
+import { vgkKilled, vgkQuotaTake } from "../_shared/vibeGameKit/quota.ts";
 
 const CF_API = "https://api.cloudflare.com/client/v4";
 const COMPATIBILITY_DATE = "2026-01-01";
@@ -74,7 +75,14 @@ export async function handleRequest(req: Request): Promise<Response> {
     // mesmo caminho do Preview e manda em body.html. Flag própria (padrão: só a conta do Laércio); desligada = igual a antes.
     if (!html.trim() && typeof body.html === "string" && body.html.trim() && publishWebVaultAllowed(deps.env, user.id)) {
       const { data: vf } = await admin.from("vibe_project_files").select("path").eq("project_id", project.id).limit(1).maybeSingle();
-      if (vf) html = body.html; // PUBLISH_WEB_VAULT: só projeto que tem arquivos no cofre
+      if (vf) {
+        // rollout 2026-12-10: interruptor do admin (VERTAL_VGK_KILL web) + cota diária por usuário (web_publish)
+        const envObj: Record<string, string | undefined> = { VERTAL_GPU_CONFIG: deps.env("VERTAL_GPU_CONFIG"), VERTAL_VGK_KILL: deps.env("VERTAL_VGK_KILL"), VERTAL_VGK_QUOTAS: deps.env("VERTAL_VGK_QUOTAS") };
+        if (vgkKilled(envObj, "web")) return j(503, { error: "feature_paused" });
+        const q = await vgkQuotaTake(admin, envObj, user.id, "web_publish", 1);
+        if (!q.ok) return j(429, { error: "daily_quota", feature: "web_publish", limit: q.limit });
+        html = body.html; // PUBLISH_WEB_VAULT: só projeto que tem arquivos no cofre
+      }
     }
     if (!html.trim()) return j(400, { error: "no_code" });
     if (new TextEncoder().encode(html).length > MAX_HTML_BYTES) return j(413, { error: "project_too_large" });
