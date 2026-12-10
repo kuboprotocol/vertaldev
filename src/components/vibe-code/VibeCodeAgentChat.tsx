@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { takeChainHandoff } from "@/lib/chainStudio/handoff"; // CHAIN_STUDIO
 import {
   Brain,
   FileCode2,
@@ -957,6 +958,16 @@ export function VibeCodeAgentChat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, running, navRunning]);
 
+  // CHAIN_STUDIO: vindo da tela /chain-studio ("Criar no Vibe Code") → conversa nova no projeto novo e a ficha vai uma vez.
+  const sendRef = useRef<(override?: string) => Promise<void>>();
+  useEffect(() => {
+    const pending = takeChainHandoff(projectId);
+    if (!pending) return;
+    startNew();
+    setTimeout(() => { void sendRef.current?.(pending); }, 150); // sem cleanup: o pedido já saiu do sessionStorage
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+
   const send = async (override?: string) => {
     const prompt = (override ?? input).trim();
     if (!prompt || running) return;
@@ -1076,6 +1087,8 @@ export function VibeCodeAgentChat({
       void refresh();
     }
   };
+  sendRef.current = send; // CHAIN_STUDIO
+
 
   const applyPending = async () => {
     if (!pendingEdits.length || running) return;

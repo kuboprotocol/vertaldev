@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
+import { lazyWithRetry } from "@/lib/lazyWithRetry"; // CHAIN_STUDIO: aba Rede sob demanda
 import { useLocation } from "react-router-dom";
 import { 
   Bot, 
@@ -13,7 +14,8 @@ import {
   Tablet,
   Smartphone,
   Activity,
-  Brain
+  Brain,
+  Boxes
 } from "lucide-react";
 import { VibeSidebar } from "./VibeSidebar";
 import { VibeTopBar } from "./VibeTopBar";
@@ -39,6 +41,11 @@ import { cn } from "@/lib/utils";
 import { vibeConversationFromSearch } from "@/lib/chatAgent/vibeBridge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { PublishGameButton } from "@/components/game-publish/PublishGameButton"; // GAME_PUBLISH: some fora da flag/allowlist
+import { useChainProject } from "@/lib/chainStudio/project"; // CHAIN_STUDIO
+import { CS_UI, csLang } from "@/lib/chainStudio/ui"; // CHAIN_STUDIO
+import { useSchedulerUiLang } from "@/lib/chatScheduler/client"; // CHAIN_STUDIO: idioma da aba
+
+const ChainStudioPanel = lazyWithRetry(() => import("./ChainStudioPanel").then((m) => ({ default: m.ChainStudioPanel }))); // CHAIN_STUDIO: aba "Rede" só em projeto do Chain Studio + conta liberada (carrega sob demanda)
 
 export default function VibeCodeLayout() {
   const [activeTab, setActiveTab] = useState("agent");
@@ -174,6 +181,12 @@ export default function VibeCodeLayout() {
   );
 }
 
+/** CHAIN_STUDIO: relê o projeto quando chega mensagem nova ou o agente termina (o kit grava chain-studio.json no fim). */
+function chainRefreshKey(conversations: VibeConversationsApi): string {
+  const msgs = conversations.messages as Array<{ content?: string }>;
+  return `${conversations.activeId ?? ""}:${msgs.length}:${msgs[msgs.length - 1]?.content ? 1 : 0}`;
+}
+
 function DesktopView({
   activeTab,
   projectId,
@@ -194,6 +207,8 @@ function DesktopView({
 }) {
   const vibeInstantPreviewState = useVibeInstantPreview(); // VIBE_INSTANT_PREVIEW: estado publicado pelo VibeCodeLayout
   projectId = vibeInstantPreviewRequestProject(projectId, vibeInstantPreviewState); // VIBE_INSTANT_PREVIEW: conversa de um projeto → os pedidos saem com esse projeto (sem o aviso "o pedido veio com o projeto…")
+  const chain = useChainProject(projectId || null, chainRefreshKey(conversations)); // CHAIN_STUDIO: projeto comum → nada muda
+  const chainLabel = CS_UI[csLang(useSchedulerUiLang())].tab; // CHAIN_STUDIO
   if (activeTab === 'agent' || activeTab === 'files' || activeTab === 'code') {
     return (
       <div className="grid h-[calc(100vh-8rem)] gap-6 lg:grid-cols-[400px_1fr_260px]">
@@ -211,6 +226,7 @@ function DesktopView({
               <TabsTrigger value="preview">Live Preview</TabsTrigger>
               <TabsTrigger value="console">Console</TabsTrigger>
               <TabsTrigger value="network">Network</TabsTrigger>
+              {chain.project && <TabsTrigger value="chain" data-testid="vibe-chain-tab">{chainLabel}</TabsTrigger>}{/* CHAIN_STUDIO */}
             </TabsList>
             <PublishGameButton projectId={projectId} />{/* GAME_PUBLISH */}
             </div>
@@ -226,6 +242,11 @@ function DesktopView({
             <TabsContent value="network" className="mt-4 flex-1 rounded-2xl border border-dashed border-border/40 flex items-center justify-center">
               <p className="text-xs text-muted-foreground/60">Aba de rede em breve.</p>
             </TabsContent>
+            {chain.project && (
+              <TabsContent value="chain" className="mt-4 min-h-0 flex-1 overflow-hidden rounded-2xl border border-border/40 bg-card/20">
+                <Suspense fallback={null}><ChainStudioPanel project={chain.project} /></Suspense>
+              </TabsContent>
+            )}{/* CHAIN_STUDIO */}
           </Tabs>
           <VibeConnectorPanel projectId={projectId || undefined} />
         </div>
@@ -288,6 +309,13 @@ function MobileView({
 }) {
   const vibeInstantPreviewState = useVibeInstantPreview(); // VIBE_INSTANT_PREVIEW: estado publicado pelo VibeCodeLayout
   projectId = vibeInstantPreviewRequestProject(projectId, vibeInstantPreviewState); // VIBE_INSTANT_PREVIEW: conversa de um projeto → os pedidos saem com esse projeto (sem o aviso "o pedido veio com o projeto…")
+  const chain = useChainProject(projectId || null, chainRefreshKey(conversations)); // CHAIN_STUDIO
+  const chainLabel = CS_UI[csLang(useSchedulerUiLang())].tab; // CHAIN_STUDIO
+  const chainButton = chain.project && activeTab === 'agent' ? (
+    <button type="button" onClick={() => setActiveTab('chain')} className="mb-2 inline-flex items-center gap-1.5 self-start rounded-md border border-white/10 px-3 py-1.5 text-[13px] text-foreground" data-testid="vibe-chain-tab-mobile">
+      <Boxes className="h-4 w-4" aria-hidden />{chainLabel}
+    </button>
+  ) : null; // CHAIN_STUDIO: no celular, atalho acima do chat (a barra de baixo fica igual)
   switch (activeTab) {
     case 'agent':
       // The chat's message list scrolls inside its own box, so it needs a bounded height
@@ -295,6 +323,7 @@ function MobileView({
       // the full transcript and the page is too heavy to scroll.
       return (
         <div className="flex h-[calc(100dvh-10rem)] min-h-[420px] min-w-0 flex-col">
+          {chainButton}
           <VibeCodeAgentChat
             projectId={projectId}
             conversations={conversations}
@@ -324,6 +353,13 @@ function MobileView({
           <VibeLivePreview />
         </div>
       );
+    case 'chain': // CHAIN_STUDIO
+      return chain.project ? (
+        <div className="min-h-[420px] overflow-hidden rounded-2xl border border-border/40 bg-card/20">
+          <button type="button" onClick={() => setActiveTab('agent')} className="px-5 pt-4 text-[13px] text-primary">← Agente</button>
+          <Suspense fallback={null}><ChainStudioPanel project={chain.project} /></Suspense>
+        </div>
+      ) : null;
     default:
       return (
         <div className="py-20 text-center">

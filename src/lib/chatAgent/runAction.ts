@@ -47,6 +47,7 @@ import { callAutomatischOp } from '@/lib/automatisch/client';
 import { runDns } from '@/lib/vertalDns/runDns'; // DNS_TOOLS
 import { runCameras } from '@/lib/vertalCameras/runCameras'; // VERTAL_CAMERAS (flag do servidor; executa no navegador do dono)
 import { runGamePublish } from '@/lib/gamePublish/runGamePublish'; // GAME_PUBLISH (flag do servidor; abre a tela no navegador do dono)
+import { runChainStudio } from '@/lib/chainStudio/runChainStudio'; // CHAIN_STUDIO (flag do servidor; abre /chain-studio no navegador do dono)
 import { domainBuyActionLabel, runDomainBuyAction, type DomainBuyAction } from '@/lib/domainBuy/runDomainBuy'; // DOMAIN_BUY: cartão "compro o domínio pra você"
 import { agentPayActionLabel, runAgentPayAction, type AgentPayAction } from '@/lib/agentPay/runAgentPay'; // AGENT_PAY: cartão do pedido do Vertal Agent Pay
 import { callFluxosApps, type FluxosDescribe } from '@/lib/fluxos/apps';
@@ -1517,6 +1518,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
       case 'dns': return await runDns(action, ctx); // DNS_TOOLS
       case 'cameras': return await runCameras(action, { userId: ctx.userId }); // VERTAL_CAMERAS
       case 'game_publish': return await runGamePublish(action); // GAME_PUBLISH
+      case 'chain_studio': return await runChainStudio(action); // CHAIN_STUDIO
       case 'huginn':
         return await runHuginn(action, ctx);
       case 'fluxos':
@@ -1722,6 +1724,7 @@ export function actionLabel(action: AgentAction): string {
     case 'github': return action.op === 'list_repos' ? 'Lendo seus repositórios no GitHub' : 'Preparando ação no GitHub (você confirma antes)';
     case 'youtube': return action.url ? 'Abrindo o vídeo no player' : 'Buscando no YouTube';
     case 'automatisch': return 'Falando com o seu Vertal Fluxos (você aprova cada chamada)';
+    case 'chain_studio': { const cl = navUiLang(); return action.op === 'open' ? (cl === 'en' ? 'Opening Vertal Chain Studio' : cl === 'es' ? 'Abriendo Vertal Chain Studio' : 'Abrindo o Vertal Chain Studio') : (cl === 'en' ? 'Checking Vertal Chain Studio' : cl === 'es' ? 'Consultando Vertal Chain Studio' : 'Consultando o Vertal Chain Studio'); } // CHAIN_STUDIO
     case 'game_publish': return action.op === 'open' ? 'Abrindo a tela Publicar jogo' : action.op === 'online_check' ? 'Testando ao vivo conquistas, save na nuvem e placar do jogo' : 'Vendo o que já está conectado para publicar'; // GAME_PUBLISH
     case 'cameras': return action.op === 'list' || action.op === 'status' || action.op === 'rule_list' ? 'Consultando suas câmeras' : action.op === 'record_start' ? 'Pedindo ao painel de câmeras para gravar' : action.op === 'describe' ? 'Olhando a câmera agora' : 'Falando com o painel de câmeras'; // VERTAL_CAMERAS
     case 'dns': return action.name === 'dns_list_records' || action.name === 'dns_check_delegation' ? 'Consultando o DNS do seu domínio' : 'Preparando a mudança no DNS (você confirma antes)'; // DNS_TOOLS
