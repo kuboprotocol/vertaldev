@@ -319,11 +319,42 @@ export function fastPlanRetryInstruction(): string {
 }
 
 /** Arquivo que algum arquivo gerado importa mas não veio no plano: gerar seguindo o uso real. */
-export function fastMissingImportInstruction(plan: FastPlan, file: FastFile, importer: { path: string; content: string }): string {
+/**
+ * Assinaturas públicas de um arquivo já gerado: linhas de export + interfaces/tipos de props (sem corpo).
+ * Teste ao vivo 10/12 (fase 7, run 3): App.tsx veio da rodada de imports sem ver os componentes e usou
+ * `import AddItemForm from` (o arquivo só tinha `export function AddItemForm`) e props de outro formato → não compilava.
+ */
+export function exportSignatures(content: string, max = 1_200): string {
+  const lines = content.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    if (/^export\s/.test(l) || /^(?:export\s+)?(?:interface|type)\s+\w*Props\b/.test(l)) {
+      if (/^(?:export\s+)?(?:interface|type)\s/.test(l) && /\{\s*$/.test(l)) {
+        // interface/type de props inteira (até fechar a chave), que é o contrato do componente
+        const block = [l]; let depth = (l.match(/\{/g) ?? []).length - (l.match(/\}/g) ?? []).length;
+        for (let j = i + 1; j < lines.length && depth > 0 && block.length < 30; j++) {
+          block.push(lines[j]); depth += (lines[j].match(/\{/g) ?? []).length - (lines[j].match(/\}/g) ?? []).length; i = j;
+        }
+        out.push(block.join("\n"));
+      } else out.push(l.replace(/\s*\{\s*$/, "").slice(0, 240));
+    }
+  }
+  return out.join("\n").slice(0, max);
+}
+
+export function fastMissingImportInstruction(plan: FastPlan, file: FastFile, importer: { path: string; content: string }, siblings: Array<{ path: string; content: string }> = []): string {
+  const sig = siblings
+    .filter((f) => f.path !== file.path && /\.(?:tsx?|jsx?)$/.test(f.path))
+    .map((f) => ({ path: f.path, sig: exportSignatures(f.content) }))
+    .filter((f) => f.sig)
+    .map((f) => `// ${f.path}\n${f.sig}`)
+    .join("\n").slice(0, 8_000);
   return [
     `${VIBE_FAST_MARKER} ${importer.path} importa ${file.path}, que ainda não existe. Gere SÓ este arquivo, com exatamente os exports, props e tipos que ${importer.path} usa.`,
     plan.contract ? `Contrato compartilhado:\n${plan.contract}` : "",
     `Arquivos do app: ${plan.files.map((f) => f.path).join(", ")}.`,
+    sig ? `Exports e props dos arquivos que JÁ existem (importe exatamente assim: default só onde há "export default", senão { Nome }; passe exatamente estas props):\n${sig}` : "",
     `${importer.path} (DADOS):\n<<<FILE\n${importer.content.slice(0, 12_000)}\nFILE>>>`,
     'Responda APENAS o JSON {"thought":"...","actions":[{"type":"edit_file","path":"' + file.path + '","reason":"importado por ' + importer.path + '","content":"ARQUIVO COMPLETO"}],"final":true}.',
   ].filter(Boolean).join("\n");
@@ -452,6 +483,45 @@ export function importedBindings(content: string, spec: string): { default?: str
     if (def && /^[A-Za-z_$][\w$]*$/.test(def) && !allType) out.default = def;
   }
   return out;
+}
+
+/**
+ * Import default × export nomeado trocados entre arquivos gerados em paralelo: corrige o import sem chamar o motor.
+ * `import X from "./X"` quando ./X só tem `export function X` → `import { X } from`; e o contrário
+ * (`import { X }` quando só existe `export default function X`). Só mexe quando o nome bate exatamente.
+ */
+export function fixDefaultNamedImports(files: Map<string, { content: string; reason?: string }>): string[] {
+  const fixed: string[] = [];
+  const resolve = (importer: string, spec: string): string | null => {
+    let parts: string[];
+    if (spec.startsWith("@/")) parts = ["src", ...spec.slice(2).split("/")];
+    else if (spec.startsWith("./") || spec.startsWith("../")) parts = [...importer.split("/").slice(0, -1), ...spec.split("/")];
+    else return null;
+    const base = normalizePath(parts); if (!base) return null;
+    for (const c of [base, ...CODE_EXT.map((e) => base + e), ...CODE_EXT.map((e) => `${base}/index${e}`)]) if (files.has(c) && /\.(?:tsx?|jsx?)$/.test(c)) return c;
+    return null;
+  };
+  const hasDefault = (c: string) => /\bexport\s+default\b|\bexport\s*\{[^}]*\bas\s+default\b/.test(c);
+  const hasNamed = (c: string, n: string) => new RegExp(`\\bexport\\s+(?:async\\s+)?(?:function\\*?|const|let|var|class)\\s+${n}\\b|\\bexport\\s*\\{[^}]*\\b${n}\\b(?!\\s+as)[^}]*\\}`).test(c);
+  const defaultName = (c: string) => /\bexport\s+default\s+(?:async\s+)?(?:function\*?|class)\s+([A-Za-z_$][\w$]*)/.exec(c)?.[1] ?? /\bexport\s+default\s+([A-Za-z_$][\w$]*)\s*;?\s*$/m.exec(c)?.[1];
+  for (const [importer, f] of files) {
+    if (!/\.(?:tsx?|jsx?)$/.test(importer)) continue;
+    let content = f.content;
+    const re = /import\s+(?!type\b)([A-Za-z_$][\w$]*)?\s*(,)?\s*(\{[^}]*\})?\s*from\s*(["'])([^"'\n]+)\4\s*;?/g;
+    content = content.replace(re, (m, def: string | undefined, comma: string | undefined, braces: string | undefined, q: string, spec: string) => {
+      const target = resolve(importer, spec); if (!target) return m;
+      const t = files.get(target)!.content;
+      if (def && !braces && !hasDefault(t) && hasNamed(t, def)) { fixed.push(`${importer}: ${def} de ${spec}`); return `import { ${def} } from ${q}${spec}${q};`; }
+      if (!def && braces && !comma) {
+        const names = braces.slice(1, -1).split(",").map((x) => x.trim()).filter(Boolean);
+        const dn = defaultName(t);
+        if (names.length === 1 && /^[A-Za-z_$][\w$]*$/.test(names[0]) && dn === names[0] && !hasNamed(t, names[0])) { fixed.push(`${importer}: { ${names[0]} } de ${spec}`); return `import ${names[0]} from ${q}${spec}${q};`; }
+      }
+      return m;
+    });
+    if (content !== f.content) files.set(importer, { ...f, content });
+  }
+  return fixed;
 }
 
 /**
@@ -832,7 +902,7 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
         const extra = await mapWithConcurrency(dangling, deps.concurrency, async (d) => {
           const file: FastFile = { path: d.path, purpose: `importado por ${d.importedBy}`, size: "m" };
           try {
-            const r = await call([...base, { role: "user", content: fastMissingImportInstruction(plan, file, { path: d.importedBy, content: out.get(d.importedBy)?.content ?? "" }) }], FAST_GROUP_MAX_TOKENS);
+            const r = await call([...base, { role: "user", content: fastMissingImportInstruction(plan, file, { path: d.importedBy, content: out.get(d.importedBy)?.content ?? "" }, [...out].map(([path, x]) => ({ path, content: x.content }))) }], FAST_GROUP_MAX_TOKENS);
             const turn = parseAgentTurn(r.content);
             let got = collectGroupFiles(turn.actions, [d.path]).files;
             if (!got.length) {
@@ -867,6 +937,8 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
       }
     };
     await fillImports("");
+    const importFixes = fixDefaultNamedImports(out);
+    if (importFixes.length) deps.log?.(`[vibe-fast] default/named ${JSON.stringify(importFixes)}`);
 
     const problemsNow = () => {
       const pr: Record<string, string[]> = {};
@@ -900,6 +972,7 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
       timing.repair = now() - t;
     }
     if (unresolvedImports(out, known).length) await fillImports("AfterRepair");
+    fixDefaultNamedImports(out);
     // Checagem final: nenhum import local sem arquivo. Se sobrar algum, volta para o caminho antigo (nunca entrega app que não compila).
     const stillDangling = unresolvedImports(out, known);
     if (stillDangling.length) throw new Error(`fast_imports_unresolved ${stillDangling.map((d) => `${d.path}<-${d.importedBy}`).join(",")}`);
