@@ -87,12 +87,12 @@ describe('v3.7 characters', () => {
     expect(c).not.toMatch(/\[hs \* 0\.2, hs \* 0\.48, hs \* 0\.2\]/);
     const g = file('src/engine/game.ts');
     expect(g).toMatch(/a\.rig\.gaze = this\.gazeOf\(a, pl \?\? null\)/);
-    expect(g).toMatch(/shadeCharacter\(a\.rig\.root, q, this\.materialShine\)/);
+    expect(g).toMatch(/shadeCharacter\(a\.rig\.root, q, this\.(materialShine|shine\(\))\)/); // v3.8: Settings toggle
     expect(g).toMatch(/this\.materialShine = data\.config\.materialShine === true;/);
   });
   it('skin / cloth / hair shading only from medium up, and a rim light per time of day', () => {
     const s = file('src/engine/shading.ts');
-    expect(s).toMatch(/if \(quality === "low"\) return;/);
+    expect(s).toMatch(/if \(quality === "low"(\) return;| \|\| )/); // v3.8 also restores originals on low
     expect(s).toMatch(/m\.anisotropy = 0\.35/);
     // cloth sheen + hair highlight are opt-in (GameConfig.materialShine); default keeps the painted look
     expect(s).toMatch(/export function shadeCharacter\(root: THREE\.Object3D, quality: string, shine = false\)/);
@@ -134,7 +134,7 @@ describe('v3.7 camera: far speakers walk up', () => {
     expect(g).toMatch(/if \(d < 7 && solidAt\(sp\.pos, 0\.8\)\)/);
     expect(g).toMatch(/if \(dp < 1\.1 \|\| solidAt\(to, 0\.5\)\) continue;/);
   });
-  it('engine version is 3.7', () => { expect(file('src/engine/version.ts')).toMatch(/"3\.7\.\d+"/); });
+  it('engine version is 3.7 or later', () => { expect(file('src/engine/version.ts')).toMatch(/"3\.([7-9]|\d\d)\.\d+"/); });
 });
 
 describe('v3.7 Vibe Code + Chat options', () => {

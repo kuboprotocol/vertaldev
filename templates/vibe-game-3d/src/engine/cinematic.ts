@@ -28,21 +28,27 @@ export interface Grade { saturation: number; contrast: number; warmth: number; v
 export const GRADES: Record<TimeOfDay, Grade> = {
   morning: { saturation: 1.06, contrast: 1.05, warmth: 0.03, vignette: 0.28, lift: 0.01 },
   noon: { saturation: 1.05, contrast: 1.06, warmth: 0.01, vignette: 0.22, lift: 0.0 },
-  dusk: { saturation: 1.1, contrast: 1.08, warmth: 0.06, vignette: 0.34, lift: 0.012 },
+  dusk: { saturation: 1.08, contrast: 1.08, warmth: 0.045, vignette: 0.34, lift: 0.012 }, // v3.8: a touch less orange
   night: { saturation: 0.95, contrast: 1.1, warmth: -0.03, vignette: 0.42, lift: 0.018 },
   moonless: { saturation: 0.9, contrast: 1.12, warmth: -0.04, vignette: 0.46, lift: 0.02 },
 };
 export function gradePass(): ShaderPass {
   return new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, sat: { value: 1 }, con: { value: 1 }, warm: { value: 0 }, vig: { value: 0.3 }, lift: { value: 0 }, bars: { value: 0 } },
+    uniforms: { tDiffuse: { value: null }, sat: { value: 1 }, con: { value: 1 }, warm: { value: 0 }, vig: { value: 0.3 }, lift: { value: 0 }, bars: { value: 0 }, skin: { value: 0.8 } },
     vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float sat, con, warm, vig, lift, bars; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float sat, con, warm, vig, lift, bars, skin; varying vec2 vUv;
       void main(){
         vec4 c = texture2D(tDiffuse, vUv);
+        // v3.8 skin keeper: skin-like tones (r > g > b, hue ~6-40 deg, mid saturation) get less extra saturation and warmth
+        float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+        float sv = (mx - mn) / max(mx, 1e-3), hu = (c.g - c.b) / max(c.r - c.b, 1e-3);
+        float sk = step(c.b, c.g) * step(c.g, c.r) * smoothstep(0.1, 0.22, sv) * (1.0 - smoothstep(0.62, 0.8, sv)) * smoothstep(0.15, 0.3, mx)
+                 * smoothstep(0.08, 0.22, hu) * (1.0 - smoothstep(0.62, 0.85, hu)) * skin;
         float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-        c.rgb = mix(vec3(l), c.rgb, sat);
+        c.rgb = mix(vec3(l), c.rgb, mix(sat, min(sat, 0.97), sk));
         c.rgb = (c.rgb - 0.5) * con + 0.5 + lift;
-        c.rgb += vec3(warm, warm * 0.35, -warm);
+        float w = warm * (1.0 - 0.8 * sk);
+        c.rgb += vec3(w, w * 0.35, -w);
         vec2 d = vUv - 0.5; c.rgb *= 1.0 - vig * smoothstep(0.25, 0.8, dot(d, d) * 2.2);
         float b = bars * 0.11; if (vUv.y < b || vUv.y > 1.0 - b) c.rgb *= 0.0;
         gl_FragColor = vec4(clamp(c.rgb, 0.0, 1.0), c.a);

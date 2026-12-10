@@ -156,6 +156,32 @@ Existing games: on a game's next Vibe Code run `applyGameKit` sees the older `VG
 
 Rollback: `config.grading: "none"` / `config.quality` per game; engine: revert the template and run `node scripts/game-kit/build-template.mjs`.
 
+## Engine v3.8 · kids' accessibility, gentle hints, look-around, recap, photo mode (2026-12-10, phase 7)
+
+Laércio's ask (2026-12-10 12:16 BRT): "Bora pra próxima fase" — kids 7–12, not horror, premium, not AI-looking; what is visible first.
+Generic for every kit game (no game names in the engine or the prompts). No new prices, no new quotas, no new flags; open to all (kit open since #578).
+
+| Area | What changed |
+| --- | --- |
+| Skin under dusk light | The grade has a **skin keeper**: skin-like tones (r > g > b, hue ~6–40°, mid saturation) get less extra saturation and ~80 % less of the warm shift. Dusk warmth 0.06 → 0.045 (saturation 1.10 → 1.08), the "warm" mood +0.03 → +0.02, dusk rim light softer and less orange (`#ffd9bc`, 0.18). |
+| Doorway listeners | At the start of a conversation, anyone within 6 m who stands flat in a doorway / against a wall (not sitting, not following) steps ~1 m out onto clear ground on the player's side (not onto someone else), faces the talk, and walks back afterwards. The speaker step-out of 3.7 shares the same spot finder. |
+| Settings (grouped) | Sound · Controls · Text and accessibility · Graphics. **Graphics quality** (low/medium/high/cinematic) and **Cloth and hair shine** (default = `config.materialShine`; switching re-shades the characters at once, low restores the plain materials). |
+| Accessibility | **Subtitle and text size** up to Extra large (×1.5); **Easy-read font** (Verdana-style sans, wider letter/word spacing, no italics — dyslexia-friendly); Bold, high-contrast text (as before); **Objective marker**: Golden light or **High-visibility** (white gem ×1.35, sky-blue beam/glow, dark-blue ground ring: shape + colour, safe for red/green colour blindness); **Reduce motion** (no depth of field, no establishing fly-over, dialogue shots cut instead of gliding, still marker, no CSS animations; on by default when the device asks for reduced motion); **Hints when stuck** (Off / 30 / 45 / 90 s, default 45 or `config.hints`). |
+| Touch (Android) | **Touch controls: Two thumbs / One hand (left) / One hand (right)**: stick and buttons on one half, bigger action button, and the camera swings gently behind the player while walking (no second thumb needed). Bigger tap targets in menus on touch screens. |
+| Hints | No progress for N seconds → a soft caption ("💡 Hint: look for Mom. To your left, about 12 m." / "follow the light…" / "You're close! Press E.") and the marker pulses for 6 s. Never in the self-test; tests only with `?hints=1`. |
+| Look-around | A gentle **Look** / **Pick up** prompt near benches, swings, signs (reads the label), mailboxes, flowers, lamps, goals, ponds, stalls (neutral lines, pt/es translated) and any prop with the game's own `PropDef.look`; `look: ""` turns one off, `config.lookAround: false` keeps only the game's lines; `pickup: true` (prop with id) hides it and counts it. Props a story step uses are never touched. |
+| Chapter recap | After the last step: "Chapter N complete" card with what happened (`ChapterDef.recap` or the chapter's objectives), the choices made, the little things noticed and the minutes played; then the reflection questions as before. `config.recap: false` turns it off. |
+| Photo mode | Pause → **Photo mode**: free camera (WASD/stick, drag to look, Q/E down/up, within 25 m of the player), HUD hidden, **Save photo** = PNG download (`<title>-photo-N.png`), Esc/Exit returns. `config.photoMode: false` hides it. |
+| Test API | `__game.comfort`, `hint()`, `setSettings(patch)`, `openSettings()`, `photo(on)`, `savePhoto()`, `nearLook()`. |
+
+Vibe Code / Vertal Chat: the agent prompt lists the 3.8 comfort features (engine does them) and asks the agent to write `look` lines on 3–8 props, `pickup` only for small things the story does not use, and `recap` per chapter; `config.hints` / `markerStyle` / `photoMode` / `recap` only when asked (`gameComfort()` reads "Hints: / Marker: / Photo mode: / Recap:" from a GAME SPEC, or "daltônico / colour-blind" → contrast marker → `comfortLine()` hard hint). The chat brief says accessibility comes on by default (no extra question); the GAME SPEC gains Hints / Marker / Photo mode / Recap, "things to look at" per place and "recap" per chapter.
+
+Existing games: on a game's next Vibe Code run `applyGameKit` sees the older `VGK_TEMPLATE` hash and rewrites `src/engine/*` with 3.8 (the user's `src/game/*` is untouched): Settings, accessibility, hints, recap, photo mode and the default look-around lines work without any data change; saved player settings keep their values and get the new defaults for the new keys.
+
+Not done in 3.8 (honest list): no pick-up inventory screen (picked things only count in the recap); photo mode has no filters/frames; one-handed mode keeps the same buttons (no remapping); the easy-read font is a system font (no OpenDyslexic file shipped offline).
+
+Rollback: `config.recap/photoMode/lookAround: false`, `config.hints: 0` per game; engine: revert the template and run `node scripts/game-kit/build-template.mjs`.
+
 ## Rollout para todos (2026-12-10)
 
 Pedido do Laércio (2026-12-10 07:12): "espalhe essa tecnologia para a base do Vertal Dev". Todos os usuários recebem o kit

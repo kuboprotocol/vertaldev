@@ -106,6 +106,7 @@ export class UI {
   }
 
   tick(dt: number) {
+    this.tickCaption(dt);
     if (this.toastT > 0) { this.toastT -= dt; if (this.toastT <= 0) this.toastEl.classList.remove("on"); }
     if (!this.typing.done) {
       this.typing.shown = Math.min(this.typing.full.length, this.typing.shown + dt * 55 * this.textSpeed);
@@ -122,8 +123,10 @@ export class UI {
   fade(on: boolean) { this.fadeEl.classList.toggle("on", on); }
   /** Text size and bold/high-contrast text for dialogue, objectives and menus. */
   applyText(s: Settings) {
-    this.root.style.setProperty("--vgk-ts", String(s.textSize === "large" ? 1.25 : s.textSize === "small" ? 0.88 : 1));
+    this.root.style.setProperty("--vgk-ts", String(s.textSize === "xl" ? 1.5 : s.textSize === "large" ? 1.25 : s.textSize === "small" ? 0.88 : 1));
     this.root.classList.toggle("vgk-bold", !!s.boldText);
+    this.root.classList.toggle("vgk-easy", !!s.easyFont); // v3.8 easy-read font
+    document.documentElement.classList.toggle("vgk-reduce", !!s.reduceMotion); // v3.8: no CSS motion either
   }
 
   // ---------- dialogue ----------
@@ -216,25 +219,73 @@ export class UI {
       [{ label: tr("Back"), action: () => { this.closeModal(); back(); } }], () => { this.closeModal(); back(); });
   }
 
-  settings(s: Settings, onChange: (s: Settings) => void, back: () => void, extraRows?: string) {
+  /**
+   * Settings, grouped: sound, controls, text + accessibility (v3.8: subtitle size up to extra large, easy-read font,
+   * colour-blind-safe objective marker, reduced motion, hints when stuck, one-handed touch), graphics (+ v3.8 shine toggle).
+   */
+  settings(s: Settings, onChange: (s: Settings) => void, back: () => void, extraRows?: string, opts?: { shine?: boolean; touch?: boolean }) {
     const row = (label: string, input: string) => `<div class="vgk-row"><label>${label}</label>${input}</div>`;
     const rng = (k: keyof Settings, min: number, max: number, step: number) => `<input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${s[k]}">`;
+    const chk = (k: keyof Settings, on: boolean) => `<input type="checkbox" data-k="${k}" ${on ? "checked" : ""}>`;
+    const sel = (k: keyof Settings, o: Array<[string | number, string]>, num = false) => `<select data-k="${k}"${num ? " data-num" : ""}>${o.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>`;
+    const h = (t: string) => `<h3 class="vgk-sec">${t}</h3>`;
     this.openModal(`<h2>${tr("Settings")}</h2>
-      ${row(tr("Master volume"), rng("master", 0, 1, 0.05))}${row(tr("Music"), rng("music", 0, 1, 0.05))}${row(tr("Sound effects"), rng("sfx", 0, 1, 0.05))}
-      ${row(tr("Camera sensitivity"), rng("sensitivity", 0.3, 2.5, 0.1))}${row(tr("Field of view"), rng("fov", 45, 85, 1))}${row(tr("Text speed"), rng("textSpeed", 0.5, 3, 0.25))}
-      ${row(tr("Text size"), `<select data-k="textSize"><option value="small">${tr("Small")}</option><option value="normal">${tr("Normal")}</option><option value="large">${tr("Large")}</option></select>`)}
-      ${row(tr("Bold, high-contrast text"), `<input type="checkbox" data-k="boldText" ${s.boldText ? "checked" : ""}>`)}
-      ${row(tr("Invert camera Y"), `<input type="checkbox" data-k="invertY" ${s.invertY ? "checked" : ""}>`)}
-      ${row(tr("Graphics"), `<select data-k="quality"><option value="low">${tr("Low (fast)")}</option><option value="medium">${tr("Medium")}</option><option value="high">${tr("High")}</option><option value="cinematic">${tr("Cinematic")}</option></select>`)}
-      ${row(tr("Show FPS"), `<input type="checkbox" data-k="showFps" ${s.showFps ? "checked" : ""}>`)}${extraRows ?? ""}`,
+      ${h(tr("Sound"))}${row(tr("Master volume"), rng("master", 0, 1, 0.05))}${row(tr("Music"), rng("music", 0, 1, 0.05))}${row(tr("Sound effects"), rng("sfx", 0, 1, 0.05))}
+      ${h(tr("Controls"))}${row(tr("Camera sensitivity"), rng("sensitivity", 0.3, 2.5, 0.1))}${row(tr("Field of view"), rng("fov", 45, 85, 1))}
+      ${row(tr("Invert camera Y"), chk("invertY", s.invertY))}
+      ${opts?.touch ? row(tr("Touch controls"), sel("touchLayout", [["two", tr("Two thumbs")], ["left", tr("One hand (left)")], ["right", tr("One hand (right)")]])) : ""}
+      ${h(tr("Text and accessibility"))}${row(tr("Text speed"), rng("textSpeed", 0.5, 3, 0.25))}
+      ${row(tr("Subtitle and text size"), sel("textSize", [["small", tr("Small")], ["normal", tr("Normal")], ["large", tr("Large")], ["xl", tr("Extra large")]]))}
+      ${row(tr("Easy-read font (dyslexia-friendly)"), chk("easyFont", !!s.easyFont))}
+      ${row(tr("Bold, high-contrast text"), chk("boldText", !!s.boldText))}
+      ${row(tr("Objective marker"), sel("markerStyle", [["gold", tr("Golden light")], ["contrast", tr("High-visibility (colour-blind safe)")]]))}
+      ${row(tr("Reduce motion (no blur, no camera glides)"), chk("reduceMotion", !!s.reduceMotion))}
+      ${row(tr("Hints when stuck"), sel("hints", [[0, tr("Off")], [30, tr("After {n} s", { n: 30 })], [45, tr("After {n} s", { n: 45 })], [90, tr("After {n} s", { n: 90 })]], true))}
+      ${h(tr("Graphics"))}${row(tr("Quality"), sel("quality", [["low", tr("Low (fast)")], ["medium", tr("Medium")], ["high", tr("High")], ["cinematic", tr("Cinematic")]]))}
+      ${row(tr("Cloth and hair shine"), chk("shine", s.shine ?? !!opts?.shine))}
+      ${row(tr("Show FPS"), chk("showFps", s.showFps))}${extraRows ?? ""}`,
       [{ label: tr("Back"), action: () => { this.closeModal(); back(); } }], () => { this.closeModal(); back(); });
     const p = this.modal!;
-    (p.querySelector('select[data-k="quality"]') as HTMLSelectElement).value = s.quality;
-    (p.querySelector('select[data-k="textSize"]') as HTMLSelectElement).value = s.textSize ?? "normal";
+    p.classList.add("vgk-settings");
+    const setSel = (k: string, v: string | number | undefined) => { const e = p.querySelector(`select[data-k="${k}"]`) as HTMLSelectElement | null; if (e && v !== undefined) e.value = String(v); };
+    setSel("quality", s.quality); setSel("textSize", s.textSize ?? "normal"); setSel("markerStyle", s.markerStyle ?? "gold"); setSel("touchLayout", s.touchLayout ?? "two");
+    setSel("hints", [0, 30, 45, 90].includes(s.hints ?? 45) ? s.hints ?? 45 : 45);
     p.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-k]").forEach((inp) => inp.addEventListener("input", () => {
       const k = inp.dataset.k as keyof Settings;
-      const v = inp instanceof HTMLInputElement && inp.type === "checkbox" ? inp.checked : inp instanceof HTMLInputElement && inp.type === "range" ? Number(inp.value) : inp.value;
+      const v = inp instanceof HTMLInputElement && inp.type === "checkbox" ? inp.checked : inp instanceof HTMLInputElement && inp.type === "range" ? Number(inp.value) : inp.hasAttribute("data-num") ? Number(inp.value) : inp.value;
       onChange({ ...s, [k]: v } as Settings); (s as unknown as Record<string, unknown>)[k] = v;
     }));
   }
+
+  // ---------- v3.8: look-at captions, chapter recap, photo mode bar, hint pointer ----------
+  private capEl: HTMLElement | null = null;
+  private capT = 0;
+  /** A short caption at the bottom (a thought when the player looks at something). */
+  caption(text: string, ms = 3800) {
+    if (!this.capEl) { this.capEl = el("div", "vgk-caption"); this.root.appendChild(this.capEl); }
+    this.capEl.textContent = text; this.capEl.classList.add("on"); this.capT = ms / 1000;
+  }
+  tickCaption(dt: number) { if (this.capT > 0 && (this.capT -= dt) <= 0) this.capEl?.classList.remove("on"); }
+  hideCaption() { this.capT = 0; this.capEl?.classList.remove("on"); }
+  /** Chapter recap card: what happened, the choices made, what was noticed, then Continue. */
+  recap(n: number, title: string, done: string[], choices: string[], noticed: number, mins: number, onDone: () => void) {
+    const li = (x: string, mark: string) => `<li><span class="m">${mark}</span>${esc(x)}</li>`;
+    this.openModal(`<div class="vgk-recap"><div class="vgk-badge">${tr("Chapter {n} complete", { n })}</div><h2>${esc(title)}</h2>
+      ${done.length ? `<p class="vgk-rh">${tr("What happened")}</p><ul>${done.map((d) => li(d, "✓")).join("")}</ul>` : ""}
+      ${choices.length ? `<p class="vgk-rh">${tr("Your choices")}</p><ul>${choices.map((c) => li(c, "◆")).join("")}</ul>` : ""}
+      <p class="vgk-small">${noticed ? tr("You noticed {n} little things.", { n: noticed }) + " · " : ""}${tr("{m} min", { m: Math.max(1, mins) })}</p></div>`,
+      [{ label: tr("Continue"), action: () => { this.closeModal(); onDone(); } }]);
+  }
+  private photoBar: HTMLElement | null = null;
+  photoMode(on: boolean, onShot?: () => void, onExit?: () => void) {
+    this.photoBar?.remove(); this.photoBar = null;
+    this.root.classList.toggle("vgk-photo-on", on);
+    if (!on) return;
+    const b = el("div", "vgk-photo", `<span class="vgk-small">${this.input.device === "touch" ? tr("Stick: move · drag: look") : tr("WASD: move · drag: look · Q/E: down/up")}</span>`);
+    const shot = el("button", "vgk-btn", `📷 ${tr("Save photo")}`) as HTMLButtonElement; shot.addEventListener("click", (e) => { e.stopPropagation(); onShot?.(); });
+    const exit = el("button", "vgk-btn ghost", tr("Exit")) as HTMLButtonElement; exit.addEventListener("click", (e) => { e.stopPropagation(); onExit?.(); });
+    b.append(shot, exit); this.root.appendChild(b); this.photoBar = b;
+  }
+  /** Brief flash after a photo is saved. */
+  flash() { const f = el("div", "vgk-flash"); this.root.appendChild(f); setTimeout(() => f.remove(), 450); }
 }

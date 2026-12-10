@@ -1,7 +1,11 @@
 // Vertal Game Kit 3D · save data (engine file, do not edit). Falls back to memory when storage is blocked (sandboxed preview).
-export interface Settings { master: number; music: number; sfx: number; sensitivity: number; invertY: boolean; quality: "low" | "medium" | "high" | "cinematic"; fov: number; textSpeed: number; showFps: boolean; textSize: "small" | "normal" | "large"; boldText: boolean; /** v3.6: dubbed voice track ("" = original voices) */ dub?: string }
+export interface Settings { master: number; music: number; sfx: number; sensitivity: number; invertY: boolean; quality: "low" | "medium" | "high" | "cinematic"; fov: number; textSpeed: number; showFps: boolean; textSize: "small" | "normal" | "large" | "xl"; boldText: boolean; /** v3.6: dubbed voice track ("" = original voices) */ dub?: string;
+  /** v3.8 accessibility + comfort (missing in older saves → defaults) */
+  easyFont?: boolean; markerStyle?: "gold" | "contrast"; reduceMotion?: boolean; touchLayout?: "two" | "left" | "right";
+  /** seconds without progress before a gentle hint (0 = off) */ hints?: number;
+  /** cloth + hair shine (undefined = the game's config.materialShine) */ shine?: boolean }
 export interface SaveData { chapter: string; step: number; flags: Record<string, boolean | number>; companions: string[]; player: string; playedSeconds: number; savedAt: number }
-export const DEFAULT_SETTINGS: Settings = { master: 0.8, music: 0.6, sfx: 0.8, sensitivity: 1, invertY: false, quality: "high", fov: 60, textSpeed: 1, showFps: false, textSize: "normal", boldText: false };
+export const DEFAULT_SETTINGS: Settings = { master: 0.8, music: 0.6, sfx: 0.8, sensitivity: 1, invertY: false, quality: "high", fov: 60, textSpeed: 1, showFps: false, textSize: "normal", boldText: false, easyFont: false, markerStyle: "gold", reduceMotion: false, touchLayout: "two", hints: 45 };
 const mem = new Map<string, string>();
 function store(): Storage | null { try { const k = "__vgk"; localStorage.setItem(k, "1"); localStorage.removeItem(k); return localStorage; } catch { return null; } }
 const S = store();

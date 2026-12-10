@@ -74,11 +74,12 @@ export const GAME_KIT_CHAT_RULES =
   "   v3.5: na mesma linha de extras, confirme também ambiente e elenco de vozes com o padrão marcado: hora do dia e clima por capítulo (padrão: segue a história; chuva/neblina só quando ela pede) e vozes diferentes por personagem (padrão: sim — crianças, idosos e narrador com vozes próprias).\n" +
   "   v3.6: na mesma linha de extras, ofereça também dublagem em português (pt-BR) quando o jogo for em outra língua (padrão: não; sim se o usuário for brasileiro e quiser) — mesmo preço de vozes, cota diária.\n" +
   "   v3.7: na mesma linha de extras, confirme também o visual com o padrão marcado: gráficos (padrão: automático pelo aparelho — celular fraco começa leve e fluido, computador em alto) e cor por clima do capítulo (padrão: storybook suave; opções vivid, soft, film). Isso não conta como pergunta extra.\n" +
+  "   v3.8: na mesma linha de extras, diga que o jogo já vem com acessibilidade para crianças (padrão: tudo ligado — legenda grande/extra grande, fonte fácil de ler, marcador do objetivo para daltônicos, menos movimento, controle com uma mão no celular, dica gentil depois de 45 s parado), objetos para olhar/pegar, resumo do capítulo e modo foto. Não pergunte nada sobre isso; só mude se o usuário pedir.\n" +
   "2) FICHA (story-to-game): transforme a história em uma ficha e mande no prompt do vibe_code start, neste formato exato:\n" +
-  "GAME SPEC\nTitle / Language / Audience (age) / Genre / Realism (stylized = livro/infantil, cinematic = pessoas reais e luz de cinema) / Tone / Art style (para as imagens geradas) / Voiced dialogue (yes/no) / Dub (none | pt-BR) / Achievements (yes/no) / Mobile Android (yes/no) / Graphics (auto | low | medium | high | cinematic) / Color grading (storybook | film | vivid | soft | none)\n" +
+  "GAME SPEC\nTitle / Language / Audience (age) / Genre / Realism (stylized = livro/infantil, cinematic = pessoas reais e luz de cinema) / Tone / Art style (para as imagens geradas) / Voiced dialogue (yes/no) / Dub (none | pt-BR) / Achievements (yes/no) / Mobile Android (yes/no) / Graphics (auto | low | medium | high | cinematic) / Color grading (storybook | film | vivid | soft | none) / Hints (45 s | 30 s | 90 s | off) / Marker (gold | contrast) / Photo mode (yes/no) / Recap (yes/no)\n" +
   "Cast: id · name · role · age (criança/adulto/idoso) · look (altura, pele, cabelo, roupa, chapéu felt/straw/cap, barba, casaco, bengala, saco…) · voice (menino, menina, idoso, idosa, narrador, mulher, homem — sem repetir entre amigos)\n" +
-  "Places: id · name · what is there (casas, praça, feira, oficina…) · ambience (rua, praça/parque, feira, silêncio) · indoor (sim/não)\n" +
-  "Chapters: N · title · time of day · weather (limpo/chuva/neblina) · mood (calm/curious/tense/warm/sad/joy: também dá a cor do capítulo) · goal of the player (2–5 passos: ir a, falar com, pegar, esgueirar, carregar, minijogo) · choice (se houver) · reflection\n" +
+  "Places: id · name · what is there (casas, praça, feira, oficina…) · ambience (rua, praça/parque, feira, silêncio) · indoor (sim/não) · things to look at (2–4 objetos com um pensamento curto da criança)\n" +
+  "Chapters: N · title · time of day · weather (limpo/chuva/neblina) · mood (calm/curious/tense/warm/sad/joy: também dá a cor do capítulo) · goal of the player (2–5 passos: ir a, falar com, pegar, esgueirar, carregar, minijogo) · choice (se houver) · recap (1 frase do que aconteceu) · reflection\n" +
   "Ending + moral. Art URLs (capa, ilustrações, retratos) que o usuário enviou.\n" +
   "Fiel ao texto: nomes, lugares, falas marcantes e ordem dos acontecimentos. Se o usuário mandou um livro/arquivo, use os capítulos dele.\n" +
   "Gênero e realismo: se o usuário pedir realismo/cinema/gráfico real, ponha Realism: cinematic; jogo infantil ou de livro fica stylized (pergunte só se não der para saber e fizer diferença).\n" +
@@ -103,6 +104,7 @@ const BRIEF_ITEMS: Array<[key: string, label: string, re: RegExp, essential: boo
   ["voices", "falas dubladas (padrão: sim)", /(dublad|voz|vozes|voice|voiced|narra[çc][aã]o|narration)/i, false],
   ["environment", "ambiente (hora do dia e clima: chuva/neblina; padrão: segue a história)", /(chuva|rain|neblina|nevoeiro|fog|mist|noite|night|manh[ãa]|morning|entardecer|dusk|p[ôo]r do sol|sunset|clima|weather|tempo nublado)/i, false],
   ["graphics", "gráficos e cor (padrão: automático pelo aparelho; cor storybook suave)", /(gr[aá]fico|graphics|qualidade|quality|fps|fluido|smooth|lightweight|cores |colou?r grading|grada[çc][aã]o|paleta|vivid|vibrante|past[eé]l)/i, false],
+  ["accessibility", "acessibilidade e conforto (padrão: tudo ligado — legenda grande, fonte fácil, marcador para daltônicos, menos movimento, uma mão no celular, dicas após 45 s, modo foto)", /(acessib|accessib|dislex|dyslex|dalt[oô]n|colou?r[- ]?blind|legenda|subtitle|uma m[aã]o|one[- ]hand|reduzir movimento|reduce motion|dica|hint|modo foto|photo mode)/i, false],
   ["mobile", "versão para celular Android (padrão: sim)", /(android|celular|mobile|apk|aab|play store|google play|smartphone|tablet)/i, false],
 ];
 /** O que a conversa já diz sobre o jogo e o que falta (só heurística de texto; quem decide é o modelo). */
@@ -133,6 +135,17 @@ export function gameLook(prompt: string): { quality: "auto" | "low" | "medium" |
   const g = p.match(/Colou?r grading\s*:\s*(storybook|film|vivid|soft|none)/i)?.[1]?.toLowerCase()
     ?? (/\b(cores vivas|vibrante|vibrant|vivid|saturad)/i.test(p) ? "vivid" : /\b(past[eé]l|pastel|suave e claro|soft colou?rs)\b/i.test(p) ? "soft" : null);
   return { quality: q as ReturnType<typeof gameLook>["quality"], grading: g as ReturnType<typeof gameLook>["grading"] };
+}
+/** v3.8: comfort options from a GAME SPEC line or plain words; null fields = engine defaults (hints 45 s, gold marker, photo + recap on). */
+export function gameComfort(prompt: string): { hints: number | null; marker: "gold" | "contrast" | null; photoMode: boolean | null; recap: boolean | null } {
+  const p = String(prompt ?? "");
+  const h = p.match(/Hints\s*:\s*(off|no|none|\d{1,3})/i)?.[1]?.toLowerCase();
+  const hints = h === undefined ? (/\b(sem dicas|no hints|without hints)\b/i.test(p) ? 0 : null) : /^\d+$/.test(h) ? Math.min(600, Number(h)) : 0;
+  const m = p.match(/Marker\s*:\s*(gold|contrast)/i)?.[1]?.toLowerCase() ?? (/\b(dalt[oô]nic|colou?r[- ]?blind)/i.test(p) ? "contrast" : null);
+  const ph = p.match(/Photo mode\s*:\s*(yes|no|sim|n[aã]o)/i)?.[1]?.toLowerCase();
+  const rc = p.match(/Recap\s*:\s*(yes|no|sim|n[aã]o)/i)?.[1]?.toLowerCase();
+  const yn = (v?: string) => (v === undefined ? null : v === "yes" || v === "sim");
+  return { hints, marker: m as "gold" | "contrast" | null, photoMode: yn(ph), recap: yn(rc) };
 }
 export function gameRealism(prompt: string): "cinematic" | "stylized" | null {
   const p = String(prompt ?? "");
