@@ -15,12 +15,12 @@ export const ANDROID_TARGET_SDK = 34
 export const BUNDLETOOL_URL = 'https://github.com/google/bundletool/releases/download/1.17.2/bundletool-all-1.17.2.jar'
 
 /** "The Old Man with the Big Sack" → "dev.vertal.games.theoldmanwiththebigsack" (válido como package Java/Android). */
-export function androidPackageName(title, id = '') {
+export function androidPackageName(title, id = '', kind = 'game') {
   let base = String(title ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 40)
   if (!base) base = 'game'
   if (!/^[a-z]/.test(base)) base = `g${base}`
   const suffix = String(id).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8)
-  return `dev.vertal.games.${base}${suffix ? `.g${suffix}` : ''}`
+  return `dev.vertal.${kind === 'app' ? 'apps' : 'games'}.${base}${suffix ? `.g${suffix}` : ''}`
 }
 
 /** versionCode Android (inteiro crescente) a partir da versão "202612091648" → minutos desde 2020 (cabe em int32). */
@@ -33,14 +33,16 @@ export function androidVersionCode(version) {
 
 const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, "\\'")
 
-export function androidManifest({ pkg, title, versionCode, versionName }) {
+export function androidManifest({ pkg, title, versionCode, versionName, kind = 'game' }) {
+  // Fase 7 (absorção): app comum do Vibe Code → gira com o aparelho, barra de status visível; jogo → paisagem em tela cheia
+  const app = kind === 'app'
   return `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="${pkg}" android:versionCode="${versionCode}" android:versionName="${xml(versionName)}">
   <uses-sdk android:minSdkVersion="${ANDROID_MIN_SDK}" android:targetSdkVersion="${ANDROID_TARGET_SDK}" />
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-feature android:glEsVersion="0x00030000" android:required="false" />
-  <application android:label="${xml(title)}" android:hardwareAccelerated="true" android:allowBackup="true" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
-    <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="sensorLandscape"
+  <application android:label="${xml(title)}" android:hardwareAccelerated="true" android:allowBackup="true" android:theme="${app ? '@android:style/Theme.DeviceDefault.Light.NoActionBar' : '@android:style/Theme.Black.NoTitleBar.Fullscreen'}">
+    <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="${app ? 'unspecified' : 'sensorLandscape'}"
       android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|smallestScreenSize"
       android:launchMode="singleTask">
       <intent-filter>
@@ -53,7 +55,8 @@ export function androidManifest({ pkg, title, versionCode, versionName }) {
 `
 }
 
-export function mainActivity(pkg) {
+export function mainActivity(pkg, kind = 'game') {
+  const app = kind === 'app'
   return `package ${pkg};
 
 import android.app.Activity;
@@ -99,7 +102,7 @@ public class MainActivity extends Activity {
 
   @Override protected void onCreate(Bundle state) {
     super.onCreate(state);
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_FULLSCREEN);
+    ${app ? '/* app: barra de status visível, tela apaga normalmente */' : 'getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_FULLSCREEN);'}
     web = new WebView(this);
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true);
@@ -108,7 +111,7 @@ public class MainActivity extends Activity {
     s.setMediaPlaybackRequiresUserGesture(false);
     s.setAllowFileAccess(false);
     s.setAllowContentAccess(false);
-    s.setUserAgentString(s.getUserAgentString() + " VertalGameKit/Android");
+    s.setUserAgentString(s.getUserAgentString() + "${app ? ' VertalApp/Android' : ' VertalGameKit/Android'}");
     web.setWebChromeClient(new WebChromeClient());
     web.setWebViewClient(new WebViewClient() {
       @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -136,8 +139,8 @@ public class MainActivity extends Activity {
       }
     });
     setContentView(web);
-    immersive();
-    if (state != null) web.restoreState(state); else web.loadUrl(HOST + "index.html?mobile=1");
+    ${app ? '' : 'immersive();'}
+    if (state != null) web.restoreState(state); else web.loadUrl(HOST + "${app ? 'index.html' : 'index.html?mobile=1'}");
   }
 
   private void immersive() {
@@ -145,14 +148,15 @@ public class MainActivity extends Activity {
       | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
       | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
   }
-  @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); if (f) immersive(); }
+  @Override public void onWindowFocusChanged(boolean f) { super.onWindowFocusChanged(f); ${app ? '' : 'if (f) immersive();'} }
   @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
   @Override protected void onPause() { super.onPause(); web.onPause(); }
   @Override protected void onResume() { super.onResume(); web.onResume(); }
-  /** Back = the game's pause menu (Escape); the system back gesture never kills the story by accident. */
+${app ? `  /** Back = the app's own history (SPA routes), then leaves the app like any Android app. */
+  @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }` : `  /** Back = the game's pause menu (Escape); the system back gesture never kills the story by accident. */
   @Override public void onBackPressed() {
     web.evaluateJavascript("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape'}));window.dispatchEvent(new KeyboardEvent('keyup',{key:'Escape',code:'Escape'}));", null);
-  }
+  }`}
   @Override protected void onDestroy() { if (web != null) web.destroy(); super.onDestroy(); }
 }
 `
@@ -199,16 +203,16 @@ async function download(url, dest) {
  * Monta o APK (debug) e o AAB (sem assinatura) do jogo em gameDir (pasta com index.html).
  * Devolve { apk, aab|null, pkg, versionCode }. O AAB é melhor-esforço: se o bundletool falhar, sai só o APK.
  */
-export async function buildAndroid({ gameDir, work, title, exe, id = '', version = '', log = () => {} }) {
+export async function buildAndroid({ gameDir, work, title, exe, id = '', version = '', log = () => {}, kind = 'game' }) {
   const t = findAndroidTools()
   const env = t.javaHome ? { JAVA_HOME: t.javaHome, PATH: `${join(t.javaHome, 'bin')}:${process.env.PATH}` } : {}
   const dir = join(work, 'android'); rmSync(dir, { recursive: true, force: true })
-  const pkg = androidPackageName(title, id), versionCode = androidVersionCode(version)
+  const pkg = androidPackageName(title, id, kind), versionCode = androidVersionCode(version)
   const src = join(dir, 'src', ...pkg.split('.')); mkdirSync(src, { recursive: true })
-  writeFileSync(join(dir, 'AndroidManifest.xml'), androidManifest({ pkg, title, versionCode, versionName: String(version || '1.0') }))
-  writeFileSync(join(src, 'MainActivity.java'), mainActivity(pkg))
+  writeFileSync(join(dir, 'AndroidManifest.xml'), androidManifest({ pkg, title, versionCode, versionName: String(version || '1.0'), kind }))
+  writeFileSync(join(src, 'MainActivity.java'), mainActivity(pkg, kind))
   const assets = join(dir, 'assets'); mkdirSync(assets, { recursive: true }); cpSync(gameDir, join(assets, 'game'), { recursive: true })
-  log(`Android · ${pkg} · versionCode ${versionCode}`)
+  log(`Android · ${pkg} · versionCode ${versionCode} · ${kind === 'app' ? 'app' : 'jogo'}`)
   mkdirSync(join(dir, 'classes'), { recursive: true })
   await must(t.javac, ['-nowarn', '-source', '8', '-target', '8', '-bootclasspath', t.jar, '-d', join(dir, 'classes'), join(src, 'MainActivity.java')], { env })
   const classFiles = []; const walk = (d) => { for (const f of readdirSync(d, { withFileTypes: true })) { const p = join(d, f.name); if (f.isDirectory()) walk(p); else if (f.name.endsWith('.class')) classFiles.push(p) } }; walk(join(dir, 'classes'))

@@ -219,11 +219,11 @@ export async function gamePublishEdge(
       target = { app_id: s.value.app_id, depots: s.value.depots, set_live: s.value.set_live, version, exe: exeBaseName(title), launch: steamLaunchPaths(title) };
     } else if (provider === "android") {
       // APK de depuração + AAB sem assinatura (scripts/game-publish/android.mjs); nada vai para a Play Store
-      target = { platforms: ["android"], version, exe: exeBaseName(title) };
+      target = { platforms: ["android"], version, exe: exeBaseName(title), ...(b.app_kind === "app" ? { kind: "app" } : {}) }; // Fase 7: app comum (não jogo) → APK em pé, voltar do sistema
     } else {
       const plats = (Array.isArray(b.platforms) ? b.platforms : STEAM_PLATFORMS).filter((p: string) => STEAM_PLATFORMS.includes(p as SteamPlatform));
       if (!plats.length) return json(400, { error: "platforms" });
-      target = { platforms: plats, version, exe: exeBaseName(title), launch: steamLaunchPaths(title) };
+      target = { platforms: plats, version, exe: exeBaseName(title), launch: steamLaunchPaths(title), ...(b.app_kind === "app" ? { kind: "app" } : {}) }; // Fase 7: app comum → janela de app
     }
     if (pq) {
       const q = await vgkQuotaTake(admin, ctx.env, user.id, pq.quota, 1);

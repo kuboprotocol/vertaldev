@@ -21,6 +21,7 @@ export const GAME_PUBLISH_TOOL_PROMPT =
   '- {"tool":"game_publish","op":"status|open|online_check","store":"itch|steam|desktop|android|web","project":"uuid do projeto (opcional; obrigatório em online_check)"} → publicar um jogo feito no Vertal (Chat ou Vibe Code) no itch.io (um clique, versão jogável no navegador) ou na Steam (versões para Windows/Linux/macOS + envio pelo SteamPipe), ou só baixar a versão para PC. ' +
   '"status" diz o que já está conectado (itch.io, Steam) e os últimos envios; "open" abre a tela "Publicar jogo" já com a loja escolhida ' +
   '(store "android" = exportar APK para instalar no celular + AAB para a Google Play; nada é enviado para a Play); ' +
+  '(Fase 7: android e desktop servem para QUALQUER app web do Vibe Code, não só jogo: a tela detecta e um app sai como APK em pé com voltar do sistema + versões para Windows/Linux/macOS); ' +
   '"online_check" testa ao vivo os serviços online do jogo (conquista, save na nuvem e leitura, placar) e diz o que funcionou.';
 
 export const GAME_PUBLISH_RULES =
@@ -32,7 +33,7 @@ export const GAME_PUBLISH_RULES =
   "Nunca peça senha, chave ou código na conversa: mande abrir a tela (op open).";
 
 const WORDS =
-  /(^|[^\p{L}])(itch(\.io)?|steam(works|pipe)?|publicar (o |meu |esse |este )?jogo|publique (o |meu )?jogo|lan[çc]ar (o |meu )?jogo|vender (o |meu )?jogo|publish (my |the |this )?game|release (my |the )?game|publicar (mi |el )?juego|exportar (para|pra) (pc|windows|desktop|android|celular)|vers[ãa]o (para|pra) (pc|windows|desktop|android|celular)|apk|aab|exportar android|export (to )?android|play store|google play)(?=$|[^\p{L}])/iu;
+  /(^|[^\p{L}])(itch(\.io)?|steam(works|pipe)?|publicar (o |meu |esse |este )?jogo|publique (o |meu )?jogo|lan[çc]ar (o |meu )?jogo|vender (o |meu )?jogo|publish (my |the |this )?game|release (my |the )?game|publicar (mi |el )?juego|exportar (para|pra) (pc|windows|desktop|android|celular)|vers[ãa]o (para|pra) (pc|windows|desktop|android|celular)|apk|aab|exportar android|export (to )?android|play store|google play|(meu |o |esse |este )?app (para|pra|no) (o )?(celular|android|windows|desktop|pc)|aplicativo (android|para celular|pra celular|desktop)|exportar (o |meu )?app)(?=$|[^\p{L}])/iu;
 
 export function wantsGamePublish(texts: Array<string | { content?: unknown } | unknown>): boolean {
   return texts.some((t) => {

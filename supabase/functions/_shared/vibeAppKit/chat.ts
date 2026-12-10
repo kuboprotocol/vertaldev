@@ -1,0 +1,13 @@
+// Vertal Dev · Fase 7 (absorção do Game Kit) · regra curta do Vertal Chat para as tecnologias absorvidas em apps.
+// Só entra no prompt quando a conversa fala de narração / ler em voz alta / QA visual (senão o prompt é o de antes).
+import { wantsNarration } from "./narration.ts";
+
+export const APP_KIT_CHAT_RULES =
+  "Apps com voz e QA visual (Vertal Dev): narração, leitura em voz alta, onboarding/tutorial falado ou áudio em pt-BR e inglês num app → mande ao Vibe Code pedindo \"narração com as vozes do Vertal\" (o agente escreve src/narration.ts com as falas em cada língua e o Vertal grava com as vozes prontas: créditos de voz de sempre, 1 crédito a cada 1.500 caracteres; sem gravação o app usa a voz do aparelho). " +
+  "O Preview do Vibe Code checa o visual sozinho depois de cada mudança (celular 390 px e computador 1440 px: layout quebrado, texto ilegível, rolagem lateral, cara de feito por IA) e só os problemas graves e certos vão para \"Corrigir erros\"; o botão \"Checar visual\" roda de novo (cota diária, sem custo extra). " +
+  "Qualquer app web do Vibe Code também vira APK/AAB Android e versão para PC pela mesma tela de publicar (game_publish op open store android/desktop).";
+
+const QA_WORDS = /(qa visual|checar (o )?visual|visual qa|layout quebrado|ver se (o app|a tela) (est[áa]|ficou) (bonit|quebrad|certo))/i;
+export function wantsAppKitChat(texts: string[]): boolean {
+  return texts.slice(-6).some((t) => wantsNarration(String(t ?? "")) || QA_WORDS.test(String(t ?? "")));
+}

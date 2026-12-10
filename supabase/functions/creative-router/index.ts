@@ -138,6 +138,8 @@ import { wantsCameras } from "../_shared/vertalCameras/chatTool.ts"; // VERTAL_C
 import { wantsGamePublish } from "../_shared/gamePublish/chatTool.ts"; // GAME_PUBLISH
 import { chainStudioEdge } from "../_shared/chainStudio/edge.ts"; // CHAIN_STUDIO: Vertal Chain Studio (flag VERTAL_CHAIN_STUDIO_*; padrão desligado)
 import { chainStudioAllowed, chainStudioConfig, wantsChainStudioChat } from "../_shared/chainStudio/kit.ts"; // CHAIN_STUDIO
+import { appQaRequest } from "../_shared/vibeAppKit/appQaServer.ts"; // VIBE_GAME_KIT fase 7 (absorção): QA visual de qualquer app do Vibe Code
+import { wantsAppKitChat } from "../_shared/vibeAppKit/chat.ts"; // VIBE_GAME_KIT fase 7
 import { gameQaRequest } from "../_shared/vibeGameKit/qaServer.ts"; // VIBE_GAME_KIT v3.6 Auto-QA: visão nos quadros do self-test
 import { gameKitAllowed, gameKitConfig, wantsGameKitChat } from "../_shared/vibeGameKit/core.ts"; // VIBE_GAME_KIT
 import { gameBriefBlock } from "../_shared/vibeGameKit/core.ts"; // VIBE_GAME_KIT v2: brief do jogo no Vertal Chat
@@ -253,6 +255,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
       navigatorRead: webGrowthNavigatorRead((k) => Deno.env.get(k)), // WEB_GROWTH: sem NAVIGATOR_INTERNAL_TOKEN = sem Navigator (cai para a busca pública)
       socialPublish: async (args) => { const r = await socialPostsEdge(user, args); return { status: r.status, body: await r.json().catch(() => ({})) }; }, // WEB_GROWTH: post novo sai pela ferramenta social de sempre (approved:true só depois do cartão)
     }, idempotencyKey); // WEB_GROWTH
+    if (body?.tool === "app_qa") { const [st, out] = await appQaRequest(user, body?.app ?? {}); return jsonResponse(st, out); } // VIBE_GAME_KIT fase 7: QA visual de apps (cota app_qa_vision, interruptor VERTAL_VGK_KILL app_qa)
     if (body?.tool === "game_qa") { const [st, out] = await gameQaRequest(user, body?.game ?? {}); return jsonResponse(st, out); } // VIBE_GAME_KIT v3.6 Auto-QA (cota diária, interruptor VERTAL_VGK_KILL qa)
     if (body?.tool === "chain_studio") return await chainStudioEdge(user, body?.chain ?? {}, { env: Deno.env.toObject(), json: jsonResponse, rateLimit: enforceRateLimit }); // CHAIN_STUDIO: fora da flag/allowlist → 404; só valida/planeja, não grava nem cobra
     if (body?.tool === "game_publish") return await gamePublishEdge(user, body?.game ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // GAME_PUBLISH: fora da flag/allowlist → 404
@@ -970,6 +973,7 @@ async function handleAgentChat(
     ...(camerasOn ? { cameras: true } : {}), // VERTAL_CAMERAS
     ...(gamePublishOn ? { gamePublish: true } : {}), // GAME_PUBLISH
     ...(gameKitOn ? { gameKit: true } : {}), // VIBE_GAME_KIT
+    ...(!delegated && !gameKitOn && wantsAppKitChat(all.filter((m) => m.role === "user").map((m) => String(m.content))) ? { appKit: true } : {}), // VIBE_GAME_KIT fase 7 (absorção): narração / QA visual / export em apps
     ...(chainStudioOn ? { chainStudio: true } : {}), // CHAIN_STUDIO
     ...(gameKitOn ? { gameBrief: gameBriefBlock(all.filter((m) => m.role === "user").map((m) => String(m.content)).slice(-10)) } : {}), // VIBE_GAME_KIT v2: brief do jogo
     authKit: authKitOn,

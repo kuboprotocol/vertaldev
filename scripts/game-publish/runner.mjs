@@ -106,9 +106,15 @@ app.whenReady().then(create)
 app.on('window-all-closed', () => app.quit())
 `
 
+/** Fase 7 (absorção): app comum do Vibe Code (não jogo) → janela de app: 1280×800, fundo branco, tamanho mínimo, abre maximizável. */
+export function desktopMainJs(kind = 'game') {
+  if (kind !== 'app') return MAIN_JS
+  return MAIN_JS.replace("width: 1280, height: 720, backgroundColor: '#000000'", "width: 1280, height: 800, minWidth: 360, minHeight: 480, backgroundColor: '#ffffff'")
+}
+
 const PLATFORM_ZIP = { windows: 'win32-x64', linux: 'linux-x64', mac: 'darwin-x64' }
 
-async function buildDesktop(platforms, exe, title, gameDir) {
+async function buildDesktop(platforms, exe, title, gameDir, kind = 'game') {
   const content = join(WORK, 'content')
   mkdirSync(content, { recursive: true })
   for (const p of platforms) {
@@ -122,7 +128,7 @@ async function buildDesktop(platforms, exe, title, gameDir) {
     const appDir = p === 'mac' ? join(dir, 'Electron.app', 'Contents', 'Resources', 'app') : join(dir, 'resources', 'app')
     mkdirSync(appDir, { recursive: true })
     writeFileSync(join(appDir, 'package.json'), JSON.stringify({ name: exe.toLowerCase(), productName: title, version: '1.0.0', main: 'main.js' }, null, 2))
-    writeFileSync(join(appDir, 'main.js'), MAIN_JS)
+    writeFileSync(join(appDir, 'main.js'), desktopMainJs(kind))
     await must('cp', ['-R', gameDir, join(appDir, 'game')])
     for (const junk of ['LICENSES.chromium.html']) rmSync(join(dir, junk), { force: true })
     if (p === 'windows') renameSync(join(dir, 'electron.exe'), join(dir, `${exe}.exe`))
@@ -169,7 +175,7 @@ const GUARD_RE = /Steam Guard code|Two-factor code|two-factor|Enter the current 
 async function publishSteam(job, gameDir) {
   const t = job.target ?? {}
   const platforms = Object.keys(t.depots ?? {})
-  const content = await buildDesktop(platforms, t.exe || 'Game', job.title, gameDir)
+  const content = await buildDesktop(platforms, t.exe || 'Game', job.title, gameDir, t.kind === 'app' ? 'app' : 'game')
   const scripts = join(WORK, 'steam-scripts')
   mkdirSync(scripts, { recursive: true })
   mkdirSync(join(WORK, 'output'), { recursive: true })
@@ -262,7 +268,7 @@ async function publishDesktop(job, gameDir) {
 async function publishAndroid(job, gameDir) {
   const t = job.target ?? {}
   const exe = t.exe || 'Game'
-  const r = await buildAndroid({ gameDir, work: WORK, title: job.title, exe, id: job.project_id || job.id, version: t.version, log })
+  const r = await buildAndroid({ gameDir, work: WORK, title: job.title, exe, id: job.project_id || job.id, version: t.version, log, kind: t.kind === 'app' ? 'app' : 'game' })
   const items = [['android', r.apk], ...(r.aab ? [['android-aab', r.aab]] : [])]
   const names = items.map(([, f]) => f.split('/').pop())
   const { uploads } = await call('upload_urls', { job_id: job.id, files: names })
