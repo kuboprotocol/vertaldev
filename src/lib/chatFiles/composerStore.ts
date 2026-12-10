@@ -166,7 +166,7 @@ export function createAttachmentStore(opts: AttachmentStoreOptions = {}) {
         } catch { /* sem visão agora: fica guardado */ }
       }
       // Áudio/vídeo: transcrição no servidor (Whisper), o chip fica "Lendo…" até o texto chegar.
-      if (record.status !== 'blocked' && record.meta?.openable !== false && cfg.transcribe && isTranscribable(file.name) && file.size <= (cfg.transcribe_max_bytes ?? 25 * 1024 * 1024)) {
+      if (record.status !== 'blocked' && record.meta?.openable !== false && cfg.transcribe && isTranscribable(file.name) && file.size <= (cfg.transcribe_max_bytes ?? 15 * 1024 * 1024)) {
         try {
           record = (await transcribeChatFile(record.id)).file;
         } catch { /* sem transcrição agora: fica guardado */ }

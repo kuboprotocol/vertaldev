@@ -7,7 +7,7 @@ vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: '5441b397-7be8
 
 import { CHAT_FILE_TYPE_COUNT, chatFileType, describeChatFile, isTranscribable } from '../../supabase/functions/_shared/chatFiles/catalog'
 import { loadChatFilesConfig, publicChatFilesConfig } from '../../supabase/functions/_shared/chatFiles/config'
-import { handleChatFilesOp, transcribeUploadName, type ChatFileRow, type ChatFilesStore } from '../../supabase/functions/_shared/chatFiles/handler'
+import { handleChatFilesOp, transcribeMediaPart, transcribeUploadName, type ChatFileRow, type ChatFilesStore } from '../../supabase/functions/_shared/chatFiles/handler'
 import { expandLoucaEnv, LOUCA_DEFAULT_USER_IDS } from '../../supabase/functions/_shared/louca/config'
 import { buildLoucaFilesContext, cleanFileIds, isLoucaFilesEnabled, type LoucaFilesStore } from '../../supabase/functions/_shared/louca/files'
 import { handleLouca, type LoucaLlm, type LoucaMsg } from '../../supabase/functions/_shared/louca/handler'
@@ -80,14 +80,18 @@ describe('catálogo v2', () => {
     expect(transcribeUploadName('a b.weba')).toBe('a_b.webm')
     expect(transcribeUploadName('x.m4v')).toBe('x.mp4')
     expect(transcribeUploadName('voz.mp3')).toBe('voz.mp3')
+    expect(transcribeMediaPart('voz.mp3', 'audio/mpeg', 'QQ==')).toEqual({ type: 'input_audio', input_audio: { data: 'QQ==', format: 'mp3' } })
+    expect(transcribeMediaPart('nota.opus', '', 'QQ==')).toMatchObject({ input_audio: { format: 'ogg' } })
+    expect(transcribeMediaPart('v.mp4', 'video/mp4', 'QQ==')).toEqual({ type: 'video_url', video_url: { url: 'data:video/mp4;base64,QQ==' } })
+    expect(transcribeMediaPart('f.mkv', '', 'QQ==')).toBeNull()
   })
-  it('config: transcrição ligada por padrão, 25 MB, desliga com off', () => {
+  it('config: transcrição ligada por padrão, 15 MB, desliga com off', () => {
     const c = loadChatFilesConfig({})
     expect(c.transcribe).toBe(true)
-    expect(c.transcribeMaxBytes).toBe(25 * 1024 * 1024)
+    expect(c.transcribeMaxBytes).toBe(15 * 1024 * 1024)
     expect(c.maxBytes).toBe(50 * 1024 * 1024)
     expect(loadChatFilesConfig({ VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_CHAT_FILES_TRANSCRIBE: 'off' }) }).transcribe).toBe(false)
-    expect(publicChatFilesConfig(c, true)).toMatchObject({ transcribe: true, transcribe_max_bytes: 25 * 1024 * 1024 })
+    expect(publicChatFilesConfig(c, true)).toMatchObject({ transcribe: true, transcribe_max_bytes: 15 * 1024 * 1024 })
   })
 })
 
@@ -111,7 +115,7 @@ describe('op transcribe', () => {
     expect(transcribe).toHaveBeenCalledTimes(1)
   })
   it('respeita tamanho, flag e tipo; outra conta não usa', async () => {
-    const big = new Uint8Array(30 * 1024 * 1024); big.set(ID3)
+    const big = new Uint8Array(20 * 1024 * 1024); big.set(ID3)
     const { store } = memoryStore({ [`${OWNER}/a/grande.mp3`]: big, [`${OWNER}/a/f.mkv`]: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2]) })
     const transcribe = vi.fn(async () => ({ text: 'x', costUsd: 0, source: 't' }))
     const cfg = loadChatFilesConfig({})
