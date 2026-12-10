@@ -20,6 +20,7 @@ import {
   GITMOON_FREE_TOKENS,
   buildRepoViews,
 } from "../_shared/gitmoonConnector.ts";
+import { gitmoonNameSource, gitmoonPayload } from "../_shared/gitmoonVibeFiles.ts"; // VIBE_GITMOON: apps do Vibe Code (só cofre) também vão
 
 const GITMOON_API = Deno.env.get("GITMOON_API_URL") ?? "https://gitmoon.dev/api/service/v1";
 const cors = {
@@ -90,21 +91,19 @@ async function ensureTenant(admin: SupabaseClient, cfg: Cfg, userId: string) {
 /** Commits one app. Returns the JSON body for the response. */
 async function syncProject(admin: SupabaseClient, cfg: Cfg, project: Project) {
   const html: string = project.generated_code ?? "";
-  if (!html.trim()) return { ok: true, skipped: "no_code" };
 
   // Files: multi-file projects (vibe_project_files, latest version per path) + generated_code as index.html.
-  const files = new Map<string, string>();
+  // VIBE_GITMOON: a Vibe Code app has only vault files (no generated_code) and is synced too.
+  // Newest versions first, so the row cap never drops the current version of a file.
   const { data: vfiles } = await admin
     .from("vibe_project_files")
     .select("path, content, version")
     .eq("project_id", project.id)
-    .order("version", { ascending: true });
-  for (const f of vfiles ?? []) {
-    const p = String(f.path ?? "").replace(/^\/+/, "");
-    if (p && typeof f.content === "string") files.set(p, f.content);
-  }
-  if (!files.has("index.html")) files.set("index.html", html);
-  const payload = [...files.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([path, content]) => ({ path, content }));
+    .eq("user_id", project.user_id)
+    .order("version", { ascending: false })
+    .limit(1000);
+  const payload = gitmoonPayload(html, vfiles ?? []);
+  if (!payload.length) return { ok: true, skipped: "no_code" };
   const codeSha = await sha256(JSON.stringify(payload));
 
   const { data: state } = await admin.from("gitmoon_sync").select("*").eq("project_id", project.id).maybeSingle();
@@ -126,7 +125,7 @@ async function syncProject(admin: SupabaseClient, cfg: Cfg, project: Project) {
     let slug: string | null = state?.repository_slug ?? null;
     if (!repoId) {
       await ensureTenant(admin, cfg, project.user_id);
-      const repoName = `${appName(html, project.title)}-${project.id.replace(/-/g, "").slice(0, 8)}`;
+      const repoName = `${appName(gitmoonNameSource(html, payload), project.title)}-${project.id.replace(/-/g, "").slice(0, 8)}`;
       const r = await gm(`/tenants/${encodeURIComponent(externalId)}/repositories`, {
         method: "POST",
         body: JSON.stringify({
