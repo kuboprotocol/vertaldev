@@ -109,6 +109,25 @@ Not done in 3.5 (honest list): compressed GPU textures (KTX2) — textures are s
 
 Rollback: `world.dressing: false`, `weather` off, `model`/`voicePreset` removed from a game; engine: revert the template + `node scripts/game-kit/build-template.mjs`.
 
+## Engine v3.6.2 · Auto-QA that knows the scene (2026-12-10)
+
+Laércio's yes (2026-12-10 09:46 BRT): teach the vision check what the objective light beam is and install it for everyone.
+Generic for every kit game (no game-specific names in the engine or the prompt).
+
+| Area | What changed |
+| --- | --- |
+| Scene facts per frame | `engine/director.ts` `frameContext()`: each self-test shot carries `context` = the player (name, in frame, seen from behind, distance), the speaker (name, distance, in frame) or narrator, the people in the frame (role, left/center/right, distance, pose), the objective marker (in frame, side, who stands in it), time of day, shot kind. |
+| game_qa prompt | `_shared/vibeGameKit/qa.ts`: `QA_KIT_FACTS` (objective marker = faint see-through golden light beam with a glowing diamond; player usually seen from behind; glows, haze, night are art) + `framePrompt(context)` adds "Scene facts from the game engine for THIS frame". `parseContext` keeps only known short fields. |
+| False-positive filter | `knownFalsePositive`: a "bubble/beam/ghost/transparent" finding is dropped when the frame's facts say the beam is in frame; "player hidden / face not visible" is dropped when the facts say the player is seen from behind. Dropped ones are counted in the reply (`filtered`). Older engines (no context): beam-like findings stay listed but low (never auto). |
+| Director | The player as speaker is "hidden" only when head, chest and hips are all blocked; seen from behind that is a low note. A far speaker (> 14 m) framed with a long lens (face in frame and readable) is judged like anyone else instead of "offscreen". |
+| Camera | Exploring: a bystander (not the player) within 2.2 m in front of the lens and nearer than the player steps out of shot (no dark head at the frame edge). Scene lines from someone visible 7–45 m away (no two-shot): over-the-shoulder shot from behind the player with a longer lens (body ≈ 40 % of the frame), both shoulders tried, clear view required; falls back to the follow camera. Camera only, story data untouched. |
+
+Who gets it: everyone with the kit (already `all`, PR #578). Same model (own Vertal Omni; paid reserve stays opt-in), same `qa_vision` quota, no new prices.
+
+Existing games: the engine files are Vertal-owned. On a game's next Vibe Code run `applyGameKit` sees that `src/engine/version.ts` carries an older `VGK_TEMPLATE` hash and rewrites `src/engine/*` with this template (the user's `src/game/*` is untouched). The Vertal Preview's self-test then sends the new `context` with each frame. A game that is not opened again keeps its old engine; its frames have no context and game_qa uses the base prompt (still generic, still with the beam explanation).
+
+Rollback: revert `director.ts`/`game.ts`/`qa.ts` and run `node scripts/game-kit/build-template.mjs`; or `VERTAL_VGK_KILL` with `qa` to pause the vision check.
+
 ## Rollout para todos (2026-12-10)
 
 Pedido do Laércio (2026-12-10 07:12): "espalhe essa tecnologia para a base do Vertal Dev". Todos os usuários recebem o kit

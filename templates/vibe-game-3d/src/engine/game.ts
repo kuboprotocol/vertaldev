@@ -1,6 +1,6 @@
 // Vertal Game Kit 3D · game loop, camera, player, NPCs and the story runner (engine file, do not edit).
 import * as THREE from "three";
-import { checkFrame, Director, type QaActor } from "./director";
+import { checkFrame, Director, frameContext, type QaActor } from "./director";
 import { Atmosphere } from "./atmosphere";
 import { Audio, type Bed, type Surface } from "./audio";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -580,7 +580,7 @@ export class Game {
       return;
     }
     this.narFocus = false;
-    this.ui.hideDialog(); this.dlgSpeaker = null; this.shot = null; this.audio.stopLine(); this.fovWant = 0;
+    this.ui.hideDialog(); this.dlgSpeaker = null; this.shot = null; this.audio.stopLine(); this.fovWant = 0; this.far = null; this.farCut = "";
     for (const a of this.actors.values()) setExpression(a.rig, this.chapter?.mood ?? "calm");
     this.state = "play"; this.input.setTouchVisible(true);
     this.audio.setMood(this.chapter.mood ?? "calm");
@@ -824,6 +824,7 @@ export class Game {
 
   private updateActors(dt: number) {
     const view = this.camTarget.clone().sub(this.camPos).normalize();
+    const pl = this.actors.get(this.playerId);
     for (const a of this.actors.values()) {
       if (!a.rig.root.visible && !a.lens) { if (a.blob) a.blob.visible = false; continue; }
       a.t += dt;
@@ -848,6 +849,12 @@ export class Game {
         const to = body.clone().sub(this.camPos), d = to.length(), along = to.dot(view);
         const off = Math.sqrt(Math.max(0, d * d - along * along));
         lens = along > 0 && (d < 3.2 || (off < 0.7 && along < this.camPos.distanceTo(this.camTarget) - 0.4));
+      }
+      // v3.6.2: while exploring, someone (not the player) standing right in front of the lens and nearer than the player
+      // (a dark head at the bottom edge of the frame) steps out of shot too; they come back as soon as the camera moves on
+      if (!lens && this.state === "play" && a.def.id !== this.playerId && pl && !this.cam.first) {
+        const to = body.clone().sub(this.camPos), d = to.length(), along = to.dot(view);
+        lens = along > -0.2 && d < 2.2 && d < this.camPos.distanceTo(pl.pos) - 0.6;
       }
       a.lens = lens; a.rig.root.visible = vis && !lens;
       // v3.5 soft contact shadow under the feet
@@ -921,6 +928,12 @@ export class Game {
       const night = this.world.time !== "noon" && this.world.time !== "morning";
       this.faceLight.position.copy(this.camPos).lerp(new THREE.Vector3(f.x, f.y + 1.9, f.z), 0.45).add(new THREE.Vector3(0, 0.6, 0));
       this.faceLight.intensity = damp(this.faceLight.intensity, night ? 4.5 : 1.2, 4, dt);
+    } else if (this.state === "dialogue" && !this.cam.first && this.farShot()) {
+      // v3.6.2: a line from someone visible but far away (no two-shot): over the player's shoulder with a long lens on them
+      const fs = this.far!.shot!;
+      if (this.farCut !== this.far!.key) { this.farCut = this.far!.key; this.camPos.copy(fs.pos); this.camTarget.copy(fs.aim); this.camera.fov = fs.fov; this.camera.updateProjectionMatrix(); }
+      this.camPos.lerp(fs.pos, 1 - Math.exp(-4 * dt)); this.camTarget.lerp(fs.aim, 1 - Math.exp(-4 * dt));
+      this.fovWant = fs.fov;
     } else if (this.cam.first) {
       this.camPos.copy(head).add(new THREE.Vector3(Math.sin(p.yaw) * 0.15, 0.05, Math.cos(p.yaw) * 0.15));
       p.yaw = this.cam.yaw + Math.PI;
@@ -992,6 +1005,41 @@ export class Game {
     return x;
   }
   private narFocus = false;
+  /** v3.6.2: the far-speaker shot (cached per speaker + places; shot null = no clear view, keep the follow camera). */
+  private far: { key: string; shot: { pos: THREE.Vector3; aim: THREE.Vector3; fov: number } | null } | null = null;
+  private farCut = "";
+  /**
+   * v3.6.2 (camera only, story data untouched): when the person talking (or, on the player's own line, the one they answer)
+   * is visible but more than 7 m from the player and no two-shot is running, frame them over the player's shoulder with a
+   * longer lens so their body fills ~40 % of the frame. Tries both shoulders and two distances; needs a clear view.
+   */
+  private farShot(): boolean {
+    const ok = this.pickFarShot();
+    if (!ok && this.farCut) { this.farCut = ""; this.fovWant = 0; } // back to the follow camera's own lens
+    return ok;
+  }
+  private pickFarShot(): boolean {
+    const p = this.actors.get(this.playerId); if (!p || !this.dlgSpeaker) return false;
+    let sp = this.actors.get(this.dlgSpeaker) ?? null;
+    if (sp === p) sp = this.lastTalker && this.lastTalker !== this.playerId ? this.actors.get(this.lastTalker) ?? null : null;
+    if (!sp || sp === p || !sp.rig.root.visible) { this.far = null; return false; }
+    const d = Math.hypot(sp.pos.x - p.pos.x, sp.pos.z - p.pos.z); if (d < 7 || d > 45) { this.far = null; return false; }
+    const key = `${sp.def.id}|${Math.round(sp.pos.x)}|${Math.round(sp.pos.z)}|${Math.round(p.pos.x)}|${Math.round(p.pos.z)}`;
+    if (this.far?.key === key) return !!this.far.shot;
+    const face = this.faceOf(sp), head = this.faceOf(p);
+    const dir = face.clone().sub(head).setY(0).normalize(), side = new THREE.Vector3(dir.z, 0, -dir.x);
+    this.far = { key, shot: null };
+    for (const back of [2.6, 1.8]) for (const s of [1, -1]) {
+      const pos = head.clone().addScaledVector(dir, -back).addScaledVector(side, s * 0.8).add(new THREE.Vector3(0, 0.3, 0));
+      pos.y = Math.max(pos.y, this.world.height(pos.x, pos.z) + 0.5);
+      if (this.world.insideAny(pos, 0.25) || !this.faceClear(pos, face, sp)) continue;
+      const dist = pos.distanceTo(face);
+      const fov = clamp(THREE.MathUtils.radToDeg(2 * Math.atan(sp.rig.height / 0.4 / 2 / dist)), 14, this.settings.fov);
+      this.far.shot = { pos, aim: face.clone().add(new THREE.Vector3(0, -0.3, 0)), fov };
+      break;
+    }
+    return !!this.far.shot;
+  }
   /**
    * v3.6 shot director for narration: when the narrator names someone in the scene ("Seu Bento sat on the wall…") or a
    * place/prop ("the bakery"), the camera frames them (close-up for people, wide for places); otherwise it stays put.
@@ -1244,12 +1292,17 @@ export class Game {
       qaKey = key;
       // v3.6.1: judge the frame only once the camera has settled (shot transition done); a cut/fade is never judged
       if (!this.settleCamera()) { qa.skipped++; return; }
-      const view = (a: Actor | undefined | null): QaActor | null => a ? { id: a.def.id, name: a.def.name ?? a.def.id, pos: a.pos, height: a.rig.height, pose: a.pose, visible: a.rig.root.visible } : null;
+      const view = (a: Actor | undefined | null): QaActor | null => a ? { id: a.def.id, name: a.def.name ?? a.def.id, pos: a.pos, height: a.rig.height, pose: a.pose, visible: a.rig.root.visible, yaw: a.yaw } : null;
       const sp = dialogue ? view(this.actors.get(this.dlgSpeaker!)) : null;
       const cast = (dialogue ? [sp, view(this.actors.get(this.shotLs ?? this.playerId))] : [view(this.actors.get(this.playerId))]).filter((a): a is QaActor => !!a); // v3.6.1: no listener → the player
       const at = dialogue ? `line ${this.dlgLineI}, ${this.shotKind} shot` : "chapter start";
-      qa.add(checkFrame({ camera: this.camera, world: this.world, speaker: sp, cast, dialogue, chapter: ch, at, settled: true }));
-      if (dialogue || this.stepI === 0) qa.snap(this.renderer, this.scene, this.camera, ch, at);
+      qa.add(checkFrame({ camera: this.camera, world: this.world, speaker: sp, cast, dialogue, chapter: ch, at, settled: true, playerId: this.playerId }));
+      if (dialogue || this.stepI === 0) {
+        // v3.6.2: scene facts for the vision check (player from behind, speaker + distance, people in frame, objective light beam)
+        const others = [...this.actors.values()].filter((a) => a.rig.root.visible && a.pos.distanceTo(this.camPos) < 40).map((a) => view(a)!);
+        const context = frameContext({ camera: this.camera, player: view(this.actors.get(this.playerId)), speaker: sp, listener: dialogue ? view(this.actors.get(this.shotLs ?? "")) : null, people: others, marker: this.marker.visible ? this.marker.position.clone() : null, narrator: dialogue && !this.dlgSpeaker, time: this.world.time, shot: dialogue ? `${this.shotKind} shot` : "chapter start" });
+        qa.snap(this.renderer, this.scene, this.camera, ch, at, context);
+      }
     };
     while (guard++ < 6000 && performance.now() - t0 < 120000) {
       if (this.state === "ending" || this.state === "title") break;

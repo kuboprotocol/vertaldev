@@ -12,21 +12,49 @@
 // - each problem carries confidence (0..1) + severity; only confident (>= 0.7) high-severity ones are auto=true
 //   (→ "Fix errors"); the rest are listed but never fixed automatically.
 // - the same finding in several chapters is reported once (chapters listed).
+//
+// v3.6.2 (generic, any kit game):
+// - the prompt tells the model what is normal in kit games: the objective marker (a faint see-through golden light beam
+//   with a small glowing diamond), the player seen from behind in third person, glows/haze/night.
+// - each frame may carry the engine's scene facts (shot.context, from frameContext in the engine's director.ts): who
+//   the player is and whether the camera sees their back, who speaks and how far, who is in the frame, where the beam
+//   is. They go into that frame's prompt ("Scene facts … trust them").
+// - findings that are the beam ("person in a transparent bubble", "glowing pillar") or the player seen from behind
+//   ("player hidden", "face not visible") are dropped when the facts confirm it (counted in `filtered`); without facts
+//   (older engine) a beam-like finding is kept but never auto.
 
 export const QA_MAX_SHOTS = 12;
 export const QA_AUTO_CONFIDENCE = 0.7;
+export const QA_KIT_FACTS =
+  "Things that are NORMAL in this game and never problems: (1) the objective marker: a tall, faint, see-through golden " +
+  "light beam (column) rising from the ground, with a small glowing golden diamond floating in it about head height; a " +
+  "person standing inside or behind that light is not floating, not in a bubble, not a ghost and not transparent. (2) The " +
+  "player character is usually seen from behind (back of the head, face not visible) in the third-person view; that is " +
+  "not hidden and not a cut face. (3) Lit windows, lamp glow, small glowing lights or fruit in trees, fireflies, haze/fog, " +
+  "dark night frames and people far away in the background are art, not bugs.";
 export const QA_PROMPT =
   "You are the QA tester of a 3D story game for children. Look at this single game frame and report ONLY clear visual " +
   "problems a player would notice: a character hidden behind a wall or object, a character floating above the ground or " +
   "sunk into it, a face cut off by the frame edge, the camera inside a wall (a big flat surface filling the view), an " +
   "empty frame during a conversation, a character's arm/limb in an unnatural pose (e.g. arm through the head), objects " +
   "intersecting people, text unreadable. The frame is small (480x270) and low-poly by design: small distant people, soft " +
-  "textures, simple shadows and feet touching the ground are fine, not problems. Do not judge art style or story. For each " +
+  "textures, simple shadows and feet touching the ground are fine, not problems. Do not judge art style or story. " + QA_KIT_FACTS + " For each " +
   "problem say how sure you are (confidence 0..1) and how bad it is (severity \"high\" = a player clearly sees it is " +
   "broken, \"low\" = minor or unsure). Answer with JSON only: " +
   '{"ok":true} or {"ok":false,"problems":[{"what":"short description","who":"name or null","fix":"short data-level fix","confidence":0.0,"severity":"high"}]} (max 3 problems).';
 
-export interface QaShotIn { chapter: string; label?: string; image: string }
+/** v3.6.2: the engine's facts about one frame (see QaContext in templates/vibe-game-3d/src/engine/director.ts). */
+export interface QaPersonCtx { name: string; role: string; m?: number; where?: string; pose?: string; fromBehind?: boolean }
+export interface QaContextIn {
+  player?: { name: string; inFrame?: boolean; fromBehind?: boolean; m?: number } | null;
+  speaker?: { name: string; m?: number; inFrame?: boolean } | null;
+  narrator?: boolean;
+  people?: QaPersonCtx[];
+  objective?: { inFrame?: boolean; where?: string; on?: string | null } | null;
+  time?: string;
+  shot?: string;
+}
+export interface QaShotIn { chapter: string; label?: string; image: string; context?: QaContextIn }
 export interface QaProblem { chapter: string; what: string; who?: string | null; fix?: string; confidence?: number; severity?: "high" | "low"; chapters?: string[] }
 export type QaSource = "own" | "fallback";
 export interface GameQaDeps {
@@ -46,10 +74,75 @@ export function parseShots(raw: unknown): QaShotIn[] {
   for (const s of list) {
     const o = s as Record<string, unknown>;
     if (typeof o?.image !== "string" || o.image.length > MAX_IMAGE_CHARS || !DATA_URL.test(o.image)) continue;
-    out.push({ chapter: String(o.chapter ?? "?").slice(0, 60), label: typeof o.label === "string" ? o.label.slice(0, 60) : undefined, image: o.image });
+    const context = parseContext(o.context);
+    out.push({ chapter: String(o.chapter ?? "?").slice(0, 60), label: typeof o.label === "string" ? o.label.slice(0, 60) : undefined, image: o.image, ...(context ? { context } : {}) });
     if (out.length >= QA_MAX_SHOTS) break;
   }
   return out;
+}
+
+const str = (v: unknown, n = 40) => (typeof v === "string" && v.trim() ? v.replace(/[\u0000-\u001f"`]/g, " ").trim().slice(0, n) : undefined);
+const num = (v: unknown) => { const x = Number(v); return v !== null && v !== undefined && Number.isFinite(x) ? Math.round(Math.max(0, Math.min(999, x)) * 10) / 10 : undefined; };
+const bool = (v: unknown) => (typeof v === "boolean" ? v : undefined);
+const side = (v: unknown) => (v === "left" || v === "center" || v === "right" ? v : undefined);
+
+/** v3.6.2: keeps only known, short fields of the engine's scene facts (never trusted as free text). */
+export function parseContext(raw: unknown): QaContextIn | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const o = raw as Record<string, unknown>; const c: QaContextIn = {};
+  const pl = o.player as Record<string, unknown> | null | undefined;
+  if (pl && str(pl.name)) c.player = { name: str(pl.name)!, inFrame: bool(pl.inFrame), fromBehind: bool(pl.fromBehind), m: num(pl.m) };
+  const sp = o.speaker as Record<string, unknown> | null | undefined;
+  if (sp && str(sp.name)) c.speaker = { name: str(sp.name)!, m: num(sp.m), inFrame: bool(sp.inFrame) };
+  if (o.narrator === true) c.narrator = true;
+  if (Array.isArray(o.people)) {
+    c.people = o.people.slice(0, 8).map((x) => x as Record<string, unknown>).filter((x) => x && str(x.name)).map((x) => {
+      const role = x.role === "player" || x.role === "speaker" || x.role === "listener" ? x.role : "bystander";
+      return { name: str(x.name)!, role, m: num(x.m), where: side(x.where), pose: str(x.pose, 12), fromBehind: bool(x.fromBehind) };
+    });
+  }
+  const ob = o.objective as Record<string, unknown> | null | undefined;
+  if (ob && typeof ob === "object") c.objective = { inFrame: ob.inFrame === true, where: side(ob.where), on: str(ob.on) ?? null };
+  if (str(o.time, 12)) c.time = str(o.time, 12);
+  if (str(o.shot, 24)) c.shot = str(o.shot, 24);
+  return Object.keys(c).length ? c : undefined;
+}
+
+/** v3.6.2: the frame's prompt = base checklist + the engine's scene facts for this frame (when it sent them). */
+export function framePrompt(ctx?: QaContextIn): string {
+  if (!ctx) return QA_PROMPT;
+  const f: string[] = [];
+  const m = (x?: number) => (typeof x === "number" ? `${x} m from the camera` : "");
+  if (ctx.player) f.push(`The player character is ${ctx.player.name}${ctx.player.inFrame === false ? " (not in this frame)" : ctx.player.fromBehind ? ", seen from behind (back of the head toward the camera; normal, not hidden)" : ""}${ctx.player.inFrame !== false && ctx.player.m !== undefined ? `, ${m(ctx.player.m)}` : ""}.`);
+  if (ctx.narrator) f.push("The narrator is speaking (no person talks in this frame).");
+  else if (ctx.speaker) f.push(`${ctx.speaker.name} is speaking${ctx.speaker.m !== undefined ? `, ${m(ctx.speaker.m)}` : ""}${ctx.speaker.inFrame === false ? " (off screen: a voice from out of the frame is fine)" : ""}.`);
+  else if (ctx.shot === "chapter start") f.push("This is the opening view of a chapter while exploring (nobody is talking).");
+  const ppl = (ctx.people ?? []).map((p) => `${p.name} (${p.role}${p.where ? `, ${p.where}` : ""}${p.m !== undefined ? `, ${p.m} m` : ""}${p.pose ? `, ${p.pose}` : ""}${p.fromBehind ? ", seen from behind" : ""})`);
+  if (ppl.length) f.push(`People in the frame: ${ppl.join("; ")}.`);
+  if (ctx.objective?.inFrame) f.push(`The objective marker (faint golden light beam with a glowing diamond) is in the frame${ctx.objective.where ? ` at the ${ctx.objective.where}` : ""}${ctx.objective.on ? `, on ${ctx.objective.on}: ${ctx.objective.on} standing inside the light is normal` : ""}.`);
+  if (ctx.time) f.push(`Time of day: ${ctx.time}.`);
+  return `${QA_PROMPT}\nScene facts from the game engine for THIS frame (trust them; report a person as hidden or missing only if these facts say they should be visible): ${f.join(" ")}`;
+}
+
+const BEAM_WORDS = /\b(bubble|beam|pillar|column|cylinder|halo|aura|ghost|ghostly|transparent|translucent|see[- ]through|spotlight|shaft of light|light shaft|glow(ing)? (light|column|cone|cylinder|tube)|diamond|crystal|gem|hologram|force ?field|cone of light)\b/i;
+const BEHIND_WORDS = /\b(hidden|obscured|from behind|back (is )?(turned|to the camera|facing)|facing away|turned away|face (is )?(not visible|hidden|cut|obscured|not shown)|can(no|')?t see (his|her|their|the) face|only (the )?back)\b/i;
+/**
+ * v3.6.2: drops findings the engine's facts explain: the objective light beam read as a bubble/ghost, and the player
+ * seen from behind read as hidden. "keep" = real finding; "drop" = explained; "low" = beam-like but no facts (not auto).
+ */
+export function knownFalsePositive(p: QaProblem, ctx?: QaContextIn): "keep" | "drop" | "low" {
+  const text = `${p.what} ${p.who ?? ""}`;
+  if (BEAM_WORDS.test(text)) {
+    if (ctx?.objective?.inFrame) return "drop";
+    if (!ctx) return "low";
+  }
+  const pl = ctx?.player;
+  if (pl && pl.fromBehind && BEHIND_WORDS.test(p.what)) {
+    const who = (p.who ?? "").toLowerCase(), name = pl.name.toLowerCase();
+    const first = name.split(/\s+/)[0];
+    if (!p.who || /player|main character|protagonist|hero|boy|girl|child|kid/.test(who) || who.includes(first) || name.includes(who)) return "drop";
+  }
+  return "keep";
 }
 
 /** Reads the model's JSON (tolerates code fences / extra text). */
@@ -106,13 +199,19 @@ export async function handleGameQa(raw: unknown, deps: GameQaDeps): Promise<[num
   if (!shots.length) return [400, { error: "no_shots" }];
   const q = await deps.take();
   if (!q.ok) return [429, { error: "daily_quota", feature: "qa_vision", limit: q.limit }];
-  const problems: QaProblem[] = []; let checked = 0;
+  const problems: QaProblem[] = []; let checked = 0, filtered = 0;
   const models = { own: 0, fallback: 0, none: 0 }; const names = new Set<string>();
   const one = async (s: QaShotIn, warm: boolean) => {
-    const r = await deps.vision(s.image, QA_PROMPT, { warm }).catch(() => null);
+    const r = await deps.vision(s.image, framePrompt(s.context), { warm }).catch(() => null);
     if (!r) { models.none++; return []; }
     checked++; models[r.source === "fallback" ? "fallback" : "own"]++; if (r.model) names.add(r.model);
-    return parseVerdict(r.text, s.chapter);
+    const out: QaProblem[] = [];
+    for (const p of parseVerdict(r.text, s.chapter)) {
+      const k = knownFalsePositive(p, s.context);
+      if (k === "drop") { filtered++; continue; }
+      out.push(k === "low" ? { ...p, severity: "low" } : p);
+    }
+    return out;
   };
   problems.push(...(await one(shots[0], true)));
   for (let i = 1; i < shots.length; i += 4) {
@@ -120,5 +219,5 @@ export async function handleGameQa(raw: unknown, deps: GameQaDeps): Promise<[num
     for (const p of part) problems.push(...p);
   }
   const list = dedupeProblems(problems).map((p) => ({ ...p, auto: isAutoFix(p), text: problemText(p) }));
-  return [200, { ok: true, checked, models: { ...models, names: [...names] }, auto: list.filter((p) => p.auto).length, problems: list }];
+  return [200, { ok: true, checked, models: { ...models, names: [...names] }, auto: list.filter((p) => p.auto).length, filtered, problems: list }];
 }
