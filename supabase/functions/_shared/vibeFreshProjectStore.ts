@@ -1,7 +1,7 @@
 // Vibe Code · projeto novo para app novo (parte com banco). A decisão é pura (vibeFreshProject.ts);
 // aqui só lemos o projeto/conversa e criamos o projeto novo com o token do usuário (RLS).
 // Qualquer erro → null (o motor segue exatamente como antes).
-import { freshProjectStepDetail, freshProjectTitle, refersToProject, shouldStartFreshProject, isNewAppRequest } from "./vibeFreshProject.ts";
+import { freshProjectStepDetail, freshProjectTitle, shouldStartFreshProject, isNewAppRequest } from "./vibeFreshProject.ts";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -44,8 +44,7 @@ async function createProject(ctx: FreshProjectCtx): Promise<string | null> {
 /**
  * Devolve o projeto novo (e avisa no passo do chat) ou null para manter o projeto do pedido.
  *  - conversa nova + app novo + projeto do pedido com OUTRO app (ou sem projeto) → projeto novo;
- *  - conversa do Vertal Chat sem projeto, aberta no Vibe Code com o "projeto ativo" de outro app → projeto novo
- *    só para essa conversa (antes ela adotava o app velho do navegador).
+ *  - conversa existente → null aqui; conversa do Vertal Chat sem projeto é tratada por bindHandoffConversationProject.
  */
 export async function vibeFreshProjectFor(ctx: FreshProjectCtx): Promise<string | null> {
   if (!ctx.enabled || !ctx.prompt?.trim()) return null;
@@ -67,18 +66,10 @@ export async function vibeFreshProjectFor(ctx: FreshProjectCtx): Promise<string 
       }
       fresh = await createProject(ctx);
     } else {
-      // Conversa existente sem projeto, vinda do Vertal Chat, recebendo o projeto ativo do navegador com outro app.
-      const handoff = conv.agent_state?.handoff?.origin === "vertal_chat";
-      if (conv.project_id || !handoff || !ctx.projectId) return null;
-      const info = await projectInfo(ctx, ctx.projectId);
-      if (!info.hasApp || refersToProject(ctx.prompt, info.title)) return null;
-      const goal = String(conv.agent_state?.handoff?.goal ?? "");
-      if (goal && refersToProject(goal, info.title)) return null;
-      fresh = await createProject(ctx);
-      if (fresh) {
-        const { error } = await ctx.admin.from("vibe_conversations").update({ project_id: fresh }).eq("id", conv.id).eq("user_id", ctx.userId);
-        if (error) console.warn("[vibe-code-agent] fresh project bind:", error.message);
-      }
+      // Conversa existente: a regra é do vibeHandoffProject.ts (bindHandoffConversationProject, chamado no
+      // resolveConversation do motor em TODO pedido — novo, aplicar, plano, reverter). A regra antiga daqui desistia
+      // quando o pedido citava o nome do projeto aberto ("Vertal Smoke Dois" cita "Vertal Smoke") e gravava lá.
+      return null;
     }
     if (!fresh) return null;
     try {

@@ -176,11 +176,11 @@ describe("VIBE_FRESH_PROJECT · motor (vibeFreshProjectFor)", () => {
     expect(await run({}, fakeDb({ project: { title: "Novo", generated_code: null }, vaultRows: 0 }))).toBeNull();
     expect(await run({ conversationId: NEW }, fakeDb({ conv: { id: NEW, project_id: OLD, agent_state: {} }, project: listaCompras }))).toBeNull();
   });
-  it("conversa do Vertal Chat sem projeto aberta com o projeto ativo de outro app → projeto novo só dela", async () => {
+  it("conversa existente → null aqui (a conversa do Vertal Chat sem projeto ganha projeto em vibeHandoffProject.ts)", async () => {
     const db = fakeDb({ conv: { id: NEW, project_id: null, agent_state: { handoff: { origin: "vertal_chat", goal: "Crie um app de tarefas" } } }, project: listaCompras });
     const id = await vibeFreshProjectFor({ enabled: true, admin: db.admin, userClient: db.userClient, userId: OWNER, prompt: "adiciona um botão de limpar tarefas concluídas", projectId: OLD, conversationId: NEW });
-    expect(id).toBe(NEW);
-    expect(db.updated[0]).toMatchObject({ table: "vibe_conversations", project_id: NEW });
+    expect(id).toBeNull();
+    expect(db.updated).toHaveLength(0);
   });
   it("erro no banco → null (comportamento anterior)", async () => {
     const boom = { from: () => { throw new Error("x"); } };

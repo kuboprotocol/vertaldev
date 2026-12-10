@@ -133,6 +133,7 @@ import { vibeFreshProjectFor } from "../_shared/vibeFreshProjectStore.ts"; impor
 /* VIBE_CONTINUITY */ import { applyEnvWiring, applyStagedCarry, envWiringMessage, handoffReuseFor, stagedCarryFor } from "../_shared/vibeContinuityStore.ts"; // VIBE_CONTINUITY: arquivos preparados não somem, chat continua na mesma conversa/projeto, variáveis do app declaradas (kill switches ligados por padrão)
 import { vibeUserLangFor, vibeUserLangMessages, vibeUserLangReply, vibeUserLangScrubStep } from "../_shared/vibeUserLang.ts"; // VIBE_USER_LANG: respostas e rótulos no idioma do usuário (flag desligada por padrão)
 import { adoptConversationProject, shouldSeedFromProjectApp, vibeProjectBindFor } from "../_shared/vibeProjectBinding.ts"; // VIBE_PROJECT_BIND: projeto da conversa vence + app salvo como ponto de partida (flag desligada por padrão)
+import { bindHandoffConversationProject, freshProjectForChatRequest } from "../_shared/vibeHandoffProject.ts"; // VIBE_HANDOFF_PROJECT: toda conversa do Vertal Chat tem o próprio projeto (nunca o projeto aberto no navegador)
 import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibePatchEditMessages, vibePatchEditObservations, vibePatchEditRepairHint, vibePatchEditSeed } from "../_shared/vibePatchEdit.ts"; // VIBE_PATCH_EDIT: edição por trechos de arquivo grande (flag desligada por padrão)
 import { VIBE_FILES_OFF, vibeFilesDropVirtual, vibeFilesForRequest, vibeFilesMessages, vibeFilesPatchStore, vibeFilesSeedImport } from "../_shared/vibeFiles/server.ts"; // VIBE_FILES: "+" do Vibe Code (anexos do pedido; só a allowlist)
 import { vibeFilesCleanActions } from "../_shared/vibeFiles/core.ts"; // VIBE_FILES: tira "message" que é só rótulo (ex.: "observação sobre a imagem")
@@ -560,6 +561,7 @@ Deno.serve(async (req) => {
   let body: {
     projectId?: string;
     conversationId?: string;
+    continueProject?: boolean; // VIBE_HANDOFF_PROJECT: o usuário escolheu continuar a conversa do chat sem projeto no projeto aberto
     prompt?: string;
     mode?: "preview" | "apply";
     /** baseHash: hash do arquivo quando a correção foi calculada (recusa se mudou por baixo). */
@@ -705,6 +707,7 @@ Deno.serve(async (req) => {
             .eq("user_id", userId)
             .maybeSingle();
           if (data && projectBind.enabled) projectId = await adoptConversationProject(projectBind, { requestProjectId: projectId, conversationProjectId: (data as { project_id: string | null }).project_id, ownsProject: async (id) => !!(await userClient.from("projects").select("id").eq("id", id).maybeSingle()).data?.id, send }); // VIBE_PROJECT_BIND: conversa de um projeto → esse projeto vale (o do cliente pode ser o "ativo" velho do navegador)
+          if (data && !(data as { project_id: string | null }).project_id) { const handoffProject = await bindHandoffConversationProject({ env: Deno.env.toObject(), admin, userClient, userId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send }, { conversationId: (data as { id: string }).id, requestProjectId: projectId, continueProject: body.continueProject === true, prompt }); if (handoffProject) { projectId = handoffProject; (data as { project_id: string | null }).project_id = handoffProject; } } // VIBE_HANDOFF_PROJECT: conversa do chat sem projeto → projeto próprio (aplicar/plano/reverter também), nunca o aberto no navegador (VIBE_USER_LANG: idioma do passo)
           if (data) return data as { id: string; title: string; summary: string | null; message_count: number; project_id: string | null };
         }
         if (!create) return null;
@@ -1213,6 +1216,7 @@ Deno.serve(async (req) => {
 
         /* VIBE_CONTINUITY */ const vibeContinuityReuse = await handoffReuseFor({ env: Deno.env.toObject(), admin, userId, origin, prompt, conversationId: body.conversationId, chatConversationId: body.chatConversationId, projectId, send }); if (vibeContinuityReuse) { body.conversationId = vibeContinuityReuse.conversationId; projectId = vibeContinuityReuse.projectId; } // VIBE_CONTINUITY: pedido do chat sem conversa → a conversa do Vibe Code que este chat já abriu (mesmo projeto)
         projectId = (await vibeFreshProjectFor({ enabled: vibeFreshProjectEnabled(Deno.env.toObject()), admin, userClient, userId, prompt, projectId, conversationId: body.conversationId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send })) ?? projectId; // VIBE_FRESH_PROJECT: app novo numa conversa nova → projeto novo, sem semente do app velho (VIBE_USER_LANG: idioma do passo)
+        projectId = (await freshProjectForChatRequest({ env: Deno.env.toObject(), admin, userClient, userId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send }, { origin, projectId, conversationId: body.conversationId, prompt })) ?? projectId; // VIBE_HANDOFF_PROJECT: pedido do Vertal Chat em conversa nova sem projeto escolhido → projeto novo antes de qualquer arquivo (VIBE_USER_LANG: idioma do passo)
         const conv = await resolveConversation(true, prompt);
         conversationId = conv?.id ?? null;
         // PERSONA_V21: o pedido já fica na conversa (listada e com o que foi pedido) mesmo se o build demorar.

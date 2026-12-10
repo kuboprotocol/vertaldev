@@ -32,3 +32,25 @@ Vertal Chat manda `lang` (idioma da conversa) ao Vibe Code; o Vibe Code direto u
 mensagem separada pede respostas e interface do app nesse idioma e os rótulos dos passos/frases fixas saem em en/es.
 Flag `VERTAL_VIBE_USER_LANG_ENABLED`: sem valor = só a conta do Laércio; `"false"` = ninguém; `"true"` +
 `VERTAL_VIBE_USER_LANG_USER_IDS` (lista; `"*"` = todos, decisão dele).
+
+## Toda conversa do Vertal Chat tem o próprio projeto (VIBE_HANDOFF_PROJECT, 10/12/2026)
+
+Bug (teste do Chain Studio, 10/12): conversas Vertal Chat → Vibe Code sem projeto gravaram os arquivos no projeto
+aberto no navegador ("Vertal Smoke Dois/Tres" dentro de "Vertal Smoke"). Causas: (1) o chat só ganhava projeto novo
+quando o pedido "parecia app"; (2) `body.apply` numa conversa sem projeto usava o `projectId` do cliente; (3) a regra
+antiga desistia quando o pedido citava o nome do projeto aberto.
+
+Regra nova (`supabase/functions/_shared/vibeHandoffProject.ts`, para todos):
+
+- **A.** Pedido com `origin: "vertal_chat"` que abre conversa nova sem `projectId` → projeto novo antes de qualquer
+  arquivo (`freshProjectForChatRequest`). Vale para vibe_code start, Chain Studio pelo chat, Game Kit, LOUCA.
+- **B.** Conversa existente com `agent_state.handoff` e `project_id` vazio → em QUALQUER pedido (novo, aplicar, plano,
+  reverter) ganha projeto novo amarrado a ela (`bindHandoffConversationProject`, chamado no `resolveConversation`).
+  Update condicional (`project_id is null`); se outro pedido amarrou antes, o projeto vazio criado é apagado.
+- O cliente recebe o passo `freshProject: true` com o `projectId` e troca o projeto ativo (já existia).
+
+Continua igual: conversa que já tem projeto; chat que manda `projectId` (continuar o app do chat); página
+`/chain-studio` (cria o projeto antes). Escolha explícita de continuar no projeto aberto: corpo `continueProject: true`
+(a conversa passa a ser do projeto do pedido, se for do usuário).
+
+Kill switch: o mesmo `VERTAL_VIBE_FRESH_PROJECT=false` desliga também esta regra. Testes: `src/test/vibe-handoff-project.test.ts`.
