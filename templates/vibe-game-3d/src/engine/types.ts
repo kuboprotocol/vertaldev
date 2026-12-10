@@ -6,6 +6,8 @@
 export type Vec2 = [number, number]; // [x, z] on the ground, in metres. Y comes from the terrain.
 
 export type TimeOfDay = "morning" | "noon" | "dusk" | "night" | "moonless";
+/** v3.5 weather for a chapter: rain streaks + wet ground + rain sound, or low mist. Default "clear". */
+export type Weather = "clear" | "rain" | "mist";
 export type Mood = "calm" | "curious" | "tense" | "warm" | "sad" | "joy";
 
 export interface GameConfig {
@@ -108,6 +110,15 @@ export interface CharacterDef {
   playable?: boolean;
   /** Voice for spoken lines Vertal records ("female" | "male"); guessed from role/name when missing. */
   voice?: "female" | "male";
+  /**
+   * v3.5 casting: a Vertal voice preset id for this character (e.g. "en-girl", "en-boy", "en-boy-bright", "en-elder-male",
+   * "en-elder-female", "en-narrator"; see Asset Studio). Different characters should get different presets.
+   */
+  voicePreset?: string;
+  /** v3.5: playback pitch/speed of this character's recordings (0.85–1.2; 1 = as recorded). Kids default a touch brighter. */
+  voicePitch?: number;
+  /** v3.5: body for this character — "library" (rigged CC0 body) or "storybook" (procedural rig). Overrides config.characterModels. */
+  model?: "library" | "storybook";
 }
 
 export type PropKind =
@@ -140,6 +151,10 @@ export interface Zone {
   name: string; // shown on arrival, e.g. "Mango Street"
   at: Vec2;
   radius: number;
+  /** v3.5: an indoor place (kitchen, workshop): voices and steps get a small-room echo. */
+  indoor?: boolean;
+  /** v3.5: ambience bed here ("street" | "park" | "market" | "quiet"); default from the time of day. */
+  ambience?: "street" | "park" | "market" | "quiet";
 }
 
 export interface WorldDef {
@@ -153,6 +168,8 @@ export interface WorldDef {
   /** Ponds, lakes, a river bend: water surfaces (size = [width, depth] in metres). Players walk around them. */
   water?: Array<{ at: Vec2; size: [number, number]; rotation?: number }>;
   props: PropDef[];
+  /** v3.5: street dressing (kerbs, pebbles, wildflowers, flower pots, window boxes, laundry lines). Default on; false = off. */
+  dressing?: boolean;
   characters: CharacterDef[];
   /** Named spawn points: player start per chapter / NPC positions. */
   spots: Record<string, Vec2>;
@@ -206,6 +223,8 @@ export interface ChapterDef {
   number: number;
   title: string;
   time: TimeOfDay;
+  /** v3.5: "rain" | "mist" | "clear" (default). */
+  weather?: Weather;
   mood?: Mood;
   /** Where the player starts and who is where when the chapter begins. */
   playerAt: string;

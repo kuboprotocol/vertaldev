@@ -39,7 +39,46 @@ export class Online {
     this.player = p; this.name = friendlyName(p);
     try { this.unlockedSet = new Set(JSON.parse(get(`${ns}:ach`) || "[]")); } catch { this.unlockedSet = new Set(); }
     this.enabled = !quiet && !!cfg.online?.project && /^[0-9a-f-]{36}$/i.test(cfg.online.project);
+    // v3.5: anything that could not be sent (offline, server busy) waits in a small queue and goes out on reconnect
+    if (this.enabled) {
+      try { addEventListener("online", () => void this.flush()); } catch { /* no window */ }
+      setTimeout(() => void this.flush(), 4000);
+    }
   }
+  // ---- v3.5 offline queue (unlocks, the latest save, stats), kept on the device, retried with back-off ----
+  private get queue(): Array<Record<string, unknown>> { try { const q = JSON.parse(get(`${this.ns}:queue`) || "[]"); return Array.isArray(q) ? q : []; } catch { return []; } }
+  private set queue(q: Array<Record<string, unknown>>) { set(`${this.ns}:queue`, JSON.stringify(q.slice(-60))); }
+  private enqueue(body: Record<string, unknown>) {
+    let q = this.queue;
+    if (body.op === "save_put") q = q.filter((b) => b.op !== "save_put"); // only the newest save matters
+    if (body.op === "unlock" && q.some((b) => b.op === "unlock" && b.achievement === body.achievement)) return;
+    q.push(body); this.queue = q;
+    this.retryIn = Math.min(120000, this.retryIn ? this.retryIn * 2 : 5000);
+    if (!this.retryTimer) this.retryTimer = setTimeout(() => { this.retryTimer = null; void this.flush(); }, this.retryIn);
+  }
+  private retryIn = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private flushing = false;
+  /** Sends what waited in the queue, oldest first; stops at the first failure (still offline). */
+  async flush(): Promise<number> {
+    if (!this.enabled || this.flushing) return 0;
+    this.flushing = true; let sent = 0;
+    try {
+      for (let q = this.queue; q.length; q = this.queue) {
+        const r = await this.send(q[0]);
+        if (r === null) { this.enqueueRetry(); break; }
+        this.queue = this.queue.slice(1); sent++;
+      }
+      if (!this.queue.length) this.retryIn = 0;
+    } finally { this.flushing = false; }
+    return sent;
+  }
+  private enqueueRetry() {
+    this.retryIn = Math.min(120000, this.retryIn ? this.retryIn * 2 : 5000);
+    if (!this.retryTimer) this.retryTimer = setTimeout(() => { this.retryTimer = null; void this.flush(); }, this.retryIn);
+  }
+  /** How many calls are waiting to be sent (test API / settings). */
+  get pending() { return this.queue.length; }
   get achievements(): AchievementDef[] { return this.cfg.achievements ?? []; }
   unlocked(id: string) { return this.unlockedSet.has(id); }
   /** Story event ("chapter:ch3", "ending", "flag:helped", "minigame:ch6") → achievements it unlocks now. */
@@ -100,6 +139,13 @@ export class Online {
 
   private async post(body: Record<string, unknown>, timeout = 8000): Promise<unknown> {
     if (!this.enabled) return null;
+    const r = await this.send(body, timeout);
+    if (r === null && (body.op === "unlock" || body.op === "save_put" || body.op === "event")) this.enqueue(body);
+    else if (r !== null && this.queue.length) void this.flush();
+    return r;
+  }
+  private async send(body: Record<string, unknown>, timeout = 8000): Promise<unknown> {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
     try {
       const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), timeout);
       const r = await fetch(VGK_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project: this.cfg.online!.project, player: this.player, ...body }), signal: ctl.signal, keepalive: body.op !== "score" });

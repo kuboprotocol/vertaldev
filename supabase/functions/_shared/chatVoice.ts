@@ -60,8 +60,28 @@ export const CHAT_VOICE_PRESETS: readonly ChatVoicePreset[] = [
   { id: "es-masculina", gender: "male", lang: "es", file: "es-masculina.mp3", label: { pt: "Masculina · Espanhol", en: "Male · Spanish", es: "Masculina · Español" } },
 ];
 
+/**
+ * Vozes de personagem dos jogos (Vertal Game Kit 3.5, 2026-12-09): só para o Asset Studio escalar um elenco com vozes
+ * diferentes (crianças, idosos, narrador). Não aparecem no seletor do chat. Mesma origem/licença das vozes prontas
+ * (Kokoro-82M, Apache-2.0), com tom ajustado por ffmpeg rubberband; detalhes em public/voices/presets/LICENSE.md.
+ */
+export const GAME_VOICE_PRESETS: readonly ChatVoicePreset[] = [
+  { id: "en-boy", gender: "male", lang: "en", file: "game-en-boy.mp3", label: { pt: "Menino · Inglês", en: "Boy · English", es: "Niño · Inglés" } },
+  { id: "en-boy-bold", gender: "male", lang: "en", file: "game-en-boy-bold.mp3", label: { pt: "Menino (firme) · Inglês", en: "Boy (bold) · English", es: "Niño (firme) · Inglés" } },
+  { id: "en-boy-small", gender: "male", lang: "en", file: "game-en-boy-small.mp3", label: { pt: "Menino pequeno · Inglês", en: "Little boy · English", es: "Niño pequeño · Inglés" } },
+  { id: "en-girl", gender: "female", lang: "en", file: "game-en-girl.mp3", label: { pt: "Menina · Inglês", en: "Girl · English", es: "Niña · Inglés" } },
+  { id: "en-elder-male", gender: "male", lang: "en", file: "game-en-elder-male.mp3", label: { pt: "Idoso · Inglês", en: "Old man · English", es: "Anciano · Inglés" } },
+  { id: "en-elder-female", gender: "female", lang: "en", file: "game-en-elder-female.mp3", label: { pt: "Idosa · Inglês", en: "Old woman · English", es: "Anciana · Inglés" } },
+  { id: "en-narrator", gender: "female", lang: "en", file: "game-en-narrator.mp3", label: { pt: "Narradora · Inglês", en: "Narrator · English", es: "Narradora · Inglés" } },
+  { id: "pt-br-menino", gender: "male", lang: "pt", file: "game-pt-br-menino.mp3", label: { pt: "Menino · Português (BR)", en: "Boy · Portuguese (BR)", es: "Niño · Portugués (BR)" } },
+  { id: "pt-br-menina", gender: "female", lang: "pt", file: "game-pt-br-menina.mp3", label: { pt: "Menina · Português (BR)", en: "Girl · Portuguese (BR)", es: "Niña · Portugués (BR)" } },
+  { id: "pt-br-idoso", gender: "male", lang: "pt", file: "game-pt-br-idoso.mp3", label: { pt: "Idoso · Português (BR)", en: "Old man · Portuguese (BR)", es: "Anciano · Portugués (BR)" } },
+  { id: "pt-br-idosa", gender: "female", lang: "pt", file: "game-pt-br-idosa.mp3", label: { pt: "Idosa · Português (BR)", en: "Old woman · Portuguese (BR)", es: "Anciana · Portugués (BR)" } },
+];
+
 export function chatVoicePreset(id: unknown): ChatVoicePreset | null {
-  return typeof id === "string" ? CHAT_VOICE_PRESETS.find((p) => p.id === id) ?? null : null;
+  if (typeof id !== "string") return null;
+  return CHAT_VOICE_PRESETS.find((p) => p.id === id) ?? GAME_VOICE_PRESETS.find((p) => p.id === id) ?? null;
 }
 
 /** Voz pronta padrão para o idioma da conversa (feminina; o usuário troca no seletor). */

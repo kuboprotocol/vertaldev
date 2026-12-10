@@ -71,11 +71,12 @@ export const GAME_KIT_CHAT_RULES =
   "1) BRIEF: antes de criar, confira a ficha abaixo (\"Brief do jogo\"). Se faltarem 2 ou mais itens essenciais e o usuário não disse \"pode fazer\"/\"just do it\", " +
   "pergunte UMA vez, numa mensagem curta, no máximo 3 perguntas, cada uma já com a sugestão padrão (o usuário responde \"sim\"). Nunca pergunte o que já está na conversa ou no arquivo/livro enviado.\n" +
   "   Na mesma mensagem (v3.4), se a conversa não disser, confirme numa linha os extras com o padrão já marcado: conquistas (sim, 5–10 gentis), falas dubladas (sim) e versão para celular Android (sim, APK + AAB; controles de toque). Isso não conta como pergunta extra.\n" +
+  "   v3.5: na mesma linha de extras, confirme também ambiente e elenco de vozes com o padrão marcado: hora do dia e clima por capítulo (padrão: segue a história; chuva/neblina só quando ela pede) e vozes diferentes por personagem (padrão: sim — crianças, idosos e narrador com vozes próprias).\n" +
   "2) FICHA (story-to-game): transforme a história em uma ficha e mande no prompt do vibe_code start, neste formato exato:\n" +
   "GAME SPEC\nTitle / Language / Audience (age) / Genre / Realism (stylized = livro/infantil, cinematic = pessoas reais e luz de cinema) / Tone / Art style (para as imagens geradas) / Voiced dialogue (yes/no) / Achievements (yes/no) / Mobile Android (yes/no)\n" +
-  "Cast: id · name · role · look (altura, pele, cabelo, roupa, chapéu felt/straw/cap, barba, casaco, bengala, saco…)\n" +
-  "Places: id · name · what is there (casas, praça, feira, oficina…)\n" +
-  "Chapters: N · title · time of day · goal of the player (2–5 passos: ir a, falar com, pegar, esgueirar, carregar, minijogo) · choice (se houver) · reflection\n" +
+  "Cast: id · name · role · age (criança/adulto/idoso) · look (altura, pele, cabelo, roupa, chapéu felt/straw/cap, barba, casaco, bengala, saco…) · voice (menino, menina, idoso, idosa, narrador, mulher, homem — sem repetir entre amigos)\n" +
+  "Places: id · name · what is there (casas, praça, feira, oficina…) · ambience (rua, praça/parque, feira, silêncio) · indoor (sim/não)\n" +
+  "Chapters: N · title · time of day · weather (limpo/chuva/neblina) · goal of the player (2–5 passos: ir a, falar com, pegar, esgueirar, carregar, minijogo) · choice (se houver) · reflection\n" +
   "Ending + moral. Art URLs (capa, ilustrações, retratos) que o usuário enviou.\n" +
   "Fiel ao texto: nomes, lugares, falas marcantes e ordem dos acontecimentos. Se o usuário mandou um livro/arquivo, use os capítulos dele.\n" +
   "Gênero e realismo: se o usuário pedir realismo/cinema/gráfico real, ponha Realism: cinematic; jogo infantil ou de livro fica stylized (pergunte só se não der para saber e fizer diferença).\n" +
@@ -98,6 +99,7 @@ const BRIEF_ITEMS: Array<[key: string, label: string, re: RegExp, essential: boo
   ["realism", "nível de realismo (estilizado de livro ou cinematográfico realista)", /(realis|cinemat|estiliz|styli|cartoon|desenho|aaa|gr[aá]fico)/i, false],
   ["achievements", "conquistas (padrão: sim, 5–10 gentis)", /(conquista|achievement|trof[eé]u|trophy|logro)/i, false],
   ["voices", "falas dubladas (padrão: sim)", /(dublad|voz|vozes|voice|voiced|narra[çc][aã]o|narration)/i, false],
+  ["environment", "ambiente (hora do dia e clima: chuva/neblina; padrão: segue a história)", /(chuva|rain|neblina|nevoeiro|fog|mist|noite|night|manh[ãa]|morning|entardecer|dusk|p[ôo]r do sol|sunset|clima|weather|tempo nublado)/i, false],
   ["mobile", "versão para celular Android (padrão: sim)", /(android|celular|mobile|apk|aab|play store|google play|smartphone|tablet)/i, false],
 ];
 /** O que a conversa já diz sobre o jogo e o que falta (só heurística de texto; quem decide é o modelo). */

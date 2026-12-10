@@ -56,7 +56,7 @@ describe('Game Kit 3.4 · Vertal Chat + Vibe Code integration', () => {
     expect(file('src/engine/game.ts')).toMatch(/config\.online \|\| !a\.online/);
     expect(file('src/engine/game.ts')).toMatch(/onlineCheck: \(achievement\?: string\) => g\.online\.selfCheck/);
     expect(file('src/engine/input.ts')).toMatch(/mobile=1/);
-    expect(file('src/engine/version.ts')).toContain('"3.4.0"');
+    expect(file('src/engine/version.ts')).toMatch(/"3\.([4-9]|[1-9][0-9])\.[0-9]+"/);
   });
   it('vgkOnlineCheck does unlock → save → load → score', async () => {
     let saved: unknown = null; const ops: string[] = [];

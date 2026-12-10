@@ -24,6 +24,27 @@ Apache-2.0 permite uso comercial, modificação e redistribuição; o aviso de l
 e em THIRD_PARTY_NOTICES.md. A voz do usuário ("Minha voz") nunca fica aqui: ela vem do Clonador de voz, com o
 consentimento gravado na tabela `vertal_voice_clones`.
 
+## Vozes de personagem dos jogos (Vertal Game Kit 3.5, 09/12/2026)
+
+Arquivos `game-*.mp3`: referências para o elenco dos jogos (crianças, idosos, narradora), feitas do mesmo jeito
+(Kokoro-82M via `kokoro-onnx` 0.4.9, mesmos arquivos de modelo), com o tom ajustado pelo filtro `rubberband` do
+ffmpeg (e `atempo` nos idosos). Não são gravações de pessoas reais. Só o Asset Studio dos jogos usa (não aparecem no
+seletor de voz do chat).
+
+| arquivo | voz Kokoro | ajuste |
+|---|---|---|
+| game-en-boy.mp3 | `af_nova` | +2,5 semitons |
+| game-en-boy-bold.mp3 | `am_puck` | +7 semitons |
+| game-en-boy-small.mp3 | `af_kore` | +4 semitons, 1,03× |
+| game-en-girl.mp3 | `af_sky` | +3,5 semitons |
+| game-en-elder-male.mp3 | `bm_lewis` | −1 semitom, 0,93× |
+| game-en-elder-female.mp3 | `bf_emma` | −1,5 semitom, 0,92× |
+| game-en-narrator.mp3 | `bf_isabella` | 0,97× |
+| game-pt-br-menino.mp3 | `pm_alex` | +7 semitons |
+| game-pt-br-menina.mp3 | `pf_dora` | +3 semitons |
+| game-pt-br-idoso.mp3 | `pm_santa` | −1 semitom, 0,94× |
+| game-pt-br-idosa.mp3 | `pf_dora` | −2 semitons, 0,92× |
+
 ## Atribuição Creative Commons (dados de treino do Kokoro-82M)
 
 Segundo o cartão do modelo (https://huggingface.co/hexgrad/Kokoro-82M, seção "Creative Commons Attribution"),

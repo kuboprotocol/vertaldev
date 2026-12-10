@@ -1,4 +1,4 @@
-# Vertal Game Kit 3D · v3.4 (2026-12-09)
+# Vertal Game Kit 3D · v3.5 (2026-12-09)
 
 Laércio's ask (2026-12-09): make "The Old Man with the Big Sack" look much more realistic, and make game creation in
 Vertal Chat and Vibe Code significantly better. Everything here is behind the existing kit flag
@@ -87,6 +87,27 @@ Rollback: `characterModels: "storybook"` in a game's config, or revert the templ
 | Vertal Chat | `game_publish` gets `store: "android" \| "web"` and `op: "online_check"`; the brief interview confirms achievements / voiced dialogue / Android with defaults; GAME SPEC has `Achievements` and `Mobile Android`. |
 
 Rollback: remove the Android tab/button (frontend) and the `android` branch in the runner; `VERTAL_VGK_ONLINE_ENABLED=false` turns the online default off.
+
+## Engine v3.5 · environment, shot director, child bodies, character voices, connection (2026-12-09, phase 4)
+
+Laércio's ask: improve the environment, the connection, the technology, the area, the angles, realism, voice and audio,
+then replicate it in Vibe Code and Vertal Chat. Same flags as before (kit default: only his account).
+
+| Area | What changed |
+| --- | --- |
+| Environment (`engine/environment.ts`) | Street dressing from the world data, nothing downloaded: kerb stones along cobble/asphalt roads (none across crossings), pebbles on road edges, clustered wildflowers in the grass (instanced), flower pots by every front door, flower boxes under front windows, a laundry line with swaying clothes beside about a third of the houses. Decor never collides and keeps clear of story spots (playtest unchanged); static pieces are merged with the other props (few draw calls). `world.dressing: false` turns it off. |
+| Particles + weather | Dust motes in sunlight, falling leaves by day, blinking fireflies at night (all follow the camera). `ChapterDef.weather = "rain" \| "mist"`: rain streaks, wet (shinier) ground, overcast sky, closer fog, rain sound; mist = low fog. |
+| Contact shadows | A soft dark blob under every character's feet (also on the low preset, where real shadows are off). |
+| Camera / angles | Shot director per line: two-shot on the first line, then shot/reverse-shot **over the shoulder** of the listener, **close-ups** of the speaker (front 3/4, long lens 30°) when the same person keeps talking or the line is emotional, a two-shot every 5th line. New shots are cuts; re-framings glide. People who are not in the conversation and stand near the lens (or between lens and speaker) step out of frame. Chapters open with a 3.4 s **establishing shot** (wide and high, then settles; any input skips). Fixes the ch4 Seu Bento close-up (face clear, sack behind him) and the bystander near the lens. Test API: `__game.shotInfo`. |
+| Characters | Library kids get **real child proportions**: every body vertex is pulled toward its bones in the bind pose (arms ×0.66–0.7, legs ×0.74–0.76, chest/waist ×0.8–0.84, neck ×0.82), blended by skin weights, body and garment shell alike. **Per-character body**: `CharacterDef.model = "library" \| "storybook"` overrides `config.characterModels` (e.g. storybook kids with library adults). |
+| Audio | Voices play from the speaker's head through an HRTF panner (decoded ahead: the next two lines are prefetched; plain `<audio>` fallback). Per-character pitch/speed `CharacterDef.voicePitch`. Ambience beds per zone (`zone.ambience` = street / park / market / quiet, guessed from the zone name otherwise), rain bed, small-room echo indoors (`zone.indoor`), footsteps by surface (paved = stone, dirt road = earth, grass = soft swish). Music still ducks to 35 % under voices. |
+| Voices (Asset Studio) | Casting per character: kids, elders and the narrator get their own voices; friends rotate through different boy voices; `CharacterDef.voicePreset` wins. New game-only presets (not in the chat picker): `en-boy`, `en-boy-bold`, `en-boy-small`, `en-girl`, `en-elder-male`, `en-elder-female`, `en-narrator`, `pt-br-menino`, `pt-br-menina`, `pt-br-idoso`, `pt-br-idosa` (`public/voices/presets/game-*.mp3`, Kokoro-82M Apache-2.0 + pitch shift; see LICENSE.md there). |
+| Connection | Online calls that fail (offline, server busy) wait in a small on-device queue (unlocks, the newest save, stats) and are re-sent with back-off and on the browser's `online` event. A thin progress bar shows while the character library streams in (the game is playable meanwhile). |
+| Vibe Code / Chat | Agent prompt: writes `weather`, zone `ambience`/`indoor`, `voice` + `voicePreset` per character (no shared voice between friends), optional `voicePitch`, and `model` per character. Chat brief confirms time of day/weather and voice casting with defaults; GAME SPEC has cast age + voice, place ambience/indoor, chapter weather. |
+
+Not done in 3.5 (honest list): compressed GPU textures (KTX2) — textures are still procedural or 1024 px JPEG; true volumetric light shafts; a soft walkable boundary (the edge is still the tree line); music stems.
+
+Rollback: `world.dressing: false`, `weather` off, `model`/`voicePreset` removed from a game; engine: revert the template + `node scripts/game-kit/build-template.mjs`.
 
 ## Creation system
 

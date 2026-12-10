@@ -1,6 +1,6 @@
 // Vertal Game Kit 3D · game loop, camera, player, NPCs and the story runner (engine file, do not edit).
 import * as THREE from "three";
-import { Audio } from "./audio";
+import { Audio, type Bed, type Surface } from "./audio";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
@@ -24,12 +24,13 @@ import type { ChapterDef, CharacterDef, DialogueDef, GameAssets, GameConfig, Lin
 import { UI } from "./ui";
 import { angleLerp, clamp, damp, el, lineKey } from "./util";
 import { glowTex, World } from "./world";
+import { Ambient, contactShadow } from "./environment";
 import { validate } from "./validate";
 export { VGK_VERSION } from "./version";
 
 type State = "title" | "card" | "play" | "dialogue" | "mini" | "modal" | "ending" | "fade";
 
-interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3 }
+interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh }
 
 export interface GameData { config: GameConfig; world: WorldDef; story: StoryDef }
 
@@ -81,7 +82,17 @@ export class Game {
   // v2.1: chapter fade, dialogue camera shot and a soft key light on faces during conversations
   private fadeT = 0;
   private fadeFn: (() => void) | null = null;
-  private shot: { focus: THREE.Vector3; pos: THREE.Vector3; t: number; who: string | null } | null = null;
+  private shot: { focus: THREE.Vector3; pos: THREE.Vector3; aim: THREE.Vector3; t: number; key: string } | null = null;
+  /** v3.5 shot director: two-shot / speaker close-up / over-the-shoulder, the faces it frames, and the lens it wants. */
+  private shotKind: "two" | "close" | "ots" = "two";
+  private shotSp: string | null = null;
+  private shotLs: string | null = null;
+  private lastTalker: string | null = null;
+  private dlgLineI = 0;
+  private fovWant = 0;
+  /** v3.5 establishing shot at the start of a chapter (seconds left). */
+  private estT = 0;
+  private ambient: Ambient | null = null;
   private faceLight!: THREE.PointLight;
   private stepFoot = 0;
   // cinematic tier (config.realism = "cinematic")
@@ -127,6 +138,8 @@ export class Game {
     this.ui.textSpeed = this.settings.textSpeed;
     this.world = new World(this.scene, data.world, this.settings.quality);
     this.water = buildWater(this.scene, data.world, (x, z) => this.world.height(x, z));
+    this.ambient = new Ambient(this.scene, this.settings.quality, (x, z) => this.world.height(x, z));
+    this.ambient.collectWet(this.world.group);
     for (const w of data.world.water ?? []) this.world.colliders.push({ x: w.at[0], z: w.at[1], r: Math.min(w.size[0], w.size[1]) * 0.45, h: 0.3 });
     applyGeneratedTextures(data.config.art?.textures);
     this.playerId = data.story.player;
@@ -134,11 +147,19 @@ export class Game {
     // v3.3: stylized games also get the CC0 rigged bodies, with storybook proportions and soft painted skin
     // (config.characterModels = "storybook" keeps the procedural rig; ?chars=storybook|library to compare). Low preset / offline → procedural rig.
     const cq = new URLSearchParams(location.search).get("chars");
-    const libChars = this.cinematic || (cq ? cq === "library" : data.config.characterModels !== "storybook");
-    if (libChars && this.settings.quality !== "low") {
+    const libAll = this.cinematic || (cq ? cq === "library" : data.config.characterModels !== "storybook");
+    // v3.5: per-character body (CharacterDef.model) — e.g. library adults with storybook kids; ?chars= still overrides all
+    const wantLib = (d: CharacterDef) => (cq ? cq === "library" : d.model ? d.model === "library" : libAll);
+    if (data.world.characters.some(wantLib) && this.settings.quality !== "low") {
       if (!this.cinematic) data.config = { ...data.config, licenses: [...(data.config.licenses ?? []), ...LIBRARY_LICENSES] };
       const stylized = !this.cinematic;
-      void loadHumanoidLibrary().then((ok) => { if (ok) for (const a of this.actors.values()) dressRig(a.rig, a.def, { stylized }); });
+      // v3.5: a thin progress bar while the character library streams in (the game is playable meanwhile)
+      const bar = el("div"); bar.setAttribute("role", "progressbar"); bar.className = "vgk-loadbar";
+      bar.style.cssText = "position:fixed;left:0;bottom:0;height:4px;width:0;background:linear-gradient(90deg,#f2c14e,#e8a33d);z-index:60;transition:width .3s,opacity .6s;pointer-events:none";
+      app.appendChild(bar);
+      THREE.DefaultLoadingManager.onProgress = (_u, done, total) => { bar.style.width = `${Math.round((done / Math.max(1, total)) * 100)}%`; bar.setAttribute("aria-valuenow", String(Math.round((done / Math.max(1, total)) * 100))); };
+      const finish = () => { bar.style.width = "100%"; bar.style.opacity = "0"; setTimeout(() => bar.remove(), 900); };
+      void loadHumanoidLibrary().then((ok) => { finish(); if (ok) for (const a of this.actors.values()) if (wantLib(a.def)) dressRig(a.rig, a.def, { stylized }); });
     }
     this.marker = this.buildMarker(); this.scene.add(this.marker);
     this.faceLight = new THREE.PointLight("#ffd9a8", 0, 7, 1.8); this.faceLight.castShadow = false; this.scene.add(this.faceLight);
@@ -160,6 +181,7 @@ export class Game {
     const rig = buildCharacter(def);
     this.scene.add(rig.root);
     const a: Actor = { def, rig, pos: new THREE.Vector3(), yaw: 0, speed: 0, behavior: { type: "idle" }, pose: "stand", t: Math.random() * 10, patrolI: 0 };
+    a.blob = contactShadow(); a.blob.visible = false; this.scene.add(a.blob);
     rig.root.visible = false;
     this.actors.set(def.id, a);
   }
@@ -194,8 +216,12 @@ export class Game {
     console.warn(`[game] unknown spot "${name}"`); return [0, 0];
   }
   /** Time of day: the painted sky + lights, and (cinematic) image-based light from a real HDR sky. */
-  private setTime(t: ChapterDef["time"]) {
+  private setTime(t: ChapterDef["time"], weather: ChapterDef["weather"] = "clear") {
     this.world.setTime(t, this.renderer);
+    // v3.5: weather (rain / mist) and the particles around the camera (dust motes, falling leaves, fireflies, rain)
+    this.world.setWeather(weather ?? "clear");
+    this.ambient?.set(t, weather ?? "clear");
+    this.audio.setWeather(weather ?? "clear");
     if (this.grade) tickGrade(this.grade, GRADES[t], false, 10);
     if (!this.cinematic || this.settings.quality === "low") return;
     void hdriEnvironment(t, this.renderer).then((env) => {
@@ -351,7 +377,7 @@ export class Game {
     const ch = this.data.story.chapters[i]; if (!ch) return this.finishGame();
     this.chapterI = i; this.stepI = 0; this.steps = [...ch.steps]; this.stepState = {};
     this.audio.theme(false);
-    for (const a of this.actors.values()) { a.rig.root.visible = false; a.pose = "stand"; a.behavior = { type: "idle" }; }
+    for (const a of this.actors.values()) { a.rig.root.visible = false; a.lens = false; a.pose = "stand"; a.behavior = { type: "idle" }; }
     for (const [id, o] of this.items) { this.scene.remove(o); this.items.delete(id); }
     for (const s of this.stools) this.scene.remove(s); this.stools = [];
     this.carried = null;
@@ -362,7 +388,7 @@ export class Game {
     for (const c of ch.cast) { const a = this.actors.get(c.who); if (!a || c.who === this.playerId) continue; this.place(a, this.spot(c.at), c.behavior?.type === "sit" || c.behavior?.type === "sleep"); this.setBehavior(a, c.behavior ?? { type: "idle" }); }
     this.companions = (ch.companions ?? []).filter((c) => this.actors.has(c) && c !== this.playerId);
     for (const [k, c] of this.companions.entries()) { const a = this.actors.get(c)!; if (!a.rig.root.visible) this.place(a, [pl.pos.x - 1.2 - k, pl.pos.z - 1.2]); this.setBehavior(a, { type: "follow", target: this.playerId, distance: 1.6 + k * 0.9 }); }
-    this.setTime(ch.time);
+    this.setTime(ch.time, ch.weather);
     this.audio.setAmbience(ch.time); this.audio.setMood(ch.mood ?? "calm");
     this.cam.yaw = pl.yaw + Math.PI; this.cam.focus = null;
     // fast-forward steps when continuing a save (applies show/place side effects)
@@ -372,6 +398,7 @@ export class Game {
     this.persist();
   }
   private beginPlay() {
+    this.estT = this.stepI === 0 && !this.selfTesting && !/[?&]test=1/.test(location.search) ? 3.4 : 0;
     this.ui.hideCard(); this.state = "play"; this.ui.showHud(true); this.ui.setHelp(this.input.device); this.input.setTouchVisible(true);
     this.activateStep();
   }
@@ -476,18 +503,25 @@ export class Game {
 
   // ---------------- dialogue ----------------
   /** v3.1: plays the line's recording (assets.voices / config.art.voices) when there is one; false = no recording. */
-  private sayLine(line: { who: string; text: string }, rate: number): boolean {
+  private sayLine(line: { who: string; text: string }, rate: number, from?: Actor): boolean {
     const voices = this.data.config.art?.voices;
     const url = voices && !this.selfTesting ? voices[lineKey(line.who, line.text)] : undefined;
     if (!url) { this.audio.stopLine(); return false; }
-    this.audio.speakLine(url, rate); return true;
+    // v3.5: the voice comes from the speaker's head in 3D (narrator: centred); the next lines are fetched ahead
+    const at = from && from.rig.root.visible ? { x: from.pos.x, y: from.pos.y + from.rig.height * 0.9, z: from.pos.z } : null;
+    this.audio.speakAt(url, rate, at);
+    for (const nx of this.lineQueue.slice(0, 2)) { const u = nx && typeof nx.text === "string" ? voices![lineKey(nx.who, nx.text)] : undefined; if (u) void this.audio.preload(u); }
+    return true;
   }
+  /** v3.5: a character's voice pitch/speed (CharacterDef.voicePitch), else kids a touch brighter and elders deeper. */
+  private voiceRate(a: Actor) { const v = a.def.voicePitch; return typeof v === "number" && v >= 0.7 && v <= 1.4 ? v : a.rig.kid ? 1.07 : a.rig.hunch > 0.25 ? 0.94 : 1; }
 
   private playDialogue(id: string, after: () => void) {
     const d = this.data.story.dialogues[id];
     if (!d) { console.warn(`[game] missing dialogue "${id}"`); after(); return; }
     this.state = "dialogue"; this.input.setTouchVisible(false); this.ui.setPrompt(null);
     this.lineQueue = [...(d.lines ?? [])]; this.pendingChoice = d.choice ?? null; this.afterDialogue = after;
+    this.dlgLineI = 0; this.shotKind = "two"; this.shotSp = null; this.shotLs = null; this.lastTalker = null;
     this.nextLine();
   }
   private nextLine() {
@@ -502,10 +536,11 @@ export class Game {
       const sp = who ? this.actors.get(who.id) : null;
       if (sp) {
         setExpression(sp.rig, line.mood ?? this.chapter?.mood ?? "calm");
-        if (!this.sayLine(line, sp.rig.kid ? 1.07 : sp.rig.hunch > 0.25 ? 0.94 : 1)) this.audio.voice(sp.rig.kid ? 1.25 : sp.rig.hunch > 0.25 ? 0.7 : 0.9);
+        if (!this.sayLine(line, this.voiceRate(sp), sp)) this.audio.voice(sp.rig.kid ? 1.25 : sp.rig.hunch > 0.25 ? 0.7 : 0.9);
         // scene dialogues (no "talk" step) still get a two-shot when the speaker is close to the player
         const pl = this.actors.get(this.playerId)!;
         if (!this.cam.focus && sp !== pl && sp.rig.root.visible && sp.pos.distanceTo(pl.pos) < 7) this.cam.focus = sp.pos.clone().add(pl.pos).multiplyScalar(0.5);
+        this.directShot(sp, pl, line);
       }
       return;
     }
@@ -524,7 +559,7 @@ export class Game {
       });
       return;
     }
-    this.ui.hideDialog(); this.dlgSpeaker = null; this.shot = null; this.audio.stopLine();
+    this.ui.hideDialog(); this.dlgSpeaker = null; this.shot = null; this.audio.stopLine(); this.fovWant = 0;
     for (const a of this.actors.values()) setExpression(a.rig, this.chapter?.mood ?? "calm");
     this.state = "play"; this.input.setTouchVisible(true);
     this.audio.setMood(this.chapter.mood ?? "calm");
@@ -570,6 +605,7 @@ export class Game {
     this.updateActors(dt);
     this.updateCamera(dt);
     this.world.tick(t);
+    if (this.ambient && !this.selfTesting) this.ambient.tick(t, dt, this.camPos);
     this.water?.tick(t);
     if (this.grade) tickGrade(this.grade, GRADES[this.world.time], this.state === "dialogue", dt);
     if (this.bokeh) {
@@ -628,10 +664,14 @@ export class Game {
   private updateZone(p: Actor) {
     for (const z of this.data.world.zones ?? []) {
       if (Math.hypot(p.pos.x - z.at[0], p.pos.z - z.at[1]) < z.radius) {
-        if (this.lastZone !== z.id) { this.lastZone = z.id; if (!this.zonesSeen.has(z.id)) { this.zonesSeen.add(z.id); this.ui.showZone(z.name); } }
+        if (this.lastZone !== z.id) {
+          this.lastZone = z.id; if (!this.zonesSeen.has(z.id)) { this.zonesSeen.add(z.id); this.ui.showZone(z.name); }
+          this.audio.setIndoor(!!z.indoor); this.audio.setBed(z.ambience ?? this.bedFor(z.name));
+        }
         return;
       }
     }
+    if (this.lastZone !== "") { this.audio.setIndoor(false); this.audio.setBed("quiet"); }
     this.lastZone = "";
   }
 
@@ -726,9 +766,20 @@ export class Game {
   }
 
   /** Rough surface under the player for footstep sounds: near a building or a stall = paving, otherwise earth/grass. */
-  private surfaceAt(pos: THREE.Vector3): "stone" | "earth" {
-    for (const c of this.world.colliders) if (c.hw !== undefined && Math.hypot(pos.x - c.x, pos.z - c.z) < Math.max(c.hw, c.hd ?? 0) + 2.2) return "stone";
-    return "earth";
+  /** v3.5: what the feet are on — paved road / dirt road / grass (doorsteps and yards next to buildings sound like stone). */
+  private surfaceAt(pos: THREE.Vector3): Surface {
+    const r = this.world.surfaceAt(pos.x, pos.z);
+    if (r) return r === "dirt" ? "earth" : "stone";
+    for (const c of this.world.colliders) if (c.hw !== undefined && c.kind === "house" && Math.hypot(pos.x - c.x, pos.z - c.z) < Math.max(c.hw, c.hd ?? 0) + 1.2) return "stone";
+    return "grass";
+  }
+  /** Ambience bed guessed from a zone's name when it has none (market/fair → market, park/plaza/hill → park, street → street). */
+  private bedFor(name: string): Bed {
+    const n = name.toLowerCase();
+    if (/fair|market|feira|mercado|mercadillo|stall/.test(n)) return "market";
+    if (/park|plaza|praça|praca|square|hill|garden|morro|jard/.test(n)) return "park";
+    if (/street|rua|avenue|avenida|calle|corner|esquina|bakery|padaria/.test(n)) return "street";
+    return "quiet";
   }
   private faceEachOther(p: Actor, a: Actor) {
     p.yaw = Math.atan2(a.pos.x - p.pos.x, a.pos.z - p.pos.z);
@@ -749,8 +800,9 @@ export class Game {
   }
 
   private updateActors(dt: number) {
+    const view = this.camTarget.clone().sub(this.camPos).normalize();
     for (const a of this.actors.values()) {
-      if (!a.rig.root.visible) continue;
+      if (!a.rig.root.visible && !a.lens) { if (a.blob) a.blob.visible = false; continue; }
       a.t += dt;
       if (a.def.id !== this.playerId) this.npcThink(a, dt);
       a.pos.y = this.world.height(a.pos.x, a.pos.z);
@@ -761,9 +813,19 @@ export class Game {
       animate(a.rig, dt, a.speed, a.pose === "stand" && talking && Math.sin(a.t * 0.7) > 0.6 ? "wave" : a.pose);
       if (a.rig.skinned) animateSkinned(a.rig, dt, a.speed, a.pose);
       if (talking) a.rig.head.rotation.y = Math.sin(a.t * 2) * 0.08;
-      a.rig.root.visible = !(this.cam.first && a.def.id === this.playerId && this.state === "play");
-      if (this.cam.first && a.def.id === this.playerId && this.state !== "play") a.rig.root.visible = true;
-      if (a.def.id !== this.playerId && this.state !== "title" && this.camPos.distanceToSquared(a.pos.clone().setY(a.pos.y + a.rig.height * 0.6)) < 0.8) a.rig.root.visible = false; // never block the camera
+      let vis = !(this.cam.first && a.def.id === this.playerId && this.state === "play");
+      if (this.cam.first && a.def.id === this.playerId && this.state !== "play") vis = true;
+      const body = a.pos.clone().setY(a.pos.y + a.rig.height * 0.6);
+      // never block the camera; v3.5: in a conversation, people who are not part of it and stand near the lens step out of shot
+      let lens = a.def.id !== this.playerId && this.state !== "title" && this.camPos.distanceToSquared(body) < 0.8;
+      if (!lens && this.state === "dialogue" && a.def.id !== this.playerId && a.def.id !== this.shotSp && a.def.id !== this.shotLs && a.def.id !== this.dlgSpeaker) {
+        const to = body.clone().sub(this.camPos), d = to.length(), along = to.dot(view);
+        const off = Math.sqrt(Math.max(0, d * d - along * along));
+        lens = along > 0 && (d < 3.2 || (off < 0.7 && along < this.camPos.distanceTo(this.camTarget) - 0.4));
+      }
+      a.lens = lens; a.rig.root.visible = vis && !lens;
+      // v3.5 soft contact shadow under the feet
+      if (a.blob) { a.blob.visible = a.rig.root.visible && a.pose !== "sleep"; a.blob.position.set(a.pos.x, a.pos.y + 0.03, a.pos.z); const k = a.rig.height * (a.pose === "sit" ? 0.62 : 0.5); a.blob.scale.set(k, k, 1); }
     }
   }
   private npcThink(a: Actor, dt: number) {
@@ -806,14 +868,21 @@ export class Game {
     const head = new THREE.Vector3(p.pos.x, p.pos.y + p.rig.height * 0.92, p.pos.z);
     if (this.state === "dialogue" && this.cam.focus) {
       const f = this.cam.focus;
-      if (!this.shot || this.shot.focus.distanceToSquared(f) > 0.01 || this.shot.who !== this.dlgSpeaker || (this.shot.t -= dt) < 0) {
-        const pos = this.dialogueShot(f, p);
-        // a big jump through a wall is a cut, not a slide
+      const key = `${this.shotKind}|${this.shotSp}|${this.shotLs}`;
+      if (!this.shot || this.shot.focus.distanceToSquared(f) > 0.01 || this.shot.key !== key || (this.shot.t -= dt) < 0) {
+        // v3.5 shot director: close-up / over-the-shoulder on the speaker when there is room, else the two-shot
+        const sp = this.shotSp ? this.actors.get(this.shotSp) ?? null : null, ls = this.shotLs ? this.actors.get(this.shotLs) ?? null : null;
+        let pick: { pos: THREE.Vector3; aim: THREE.Vector3 } | null = null;
+        if (sp && this.shotKind === "close") pick = this.closeShot(sp, ls);
+        else if (sp && ls && this.shotKind === "ots") pick = this.otsShot(sp, ls) ?? this.closeShot(sp, ls);
+        const pos = pick?.pos ?? this.dialogueShot(f, p), aim = pick?.aim ?? new THREE.Vector3(f.x, f.y + 1.2, f.z);
+        this.fovWant = !pick ? 0 : this.shotKind === "close" ? 30 : 36;
+        // a new shot is a cut (film grammar), and so is a big jump through a wall; small re-framings glide
         const jump = pos.distanceTo(this.camPos), d = pos.clone().sub(this.camPos).normalize();
-        if (!this.shot || (jump > 2.5 && this.world.rayHit(this.camPos, d, jump) < jump - 0.2)) this.camPos.copy(pos);
-        this.shot = { focus: f.clone(), pos, t: 1.2, who: this.dlgSpeaker };
+        if (!this.shot || this.shot.key !== key || (jump > 2.5 && this.world.rayHit(this.camPos, d, jump) < jump - 0.2)) { this.camPos.copy(pos); this.camTarget.copy(aim); }
+        this.shot = { focus: f.clone(), pos, aim, t: 1.2, key };
       }
-      this.camPos.lerp(this.shot.pos, 1 - Math.exp(-4 * dt)); this.camTarget.lerp(new THREE.Vector3(f.x, f.y + 1.2, f.z), 1 - Math.exp(-4 * dt));
+      this.camPos.lerp(this.shot.pos, 1 - Math.exp(-4 * dt)); this.camTarget.lerp(this.shot.aim, 1 - Math.exp(-4 * dt));
       // soft key light from the camera side, slightly above, so faces read in dusk/night conversations
       const night = this.world.time !== "noon" && this.world.time !== "morning";
       this.faceLight.position.copy(this.camPos).lerp(new THREE.Vector3(f.x, f.y + 1.9, f.z), 0.45).add(new THREE.Vector3(0, 0.6, 0));
@@ -833,12 +902,92 @@ export class Game {
       this.camDist = safe < this.camDist ? safe : damp(this.camDist, safe, 3, dt);
       const want = head.clone().addScaledVector(off, this.camDist);
       want.y = Math.max(want.y, this.world.height(want.x, want.z) + 0.4);
-      this.camPos.lerp(want, 1 - Math.exp(-14 * dt));
-      this.camTarget.lerp(head, 1 - Math.exp(-18 * dt));
+      // v3.5 establishing shot: the chapter opens wide and high over the place, then the camera settles behind the player
+      if (this.estT > 0) {
+        if (Math.abs(this.input.look.x) + Math.abs(this.input.look.y) > 0.5 || Math.abs(this.input.move.x) + Math.abs(this.input.move.y) > 0.1) this.estT = Math.min(this.estT, 0.6);
+        this.estT -= dt; const k = THREE.MathUtils.smoothstep(this.estT / 3.4, 0, 1);
+        const wide = head.clone().addScaledVector(off.clone().setY(0).normalize(), 16).add(new THREE.Vector3(0, 9, 0));
+        wide.y = Math.max(wide.y, this.world.height(wide.x, wide.z) + 4);
+        this.camPos.copy(want.clone().lerp(wide, k)); this.camTarget.copy(head.clone().lerp(head.clone().add(new THREE.Vector3(0, -0.6, 0)), k));
+      } else {
+        this.camPos.lerp(want, 1 - Math.exp(-14 * dt));
+        this.camTarget.lerp(head, 1 - Math.exp(-18 * dt));
+      }
     }
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camTarget);
+    { const fw = this.camTarget.clone().sub(this.camPos).normalize(); this.audio.setListener(this.camPos.x, this.camPos.y, this.camPos.z, fw.x, fw.y, fw.z); }
+    const fov = this.fovWant || this.settings.fov;
+    if (Math.abs(this.camera.fov - fov) > 0.05) { this.camera.fov = this.state === "dialogue" && this.shot && this.shot.t > 1.15 ? fov : damp(this.camera.fov, fov, 6, dt); this.camera.updateProjectionMatrix(); }
     this.world.fillFrom(this.camPos, this.camTarget);
+  }
+
+  /** v3.5: who is listening and which shot this line gets (two-shot first, then shot/reverse-shot, close-ups for runs and feelings). */
+  private directShot(sp: Actor, pl: Actor, line: Line) {
+    let ls: Actor | null = null;
+    const near = (a: Actor | null | undefined) => !!a && a !== sp && a.rig.root.visible && a.pos.distanceTo(sp.pos) < 6;
+    if (sp !== pl) ls = near(pl) ? pl : null;
+    else {
+      const last = this.lastTalker ? this.actors.get(this.lastTalker) : null;
+      if (near(last)) ls = last!;
+      else { let best = 4; for (const a of this.actors.values()) if (a !== sp && a.rig.root.visible) { const d = a.pos.distanceTo(sp.pos); if (d < best) { best = d; ls = a; } } }
+    }
+    const n = ++this.dlgLineI, changed = this.lastTalker !== sp.def.id;
+    let kind: "two" | "close" | "ots" = "two";
+    if (ls && n > 1 && n % 5 !== 0) kind = line.mood === "sad" || line.mood === "warm" || line.mood === "tense" || !changed ? "close" : "ots";
+    this.shotKind = kind; this.shotSp = sp.def.id; this.shotLs = ls?.def.id ?? null; this.lastTalker = sp.def.id;
+  }
+  private faceOf(a: Actor) { return new THREE.Vector3(a.pos.x, a.pos.y + a.rig.height * (a.pose === "sit" ? 0.66 : 0.9), a.pos.z); }
+  /** Is the view from `pos` to `face` free of walls, carried props (sack, cane) and other people's bodies? */
+  private faceClear(pos: THREE.Vector3, face: THREE.Vector3, sp: Actor, also: Actor | null = null): boolean {
+    const fd = face.clone().sub(pos); const fl = fd.length(); fd.normalize();
+    if (this.world.rayHit(pos, fd, fl) < fl - 0.2) return false;
+    const blockers: THREE.Object3D[] = [];
+    for (const a of this.actors.values()) { if (!a.rig.root.visible && !a.lens) continue; blockers.push(...a.rig.props); if (a !== sp && a !== also) blockers.push(a.rig.root); }
+    const ray = new THREE.Raycaster(pos, fd, 0.05, fl - 0.12);
+    if (blockers.length && ray.intersectObjects(blockers, true).some((h) => (h.object as THREE.Mesh).isMesh && h.object.visible)) return false;
+    for (const o of this.actors.values()) {
+      if (o === sp || o === also || (!o.rig.root.visible && !o.lens)) continue;
+      const t = (o.pos.x - pos.x) * fd.x + (o.pos.z - pos.z) * fd.z; if (t < 0.2 || t > fl - 0.2) continue;
+      if (Math.hypot(o.pos.x - (pos.x + fd.x * t), o.pos.z - (pos.z + fd.z * t)) < 0.4 && pos.y + fd.y * t < o.pos.y + o.rig.height + 0.05) return false;
+    }
+    return true;
+  }
+  /** Close-up: the speaker's face from the front 3/4, about 1.3 m away (a little closer for kids), long lens. */
+  private closeShot(sp: Actor, ls: Actor | null): { pos: THREE.Vector3; aim: THREE.Vector3 } | null {
+    const face = this.faceOf(sp);
+    const toL = ls ? Math.atan2(ls.pos.x - sp.pos.x, ls.pos.z - sp.pos.z) : sp.yaw;
+    const side = ls ? (Math.sin(toL - sp.yaw) >= 0 ? 1 : -1) : 1;
+    const dist = 1.25 * THREE.MathUtils.clamp(sp.rig.height / 1.7, 0.85, 1.1);
+    let best: { pos: THREE.Vector3; aim: THREE.Vector3; score: number } | null = null;
+    for (const da of [0.55, 0.35, 0.8, 0.2, 1.05, -0.35, -0.6, 0]) {
+      const a = sp.yaw + side * da; const dir = new THREE.Vector3(Math.sin(a), 0.06, Math.cos(a)).normalize();
+      const pos = face.clone().addScaledVector(dir, dist);
+      if (pos.y < this.world.height(pos.x, pos.z) + 0.35 || this.world.insideAny(pos, 0.25)) continue;
+      if (ls && ls !== sp && Math.hypot(ls.pos.x - pos.x, ls.pos.z - pos.z) < 0.55) continue; // not inside the listener
+      if (!this.faceClear(pos, face, sp)) continue;
+      const score = Math.cos(da) * 2 - Math.abs(da - 0.5) * 0.6;
+      if (!best || score > best.score) best = { pos, aim: face.clone().add(new THREE.Vector3(0, -0.06, 0)), score };
+    }
+    return best ? { pos: best.pos, aim: best.aim } : null;
+  }
+  /** Over-the-shoulder: from just behind the listener's shoulder onto the speaker's face (shot / reverse shot). */
+  private otsShot(sp: Actor, ls: Actor): { pos: THREE.Vector3; aim: THREE.Vector3 } | null {
+    const face = this.faceOf(sp), lh = this.faceOf(ls);
+    const d = new THREE.Vector3(lh.x - face.x, 0, lh.z - face.z); if (d.lengthSq() < 0.01) return null; d.normalize();
+    const r = new THREE.Vector3(d.z, 0, -d.x);
+    let best: { pos: THREE.Vector3; aim: THREE.Vector3; score: number } | null = null;
+    for (const [back, sideW] of [[0.8, 0.5], [0.8, -0.5], [1.1, 0.65], [1.1, -0.65]]) {
+      const pos = lh.clone().addScaledVector(d, back).addScaledVector(r, sideW); pos.y = Math.max(lh.y, face.y - 0.25) + 0.12;
+      if (pos.y < this.world.height(pos.x, pos.z) + 0.35 || this.world.insideAny(pos, 0.25)) continue;
+      if (!this.faceClear(pos, face, sp, ls)) continue;
+      // the listener's head must not sit in the middle of the frame
+      const to = face.clone().sub(pos).normalize(), toL = lh.clone().sub(pos).normalize();
+      const score = -to.dot(toL) * 0.5 - back * 0.4;
+      if (to.dot(toL) > 0.985) continue;
+      if (!best || score > best.score) best = { pos, aim: face.clone().addScaledVector(r, -sideW * 0.12).add(new THREE.Vector3(0, -0.05, 0)), score };
+    }
+    return best ? { pos: best.pos, aim: best.aim } : null;
   }
 
   /**
@@ -928,6 +1077,10 @@ export class Game {
       /** v3.4: live online round trip (needs ?online=1): unlock, cloud save + load, leaderboard score. */
       onlineCheck: (achievement?: string) => g.online.selfCheck(achievement),
       get onlinePlayer() { return { id: g.online.player, name: g.online.name, enabled: g.online.enabled }; },
+      /** v3.5: the current dialogue shot ("two" | "close" | "ots"), who it frames, decorations, queued online calls. */
+      get shotInfo() { return { kind: g.shotKind, speaker: g.shotSp, listener: g.shotLs, fov: +g.camera.fov.toFixed(1) }; },
+      get decor() { return g.world.decor; },
+      get onlinePending() { return g.online?.pending ?? 0; },
       get actors() { return [...g.actors.values()].filter((a) => a.rig.root.visible).map((a) => ({ id: a.def.id, x: +a.pos.x.toFixed(2), z: +a.pos.z.toFixed(2), yaw: +a.yaw.toFixed(2), pose: a.pose })); },
       get player() { const p = g.actors.get(g.playerId)!; return { id: g.playerId, x: p.pos.x, z: p.pos.z, yaw: p.yaw }; },
       get camera() { return { yaw: g.cam.yaw, pitch: g.cam.pitch, dist: g.cam.dist, first: g.cam.first, pos: g.camPos.toArray().map((v) => +v.toFixed(2)), focus: g.cam.focus?.toArray().map((v) => +v.toFixed(2)) ?? null, shot: g.shot?.pos.toArray().map((v) => +v.toFixed(2)) ?? null }; },
