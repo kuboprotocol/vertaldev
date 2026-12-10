@@ -209,6 +209,7 @@ export function checkEngine(base = 'origin/main') {
   vibeHealthAllow(violations, mergeBase); // VIBE_HEALTH: correções da revisão do Vibe Code (resposta, checkpoints, Live Preview), só as próprias linhas (ver abaixo)
   vibeUiI18nAllow(violations, mergeBase); // VIBE_UI_I18N: rótulos da tela do Vibe Code em pt/en/es, só as próprias linhas (ver abaixo)
   vibeRollbackAllow(violations, mergeBase); // VIBE_ROLLBACK: rollback do cofre volta o checkpoint inteiro, só as próprias linhas (ver abaixo)
+  vibeGhRollbackAllow(violations, mergeBase); // VIBE_GH_ROLLBACK: rollback no GitHub volta o checkpoint inteiro, só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -1103,6 +1104,34 @@ export function vibeRollbackAllow(violations, mergeBase) {
     if (added && VIBE_ROLLBACK_FLAGGED.includes(added[1]) && (own.get(added[1])?.has(added[2]) || VIBE_ROLLBACK_LINE.test(added[2]))) { violations.splice(i, 1); continue; }
     const removed = /^(.+?): linha existente removida\/alterada: (.*)$/.exec(violations[i]);
     if (removed && VIBE_ROLLBACK_FLAGGED.includes(removed[1]) && VIBE_ROLLBACK_REPLACED.includes(removed[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * VIBE_GH_ROLLBACK (10/12/2026, revisão ao vivo do Vibe Code): no modo GitHub o rollback de checkpoint voltava só o
+ * último arquivo (um commit por arquivo). A regra mora em supabase/functions/_shared/vibeGithubRollback.ts; no motor
+ * entram só linhas NOVAS com o marcador (import, método revertCheckpoint, ramo do rollback). Nenhuma linha existente sai.
+ * Coberta por src/test/vibe-gh-rollback.test.ts ("engine guard").
+ */
+export const VIBE_GH_ROLLBACK_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
+export const VIBE_GH_ROLLBACK_LINE = /VIBE_GH_ROLLBACK/;
+export function vibeGhRollbackAllow(violations, mergeBase) {
+  const own = new Map();
+  if (mergeBase) {
+    for (const f of VIBE_GH_ROLLBACK_FLAGGED) {
+      const set = new Set();
+      let diff = '';
+      try { diff = git(['diff', '-U0', mergeBase, '--', f]); } catch { diff = ''; }
+      for (const l of diff.split('\n')) {
+        if (l.startsWith('+') && !l.startsWith('+++') && VIBE_GH_ROLLBACK_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+      }
+      own.set(f, set);
+    }
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const added = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (added && VIBE_GH_ROLLBACK_FLAGGED.includes(added[1]) && (own.get(added[1])?.has(added[2]) || VIBE_GH_ROLLBACK_LINE.test(added[2]))) violations.splice(i, 1);
   }
   return violations;
 }
