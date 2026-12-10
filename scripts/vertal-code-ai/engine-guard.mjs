@@ -205,6 +205,7 @@ export function checkEngine(base = 'origin/main') {
   navLoginCardAllow(violations, mergeBase); // NAV_LOGIN_CARD: login no cartão seguro em vez de parar, só as próprias linhas novas (ver abaixo)
   mediaV2Allow(violations); // MEDIA_V2: fotos e vídeos nos chats (proporção, editar foto, cartão), só as próprias linhas novas (ver abaixo)
   vibeApplyBarAllow(violations); // VIBE_APPLY_BAR: barra "Aplicar alterações" no idioma do usuário, só as próprias linhas (ver abaixo)
+  vibeHandoffProjectAllow(violations); // VIBE_HANDOFF_PROJECT: conversa do Vertal Chat com projeto próprio, só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -911,6 +912,22 @@ export function vibeApplyBarAllow(violations) {
     }
     const removed = /^(.+?): linha existente removida\/alterada: (.*)$/.exec(violations[i]);
     if (removed && VIBE_APPLY_BAR_FLAGGED.includes(removed[1]) && VIBE_APPLY_BAR_REPLACED.includes(removed[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * VIBE_HANDOFF_PROJECT (10/12/2026, "Sim" do Laércio 12:47): conversa do Vertal Chat → Vibe Code sem projeto gravava
+ * no projeto aberto no navegador. A regra mora em supabase/functions/_shared/vibeHandoffProject.ts; no motor entram
+ * só linhas NOVAS com o marcador (import, campo do corpo, gancho no resolveConversation, projeto do pedido do chat).
+ * Lista fechada; coberta por src/test/vibe-handoff-project.test.ts ("engine guard").
+ */
+export const VIBE_HANDOFF_PROJECT_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts'];
+export const VIBE_HANDOFF_PROJECT_LINE = /VIBE_HANDOFF_PROJECT|bindHandoffConversationProject|freshProjectForChatRequest|handoffProject/; // o texto da violação vem cortado em 120 caracteres; o teste confere o marcador na linha inteira
+export function vibeHandoffProjectAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VIBE_HANDOFF_PROJECT_FLAGGED.includes(m[1]) && VIBE_HANDOFF_PROJECT_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }
