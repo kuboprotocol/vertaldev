@@ -26,13 +26,15 @@ import type { ChapterDef, CharacterDef, DialogueDef, GameAssets, GameConfig, Lin
 import { UI } from "./ui";
 import { angleLerp, clamp, damp, el, lineKey } from "./util";
 import { glowTex, World } from "./world";
+import { basePixelRatio, deviceInfo, DynamicResolution, type DeviceInfo } from "./quality";
+import { gradeFor, setRimTime, shadeCharacter, type GradingStyle } from "./shading";
 import { Ambient, contactShadow } from "./environment";
 import { validate } from "./validate";
 export { VGK_VERSION } from "./version";
 
 type State = "title" | "card" | "play" | "dialogue" | "mini" | "modal" | "ending" | "fade";
 
-interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh }
+interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean } }
 
 export interface GameData { config: GameConfig; world: WorldDef; story: StoryDef }
 
@@ -108,6 +110,10 @@ export class Game {
   private bokeh: BokehPass | null = null;
   private water: Water | null = null;
   private stools: THREE.Object3D[] = [];
+  // v3.7: device tier, dynamic resolution, grading style
+  private device!: DeviceInfo;
+  private dynres!: DynamicResolution;
+  private grading: GradingStyle = "storybook";
 
   constructor(private app: HTMLElement, private data: GameData) {
     const style = document.createElement("style"); style.textContent = CSS; document.head.appendChild(style);
@@ -124,11 +130,18 @@ export class Game {
     this.online = new Online(data.config, `vgk:${slug(data.config.title)}`, quiet);
     this.settings = this.save.loadSettings();
     this.cinematic = data.config.realism === "cinematic";
-    if (this.cinematic) {
-      // realistic games open on the cinematic preset (the player's own choice in Settings always wins; slow machines step down by themselves)
-      if (!this.save.hasSettings()) this.settings.quality = "cinematic";
-      data.config = { ...data.config, licenses: [...(data.config.licenses ?? []), ...LIBRARY_LICENSES] };
+    // v3.7: the first preset comes from the device (phones / weak GPUs start on low, fast computers on high or cinematic);
+    // config.quality pins one for every player; the player's own choice in Settings always wins; tests keep "high" unless ?tier=1
+    this.device = deviceInfo(this.cinematic);
+    const testing = /[?&](test|autoplay)=1/.test(location.search) || window.name === "vgk-selftest";
+    const pinned = data.config.quality && data.config.quality !== "auto" ? data.config.quality : null;
+    if (!this.save.hasSettings()) {
+      if (pinned) this.settings.quality = pinned;
+      else if (!testing || /[?&]tier=1/.test(location.search)) this.settings.quality = this.device.tier;
+      else if (this.cinematic) this.settings.quality = "cinematic";
     }
+    this.grading = data.config.grading ?? (this.cinematic ? "film" : "storybook");
+    if (this.cinematic) data.config = { ...data.config, licenses: [...(data.config.licenses ?? []), ...LIBRARY_LICENSES] };
     const qp = new URLSearchParams(location.search).get("q"); if (qp === "low" || qp === "medium" || qp === "high" || qp === "cinematic") this.settings.quality = qp;
     this.renderer = new THREE.WebGLRenderer({ antialias: this.settings.quality !== "low", powerPreference: "high-performance", preserveDrawingBuffer: /[?&]test=1/.test(location.search) });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -136,6 +149,7 @@ export class Game {
     this.renderer.shadowMap.enabled = this.settings.quality !== "low";
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.domElement.className = "vgk-canvas"; this.renderer.domElement.tabIndex = 0;
+    this.dynres = new DynamicResolution((k) => { this.renderer.setPixelRatio(basePixelRatio(this.settings.quality, this.device.mobile) * k); this.composer?.setPixelRatio(this.renderer.getPixelRatio()); this.resize(); }, this.device.mobile ? 40 : 45);
     app.appendChild(this.renderer.domElement);
     this.camera = new THREE.PerspectiveCamera(this.settings.fov, 1, 0.1, 900);
     this.input = new Input(this.renderer.domElement, app);
@@ -195,6 +209,7 @@ export class Game {
     this.actors.set(def.id, a);
   }
   private place(a: Actor, at: Vec2, seated = false) {
+    a.approach = undefined;
     a.pos.set(at[0], this.world.height(at[0], at[1]), at[1]);
     if (this.world.outside(a.pos)) console.warn(`[game] ${a.def.id} was placed inside a building; moved to its door.`);
     // v3: a spot in the middle of a stall, table or wall (e.g. "street_fair" = the stall's centre) → nearest free ground around it
@@ -227,12 +242,13 @@ export class Game {
   /** Time of day: the painted sky + lights, and (cinematic) image-based light from a real HDR sky. */
   private setTime(t: ChapterDef["time"], weather: ChapterDef["weather"] = "clear") {
     this.world.setTime(t, this.renderer);
+    setRimTime(t ?? "dusk"); // v3.7 soft rim light on characters, tinted by the time of day
     // v3.5: weather (rain / mist) and the particles around the camera (dust motes, falling leaves, fireflies, rain)
     this.world.setWeather(weather ?? "clear");
     this.ambient?.set(t, weather ?? "clear");
     this.audio.setWeather(weather ?? "clear");
     this.atmo?.set(t ?? "dusk", weather ?? "clear", (this.scene.fog as THREE.Fog).color, this.world.sunPos());
-    if (this.grade) tickGrade(this.grade, GRADES[t], false, 10);
+    if (this.grade) tickGrade(this.grade, this.gradeLook(t), false, 10, this.cinematic);
     if (!this.cinematic || this.settings.quality === "low") return;
     void hdriEnvironment(t, this.renderer).then((env) => {
       if (!env || this.world.time !== t) return;
@@ -272,12 +288,16 @@ export class Game {
     }
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.42, 0.55, 0.82);
     c.addPass(this.bloom);
-    if (q === "cinematic") { try { this.bokeh = new BokehPass(this.scene, this.camera, { focus: 4, aperture: 0.0016, maxblur: 0.006 }); this.bokeh.enabled = false; c.addPass(this.bokeh); } catch { /* depth of field is optional */ } }
+    // v3.7: gentle depth of field on dialogue close-ups for every game on high (cinematic: the whole conversation)
+    if (hi) { try { this.bokeh = new BokehPass(this.scene, this.camera, { focus: 4, aperture: q === "cinematic" ? 0.0016 : 0.0011, maxblur: q === "cinematic" ? 0.006 : 0.0045 }); this.bokeh.enabled = false; c.addPass(this.bokeh); } catch { /* depth of field is optional */ } }
     c.addPass(new OutputPass());
-    if (q === "cinematic") { this.grade = gradePass(); tickGrade(this.grade, GRADES[this.world?.time ?? "dusk"], false, 10); c.addPass(this.grade); }
+    // v3.7: colour grading for every game from medium up (time of day + chapter mood; config.grading = "none" turns it off)
+    if (this.grading !== "none") { this.grade = gradePass(); tickGrade(this.grade, this.gradeLook(this.world?.time ?? "dusk"), false, 10, this.cinematic); c.addPass(this.grade); }
     c.setPixelRatio(this.renderer.getPixelRatio()); c.setSize(innerWidth, innerHeight);
     this.composer = c;
   }
+  /** v3.7: the grade for this time of day, nudged by the chapter's mood (ChapterDef.grade wins), in the game's grading style. */
+  private gradeLook(t: ChapterDef["time"]) { return gradeFor(GRADES[t ?? "dusk"] ?? GRADES.dusk, this.chapter?.grade ?? this.chapter?.mood, this.grading); }
   private portraitFor(id: string): string | undefined {
     if (this.portraits.has(id)) return this.portraits.get(id);
     const a = this.actors.get(id); if (!a) return undefined;
@@ -285,9 +305,10 @@ export class Game {
   }
   private applyQuality() {
     const q = this.settings.quality;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, q === "high" || q === "cinematic" ? 2 : q === "medium" ? 1.25 : 1));
+    this.renderer.setPixelRatio(basePixelRatio(q, this.device.mobile) * (this.dynres?.scale ?? 1));
     this.renderer.shadowMap.enabled = q !== "low";
     this.setupPost();
+    for (const a of this.actors.values()) shadeCharacter(a.rig.root, q); // v3.7 skin / cloth / hair shading (medium and up)
     this.camera.fov = this.settings.fov; this.camera.updateProjectionMatrix();
     this.audio.setVolumes(this.settings);
     this.ui.textSpeed = this.settings.textSpeed;
@@ -559,6 +580,7 @@ export class Game {
         if (!this.sayLine(line, this.voiceRate(sp), sp)) this.audio.voice(sp.rig.kid ? 1.25 : sp.rig.hunch > 0.25 ? 0.7 : 0.9);
         // scene dialogues (no "talk" step) still get a two-shot when the speaker is close to the player
         const pl = this.actors.get(this.playerId)!;
+        this.maybeApproach(sp, pl); // v3.7 walk-in for far speakers
         if (!this.cam.focus && sp !== pl && sp.rig.root.visible && sp.pos.distanceTo(pl.pos) < 7) this.cam.focus = sp.pos.clone().add(pl.pos).multiplyScalar(0.5);
         this.directShot(sp, pl, line);
       }
@@ -630,11 +652,16 @@ export class Game {
     if (this.ambient && !this.selfTesting) this.ambient.tick(t, dt, this.camPos);
     if (this.atmo && !this.selfTesting) this.atmo.tick(dt, this.camPos, (x, z) => this.world.height(x, z));
     this.water?.tick(t);
-    if (this.grade) tickGrade(this.grade, GRADES[this.world.time], this.state === "dialogue", dt);
+    if (this.grade) tickGrade(this.grade, this.gradeLook(this.world.time), this.state === "dialogue", dt, this.cinematic);
     if (this.bokeh) {
-      this.bokeh.enabled = this.state === "dialogue" && !!this.cam.focus;
-      if (this.bokeh.enabled) (this.bokeh.uniforms as Record<string, { value: number }>).focus.value = this.camera.position.distanceTo(this.cam.focus!.clone().setY(this.cam.focus!.y + 1.4));
+      // v3.7: stylized games blur only behind close-ups / over-the-shoulder shots, focused on the speaker's face
+      const tight = this.shotKind === "close" || this.shotKind === "ots";
+      const on = this.state === "dialogue" && !!this.cam.focus && (this.cinematic || tight);
+      this.bokeh.enabled = on;
+      const sp = tight && this.shotSp ? this.actors.get(this.shotSp) : null;
+      if (on) (this.bokeh.uniforms as Record<string, { value: number }>).focus.value = sp ? this.camera.position.distanceTo(this.faceOf(sp)) : this.camera.position.distanceTo(this.cam.focus!.clone().setY(this.cam.focus!.y + 1.4));
     }
+    this.world.cull(this.camPos); // v3.7: far world cells hidden / no far shadows
     this.world.follow(this.actors.get(this.playerId)!.pos);
     this.marker.rotation.y += dt * 1.5;
     (this.marker.children[0] as THREE.Mesh).position.y = 2.4 + Math.sin(t * 2.4) * 0.12;
@@ -644,8 +671,11 @@ export class Game {
   }
   /** Steps the preset down once if the machine can't keep up (never in test mode). */
   private adaptQuality(dt: number) {
-    if (/[?&]test=1/.test(location.search) || this.state === "title" || this.settings.quality === "low") { this.slowT = 0; return; }
-    this.slowT = this.fpsAvg < 26 ? this.slowT + dt : Math.max(0, this.slowT - dt * 2);
+    if (/[?&]test=1/.test(location.search) || this.state === "title") { this.slowT = 0; return; }
+    // v3.7: first render fewer pixels (down to 60 %), only then drop a preset
+    const r = this.dynres.tick(dt, this.fpsAvg);
+    if (this.settings.quality === "low") { this.slowT = 0; return; }
+    this.slowT = this.fpsAvg < 26 && (r === "floor" || this.dynres.scale <= this.dynres.min + 1e-3) ? this.slowT + dt : Math.max(0, this.slowT - dt * 2);
     if (this.slowT > 6) {
       this.slowT = 0; this.settings = { ...this.settings, quality: this.settings.quality === "cinematic" ? "high" : this.settings.quality === "high" ? "medium" : "low" };
       this.save.saveSettings(this.settings); this.applyQuality(); this.ui.toast(tr("Graphics adjusted for smoother play."), 2200);
@@ -833,12 +863,13 @@ export class Game {
       a.pos.y = this.world.height(a.pos.x, a.pos.z);
       a.rig.root.position.copy(a.pos);
       a.rig.root.rotation.y = a.yaw;
+      a.rig.gaze = this.gazeOf(a, pl ?? null); // v3.7 eyes + head on the speaker / listener / the player nearby
       const voiced = this.state === "dialogue" && this.dlgSpeaker === a.def.id ? this.audio.lip() : null; // v3.6 lip-sync from the recording
       const talking = this.state === "dialogue" && this.dlgSpeaker === a.def.id && (!this.ui.typing.done || !!voiced);
       a.rig.talking = talking; a.rig.lip = voiced;
       animate(a.rig, dt, a.speed, a.pose === "stand" && talking && Math.sin(a.t * 0.7) > 0.6 ? "wave" : a.pose);
       if (a.rig.skinned) animateSkinned(a.rig, dt, a.speed, a.pose);
-      if (talking) a.rig.head.rotation.y = Math.sin(a.t * 2) * 0.08;
+      if (talking) a.rig.head.rotation.y += Math.sin(a.t * 2) * 0.06;
       let vis = !(this.cam.first && a.def.id === this.playerId && this.state === "play");
       if (this.cam.first && a.def.id === this.playerId && this.state !== "play") vis = true;
       const body = a.pos.clone().setY(a.pos.y + a.rig.height * 0.6);
@@ -862,9 +893,32 @@ export class Game {
       if (a.blob) { a.blob.visible = a.rig.root.visible && a.pose !== "sleep"; a.blob.position.set(a.pos.x, a.pos.y + 0.03, a.pos.z); const k = a.rig.height * (a.pose === "sit" ? 0.62 : 0.5); a.blob.scale.set(k, k, 1); }
     }
   }
+  /** v3.7: where someone looks (relative to their body): in a talk the listeners look at the speaker and the speaker at the
+   * one they talk to; while exploring, people standing near the player glance at them. Null = their own idle look-around. */
+  private gazeOf(a: Actor, pl: Actor | null): { yaw: number; pitch: number } | null {
+    if (a.pose === "sleep") return null;
+    let t: Actor | null = null;
+    if (this.state === "dialogue" && this.dlgSpeaker) {
+      const sp = this.actors.get(this.dlgSpeaker) ?? null;
+      if (sp === a) t = (this.shotLs ? this.actors.get(this.shotLs) : null) ?? (a !== pl ? pl : this.lastTalker && this.lastTalker !== a.def.id ? this.actors.get(this.lastTalker) ?? null : null);
+      else if (sp && sp.rig.root.visible && sp.pos.distanceTo(a.pos) < 8) t = sp;
+    } else if (this.state === "play" && pl && a !== pl && a.speed < 0.1 && a.pos.distanceTo(pl.pos) < 4) t = pl;
+    if (!t || t === a || !t.rig.root.visible) return null;
+    const me = this.faceOf(a), to = this.faceOf(t);
+    let yaw = Math.atan2(to.x - me.x, to.z - me.z) - a.yaw;
+    yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
+    if (Math.abs(yaw) > 1.9) return null; // behind them: they do not twist round
+    return { yaw, pitch: Math.atan2(to.y - me.y, Math.hypot(to.x - me.x, to.z - me.z)) };
+  }
   private npcThink(a: Actor, dt: number) {
     const b = a.behavior; let tx: number | null = null, tz: number | null = null, sp = 0;
-    if (this.state === "dialogue") { a.speed = damp(a.speed, 0, 8, dt); return; }
+    const ap = a.approach;
+    if (this.state === "dialogue") {
+      if (ap && !ap.done && !ap.back) { this.walkTo(a, ap.to, a.rig.hunch > 0.25 ? 1.3 : 2.4, dt); ap.t += dt; if (a.pos.distanceTo(ap.to) < 0.35 || ap.t > 6) this.arrived(a); return; }
+      a.speed = damp(a.speed, 0, 8, dt); return;
+    }
+    // v3.7 walk-in: after the talk, back to where they were
+    if (ap) { if (!ap.back) { ap.back = true; ap.t = 0; } this.walkTo(a, ap.home, a.rig.hunch > 0.25 ? 1.2 : 1.8, dt); ap.t += dt; if (a.pos.distanceTo(ap.home) < 0.4 || ap.t > 12) { a.approach = undefined; a.speed = 0; } return; }
     if (b.type === "follow") {
       const t = this.actors.get(b.target); if (!t) return;
       const d = a.pos.distanceTo(t.pos), want = b.distance ?? 1.8;
@@ -886,6 +940,41 @@ export class Game {
       a.pos.x += (dx / l) * a.speed * dt; a.pos.z += (dz / l) * a.speed * dt;
       this.world.resolve(a.pos, 0.3);
     } else a.speed = damp(a.speed, 0, 6, dt);
+  }
+
+  private walkTo(a: Actor, to: THREE.Vector3, sp: number, dt: number) {
+    const dx = to.x - a.pos.x, dz = to.z - a.pos.z, l = Math.hypot(dx, dz) || 1;
+    a.yaw = angleLerp(a.yaw, Math.atan2(dx, dz), 1 - Math.exp(-6 * dt));
+    a.speed = damp(a.speed, l < 0.8 ? sp * 0.5 : sp, 6, dt);
+    const st = Math.min(l, a.speed * dt); a.pos.x += (dx / l) * st; a.pos.z += (dz / l) * st;
+    this.world.resolve(a.pos, 0.3);
+  }
+  /** v3.7: the far speaker reached the player: face each other and frame them in a two-shot. */
+  private arrived(a: Actor) {
+    const ap = a.approach; if (!ap) return; ap.done = true; a.speed = 0;
+    const pl = this.actors.get(this.playerId); if (!pl) return;
+    a.yaw = Math.atan2(pl.pos.x - a.pos.x, pl.pos.z - a.pos.z);
+    if (pl.pose === "stand") pl.yaw = Math.atan2(a.pos.x - pl.pos.x, a.pos.z - pl.pos.z);
+    if (this.state === "dialogue") { this.cam.focus = a.pos.clone().add(pl.pos).multiplyScalar(0.5); this.shotKind = "two"; this.shotSp = a.def.id; this.shotLs = this.playerId; this.shot = null; this.far = null; this.farCut = ""; this.fovWant = 0; }
+  }
+  /**
+   * v3.7 walk-in (camera grammar, story data untouched): someone who talks to the player from 7–30 m away walks up to
+   * ~2.3 m first (the far over-the-shoulder shot follows them meanwhile), so the talk gets a real two-shot and close-ups;
+   * afterwards they walk back to their spot. Not for seated/sleeping people, followers, or someone with no free ground.
+   */
+  private maybeApproach(sp: Actor, pl: Actor) {
+    if (sp === pl || sp.approach || !sp.rig.root.visible || sp.pose !== "stand" || sp.behavior.type === "follow" || sp.behavior.type === "sit" || sp.behavior.type === "sleep") return;
+    const d = Math.hypot(sp.pos.x - pl.pos.x, sp.pos.z - pl.pos.z); if (d < 7 || d > 30) return;
+    const dir = new THREE.Vector3(sp.pos.x - pl.pos.x, 0, sp.pos.z - pl.pos.z).normalize();
+    for (const r of [2.3, 2.8, 3.4]) {
+      const to = pl.pos.clone().addScaledVector(dir, r); to.y = this.world.height(to.x, to.z);
+      if (this.world.insideAny(new THREE.Vector3(to.x, to.y + 1, to.z), 0.35)) continue;
+      // the straight walk must not cross a house / wall (else they would slide along it): ray at hip height
+      const from = sp.pos.clone().setY(sp.pos.y + 0.9), aim = to.clone().setY(to.y + 0.9), len = from.distanceTo(aim);
+      if (this.world.rayHit(from, aim.clone().sub(from).normalize(), len) < len - 0.5) return;
+      sp.approach = { to, home: sp.pos.clone(), t: 0, done: false, back: false };
+      return;
+    }
   }
 
   private updateCamera(dt: number) {
@@ -1251,6 +1340,11 @@ export class Game {
       /** v3.5: the current dialogue shot ("two" | "close" | "ots"), who it frames, decorations, queued online calls. */
       get shotInfo() { return { kind: g.shotKind, speaker: g.shotSp, listener: g.shotLs, fov: +g.camera.fov.toFixed(1) }; },
       get decor() { return g.world.decor; },
+      /** v3.7: device tier, dynamic resolution scale, current preset, merged world cells. */
+      get device() { return { ...g.device, quality: g.settings.quality, scale: g.dynres.scale, chunks: g.world.chunks.length, grading: g.grading }; },
+      get scene() { return g.scene; },
+      meshStats: () => { let world = 0, chars = 0, scene = 0; const n = (o: THREE.Object3D) => ((o as THREE.Mesh).isMesh || (o as THREE.InstancedMesh).isInstancedMesh ? 1 : 0); g.world.group.traverseVisible((o) => { world += n(o); }); for (const a of g.actors.values()) a.rig.root.traverseVisible((o) => { chars += n(o); }); g.scene.traverseVisible((o) => { scene += n(o); }); return { world, chars, scene }; },
+      get approaching() { return [...g.actors.values()].filter((a) => a.approach).map((a) => ({ id: a.def.id, done: a.approach!.done, back: a.approach!.back })); },
       get onlinePending() { return g.online?.pending ?? 0; },
       get actors() { return [...g.actors.values()].filter((a) => a.rig.root.visible).map((a) => ({ id: a.def.id, x: +a.pos.x.toFixed(2), z: +a.pos.z.toFixed(2), yaw: +a.yaw.toFixed(2), pose: a.pose })); },
       get player() { const p = g.actors.get(g.playerId)!; return { id: g.playerId, x: p.pos.x, z: p.pos.z, yaw: p.yaw }; },

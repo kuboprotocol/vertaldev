@@ -73,11 +73,12 @@ export const GAME_KIT_CHAT_RULES =
   "   Na mesma mensagem (v3.4), se a conversa não disser, confirme numa linha os extras com o padrão já marcado: conquistas (sim, 5–10 gentis), falas dubladas (sim) e versão para celular Android (sim, APK + AAB; controles de toque). Isso não conta como pergunta extra.\n" +
   "   v3.5: na mesma linha de extras, confirme também ambiente e elenco de vozes com o padrão marcado: hora do dia e clima por capítulo (padrão: segue a história; chuva/neblina só quando ela pede) e vozes diferentes por personagem (padrão: sim — crianças, idosos e narrador com vozes próprias).\n" +
   "   v3.6: na mesma linha de extras, ofereça também dublagem em português (pt-BR) quando o jogo for em outra língua (padrão: não; sim se o usuário for brasileiro e quiser) — mesmo preço de vozes, cota diária.\n" +
+  "   v3.7: na mesma linha de extras, confirme também o visual com o padrão marcado: gráficos (padrão: automático pelo aparelho — celular fraco começa leve e fluido, computador em alto) e cor por clima do capítulo (padrão: storybook suave; opções vivid, soft, film). Isso não conta como pergunta extra.\n" +
   "2) FICHA (story-to-game): transforme a história em uma ficha e mande no prompt do vibe_code start, neste formato exato:\n" +
-  "GAME SPEC\nTitle / Language / Audience (age) / Genre / Realism (stylized = livro/infantil, cinematic = pessoas reais e luz de cinema) / Tone / Art style (para as imagens geradas) / Voiced dialogue (yes/no) / Dub (none | pt-BR) / Achievements (yes/no) / Mobile Android (yes/no)\n" +
+  "GAME SPEC\nTitle / Language / Audience (age) / Genre / Realism (stylized = livro/infantil, cinematic = pessoas reais e luz de cinema) / Tone / Art style (para as imagens geradas) / Voiced dialogue (yes/no) / Dub (none | pt-BR) / Achievements (yes/no) / Mobile Android (yes/no) / Graphics (auto | low | medium | high | cinematic) / Color grading (storybook | film | vivid | soft | none)\n" +
   "Cast: id · name · role · age (criança/adulto/idoso) · look (altura, pele, cabelo, roupa, chapéu felt/straw/cap, barba, casaco, bengala, saco…) · voice (menino, menina, idoso, idosa, narrador, mulher, homem — sem repetir entre amigos)\n" +
   "Places: id · name · what is there (casas, praça, feira, oficina…) · ambience (rua, praça/parque, feira, silêncio) · indoor (sim/não)\n" +
-  "Chapters: N · title · time of day · weather (limpo/chuva/neblina) · goal of the player (2–5 passos: ir a, falar com, pegar, esgueirar, carregar, minijogo) · choice (se houver) · reflection\n" +
+  "Chapters: N · title · time of day · weather (limpo/chuva/neblina) · mood (calm/curious/tense/warm/sad/joy: também dá a cor do capítulo) · goal of the player (2–5 passos: ir a, falar com, pegar, esgueirar, carregar, minijogo) · choice (se houver) · reflection\n" +
   "Ending + moral. Art URLs (capa, ilustrações, retratos) que o usuário enviou.\n" +
   "Fiel ao texto: nomes, lugares, falas marcantes e ordem dos acontecimentos. Se o usuário mandou um livro/arquivo, use os capítulos dele.\n" +
   "Gênero e realismo: se o usuário pedir realismo/cinema/gráfico real, ponha Realism: cinematic; jogo infantil ou de livro fica stylized (pergunte só se não der para saber e fizer diferença).\n" +
@@ -101,6 +102,7 @@ const BRIEF_ITEMS: Array<[key: string, label: string, re: RegExp, essential: boo
   ["achievements", "conquistas (padrão: sim, 5–10 gentis)", /(conquista|achievement|trof[eé]u|trophy|logro)/i, false],
   ["voices", "falas dubladas (padrão: sim)", /(dublad|voz|vozes|voice|voiced|narra[çc][aã]o|narration)/i, false],
   ["environment", "ambiente (hora do dia e clima: chuva/neblina; padrão: segue a história)", /(chuva|rain|neblina|nevoeiro|fog|mist|noite|night|manh[ãa]|morning|entardecer|dusk|p[ôo]r do sol|sunset|clima|weather|tempo nublado)/i, false],
+  ["graphics", "gráficos e cor (padrão: automático pelo aparelho; cor storybook suave)", /(gr[aá]fico|graphics|qualidade|quality|fps|fluido|smooth|lightweight|cores |colou?r grading|grada[çc][aã]o|paleta|vivid|vibrante|past[eé]l)/i, false],
   ["mobile", "versão para celular Android (padrão: sim)", /(android|celular|mobile|apk|aab|play store|google play|smartphone|tablet)/i, false],
 ];
 /** O que a conversa já diz sobre o jogo e o que falta (só heurística de texto; quem decide é o modelo). */
@@ -124,6 +126,14 @@ export function wantsGameKitChat(userTexts: string[]): boolean {
 /** v3 (2026-12-09): o pedido pede realismo? → "cinematic". Pedido infantil/livro sem pedir realismo → "stylized". Senão null (o modelo decide). */
 const REALISM_RE = /\b(realista|realistas|realismo|realistic|realism|photo-?real|fotorrealista|cinematogr[aá]fico|cinematic|cinema|gr[aá]ficos? (reais|realistas|de verdade)|aaa|unreal|next[- ]gen|cinemático|cinematica)\b/i;
 const STYLIZED_RE = /\b(estilizado|stylized|cartoon|desenho animado|low[- ]poly|infantil|crian[çc]as?|kids?|children|livro infantil|storybook)\b/i;
+/** v3.7: graphics preset and colour grading from a GAME SPEC line or plain words; null = engine defaults (auto / storybook or film). */
+export function gameLook(prompt: string): { quality: "auto" | "low" | "medium" | "high" | "cinematic" | null; grading: "storybook" | "film" | "vivid" | "soft" | "none" | null } {
+  const p = String(prompt ?? "");
+  const q = p.match(/Graphics\s*:\s*(auto|low|medium|high|cinematic)/i)?.[1]?.toLowerCase() ?? (/\b(jogo leve|lightweight|celular fraco|low[- ]end|bem fluido|super fluido|60 ?fps em celular)\b/i.test(p) ? "low" : null);
+  const g = p.match(/Colou?r grading\s*:\s*(storybook|film|vivid|soft|none)/i)?.[1]?.toLowerCase()
+    ?? (/\b(cores vivas|vibrante|vibrant|vivid|saturad)/i.test(p) ? "vivid" : /\b(past[eé]l|pastel|suave e claro|soft colou?rs)\b/i.test(p) ? "soft" : null);
+  return { quality: q as ReturnType<typeof gameLook>["quality"], grading: g as ReturnType<typeof gameLook>["grading"] };
+}
 export function gameRealism(prompt: string): "cinematic" | "stylized" | null {
   const p = String(prompt ?? "");
   const spec = p.match(/Realism\s*:\s*(cinematic|stylized)/i);

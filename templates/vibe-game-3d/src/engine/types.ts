@@ -31,6 +31,16 @@ export interface GameConfig {
    * depth of field in conversations, water and denser foliage. Falls back to the stylized rig on slow devices or offline.
    */
   realism?: "stylized" | "cinematic";
+  /**
+   * v3.7: graphics preset for every player. "auto" (default) = picked from the device (phones and weak GPUs start on
+   * "low", computers on "high"; realistic games on fast computers "cinematic"); the player's choice in Settings always wins.
+   */
+  quality?: "auto" | "low" | "medium" | "high" | "cinematic";
+  /**
+   * v3.7: colour grading. "storybook" (default for stylized games: gentle, warm, light vignette), "film" (default for
+   * cinematic games), "vivid" (stronger colour), "soft" (pastel, low contrast), "none" (off). Each chapter's mood nudges it.
+   */
+  grading?: "storybook" | "film" | "vivid" | "soft" | "none";
   /** v3.3: "library" (default) = rigged CC0 bodies (storybook proportions, soft painted skin) also in the stylized tier; "storybook" = the procedural rig. */
   characterModels?: "library" | "storybook";
   /** Genre, e.g. "story adventure", "mystery", "exploration", "cozy life sim" (used by Vertal for art and music). */
@@ -233,6 +243,8 @@ export interface ChapterDef {
   /** v3.5: "rain" | "mist" | "clear" (default). */
   weather?: Weather;
   mood?: Mood;
+  /** v3.7: colour-grading mood for this chapter when it should differ from `mood` (e.g. a calm chapter that looks sad). */
+  grade?: Mood;
   /** v3.6: music intensity for this chapter, 0 (quiet) .. 1 (chase); default from the mood. Sneaking and minigames raise it. */
   intensity?: number;
   /** Where the player starts and who is where when the chapter begins. */
