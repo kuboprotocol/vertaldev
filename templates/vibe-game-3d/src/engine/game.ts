@@ -94,6 +94,10 @@ export class Game {
   private fovWant = 0;
   /** v3.5 establishing shot at the start of a chapter (seconds left). */
   private estT = 0;
+  /** v3.6.1: the next third-person camera update is a cut (chapter start after the fade), not a glide from the last place. */
+  private camCut = true;
+  /** v3.6.1: the establishing shot's clear direction (chosen once per chapter start). */
+  private estOff: THREE.Vector3 | null = null;
   private ambient: Ambient | null = null;
   private atmo: Atmosphere | null = null;
   private faceLight!: THREE.PointLight;
@@ -408,6 +412,7 @@ export class Game {
   }
   private beginPlay() {
     this.estT = this.stepI === 0 && !this.selfTesting && !/[?&]test=1/.test(location.search) ? 3.4 : 0;
+    this.camCut = true; this.estOff = null; this.shot = null;
     this.ui.hideCard(); this.state = "play"; this.ui.showHud(true); this.ui.setHelp(this.input.device); this.input.setTouchVisible(true);
     this.activateStep();
   }
@@ -836,7 +841,9 @@ export class Game {
       if (this.cam.first && a.def.id === this.playerId && this.state !== "play") vis = true;
       const body = a.pos.clone().setY(a.pos.y + a.rig.height * 0.6);
       // never block the camera; v3.5: in a conversation, people who are not part of it and stand near the lens step out of shot
-      let lens = a.def.id !== this.playerId && this.state !== "title" && this.camPos.distanceToSquared(body) < 0.8;
+      // v3.6.1: the person a close-up is on is only hidden when the lens is really inside them (was 0.9 m: emptied close-ups)
+      const onShot = this.state === "dialogue" && (a.def.id === this.dlgSpeaker || a.def.id === this.shotSp);
+      let lens = a.def.id !== this.playerId && this.state !== "title" && this.camPos.distanceToSquared(body) < (onShot ? 0.2 : 0.8);
       if (!lens && this.state === "dialogue" && a.def.id !== this.playerId && a.def.id !== this.shotSp && a.def.id !== this.shotLs && a.def.id !== this.dlgSpeaker) {
         const to = body.clone().sub(this.camPos), d = to.length(), along = to.dot(view);
         const off = Math.sqrt(Math.max(0, d * d - along * along));
@@ -886,11 +893,17 @@ export class Game {
     }
     const head = new THREE.Vector3(p.pos.x, p.pos.y + p.rig.height * 0.92, p.pos.z);
     if (this.state === "dialogue" && this.cam.focus) {
-      const f = this.cam.focus;
+      const sp = this.shotSp ? this.actors.get(this.shotSp) ?? null : null, ls = this.shotLs ? this.actors.get(this.shotLs) ?? null : null;
+      let f = this.cam.focus;
+      // v3.6.1: a two-shot frames whoever is talking now: when the speaker stands away from the talk's focus (a third
+      // person joins in), the shot moves to the speaker and their listener instead of leaving them out of the frame
+      if (this.shotKind === "two" && sp && sp.rig.root.visible && sp.pos.distanceTo(f) > 2.2) {
+        const o = ls && ls.rig.root.visible ? ls : p;
+        f = o !== sp && o.pos.distanceTo(sp.pos) < 6 ? sp.pos.clone().add(o.pos).multiplyScalar(0.5) : sp.pos.clone();
+      }
       const key = `${this.shotKind}|${this.shotSp}|${this.shotLs}`;
       if (!this.shot || this.shot.focus.distanceToSquared(f) > 0.01 || this.shot.key !== key || (this.shot.t -= dt) < 0) {
         // v3.5 shot director: close-up / over-the-shoulder on the speaker when there is room, else the two-shot
-        const sp = this.shotSp ? this.actors.get(this.shotSp) ?? null : null, ls = this.shotLs ? this.actors.get(this.shotLs) ?? null : null;
         let pick: { pos: THREE.Vector3; aim: THREE.Vector3 } | null = null;
         if (sp && this.shotKind === "close") pick = this.closeShot(sp, ls);
         else if (sp && ls && this.shotKind === "ots") pick = this.otsShot(sp, ls) ?? this.closeShot(sp, ls);
@@ -898,10 +911,12 @@ export class Game {
         this.fovWant = !pick ? 0 : this.shotKind === "close" ? 30 : 36;
         // a new shot is a cut (film grammar), and so is a big jump through a wall; small re-framings glide
         const jump = pos.distanceTo(this.camPos), d = pos.clone().sub(this.camPos).normalize();
-        if (!this.shot || this.shot.key !== key || (jump > 2.5 && this.world.rayHit(this.camPos, d, jump) < jump - 0.2)) { this.camPos.copy(pos); this.camTarget.copy(aim); }
+        // v3.6.1: any glide that would pass through a wall/house is a cut too (was only jumps > 2.5 m)
+        if (!this.shot || this.shot.key !== key || (jump > 0.05 && this.world.rayHit(this.camPos, d, jump) < jump - 0.2)) { this.camPos.copy(pos); this.camTarget.copy(aim); }
         this.shot = { focus: f.clone(), pos, aim, t: 1.2, key };
       }
       this.camPos.lerp(this.shot.pos, 1 - Math.exp(-4 * dt)); this.camTarget.lerp(this.shot.aim, 1 - Math.exp(-4 * dt));
+      if (this.world.insideAny(this.camPos, 0.12)) { this.camPos.copy(this.shot.pos); this.camTarget.copy(this.shot.aim); } // v3.6.1: never inside a wall mid-glide
       // soft key light from the camera side, slightly above, so faces read in dusk/night conversations
       const night = this.world.time !== "noon" && this.world.time !== "morning";
       this.faceLight.position.copy(this.camPos).lerp(new THREE.Vector3(f.x, f.y + 1.9, f.z), 0.45).add(new THREE.Vector3(0, 0.6, 0));
@@ -921,13 +936,21 @@ export class Game {
       this.camDist = safe < this.camDist ? safe : damp(this.camDist, safe, 3, dt);
       const want = head.clone().addScaledVector(off, this.camDist);
       want.y = Math.max(want.y, this.world.height(want.x, want.z) + 0.4);
+      // v3.6.1: the centre ray can miss a corner: pull in until the lens itself is outside every wall/house/roof
+      for (let k = this.camDist; k > 0.7 && this.world.insideAny(want, 0.18); k -= 0.25) { want.copy(head).addScaledVector(off, k); want.y = Math.max(want.y, this.world.height(want.x, want.z) + 0.4); this.camDist = Math.min(this.camDist, k); }
       // v3.5 establishing shot: the chapter opens wide and high over the place, then the camera settles behind the player
       if (this.estT > 0) {
         if (Math.abs(this.input.look.x) + Math.abs(this.input.look.y) > 0.5 || Math.abs(this.input.move.x) + Math.abs(this.input.move.y) > 0.1) this.estT = Math.min(this.estT, 0.6);
         this.estT -= dt; const k = THREE.MathUtils.smoothstep(this.estT / 3.4, 0, 1);
-        const wide = head.clone().addScaledVector(off.clone().setY(0).normalize(), 16).add(new THREE.Vector3(0, 9, 0));
+        if (!this.estOff) this.estOff = this.establishingOffset(head, off);
+        const wide = head.clone().add(this.estOff);
         wide.y = Math.max(wide.y, this.world.height(wide.x, wide.z) + 4);
-        this.camPos.copy(want.clone().lerp(wide, k)); this.camTarget.copy(head.clone().lerp(head.clone().add(new THREE.Vector3(0, -0.6, 0)), k));
+        // v3.6.1: the wide shot always looks at the player (head, never the ground in front of the lens)
+        this.camPos.copy(want.clone().lerp(wide, k)); this.camTarget.copy(head.clone().lerp(head.clone().add(new THREE.Vector3(0, -0.3, 0)), k));
+        this.camCut = false;
+      } else if (this.camCut) {
+        // v3.6.1: chapter start = cut behind the player (no glide from the previous place / the title orbit)
+        this.camPos.copy(want); this.camTarget.copy(head); this.camCut = false;
       } else {
         this.camPos.lerp(want, 1 - Math.exp(-14 * dt));
         this.camTarget.lerp(head, 1 - Math.exp(-18 * dt));
@@ -943,6 +966,8 @@ export class Game {
 
   /** v3.5: who is listening and which shot this line gets (two-shot first, then shot/reverse-shot, close-ups for runs and feelings). */
   private directShot(sp: Actor, pl: Actor, line: Line) {
+    // v3.6.1: a voice from someone not on screen (inside a house, off stage) keeps the scene's two-shot, never a close-up of nobody
+    if (!sp.rig.root.visible) { ++this.dlgLineI; this.shotKind = "two"; this.shotSp = null; this.shotLs = null; this.lastTalker = sp.def.id; return; }
     let ls: Actor | null = null;
     const near = (a: Actor | null | undefined) => !!a && a !== sp && a.rig.root.visible && a.pos.distanceTo(sp.pos) < 6;
     if (sp !== pl) ls = near(pl) ? pl : null;
@@ -988,6 +1013,37 @@ export class Game {
       if (o.position.distanceTo(p.pos) > 30) continue;
       this.cam.focus = o.position.clone(); this.shotKind = "two"; this.shotSp = null; this.shotLs = null; this.narFocus = true; return;
     }
+  }
+  /**
+   * v3.6.1: where the establishing shot sits relative to the player's head: wide and high behind them by default, but
+   * never inside a house/wall/roof and always with a clear line to the player (tries other sides and closer distances).
+   */
+  private establishingOffset(head: THREE.Vector3, off: THREE.Vector3): THREE.Vector3 {
+    const flat = off.clone().setY(0); if (flat.lengthSq() < 1e-6) flat.set(0, 0, 1); flat.normalize();
+    for (const dist of [16, 12, 9, 6]) for (const turn of [0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6, Math.PI]) {
+      const dir = flat.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), turn);
+      const up = dist * 0.56, p = head.clone().addScaledVector(dir, dist).add(new THREE.Vector3(0, up, 0));
+      p.y = Math.max(p.y, this.world.height(p.x, p.z) + 4);
+      if (this.world.insideAny(p, 0.6)) continue;
+      const to = head.clone().sub(p); const len = to.length(); to.normalize();
+      if (this.world.rayHit(p, to, len) < len - 0.4) continue;
+      return p.sub(head);
+    }
+    return flat.multiplyScalar(4).add(new THREE.Vector3(0, 2.5, 0)); // tight spot: a short high shot behind the player
+  }
+  /**
+   * v3.6.1 Auto-QA: lets the camera finish its glide (shot transition) before a frame is judged. Steps the camera only
+   * (nothing else in the game moves) until it stops moving; false when it never settles (timeout → frame skipped).
+   */
+  private settleCamera(maxSteps = 90): boolean {
+    let still = 0; const lp = this.camPos.clone(), lt = this.camTarget.clone();
+    for (let i = 0; i < maxSteps; i++) {
+      this.updateCamera(0.05);
+      const moved = this.camPos.distanceTo(lp) + this.camTarget.distanceTo(lt) * 0.5 + Math.abs(this.camera.fov - (this.fovWant || this.settings.fov)) * 0.01;
+      lp.copy(this.camPos); lt.copy(this.camTarget);
+      if (moved < 0.004 && this.state !== "fade") { if (++still >= 3) { this.updateActors(0); return true; } } else still = 0; // updateActors(0): who stands in the lens, for the settled view
+    }
+    return false;
   }
   private faceOf(a: Actor) { return new THREE.Vector3(a.pos.x, a.pos.y + a.rig.height * (a.pose === "sit" ? 0.66 : 0.9), a.pos.z); }
   /** Is the view from `pos` to `face` free of walls, carried props (sack, cane) and other people's bodies? */
@@ -1185,12 +1241,14 @@ export class Game {
       const dialogue = this.state === "dialogue";
       const key = `${this.chapterI}|${dialogue ? `${this.dlgLineI}|${this.dlgSpeaker}` : this.stepI === 0 ? "start" : ""}`;
       if (key === qaKey || (!dialogue && this.stepI !== 0) || (dialogue && (this.dlgLineI > 3 || !this.dlgSpeaker)) || (this.state !== "play" && !dialogue)) return;
-      qaKey = key; this.updateCamera(0.016);
+      qaKey = key;
+      // v3.6.1: judge the frame only once the camera has settled (shot transition done); a cut/fade is never judged
+      if (!this.settleCamera()) { qa.skipped++; return; }
       const view = (a: Actor | undefined | null): QaActor | null => a ? { id: a.def.id, name: a.def.name ?? a.def.id, pos: a.pos, height: a.rig.height, pose: a.pose, visible: a.rig.root.visible } : null;
       const sp = dialogue ? view(this.actors.get(this.dlgSpeaker!)) : null;
-      const cast = (dialogue ? [sp, view(this.shotLs ? this.actors.get(this.shotLs) : null)] : [view(this.actors.get(this.playerId))]).filter((a): a is QaActor => !!a);
+      const cast = (dialogue ? [sp, view(this.actors.get(this.shotLs ?? this.playerId))] : [view(this.actors.get(this.playerId))]).filter((a): a is QaActor => !!a); // v3.6.1: no listener → the player
       const at = dialogue ? `line ${this.dlgLineI}, ${this.shotKind} shot` : "chapter start";
-      qa.add(checkFrame({ camera: this.camera, world: this.world, speaker: sp, cast, dialogue, chapter: ch, at }));
+      qa.add(checkFrame({ camera: this.camera, world: this.world, speaker: sp, cast, dialogue, chapter: ch, at, settled: true }));
       if (dialogue || this.stepI === 0) qa.snap(this.renderer, this.scene, this.camera, ch, at);
     };
     while (guard++ < 6000 && performance.now() - t0 < 120000) {
@@ -1211,7 +1269,7 @@ export class Game {
     if (!ok) console.error(`[selftest] the story stops at chapter "${this.chapter?.id}" step ${this.stepI + 1} (${step?.type ?? this.state}): ${step ? JSON.stringify(step).slice(0, 160) : ""}. Make sure this objective can be completed (ids exist, spot reachable, dialogue exists).`);
     const qaOut = qa.report();
     for (const i of qaOut.issues) console.warn(i.text);
-    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots } };
+    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots, notes: qaOut.notes, skipped: qaOut.skipped } };
     (window as unknown as Record<string, unknown>).__vgkSelfTest = result;
     try { parent.postMessage(result, "*"); } catch { /* not framed */ }
     console.error = orig;

@@ -32,8 +32,10 @@ describe('v3.6 AI Director / Auto-QA (engine)', () => {
     expect(checkFrame({ camera: cam([0, 1.5, 3], [0, -2, 0]), world: flat, speaker: sp, cast: [sp], dialogue: true, chapter: 'c', at: 'x' }).map((i) => i.kind)).toContain('face-cut');
     const floater = person('tico', 0, 0, { y: 1 });
     expect(checkFrame({ camera: cam([0, 3, 6], [0, 1, 0]), world: flat, speaker: null, cast: [floater], dialogue: false, chapter: 'c', at: 'x' }).map((i) => i.kind)).toEqual(['floating']);
-    expect(checkFrame({ camera: cam([0, 1.5, 120], [0, 1.4, 0], 20), world: flat, speaker: sp, cast: [sp], dialogue: true, chapter: 'c', at: 'x' }).map((i) => i.kind)).toContain('tiny');
-    expect(checkFrame({ camera: cam([0, 1.5, 3], [0, 1.5, 10]), world: flat, speaker: sp, cast: [sp], dialogue: true, chapter: 'c', at: 'x' }).map((i) => i.kind)).toEqual(expect.arrayContaining(['face-cut', 'empty']));
+    expect(checkFrame({ camera: cam([0, 1.5, 10], [0, 1.4, 0], 60), world: flat, speaker: sp, cast: [sp], dialogue: true, chapter: 'c', at: 'x' }).map((i) => i.kind)).toContain('tiny');
+    // v3.6.1: past 14 m the speaker is an off-screen voice (low note), not a framing bug
+    expect(checkFrame({ camera: cam([0, 1.5, 120], [0, 1.4, 0], 20), world: flat, speaker: sp, cast: [sp], dialogue: true, chapter: 'c', at: 'x' }).map((i) => i.kind)).toEqual(['offscreen']);
+    expect(checkFrame({ camera: cam([0, 1.5, 3], [0, 1.5, 10]), world: flat, speaker: sp, cast: [sp], dialogue: true, chapter: 'c', at: 'x' }).map((i) => i.kind)).toContain('face-cut'); // v3.6.1: no extra "empty" on a face-cut frame
   });
   it('director dedupes issues and writes "[autoqa]" lines with a data-level fix', () => {
     const d = new Director();
@@ -44,7 +46,7 @@ describe('v3.6 AI Director / Auto-QA (engine)', () => {
   it('engine 3.6 wires the director into the self-test, lip-sync, stems, atmosphere, narrator shots and dubs', () => {
     const g = file('src/engine/game.ts');
     expect(file('src/engine/version.ts')).toMatch(/"3\.6\.0"/);
-    expect(g).toMatch(/qa: \{ version: 1, issues: qaOut\.issues, shots: qaOut\.shots \}/);
+    expect(g).toMatch(/qa: \{ version: 1, issues: qaOut\.issues, shots: qaOut\.shots/);
     expect(g).toMatch(/this\.audio\.lip\(\)/);
     expect(g).toMatch(/this\.audio\.setIntensity\(this\.sceneIntensity\(\)\)/);
     expect(g).toMatch(/narratorShot\(line\.text\)/);

@@ -8,12 +8,17 @@
 //   floating         someone standing is clearly above the ground
 //   tiny             the speaker is so far away the face can't be read
 //   empty            a conversation frame with nobody in it
+//   offscreen        v3.6.1: the speaker talks from far away (> 14 m), so the frame can't show them (low: staging hint)
 // Each problem becomes "[autoqa] …" with a data-level hint, sent to "Fix errors" in the Vertal Preview (the agent
 // fixes spots/poses/props in src/game/*). It also keeps one small JPEG per chapter for the optional vision check.
+// v3.6.1: frames are only judged once the camera has settled (no glide, no cut/fade in progress); a frame that never
+// settles is skipped. Every issue carries a severity: "high" goes to "Fix errors", "low" is only listed (notes).
+// The same problem on the same person in several chapters is reported once, with the chapters listed.
 import * as THREE from "three";
 
-export type QaKind = "camera-in-wall" | "hidden" | "face-cut" | "floating" | "tiny" | "empty";
-export interface QaIssue { kind: QaKind; chapter: string; who?: string; at: string; hint: string }
+export type QaKind = "camera-in-wall" | "hidden" | "face-cut" | "floating" | "tiny" | "empty" | "offscreen";
+export type QaSeverity = "high" | "low";
+export interface QaIssue { kind: QaKind; chapter: string; who?: string; at: string; hint: string; severity?: QaSeverity; chapters?: string[] }
 export interface QaShot { chapter: string; label: string; image: string }
 export interface QaActor { id: string; name: string; pos: THREE.Vector3; height: number; pose: string; visible: boolean }
 export interface QaWorld { insideAny(p: THREE.Vector3, pad?: number): boolean; rayHit(o: THREE.Vector3, d: THREE.Vector3, max: number): number; height(x: number, z: number): number }
@@ -28,17 +33,20 @@ const HINT: Record<QaKind, string> = {
   floating: "put this character on open ground (not on a prop top or slope edge), or give them pose \"sit\" on a real seat",
   tiny: "bring the speaker within ~5 m of the player for this conversation (talk step to the character, or a closer spot)",
   empty: "make sure the people in this conversation are placed in this chapter (npcs/at) and near the player",
+  offscreen: "if they should be seen talking, place this character within ~5 m of the player for this conversation (npcs/at or a talk step); a voice from far away is fine otherwise",
 };
 
 /**
  * Checks one frame. `speaker` is the person talking (null = narrator or exploring); `cast` = visible people near the
  * camera that the frame should show. Pure: no rendering, so it also runs in the hidden self-test frame.
  */
-export function checkFrame(o: { camera: THREE.PerspectiveCamera; world: QaWorld; speaker: QaActor | null; cast: QaActor[]; dialogue: boolean; chapter: string; at: string }): QaIssue[] {
+export function checkFrame(o: { camera: THREE.PerspectiveCamera; world: QaWorld; speaker: QaActor | null; cast: QaActor[]; dialogue: boolean; chapter: string; at: string; settled?: boolean }): QaIssue[] {
   const out: QaIssue[] = [];
   const cam = o.camera; cam.updateMatrixWorld(); cam.updateProjectionMatrix();
   const lens = cam.position.clone();
-  const add = (kind: QaKind, who?: string) => out.push({ kind, chapter: o.chapter, who, at: o.at, hint: HINT[kind] });
+  // v3.6.1: a frame taken while the camera still glides is only a hint (low), never an automatic fix
+  const sev = (kind: QaKind): QaSeverity => (o.settled === false ? "low" : kind === "tiny" || kind === "offscreen" ? "low" : "high");
+  const add = (kind: QaKind, who?: string) => out.push({ kind, chapter: o.chapter, who, at: o.at, hint: HINT[kind], severity: sev(kind) });
   if (o.world.insideAny(lens, 0.02)) add("camera-in-wall");
   for (const a of o.cast) {
     if (!a.visible || a.pose === "sit" || a.pose === "sleep") continue;
@@ -46,19 +54,24 @@ export function checkFrame(o: { camera: THREE.PerspectiveCamera; world: QaWorld;
   }
   if (!o.dialogue) return dedupe(out);
   const inFrame = (p: THREE.Vector3) => { const n = p.clone().project(cam); return n.z < 1 && Math.abs(n.x) <= 1 && Math.abs(n.y) <= 1; };
-  const sp = o.speaker && o.speaker.visible ? o.speaker : null;
+  let sp = o.speaker && o.speaker.visible ? o.speaker : null;
+  // v3.6.1: someone talking from far away is a voice off screen, not a framing bug (one low note, no face/empty checks)
+  if (sp && faceAt(sp).distanceTo(lens) > 14) { add("offscreen", sp.name); sp = null; if (!o.cast.some((a) => a !== o.speaker && a.visible)) return dedupe(out); }
   if (sp) {
     const face = faceAt(sp), n = face.clone().project(cam), dist = face.distanceTo(lens);
     if (n.z >= 1 || Math.abs(n.x) > 0.94 || n.y > 0.9 || n.y < -0.96) add("face-cut", sp.name);
     else {
       const d = face.clone().sub(lens); const len = d.length(); d.normalize();
-      if (o.world.rayHit(lens, d, len) < len - 0.25) add("hidden", sp.name);
+      if (o.world.rayHit(lens, d, len) < len - 0.6) add("hidden", sp.name); // v3.6.1: a wall right behind/at the face is not "hidden"
       // the face must be at least ~2.5 % of the frame height to read
       const half = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * dist;
       if (0.22 / (2 * half) < 0.025) add("tiny", sp.name);
     }
   }
-  if (!o.cast.some((a) => a.visible && (inFrame(faceAt(a)) || inFrame(a.pos)))) add("empty", sp?.name);
+  // v3.6.1: "empty" only when someone visible and near could have been framed (an off-screen voice is not a bug),
+  // and not on top of a face-cut on the same frame (same cause, one fix)
+  const near = o.cast.some((a) => a.visible && faceAt(a).distanceTo(lens) < 14);
+  if (near && !out.some((i) => i.kind === "face-cut") && !o.cast.some((a) => a.visible && (inFrame(faceAt(a)) || inFrame(a.pos)))) add("empty", sp?.name);
   return dedupe(out);
 }
 
@@ -76,18 +89,33 @@ export function issueText(i: QaIssue): string {
     floating: `${i.who ?? "a character"} is floating above the ground`,
     tiny: `${i.who ?? "the speaker"} is too far away to read`,
     empty: "the conversation frame shows nobody",
+    offscreen: `${i.who ?? "the speaker"} talks from far away, off screen`,
   };
-  return `[autoqa] chapter "${i.chapter}" (${i.at}): ${what[i.kind]}. Fix: ${i.hint}.`;
+  const more = i.chapters && i.chapters.length > 1 ? `chapters ${i.chapters.map((c) => `"${c}"`).join(", ")}` : `chapter "${i.chapter}" (${i.at})`;
+  return `[autoqa] ${more}: ${what[i.kind]}. Fix: ${i.hint}.`;
 }
 
 /** Collects issues and shots across the self-test (max 40 issues, one shot per chapter). */
 export class Director {
   issues: QaIssue[] = [];
   shots: QaShot[] = [];
-  private keys = new Set<string>();
+  /** v3.6.1: frames skipped because the camera never settled (counted, not judged). */
+  skipped = 0;
+  private keys = new Map<string, QaIssue>();
   private shotChapters = new Set<string>();
   add(list: QaIssue[]) {
-    for (const i of list) { const k = `${i.chapter}|${i.kind}|${i.who ?? ""}`; if (this.keys.has(k) || this.issues.length >= 40) continue; this.keys.add(k); this.issues.push(i); }
+    for (const i of list) {
+      // v3.6.1: one entry per problem + person; a repeat in another chapter is folded in (chapters listed), and a
+      // high-severity sighting upgrades an earlier low one
+      const k = `${i.kind}|${i.who ?? ""}`; const had = this.keys.get(k);
+      if (had) {
+        const chs = had.chapters ?? [had.chapter]; if (!chs.includes(i.chapter)) chs.push(i.chapter); had.chapters = chs;
+        if (i.severity === "high" && had.severity === "low") { had.severity = "high"; had.chapter = i.chapter; had.at = i.at; }
+        continue;
+      }
+      if (this.issues.length >= 40) continue;
+      const copy = { ...i, chapters: [i.chapter] }; this.keys.set(k, copy); this.issues.push(copy);
+    }
   }
   wantsShot(chapter: string) { return !this.shotChapters.has(chapter) && this.shots.length < 16; }
   /** Draws the current view small (no post-processing) and keeps it as a JPEG data URL. */
@@ -102,5 +130,9 @@ export class Director {
       if (image.startsWith("data:image/jpeg")) { this.shots.push({ chapter, label, image }); this.shotChapters.add(chapter); }
     } catch { /* no WebGL readback: checks still run */ }
   }
-  report() { return { issues: this.issues.map((i) => ({ ...i, text: issueText(i) })), shots: this.shots }; }
+  /** issues = high severity (→ "Fix errors"); notes = low (listed only); skipped = frames that never settled. */
+  report() {
+    const all = this.issues.map((i) => ({ ...i, severity: i.severity ?? "high", text: issueText(i) }));
+    return { issues: all.filter((i) => i.severity === "high"), notes: all.filter((i) => i.severity === "low"), shots: this.shots, skipped: this.skipped };
+  }
 }

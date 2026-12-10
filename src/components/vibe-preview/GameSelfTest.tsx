@@ -10,17 +10,21 @@ import { supabase } from "@/integrations/supabase/client";
 const SANDBOX = "allow-scripts allow-forms allow-popups allow-modals allow-downloads";
 
 /** v3.6 AI Director / Auto-QA: problems the engine saw in the frames (and up to one small JPEG per chapter). */
-export interface SelfTestQa { version: number; issues: Array<{ kind: string; chapter: string; who?: string; text: string }>; shots: Array<{ chapter: string; label: string; image: string }> }
+export interface SelfTestQa { version: number; issues: Array<{ kind: string; chapter: string; who?: string; text: string; severity?: string }>; shots: Array<{ chapter: string; label: string; image: string }>; notes?: Array<{ kind: string; chapter: string; who?: string; text: string }>; skipped?: number }
 export interface SelfTestResult { type: "vgk-selftest"; ok: boolean; finished: boolean; chapters: number; reached: number; seconds: number; errors: string[]; qa?: SelfTestQa }
-export interface VisionState { running: boolean; problems: number; checked: number; error?: string }
+export interface VisionState { running: boolean; problems: number; checked: number; error?: string; notes?: number; model?: string }
+/** v3.6.1: one vision finding; auto=false (unsure or minor) is listed but never sent to "Corrigir erros" by itself. */
+export interface VisionProblem { text: string; auto?: boolean; confidence?: number }
 
 /** v3.6: sends the self-test frames to the Vertal Visão check (creative-router "game_qa"); free, daily quota per user. */
-export async function runVisionQa(shots: SelfTestQa["shots"]): Promise<{ ok: true; checked: number; problems: Array<{ text: string }> } | { ok: false; error: string }> {
+export async function runVisionQa(shots: SelfTestQa["shots"]): Promise<{ ok: true; checked: number; problems: VisionProblem[]; model?: string } | { ok: false; error: string }> {
   const { data, error } = await supabase.functions.invoke("creative-router", { body: { tool: "game_qa", game: { shots: shots.slice(0, 12) } } });
-  const d = (data ?? {}) as { ok?: boolean; checked?: number; problems?: Array<{ text: string }>; error?: string };
+  const d = (data ?? {}) as { ok?: boolean; checked?: number; problems?: VisionProblem[]; error?: string; models?: { names?: string[] } };
   if (error || d.ok !== true) return { ok: false, error: d.error ?? "unavailable" };
-  return { ok: true, checked: Number(d.checked ?? 0), problems: Array.isArray(d.problems) ? d.problems : [] };
+  return { ok: true, checked: Number(d.checked ?? 0), problems: Array.isArray(d.problems) ? d.problems : [], model: d.models?.names?.join(", ") || undefined };
 }
+/** v3.6.1: only confident, clearly-broken vision findings go to "Corrigir erros" (older servers without "auto" = all). */
+export function autoVisionProblems(list: VisionProblem[]): VisionProblem[] { return list.filter((p) => p?.text && p.auto !== false); }
 
 /** Auto-QA label: what the director (and the vision check) found. */
 export function autoQaLabel(r: SelfTestResult | null, v: VisionState | null): string {
@@ -54,14 +58,15 @@ export function GameSelfTest({ html, stamp }: { html: string; stamp: string }) {
       if (d && d.type === "vgk-selftest") {
         setResult(d); setRunning(false);
         // v3.6 Auto-QA: scene problems go to "Corrigir erros" (the agent fixes them in src/game/*), then the vision check
-        for (const i of d.qa?.issues ?? []) if (i?.text) previewErrorStore.add(i.text, "preview");
+        for (const i of d.qa?.issues ?? []) if (i?.text && i.severity !== "low") previewErrorStore.add(i.text, "preview");
         const shots = d.qa?.shots ?? [];
         if (shots.length) {
           setVision({ running: true, problems: 0, checked: 0 });
           void runVisionQa(shots).then((v) => {
             if (!v.ok) { setVision({ running: false, problems: 0, checked: 0, error: v.error }); return; }
-            for (const p of v.problems) if (p?.text) previewErrorStore.add(p.text, "preview");
-            setVision({ running: false, problems: v.problems.length, checked: v.checked });
+            const auto = autoVisionProblems(v.problems);
+            for (const p of auto) previewErrorStore.add(p.text, "preview");
+            setVision({ running: false, problems: auto.length, checked: v.checked, notes: v.problems.length - auto.length, model: v.model });
           });
         }
         return;
