@@ -8,7 +8,7 @@
 import { gameAssetsConfig, gameKitAllowed, gameKitConfig, gameVoicesConfig } from "./core.ts";
 import { defaultOnline, GAME_ASSETS_PATH, type GameAssetsData, generateGameAssets, planGameAssets, readAssetsFile, readCharacters, readConfigArt, renderAssetsFile } from "./assets.ts";
 import { vgkKilled, vgkQuotaRefund, vgkQuotaTake, type VgkQuotaFeature } from "./quota.ts";
-import { castVoices, detectVoiceLang, generateVoices, planVoiceReplies, readVoiceLines, VOICE_PRESETS, voicePlanCost } from "./voices.ts";
+import { castVoices, detectVoiceLang, dubVoiceLang, GAME_DUBS_PATH, readDubs, generateVoices, planVoiceReplies, readVoiceLines, VOICE_PRESETS, voicePlanCost } from "./voices.ts";
 
 type Send = (e: Record<string, unknown>) => void;
 /** Existing public audio bucket (audio/mpeg allowed); recordings live under game-voices/<user>/<game>/<key>.mp3. */
@@ -168,6 +168,57 @@ export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string
           title: res.made.length ? `Falas gravadas: ${res.made.length}` : "Não consegui gravar as falas agora",
           detail: [res.stopped === "insufficient_credits" ? "créditos acabaram" : res.stopped ? `parou: ${res.stopped}` : "", voiceOut.left ? `${voiceOut.left} fala(s) ficam para a próxima rodada (o jogo mostra a legenda)` : ""].filter(Boolean).join(" · ") || undefined,
         });
+      }
+    }
+
+    // ---- v3.6 dubbed voice tracks (src/game/dubs.ts): same voices, same price and the same daily line quota ----
+    if (voicesOn) {
+      const specs = readDubs(await readF(GAME_DUBS_PATH));
+      if (specs.length) {
+        const gameFiles: string[] = [];
+        for (const p of new Set([...ctx.tree.map((t) => t.replace(/^\.?\//, "")), ...ctx.proposed.keys()])) {
+          if (!/^src\/game\/.*\.ts$/.test(p) || p === GAME_ASSETS_PATH || p === GAME_DUBS_PATH) continue;
+          const c = await readF(p); if (c) gameFiles.push(c);
+        }
+        const lines = readVoiceLines(gameFiles);
+        const chars = readCharacters(src.world).map((c) => ({ ...c, voicePreset: undefined }));
+        for (const spec of specs.slice(0, 2)) {
+          const vl = dubVoiceLang(spec.lang); if (!vl) continue;
+          const have = data.dubs?.[spec.lang] ?? { label: spec.label, voices: {}, text: {} };
+          const text: Record<string, string> = { ...(have.text ?? {}) };
+          const dubLines = lines.flatMap((l) => { const t = spec.lines[l.text.replace(/\s+/g, " ").trim()]; if (!t) return []; text[l.key] = t; return [{ key: l.key, who: l.who, text: t }]; });
+          const want = planVoiceReplies(dubLines, have.voices, castVoices(chars, vl), VOICE_PRESETS[vl].male, ctx.maxVoiceLines ?? 120).reduce((n, r) => n + r.lines.length, 0);
+          const dq = want ? await take("voice_lines", want) : { granted: 0, limit: 0, ok: true };
+          if (want && !dq.granted) { quotaNote("falas gravadas", dq.limit); }
+          const replies = dq.granted ? planVoiceReplies(dubLines, have.voices, castVoices(chars, vl), VOICE_PRESETS[vl].male, dq.granted) : [];
+          const todo = replies.reduce((n, r) => n + r.lines.length, 0);
+          let rec: Record<string, string> = {}; let madeN = 0;
+          if (todo) {
+            ctx.send({ kind: "game_assets", status: "running", title: `Vertal gravando a dublagem ${spec.label ?? spec.lang}: ${todo} fala(s)`, detail: `~${voicePlanCost(replies)} crédito(s)` });
+            const gameId = (ctx.projectId ?? readConfigArt(src.config).title ?? "game").toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "game";
+            const folder = `game-voices/${ctx.userId}/${gameId}/dub-${spec.lang.toLowerCase()}`;
+            const bucket: PublicBucket | null = ctx.bucket ?? await import("../creative.ts").then((m) => m.supaAdmin().storage.from(GAME_VOICES_BUCKET) as unknown as PublicBucket).catch(() => null);
+            const res = await generateVoices(replies, {
+              speak: async (b) => { const r = await call("creative-music", b, 60_000); return { status: r.status, job_id: typeof r.body.job_id === "string" ? r.body.job_id : undefined, code: typeof r.body.code === "string" ? r.body.code : undefined }; },
+              status: async (job) => { const r = await call("creative-music", { action: "voice_chat_status", job_id: job }, 95_000); return { audio_url: typeof r.body.audio_url === "string" ? r.body.audio_url : null, failed: r.body.status === "failed" }; },
+              host: async (url, key) => {
+                if (!bucket) return null;
+                const r = await f(url); if (!r.ok) return null;
+                const path = `${folder}/${key}.mp3`;
+                const up = await bucket.upload(path, new Uint8Array(await r.arrayBuffer()), { contentType: "audio/mpeg", upsert: true });
+                return up.error ? null : bucket.getPublicUrl(path).data.publicUrl || null;
+              },
+              deadline: Date.now() + (ctx.voiceBudgetMs ?? 150_000),
+            });
+            rec = res.voices; madeN = res.made.length;
+            await refund("voice_lines", todo - res.made.length);
+          }
+          if (madeN || Object.keys(text).length !== Object.keys(have.text ?? {}).length) {
+            data.dubs = { ...(data.dubs ?? {}), [spec.lang]: { label: spec.label ?? have.label, voices: { ...have.voices, ...rec }, text } };
+            changed = true;
+          }
+          if (todo) ctx.send({ kind: "game_assets", status: madeN ? "success" : "error", title: madeN ? `Dublagem ${spec.label ?? spec.lang}: ${madeN} fala(s) gravada(s)` : "Não consegui gravar a dublagem agora" });
+        }
       }
     }
 

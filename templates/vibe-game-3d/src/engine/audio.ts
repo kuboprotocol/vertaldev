@@ -52,6 +52,8 @@ export class Audio {
     this.master = ctx.createGain();
     this.master.connect(ctx.destination);
     this.music = ctx.createGain(); this.music.connect(this.master);
+    // v3.6 music stems (adaptive): lead, bass and percussion each on their own gain, mixed by the scene's intensity
+    for (const k of ["lead", "bass", "perc"] as const) { const g = ctx.createGain(); g.gain.value = 0; g.connect(this.music); this.stems[k] = g; }
     this.sfx = ctx.createGain(); this.sfx.connect(this.master);
     this.amb = ctx.createGain(); this.amb.connect(this.master);
     // v3.5 room echo (a short generated impulse): voices and steps send a little to it, more indoors
@@ -78,6 +80,18 @@ export class Audio {
     this.amb.gain.value = this.vol.sfx * 0.5;
   }
   setMood(m: Mood) { this.mood = m; }
+  // ---- v3.6 adaptive music: intensity 0 (calm, under voices) .. 1 (chase/sneak); each stem fades in at its threshold ----
+  private stems: Partial<Record<"lead" | "bass" | "perc", GainNode>> = {};
+  private intensity = 0.45;
+  /** Scene intensity (0..1): the game sets it from the chapter mood, dialogue, sneaking and minigames. */
+  setIntensity(v: number) { this.intensity = Math.max(0, Math.min(1, v)); }
+  get musicIntensity() { return this.intensity; }
+  private mixStems() {
+    const ctx = this.ctx; if (!ctx) return;
+    const x = this.intensity, t = ctx.currentTime;
+    const want = { lead: Math.min(1, Math.max(0, (x - 0.2) / 0.25)), bass: Math.min(1, Math.max(0, (x - 0.5) / 0.2)), perc: Math.min(1, Math.max(0, (x - 0.7) / 0.2)) };
+    for (const k of ["lead", "bass", "perc"] as const) this.stems[k]?.gain.setTargetAtTime(want[k], t, 1.2);
+  }
   // ---- v3.5 ambience beds, weather, room echo, 3D voices ----
   private verb: ConvolverNode | null = null;
   private verbIn: GainNode | null = null;
@@ -159,19 +173,46 @@ export class Audio {
         const n = root + scale[Math.floor(Math.random() * scale.length)] + (Math.random() < 0.3 ? 12 : 0);
         this.pluck(n, this.nextNote);
       }
+      // v3.6 stems: bass on the strong beats, soft percussion (heartbeat when tense, light shaker otherwise)
+      if (this.stems.bass && this.step % 4 === 0) this.bassNote(root - 24 + scale[(this.step / 4) % 2 === 1 ? 2 : 0], this.nextNote, beat * 3.5);
+      if (this.stems.perc && this.step % 2 === 0) this.percHit(this.nextNote, this.mood === "tense" ? "heart" : "shaker", this.step % 4 === 0);
       if (this.crickets && !this.raining && Math.random() < 0.18) this.cricket(this.nextNote);
       if (this.birds && !this.raining && Math.random() < 0.09 * this.birds * this.birdsBoost) this.bird(this.nextNote);
       if (this.wind && Math.random() < 0.02 * this.wind) this.gust(this.nextNote);
       this.nextNote += beat;
       this.step++;
     }
+    this.mixStems();
+  }
+  private bassNote(m: number, t: number, dur: number) {
+    const ctx = this.ctx!, out = this.stems.bass!;
+    const o = ctx.createOscillator(); o.type = "sine"; o.frequency.value = this.hz(m);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.16, t + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.05);
+  }
+  private percHit(t: number, kind: "heart" | "shaker", strong: boolean) {
+    const ctx = this.ctx!, out = this.stems.perc!;
+    if (kind === "heart") {
+      for (const [dt, v] of [[0, strong ? 0.22 : 0.12], [0.16, strong ? 0.14 : 0.07]] as const) {
+        const o = ctx.createOscillator(); o.type = "sine"; o.frequency.setValueAtTime(70, t + dt); o.frequency.exponentialRampToValueAtTime(42, t + dt + 0.12);
+        const g = ctx.createGain(); g.gain.setValueAtTime(0, t + dt); g.gain.linearRampToValueAtTime(v, t + dt + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.18);
+        o.connect(g).connect(out); o.start(t + dt); o.stop(t + dt + 0.2);
+      }
+      return;
+    }
+    const len = Math.floor(ctx.sampleRate * 0.06), b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ctx.createBufferSource(); src.buffer = b;
+    const f = ctx.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 5200;
+    const g = ctx.createGain(); g.gain.value = strong ? 0.06 : 0.035;
+    src.connect(f).connect(g).connect(out); src.start(t);
   }
   private hz(m: number) { return 440 * Math.pow(2, (m - 69) / 12); }
   private pluck(m: number, t: number) {
     const ctx = this.ctx!;
     const o = ctx.createOscillator(); o.type = "triangle"; o.frequency.value = this.hz(m);
     const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.18, t + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
-    o.connect(g).connect(this.music); o.start(t); o.stop(t + 1.7);
+    o.connect(g).connect(this.stems.lead ?? this.music); o.start(t); o.stop(t + 1.7);
   }
   private pad(m: number, t: number, dur: number) {
     const ctx = this.ctx!;
@@ -266,6 +307,9 @@ export class Audio {
         g.connect(pn); out = pn;
       }
       src.connect(g); out.connect(this.master); if (this.verbIn) out.connect(this.verbIn);
+      // v3.6 lip-sync: the mouth follows the loudness and brightness of the recording
+      if (!this.lipAn) { this.lipAn = ctx.createAnalyser(); this.lipAn.fftSize = 512; this.lipAn.smoothingTimeConstant = 0.55; this.lipBuf = byteBuf(this.lipAn.frequencyBinCount); }
+      g.connect(this.lipAn);
       src.onended = () => { if (this.lineSrc === src) { this.lineSrc = null; this.duck(false); } };
       this.lineSrc = src; src.start();
     });
@@ -288,6 +332,23 @@ export class Audio {
     if (this.lineSrc) { const s = this.lineSrc; this.lineSrc = null; s.onended = null; try { s.stop(); } catch { /* not started */ } }
     if (this.lineEl) { this.lineEl.onended = null; this.lineEl.pause(); this.lineEl.removeAttribute("src"); this.lineEl = null; }
     this.duck(false);
+  }
+  private lipAn: AnalyserNode | null = null;
+  private lipBuf: ReturnType<typeof byteBuf> | null = null;
+  /**
+   * v3.6 visemes from the voice clip: open = loudness of the speech band (0..1), wide = how bright the sound is
+   * (≈ "ee" wide vs "oo" round, 0.75..1.3). null when no recording is playing (the mouth then uses the text rhythm).
+   */
+  lip(): { open: number; wide: number } | null {
+    if (!this.lineSrc || !this.lipAn || !this.lipBuf || !this.ctx) return null;
+    this.lipAn.getByteFrequencyData(this.lipBuf);
+    const hz = this.ctx.sampleRate / 2 / this.lipBuf.length;
+    let lo = 0, hi = 0;
+    for (let i = 1; i < this.lipBuf.length; i++) { const f = i * hz, v = this.lipBuf[i] / 255; if (f >= 120 && f < 1000) lo += v; else if (f >= 1000 && f < 4000) hi += v; }
+    const nLo = Math.max(1, Math.floor((1000 - 120) / hz)), nHi = Math.max(1, Math.floor(3000 / hz));
+    const open = Math.min(1, Math.max(0, (lo / nLo - 0.18) * 2.4));
+    const wide = 0.75 + Math.min(0.55, (hi / nHi) / Math.max(0.05, lo / nLo) * 0.9);
+    return { open, wide };
   }
   get lineSpeaking() { return !!this.lineSrc || (!!this.lineEl && !this.lineEl.paused); }
   private duck(on: boolean) {
@@ -313,3 +374,5 @@ export class Audio {
   sand() { this.noiseBurst(0.18, 2600, 0.12, 0.6); }
   page() { this.noiseBurst(0.25, 3000, 0.06, 0.4); }
 }
+/** A byte buffer typed the way every TypeScript version's DOM lib accepts for AnalyserNode reads. */
+function byteBuf(n: number) { return new Uint8Array(new ArrayBuffer(n)); }

@@ -108,6 +108,8 @@ export interface Rig {
   kid: boolean;
   blinkT: number;
   talking: boolean;
+  /** v3.6 lip-sync from the voice recording (game.ts sets it while the line plays). */
+  lip?: { open: number; wide: number } | null;
   breath: number;
   /** v2.1 face: brows (with their rest pose), a smile arc and the current/target expression. */
   brows: THREE.Mesh[];
@@ -395,8 +397,9 @@ export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand")
   const blink = r.blinkT < 0.12 ? Math.max(0.08, Math.abs(r.blinkT - 0.06) / 0.06) : 1;
   if (r.blinkT < 0) r.blinkT = 2.4 + Math.random() * 3.5;
   for (const e of r.eyes) e.scale.y = blink;
-  r.mouth.scale.y = (r.mouth.userData.baseY as number) * ((r.talking ? 1 + Math.abs(Math.sin(r.breath * 13)) * 1.8 : 1) + r.face.open * 1.6);
+  r.mouth.scale.y = (r.mouth.userData.baseY as number) * ((r.lip ? 1 + r.lip.open * 2.6 : r.talking ? 1 + Math.abs(Math.sin(r.breath * 13)) * 1.8 : 1) + r.face.open * 1.6);
   applyFace(r, dt);
+  if (r.lip) r.mouth.scale.x *= r.lip.wide;
   // idle life: when standing still, shift weight, breathe in the shoulders and glance around now and then
   if (speed < 0.05 && pose === "stand") {
     r.idleT += dt;
@@ -416,7 +419,11 @@ export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand")
     r.legL.rotation.x -= 0.9; r.legR.rotation.x -= 0.9; r.shinL.rotation.x += 1.3; r.shinR.rotation.x += 1.3; r.footL.rotation.x -= 0.4; r.footR.rotation.x -= 0.4;
   }
   if (pose === "carry") { r.armL.rotation.set(-1.15, 0, 0.25); r.armR.rotation.set(-1.15, 0, -0.25); r.foreL.rotation.set(-0.5, 0, 0); r.foreR.rotation.set(-0.5, 0, 0); }
-  if (pose === "wave") { r.armR.rotation.set(-0.2, 0, -2.6 + Math.sin(r.breath * 7) * 0.25); r.foreR.rotation.set(-0.5, 0, 0); }
+  if (pose === "wave") {
+    // v3.6 natural wave: a short greeting (≈2 s) every few seconds, hand beside the head (not over it), then the arm rests
+    const cyc = r.breath % 6.5, on = cyc < 2.2 ? Math.min(1, cyc / 0.35, (2.2 - cyc) / 0.35) : 0;
+    if (on > 0) { r.armR.rotation.set(-0.35 * on, 0, -0.08 - 1.55 * on); r.foreR.rotation.set(0, 0, 0); r.foreR.rotation.z = 0; r.foreR.rotation.x = -(0.25 + 1.15 * on) + Math.sin(r.breath * 9) * 0.28 * on; }
+  }
   if (pose === "sit") {
     r.legL.rotation.x = -1.5; r.legR.rotation.x = -1.5; r.shinL.rotation.x = 1.5; r.shinR.rotation.x = 1.5; r.footL.rotation.x = 0; r.footR.rotation.x = 0;
     r.body.position.y = d.shin + H * 0.04 - d.hipY; r.armL.rotation.set(-0.5, 0, 0.1); r.armR.rotation.set(-0.5, 0, -0.1); r.foreL.rotation.x = -0.6; r.foreR.rotation.x = -0.6;
