@@ -14,14 +14,72 @@
 // v3.6.1: frames are only judged once the camera has settled (no glide, no cut/fade in progress); a frame that never
 // settles is skipped. Every issue carries a severity: "high" goes to "Fix errors", "low" is only listed (notes).
 // The same problem on the same person in several chapters is reported once, with the chapters listed.
+// v3.6.2: every kept frame carries scene facts from the engine (frameContext: who the player is and whether the camera
+// sees them from behind, who speaks and how far, who is in the frame, where the objective light beam is) so the vision
+// check knows what it is looking at. The player seen from behind is only "hidden" when their whole body is blocked, and
+// a far speaker framed with a long lens (readable face) is judged like any other speaker instead of "offscreen".
 import * as THREE from "three";
 
 export type QaKind = "camera-in-wall" | "hidden" | "face-cut" | "floating" | "tiny" | "empty" | "offscreen";
 export type QaSeverity = "high" | "low";
 export interface QaIssue { kind: QaKind; chapter: string; who?: string; at: string; hint: string; severity?: QaSeverity; chapters?: string[] }
-export interface QaShot { chapter: string; label: string; image: string }
-export interface QaActor { id: string; name: string; pos: THREE.Vector3; height: number; pose: string; visible: boolean }
+export interface QaShot { chapter: string; label: string; image: string; context?: QaContext }
+export interface QaActor { id: string; name: string; pos: THREE.Vector3; height: number; pose: string; visible: boolean; yaw?: number }
+/** v3.6.2: what the engine knows about one frame, sent with the shot to the vision check (game_qa). */
+export interface QaPersonCtx { name: string; role: "player" | "speaker" | "listener" | "bystander"; m: number; where: "left" | "center" | "right"; pose?: string; fromBehind?: boolean }
+export interface QaContext {
+  player?: { name: string; inFrame: boolean; fromBehind: boolean; m: number } | null;
+  speaker?: { name: string; m: number; inFrame: boolean } | null;
+  narrator?: boolean;
+  people: QaPersonCtx[];
+  objective?: { inFrame: boolean; where?: "left" | "center" | "right"; on?: string | null } | null;
+  time?: string;
+  shot?: string;
+}
 export interface QaWorld { insideAny(p: THREE.Vector3, pad?: number): boolean; rayHit(o: THREE.Vector3, d: THREE.Vector3, max: number): number; height(x: number, z: number): number }
+
+/** v3.6.2: true when the lens looks at this person's back (the normal third-person view of the player). */
+export function seenFromBehind(a: QaActor, lens: THREE.Vector3): boolean {
+  if (typeof a.yaw !== "number") return false;
+  const dx = a.pos.x - lens.x, dz = a.pos.z - lens.z, l = Math.hypot(dx, dz) || 1;
+  return (Math.sin(a.yaw) * dx + Math.cos(a.yaw) * dz) / l > 0.25;
+}
+const where = (n: THREE.Vector3): "left" | "center" | "right" => (n.x < -0.33 ? "left" : n.x > 0.33 ? "right" : "center");
+/** v3.6.2: scene facts for one frame (pure, no rendering). `marker` = the objective light beam's base, null when hidden. */
+export function frameContext(o: { camera: THREE.PerspectiveCamera; player: QaActor | null; speaker: QaActor | null; listener?: QaActor | null; people: QaActor[]; marker?: THREE.Vector3 | null; narrator?: boolean; time?: string; shot?: string }): QaContext {
+  const cam = o.camera; cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+  const lens = cam.position.clone();
+  const proj = (p: THREE.Vector3) => p.clone().project(cam);
+  const inF = (n: THREE.Vector3) => n.z < 1 && Math.abs(n.x) <= 1 && Math.abs(n.y) <= 1;
+  const body = (a: QaActor) => new THREE.Vector3(a.pos.x, a.pos.y + a.height * 0.55, a.pos.z);
+  const visibleIn = (a: QaActor) => a.visible && (inF(proj(faceAt(a))) || inF(proj(body(a))));
+  const m = (a: QaActor) => Math.round(faceAt(a).distanceTo(lens) * 10) / 10;
+  const people: QaPersonCtx[] = []; const seen = new Set<string>();
+  const role = (a: QaActor): QaPersonCtx["role"] => a.id === o.player?.id ? "player" : a.id === o.speaker?.id ? "speaker" : a.id === o.listener?.id ? "listener" : "bystander";
+  const all = [o.player, o.speaker, o.listener, ...o.people].filter((a): a is QaActor => !!a);
+  for (const a of all) {
+    if (seen.has(a.id) || !visibleIn(a)) continue; seen.add(a.id);
+    const r = role(a); const pc: QaPersonCtx = { name: a.name, role: r, m: m(a), where: where(proj(body(a))) };
+    if (a.pose && a.pose !== "stand") pc.pose = a.pose;
+    if (seenFromBehind(a, lens)) pc.fromBehind = true;
+    people.push(pc);
+  }
+  people.sort((a, b) => (a.role === "bystander" ? 1 : 0) - (b.role === "bystander" ? 1 : 0) || a.m - b.m);
+  const ctx: QaContext = { people: people.slice(0, 8) };
+  if (o.player) ctx.player = { name: o.player.name, inFrame: visibleIn(o.player), fromBehind: seenFromBehind(o.player, lens), m: m(o.player) };
+  if (o.speaker) ctx.speaker = { name: o.speaker.name, m: m(o.speaker), inFrame: visibleIn(o.speaker) };
+  if (o.narrator) ctx.narrator = true;
+  if (o.marker) {
+    const mid = o.marker.clone().add(new THREE.Vector3(0, 2.4, 0)), n = proj(mid), base = proj(o.marker);
+    const inFrame = inF(n) || inF(base);
+    let on: string | null = null;
+    if (inFrame) for (const a of all) if (a.visible && Math.hypot(a.pos.x - o.marker.x, a.pos.z - o.marker.z) < 0.9) { on = a.name; break; }
+    ctx.objective = inFrame ? { inFrame, where: where(inF(n) ? n : base), on } : { inFrame: false };
+  }
+  if (o.time) ctx.time = o.time;
+  if (o.shot) ctx.shot = o.shot;
+  return ctx;
+}
 
 /** Where a person's face is (seated people sit lower). */
 export function faceAt(a: QaActor): THREE.Vector3 { return new THREE.Vector3(a.pos.x, a.pos.y + a.height * (a.pose === "sit" ? 0.66 : 0.9), a.pos.z); }
@@ -40,7 +98,7 @@ const HINT: Record<QaKind, string> = {
  * Checks one frame. `speaker` is the person talking (null = narrator or exploring); `cast` = visible people near the
  * camera that the frame should show. Pure: no rendering, so it also runs in the hidden self-test frame.
  */
-export function checkFrame(o: { camera: THREE.PerspectiveCamera; world: QaWorld; speaker: QaActor | null; cast: QaActor[]; dialogue: boolean; chapter: string; at: string; settled?: boolean }): QaIssue[] {
+export function checkFrame(o: { camera: THREE.PerspectiveCamera; world: QaWorld; speaker: QaActor | null; cast: QaActor[]; dialogue: boolean; chapter: string; at: string; settled?: boolean; playerId?: string }): QaIssue[] {
   const out: QaIssue[] = [];
   const cam = o.camera; cam.updateMatrixWorld(); cam.updateProjectionMatrix();
   const lens = cam.position.clone();
@@ -55,14 +113,21 @@ export function checkFrame(o: { camera: THREE.PerspectiveCamera; world: QaWorld;
   if (!o.dialogue) return dedupe(out);
   const inFrame = (p: THREE.Vector3) => { const n = p.clone().project(cam); return n.z < 1 && Math.abs(n.x) <= 1 && Math.abs(n.y) <= 1; };
   let sp = o.speaker && o.speaker.visible ? o.speaker : null;
+  // v3.6.2: a far speaker the camera frames with a long lens (face in frame and readable) is judged like any other
+  const readable = (a: QaActor) => { const f = faceAt(a), half = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * f.distanceTo(lens); return inFrame(f) && 0.22 / (2 * half) >= 0.025; };
   // v3.6.1: someone talking from far away is a voice off screen, not a framing bug (one low note, no face/empty checks)
-  if (sp && faceAt(sp).distanceTo(lens) > 14) { add("offscreen", sp.name); sp = null; if (!o.cast.some((a) => a !== o.speaker && a.visible)) return dedupe(out); }
+  if (sp && faceAt(sp).distanceTo(lens) > 14 && !readable(sp)) { add("offscreen", sp.name); sp = null; if (!o.cast.some((a) => a !== o.speaker && a.visible)) return dedupe(out); }
   if (sp) {
     const face = faceAt(sp), n = face.clone().project(cam), dist = face.distanceTo(lens);
     if (n.z >= 1 || Math.abs(n.x) > 0.94 || n.y > 0.9 || n.y < -0.96) add("face-cut", sp.name);
     else {
-      const d = face.clone().sub(lens); const len = d.length(); d.normalize();
-      if (o.world.rayHit(lens, d, len) < len - 0.6) add("hidden", sp.name); // v3.6.1: a wall right behind/at the face is not "hidden"
+      const blocked = (p: THREE.Vector3) => { const d = p.clone().sub(lens); const len = d.length(); d.normalize(); return o.world.rayHit(lens, d, len) < len - 0.6; }; // v3.6.1: a wall right behind/at the face is not "hidden"
+      if (o.playerId && sp.id === o.playerId) {
+        // v3.6.2: the player (often seen from behind in third person) is hidden only when head, chest and hips are all blocked;
+        // seen from behind it is a low note at most (the face is not meant to show)
+        const pts = [face, new THREE.Vector3(sp.pos.x, sp.pos.y + sp.height * 0.6, sp.pos.z), new THREE.Vector3(sp.pos.x, sp.pos.y + sp.height * 0.35, sp.pos.z)];
+        if (pts.every(blocked)) { const n0 = out.length; add("hidden", sp.name); if (seenFromBehind(sp, lens)) out[n0].severity = "low"; }
+      } else if (blocked(face)) add("hidden", sp.name);
       // the face must be at least ~2.5 % of the frame height to read
       const half = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * dist;
       if (0.22 / (2 * half) < 0.025) add("tiny", sp.name);
@@ -119,7 +184,7 @@ export class Director {
   }
   wantsShot(chapter: string) { return !this.shotChapters.has(chapter) && this.shots.length < 16; }
   /** Draws the current view small (no post-processing) and keeps it as a JPEG data URL. */
-  snap(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, chapter: string, label: string) {
+  snap(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, chapter: string, label: string, context?: QaContext) {
     if (!this.wantsShot(chapter)) return;
     try {
       const size = renderer.getSize(new THREE.Vector2()), aspect = camera.aspect;
@@ -127,7 +192,7 @@ export class Director {
       renderer.render(scene, camera);
       const image = renderer.domElement.toDataURL("image/jpeg", 0.62);
       renderer.setSize(size.x, size.y, false); camera.aspect = aspect; camera.updateProjectionMatrix();
-      if (image.startsWith("data:image/jpeg")) { this.shots.push({ chapter, label, image }); this.shotChapters.add(chapter); }
+      if (image.startsWith("data:image/jpeg")) { this.shots.push(context ? { chapter, label, image, context } : { chapter, label, image }); this.shotChapters.add(chapter); }
     } catch { /* no WebGL readback: checks still run */ }
   }
   /** issues = high severity (→ "Fix errors"); notes = low (listed only); skipped = frames that never settled. */

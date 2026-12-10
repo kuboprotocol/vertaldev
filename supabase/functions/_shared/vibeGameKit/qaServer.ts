@@ -4,6 +4,9 @@
 // ser que o admin ligue VERTAL_VGK_QA_PAID_FALLBACK=1 (segredo avulso ou chave no VERTAL_GPU_CONFIG); ligada, cada quadro
 // que ela lê conta na cota diária própria "qa_vision_paid" (padrão 24 quadros/dia). Nada pago acontece em silêncio: a
 // resposta diz quem respondeu (models.own / models.fallback) e o log registra cada tentativa.
+// v3.6.2: cada quadro leva os fatos da cena vindos do motor (shot.context: jogador visto de costas, quem fala e a que
+// distância, quem está no quadro, onde está o feixe de luz do objetivo); qa.ts monta o prompt por quadro e descarta o que
+// os fatos explicam (contado em `filtered`). Genérico para qualquer jogo do kit.
 import { supaAdmin } from "../creative.ts";
 import { expandVcaEnv } from "../vertalCodeAi/router.ts";
 import { multimodalChat, sensesConfig } from "../vertalCodeAi/senses.ts";

@@ -10,7 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
 const SANDBOX = "allow-scripts allow-forms allow-popups allow-modals allow-downloads";
 
 /** v3.6 AI Director / Auto-QA: problems the engine saw in the frames (and up to one small JPEG per chapter). */
-export interface SelfTestQa { version: number; issues: Array<{ kind: string; chapter: string; who?: string; text: string; severity?: string }>; shots: Array<{ chapter: string; label: string; image: string }>; notes?: Array<{ kind: string; chapter: string; who?: string; text: string }>; skipped?: number }
+export interface SelfTestQa { version: number; issues: Array<{ kind: string; chapter: string; who?: string; text: string; severity?: string }>; shots: Array<{ chapter: string; label: string; image: string; context?: Record<string, unknown> }>; notes?: Array<{ kind: string; chapter: string; who?: string; text: string }>; skipped?: number }
 export interface SelfTestResult { type: "vgk-selftest"; ok: boolean; finished: boolean; chapters: number; reached: number; seconds: number; errors: string[]; qa?: SelfTestQa }
 export interface VisionState { running: boolean; problems: number; checked: number; error?: string; notes?: number; model?: string }
 /** v3.6.1: one vision finding; auto=false (unsure or minor) is listed but never sent to "Corrigir erros" by itself. */
