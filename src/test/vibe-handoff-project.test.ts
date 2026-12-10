@@ -132,7 +132,7 @@ describe("VIBE_HANDOFF_PROJECT · pedido do chat em conversa nova", () => {
   });
   it("título: nome da ficha do Chain Studio; senão o começo do pedido; passo nos 3 idiomas", () => {
     expect(handoffProjectTitle("Crie a rede.\n\nCHAIN SPEC\nName: Vertal Smoke Dois\nStack: op-stack")).toBe("Vertal Smoke Dois");
-    expect(handoffProjectTitle("crie uma landing page")).toBe("crie uma landing page");
+    expect(handoffProjectTitle("crie uma landing page")).toBe("Landing page");
     expect(handoffProjectStep("en").title).toBe("New project");
     expect(handoffProjectStep("es").title).toBe("Proyecto nuevo");
     expect(isHandoffConversation({ agent_state: { handoff: { origin: "vertal_chat" } } })).toBe(true);

@@ -10,3 +10,12 @@ Achadas construindo o app "Fabi – Psic Chat IA" com o próprio Vertal.dev (Cha
 Testes: `src/test/vibe-fast-build.test.ts` (FABI_FIX).
 
 Rótulos em inglês na moldura do Vibe Code (achado no mesmo teste) já foram corrigidos em paralelo pelo PR #597 (VIBE_UI_I18N).
+
+## Rodada 2 (10/12/2026)
+
+| # | Erro | Correção | Interruptor |
+|---|------|----------|-------------|
+| 4 | Título do projeto = pedido cru ("Crie o app \"Fabi – Psic Chat IA\" (português do Brasil), slogan…"). | `freshProjectTitle` (`_shared/vibeFreshProject.ts`, usado também pelo projeto do Vertal Chat): nome entre aspas depois de app/site/jogo…, linha "Nome:", ou o começo do pedido sem o verbo ("crie um app de tarefas" → "App de tarefas"). | `VERTAL_VIBE_SMART_TITLE=false` (volta ao pedido cru) |
+| 5 | Com "Ativar Vertal AI" oferecido, o código chamava `functions/v1/fabi-chat`, rota que não existe; a revisão só olhava nomes com ai/ia/vídeo e só com o conector ativo. | `vertalAiRouteProblems` (`_shared/vertalAiConnector.ts`): rota de conversa (chat/bot/assistente/pergunta/resposta) que não vem na entrega também pede o helper `src/lib/vertalAi.ts` (ativo); na oferta, pede para não chamar rota inexistente e deixar a IA numa função do front que avisa "ative a Vertal AI" até o conector estar ativo. Só pede correção, nunca barra. | `VERTAL_VIBE_AI_ROUTE_FIX=false` |
+
+Testes: `src/test/vibe-fresh-project-round2.test.ts`, `src/test/vibe-handoff-project.test.ts`, `src/test/vertal-ai-route-review.test.ts`.

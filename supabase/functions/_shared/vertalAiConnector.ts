@@ -390,9 +390,26 @@ const AI_ROUTE_NAME_RE = /(?:^|[-_])(?:ai|ia|llm|gpt|tts)(?:[-_]|$)|video|v[ií]
  * para uma rota própria que lê VERTAL_AI_API_KEY — no Preview ela não existe e a geração falha. Devolve, por arquivo
  * do front, o pedido de troca pelo helper. Só pede correção (não barra o arquivo). Conector desligado/oferta → {}.
  */
+// VIBE_AI_ROUTE_FIX (10/12/2026, teste do app Fabi): o agente escreveu `fetch(…/functions/v1/fabi-chat)` para uma rota que
+// não existe (nem neste projeto, nem no Vertal) — o nome não tem "ai"/"ia", então a revisão não via. Agora uma rota de
+// CONVERSA (chat/bot/assistente/pergunta/resposta) que não vem na entrega também conta, e na OFERTA (conector ainda não
+// ativo) a revisão pede para não chamar rota inexistente. Desligar: VERTAL_VIBE_AI_ROUTE_FIX=false (volta à regra antiga).
+const CHAT_ROUTE_NAME_RE = /chat|(?:^|[-_])bot(?:[-_]|$)|assistente|assistant|conversa|(?:^|[-_])(?:ask|perguntar?|responder?|reply)(?:[-_]|$)/i;
+function aiRouteFixOff(): boolean {
+  try {
+    const v = (globalThis as { Deno?: { env?: { get?: (k: string) => string | undefined } } }).Deno?.env?.get?.("VERTAL_VIBE_AI_ROUTE_FIX");
+    return /^(0|false|off|no|n[ãa]o)$/i.test(String(v ?? "").trim());
+  } catch {
+    return false;
+  }
+}
+
 export function vertalAiRouteProblems(state: VertalAiState, proposed: Map<string, { content: string }>): Record<string, string[]> {
+  const fix = !aiRouteFixOff();
+  if (state.mode === "offer" && fix) return offerRouteProblems(proposed);
   if (state.mode !== "active") return {};
   const aiServer = new Set<string>();
+  const serverFns = serverFunctionsIn(proposed);
   for (const [p, f] of proposed) {
     const m = SERVER_FN_RE.exec(p.replace(/^\.?\//, ""));
     if (m && m[1] !== "vertal-ai" && /VERTAL_AI_|videos\/generations|chat\/completions|audio\/speech/.test(f.content)) aiServer.add(m[1]);
@@ -409,13 +426,47 @@ export function vertalAiRouteProblems(state: VertalAiState, proposed: Map<string
     const names = new Set<string>();
     for (const re of [INVOKE_RE, FETCH_FN_RE]) {
       re.lastIndex = 0;
-      for (let m = re.exec(f.content); m; m = re.exec(f.content)) if (m[1] !== "vertal-ai-api" && (aiServer.has(m[1]) || AI_ROUTE_NAME_RE.test(m[1]))) names.add(m[1]);
+      for (let m = re.exec(f.content); m; m = re.exec(f.content)) if (m[1] !== "vertal-ai-api" && (aiServer.has(m[1]) || AI_ROUTE_NAME_RE.test(m[1]) || (fix && !serverFns.has(m[1]) && CHAT_ROUTE_NAME_RE.test(m[1])))) names.add(m[1]);
     }
     if (!names.size) continue;
     out[p] = [
       `IA do app pela rota de servidor ${[...names].map((n) => `'${n}'`).join(", ")}, que não roda no Preview nem sem backend publicado. ` +
         `Troque a chamada por \`${VERTAL_AI_PATHS.client}\` (já conectado): \`sing({ lyrics, image?, character?, style?, onProgress })\` para "desenho/foto cantando" (voz cantada + boca sincronizada), \`generateVideo({ prompt, onProgress })\` para vídeo sem voz, \`chat\` para texto, \`speak\` para voz; ` +
         "trate VertalAiError com mensagem amigável. Não precisa de cliente Supabase nem de variável para isso.",
+    ];
+  }
+  return out;
+}
+
+/** Rotas de servidor (supabase/functions/<nome>/index.*) que vêm na entrega. */
+function serverFunctionsIn(proposed: Map<string, { content: string }>): Set<string> {
+  const out = new Set<string>();
+  for (const p of proposed.keys()) {
+    const m = SERVER_FN_RE.exec(p.replace(/^\.?\//, ""));
+    if (m) out.add(m[1]);
+  }
+  return out;
+}
+
+/** VIBE_AI_ROUTE_FIX · oferta: front chama rota de IA/conversa que não vem na entrega → pede para não chamar rota inexistente. */
+function offerRouteProblems(proposed: Map<string, { content: string }>): Record<string, string[]> {
+  const serverFns = serverFunctionsIn(proposed);
+  const out: Record<string, string[]> = {};
+  for (const [p, f] of proposed) {
+    const path = p.replace(/^\.?\//, "");
+    if (!FRONT_RE.test(path) || isVertalAiPath(path)) continue;
+    const names = new Set<string>();
+    for (const re of [INVOKE_RE, FETCH_FN_RE]) {
+      re.lastIndex = 0;
+      for (let m = re.exec(f.content); m; m = re.exec(f.content)) {
+        if (m[1] !== "vertal-ai-api" && !serverFns.has(m[1]) && (AI_ROUTE_NAME_RE.test(m[1]) || CHAT_ROUTE_NAME_RE.test(m[1]))) names.add(m[1]);
+      }
+    }
+    if (!names.size) continue;
+    out[p] = [
+      `A IA do app chama a rota ${[...names].map((n) => `'${n}'`).join(", ")}, que não existe neste projeto (nem no Vertal): no Preview e no app publicado a conversa quebra. ` +
+        "A Vertal AI ainda não está ativa (o Dev ativa no cartão \"Ativar Vertal AI\"). Não chame rota de servidor própria para IA: deixe a IA numa função única do front " +
+        `que, enquanto a Vertal AI não estiver ativa, mostra um aviso amigável ("Ative a Vertal AI para eu responder"); com ela ativa, essa função usa \`chat\` de \`${VERTAL_AI_PATHS.client}\`.`,
     ];
   }
   return out;
