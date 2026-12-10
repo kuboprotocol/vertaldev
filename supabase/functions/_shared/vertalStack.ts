@@ -155,6 +155,12 @@ export function withStackLine(reply: string, choice: StackChoice | null, lang: S
   return reply.trim() ? `${reply.trimEnd()}\n\n${line}` : line;
 }
 
-/** Regra do Vertal Chat: mesma decisão, dita como escolha de ferramenta. */
+/** Regra do Vertal Chat: mesma decisão, dita como escolha de ferramenta (curta: o prompt do chat tem orçamento). */
 export const VERTAL_STACK_CHAT_RULE =
-  'Stack por necessidade (mesma regra do Vibe Code): página estática, landing page, site institucional, portfólio ou app de uma tela → HTML, CSS e JavaScript ({"tool":"app"}). Login, banco de dados ou várias telas → Vite + React no Vibe Code ({"tool":"vibe_code","op":"start"}). Se o usuário pedir uma stack (React, Vite, HTML puro, Next…) ou pedir o Vibe Code, siga o pedido dele. App já existente continua na stack que tem.';
+  'Stack por necessidade (regra do Vibe Code): página estática, landing ou portfólio → HTML+CSS+JS ({"tool":"app"}); login, banco de dados ou várias telas → Vite+React ({"tool":"vibe_code"}). Stack pedida pelo usuário vence.';
+
+/** O chat só recebe a regra quando a conversa pede para construir site/app (últimas mensagens do usuário). */
+export function wantsStackRule(userTexts: ReadonlyArray<string>): boolean {
+  const t = norm(userTexts.slice(-3).join(" \n "));
+  return /\b(site|website|landing|pagina|page|portfolio|portifolio|app|apps|aplicativo|aplicacao|aplicacion|webapp|sistema|dashboard|painel|loja virtual|e-?commerce|tela de login)\b/.test(t);
+}

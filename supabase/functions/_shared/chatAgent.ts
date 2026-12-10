@@ -372,6 +372,7 @@ export interface AgentPromptContext {
   /** A conversa fala de Huginn: inclui a ferramenta huginn (ver wantsHuginn). */
   huginn?: boolean;
   gameBrief?: string; // VIBE_GAME_KIT v2: o que a conversa já diz sobre o jogo e o que falta (gameBriefBlock). Só com gameKit.
+  stackRule?: boolean; // VERTAL_STACK: a conversa pede site/app → regra de stack pela necessidade (ausente = prompt igual ao de antes)
   appKit?: boolean; // VIBE_GAME_KIT fase 7 (absorção): a conversa fala de narração/ler em voz alta/QA visual num app. Ausente = prompt igual ao de antes.
   gameKit?: boolean; // VIBE_GAME_KIT: flag ligada para a conta E a conversa pedindo jogo 3D. Ausente = prompt igual ao de antes.
   chainStudio?: boolean; // CHAIN_STUDIO: flag ligada para a conta E a conversa pedindo blockchain/L2/rollup. Ausente = prompt igual ao de antes.
@@ -670,7 +671,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     // Conversa de e-mail: o comando avançado do figCraft sai para caber no orçamento (new/open/list continuam).
     mailOn ? "" : `- {"tool":"figcraft","op":"run","design_id":"uuid (opcional: o design aberto)","commands":[{"command":"nome.do.comando","params":{}}]} → executa comandos do engine do figCraft no design, em ordem, até ${FIGCRAFT_MAX_COMMANDS} por pedido. Comandos: ${FIGCRAFT_COMMAND_HINT}. Se o design não estiver aberto, o figCraft abre ao lado e aplica os comandos.`,
     `- {"tool":"vibe_code","op":"start|continue|ask|status","prompt":"...","conversationId":"uuid"} → cria/continua projeto de app/site no Vertal Vibe Code; continue/status usam o conversationId (${TOOL_COSTS.vibe_code}).`,
-    `  ${VERTAL_STACK_CHAT_RULE}`, // VERTAL_STACK
+    ctx.stackRule ? `  ${VERTAL_STACK_CHAT_RULE}` : "", // VERTAL_STACK: só quando a conversa pede site/app
     `- {"tool":"cad","op":"new","prompt":"o que o arquiteto quer: cômodos, medidas, área, orientação"} → desenha uma planta baixa profissional no Auto Cadê (CAD, com carimbo e escala) e abre ao lado. Use quando pedirem planta, desenho técnico, layout de casa/apartamento/escritório (${TOOL_COSTS.cad}). Com "op":"edit", ajusta o desenho que está aberto no Auto Cadê. {"tool":"cad","op":"open"} abre o editor vazio para desenhar à mão.`,
     `- {"tool":"world_time","places":["Tóquio","Lisboa"]} → hora local agora em outras cidades (${TOOL_COSTS.world_time}).`,
     `- {"tool":"schedule_alarm","time":"07:30","label":"...","repeatDays":[1,2,3,4,5],"soundId":"nome do som (opcional)","ringTimes":1} → agenda um alarme no Vertal Clock; "repeatDays" 0=domingo…6=sábado, vazio = uma vez (${TOOL_COSTS.schedule_alarm}).`,

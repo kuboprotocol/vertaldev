@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   chooseStack, stackLang, stackLine, vertalStackEnabled, vibeStackFor, vibeStackRule, withStackLine,
-  VERTAL_STACK_CHAT_RULE, VERTAL_STACK_HTML_MARKER,
+  VERTAL_STACK_CHAT_RULE, VERTAL_STACK_HTML_MARKER, wantsStackRule,
 } from "../../supabase/functions/_shared/vertalStack";
 import { fastPlanInstruction } from "../../supabase/functions/_shared/vibeFastBuild";
 import * as guard from "../../scripts/vertal-code-ai/engine-guard.mjs";
@@ -71,6 +71,13 @@ describe("regra única de stack", () => {
     expect(withStackLine("Pronto.", null, "pt")).toBe("Pronto.");
   });
 
+  it("chat: regra só quando a conversa pede site/app", () => {
+    expect(wantsStackRule(["crie uma landing page para a padaria"])).toBe(true);
+    expect(wantsStackRule(["make me a website"])).toBe(true);
+    expect(wantsStackRule(["qual a previsão do tempo amanhã?"])).toBe(false);
+    expect(wantsStackRule([])).toBe(false);
+  });
+
   it("plano rápido segue a stack", () => {
     const html = fastPlanInstruction([VERTAL_STACK_HTML_MARKER]);
     expect(html).toMatch(/De 2 a 6 arquivos, HTML\/CSS\/JS puros/);
@@ -89,9 +96,12 @@ describe("motor", () => {
     expect(vibe).toContain('vibeFastExcluded.push(VERTAL_STACK_HTML_MARKER)');
     expect(vibe).toContain("withStackLine(replyText, vibeStack, stackLang(body.lang, prompt))");
     const chat = readFileSync(path.join(ROOT, "supabase/functions/_shared/chatAgent.ts"), "utf8");
-    expect(chat).toContain("`  ${VERTAL_STACK_CHAT_RULE}`, // VERTAL_STACK");
-    expect(VERTAL_STACK_CHAT_RULE).toMatch(/HTML, CSS e JavaScript/);
-    expect(VERTAL_STACK_CHAT_RULE).toMatch(/Vite \+ React/);
+    expect(chat).toContain("ctx.stackRule ? `  ${VERTAL_STACK_CHAT_RULE}` : \"\", // VERTAL_STACK");
+    expect(VERTAL_STACK_CHAT_RULE).toMatch(/HTML\+CSS\+JS/);
+    expect(VERTAL_STACK_CHAT_RULE).toMatch(/Vite\+React/);
+    expect(VERTAL_STACK_CHAT_RULE.length).toBeLessThan(260);
+    const router = readFileSync(path.join(ROOT, "supabase/functions/creative-router/index.ts"), "utf8");
+    expect(router).toContain("wantsStackRule(all.filter(");
   });
   it("engine guard: só as linhas VERTAL_STACK entram", () => {
     const other = ["supabase/functions/vibe-code-agent/index.ts: linha nova fora do conector: const y = 2;"];

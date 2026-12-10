@@ -9,6 +9,6 @@ Regra única para o Vertal Chat e o Vibe Code (`supabase/functions/_shared/verta
 
 Vibe Code: a regra entra como mensagem de sistema separada, o plano rápido usa 2–6 arquivos HTML/CSS/JS (marcador `vertal:stack/html` na lista de excluídos) e a resposta termina com uma linha curta em pt/en/es, ex.: "Stack: HTML, CSS e JavaScript (página estática, leve e sem build)."
 
-Vertal Chat: a mesma regra decide entre `{"tool":"app"}` (HTML) e `{"tool":"vibe_code"}` (Vite + React).
+Vertal Chat: quando a conversa pede site/app (`wantsStackRule`, ctx `stackRule` no creative-router), a mesma regra entra no prompt e decide entre `{"tool":"app"}` (HTML) e `{"tool":"vibe_code"}` (Vite + React). Sem pedido de site/app, o prompt do chat fica igual (orçamento de 26 mil caracteres).
 
 Interruptor (só Vibe Code): `VERTAL_VIBE_STACK=false` (secret avulso ou chave no `VERTAL_GPU_CONFIG`).
