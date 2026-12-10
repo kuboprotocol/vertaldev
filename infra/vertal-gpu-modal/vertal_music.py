@@ -94,11 +94,11 @@ def studio_caption(prompt: str) -> str:
 def master_chain(measured: dict | None) -> str:
     """Cadeia de masterização (ffmpeg): limpa graves, EQ suave, compressão, estéreo leve, limitador e -14 LUFS."""
     pre = ("highpass=f=28,equalizer=f=60:t=q:w=1.0:g=1.5,equalizer=f=320:t=q:w=1.2:g=-1.5,equalizer=f=3500:t=q:w=1.4:g=1.2,"
-           "equalizer=f=11000:t=h:w=0.7:g=1.8,acompressor=threshold=-18dB:ratio=2.2:attack=25:release=220:makeup=1.5,"
-           "extrastereo=m=1.12,alimiter=limit=0.93:attack=5:release=60")
+           "equalizer=f=11000:t=h:w=0.7:g=1.8,acompressor=threshold=-16dB:ratio=1.5:attack=30:release=250:makeup=1.2,"
+           "extrastereo=m=1.18,alimiter=limit=0.93:attack=5:release=80")
     if not measured:
-        return pre + ",loudnorm=I=-14:TP=-1.0:LRA=9:print_format=json"
-    return (pre + ",loudnorm=I=-14:TP=-1.0:LRA=9:linear=true:measured_I={input_i}:measured_TP={input_tp}:measured_LRA={input_lra}:"
+        return pre + ",loudnorm=I=-14:TP=-1.0:LRA=11:print_format=json"
+    return (pre + ",loudnorm=I=-14:TP=-1.0:LRA=11:linear=true:measured_I={input_i}:measured_TP={input_tp}:measured_LRA={input_lra}:"
             "measured_thresh={input_thresh}:offset={target_offset}").format(**measured)
 
 # Idiomas de letra do ACE-Step 1.5 (acestep/constants.py VALID_LANGUAGES): 50 + "unknown" (fora da lista).
