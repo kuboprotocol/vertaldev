@@ -43,3 +43,11 @@ update public.vertal_ecosystem_config set value = jsonb_set(value, '{enabled}', 
 update public.gitmoon_sync_prefs set auto_sync = true;
 ```
 O cartão some, as ações respondem `{enabled:false}`, o gatilho segue como antes. Nada é apagado.
+
+## Apps do Vibe Code (VIBE_GITMOON, 10/12/2026)
+
+- Antes, só apps com `projects.generated_code` (Chat/Builder) iam para o GitMoon. Apps do Vibe Code guardam os arquivos no cofre (`vibe_project_files`) e ficavam de fora.
+- Agora o gatilho `vibe_checkpoints_gitmoon_sync` (migração `20261210200000_gitmoon_sync_vibe_checkpoints.sql`) pede um sync a cada checkpoint do cofre de um projeto (`project_repo = 'cofre:<project_id>'`): um por "Aplicar alterações" ou rollback, sempre depois de todos os arquivos gravados. Mesma pausa por usuário e mesmo segredo do gatilho antigo.
+- O gitmoon-sync monta o commit com `_shared/gitmoonVibeFiles.ts`: versão mais nova de cada arquivo do cofre (arquivo vazio ou caminho com `..` fica de fora) + `generated_code` como `index.html` quando o cofre não tem.
+- Sem laço (o gitmoon-sync só grava em `gitmoon_sync`) e sem duplicata (conteúdo igual = sem commit; repositório criado por nome determinístico, idempotente no GitMoon).
+- Desligar só esta parte: `drop trigger if exists vibe_checkpoints_gitmoon_sync on public.vibe_checkpoints;`
