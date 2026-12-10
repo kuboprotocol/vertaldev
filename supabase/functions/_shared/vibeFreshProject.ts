@@ -140,11 +140,34 @@ export function shouldAttachChatProject(input: {
   return refersToProject(input.prompt, input.chatAppTitle);
 }
 
-/** Título do projeto novo (mesma regra curta do Dev Code: começo do pedido). */
+/**
+ * Título do projeto novo. VIBE_SMART_TITLE (10/12/2026, teste do app Fabi): antes era o pedido cru ("Crie o app \"Fabi – Psic
+ * Chat IA\" (português do Brasil), slogan…"). Agora: nome entre aspas depois de app/site/jogo…, ou linha "Nome:", ou o começo
+ * do pedido sem o verbo ("crie um app de tarefas" → "App de tarefas"). Desligar: VERTAL_VIBE_SMART_TITLE=false (volta ao cru).
+ */
+const NAMED_RE = /\b(?:app|aplicativo|site|website|jogo|game|sistema|projeto|plataforma|p[áa]gina|landing(?:\s+page)?|loja|application|aplicaci[óo]n|juego|tienda)\s+(?:chamad[oa]\s+|com o nome\s+|named\s+|called\s+|llamad[oa]\s+)?["“'«]([^"”'»\n]{2,60})["”'»]/i;
+const NAME_LINE_RE = /^\s*(?:[-*]\s*)?(?:Nome(?: do app)?|Name|Nombre)\s*:\s*(.{2,60}?)\s*$/im;
+const LEAD_RE = /^(?:(?:por favor|please|pfv|oi|ol[áa]|hey)[,!]?\s+)?(?:(?:me\s+)?(?:crie|cria|criar|fa[çc]a|faz|fazer|monte|monta|montar|construa|construir|gere|gerar|desenvolva|desenvolver|programe|quero|queria|preciso(?:\s+de)?|build|create|make|generate|develop|i\s+want|i\s+need|crea|haz|construye|genera|quiero|necesito)\s+)(?:pra mim\s+|para mim\s+|me\s+)?(?:(?:umas|uns|uma|um|an|a|o|the|una|un|el|la)\s+)?/i;
+function smartTitleOff(): boolean {
+  try {
+    const v = (globalThis as { Deno?: { env?: { get?: (k: string) => string | undefined } } }).Deno?.env?.get?.("VERTAL_VIBE_SMART_TITLE");
+    return /^(0|false|off|no|n[ãa]o)$/i.test(String(v ?? "").trim());
+  } catch {
+    return false;
+  }
+}
+const cut60 = (t: string) => (t.length > 60 ? `${t.slice(0, 59).trimEnd()}…` : t);
 export function freshProjectTitle(prompt: string): string {
-  const clean = String(prompt ?? "").replace(/\s+/g, " ").trim();
+  const raw = String(prompt ?? "");
+  const clean = raw.replace(/\s+/g, " ").trim();
   if (!clean) return "Novo app";
-  return clean.length > 60 ? `${clean.slice(0, 59).trimEnd()}…` : clean;
+  if (smartTitleOff()) return cut60(clean);
+  const named = NAMED_RE.exec(raw)?.[1]?.trim() || NAME_LINE_RE.exec(raw)?.[1]?.trim();
+  if (named) return cut60(named);
+  const first = (raw.split(/\n/).find((l) => l.trim()) ?? clean).replace(/\s+/g, " ").trim();
+  let t = first.replace(LEAD_RE, "").split(/(?<=[.!?])\s|[:;]\s/)[0].replace(/[.!?:;,\s]+$/, "").trim();
+  if (t.length < 3) t = clean;
+  return cut60(t.charAt(0).toUpperCase() + t.slice(1));
 }
 
 /** Passo curto do chat quando o Vibe Code abre um projeto novo. */

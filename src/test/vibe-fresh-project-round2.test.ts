@@ -91,7 +91,11 @@ describe("VIBE_FRESH_PROJECT · detecção", () => {
   });
 
   it("título curto do projeto novo", () => {
-    expect(freshProjectTitle("crie um app de tarefas")).toBe("crie um app de tarefas");
+    expect(freshProjectTitle("crie um app de tarefas")).toBe("App de tarefas");
+    expect(freshProjectTitle('Crie o app "Fabi – Psic Chat IA" (português do Brasil), slogan "Fabi, ela te entende."\n\nTelas: 1. Chat')).toBe("Fabi – Psic Chat IA");
+    expect(freshProjectTitle("Build a website called 'Sunny Bakery' with a menu")).toBe("Sunny Bakery");
+    expect(freshProjectTitle("Faça uma loja de roupas. Com carrinho e Pix")).toBe("Loja de roupas");
+    expect(freshProjectTitle("Telas do app\nNome: Vertal Notas\n- lista")).toBe("Vertal Notas");
     expect(freshProjectTitle("x".repeat(100)).length).toBe(60);
     expect(freshProjectTitle("")).toBe("Novo app");
   });
@@ -165,7 +169,7 @@ describe("VIBE_FRESH_PROJECT · motor (vibeFreshProjectFor)", () => {
     const events: Array<Record<string, unknown>> = [];
     const id = await vibeFreshProjectFor({ enabled: true, admin: db.admin, userClient: db.userClient, userId: OWNER, prompt: "crie um app de tarefas", projectId: OLD, conversationId: undefined, send: (e) => events.push(e) });
     expect(id).toBe(NEW);
-    expect(db.inserted[0]).toMatchObject({ table: "projects", user_id: OWNER, title: "crie um app de tarefas" });
+    expect(db.inserted[0]).toMatchObject({ table: "projects", user_id: OWNER, title: "App de tarefas" });
     expect(events[0]).toMatchObject({ kind: "message", projectId: NEW, freshProject: true });
   });
   it("edição, projeto vazio, kill switch off ou conversa já com projeto → nada muda", async () => {

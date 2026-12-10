@@ -27,7 +27,20 @@ describe("auto-revisão: IA por rota de servidor própria", () => {
     expect(vertalAiRouteProblems(active, files({ "src/lib/mail.ts": "supabase.functions.invoke('send-email'); supabase.functions.invoke('generate-invoice')" }))).toEqual({});
     expect(vertalAiRouteProblems(active, files({ "src/lib/vertalAi.ts": "functions.invoke('generate-video')", "supabase/functions/generate-video/index.ts": SUNKAI_FN }))).toEqual({});
     expect(vertalAiRouteProblems({ mode: "off" }, files({ "src/lib/api.ts": SUNKAI_API }))).toEqual({});
-    expect(vertalAiRouteProblems({ mode: "offer", needs: active.needs }, files({ "src/lib/api.ts": SUNKAI_API }))).toEqual({});
+    expect(vertalAiRouteProblems({ mode: "offer", needs: active.needs }, files({ "src/lib/api.ts": SUNKAI_API, "supabase/functions/generate-video/index.ts": SUNKAI_FN }))).toEqual({});
+  });
+  it("Fabi (10/12): rota de conversa inexistente ('fabi-chat') → pede o helper (ativo) ou para não chamar rota inexistente (oferta)", () => {
+    const FABI = "const r = await fetch(`${import.meta.env.VITE_SUPABASE_URL}/functions/v1/fabi-chat`, { method: 'POST' })";
+    const a = vertalAiRouteProblems(active, files({ "src/lib/fabiApi.ts": FABI }));
+    expect(Object.keys(a)).toEqual(["src/lib/fabiApi.ts"]);
+    expect(a["src/lib/fabiApi.ts"][0]).toContain("'fabi-chat'");
+    expect(a["src/lib/fabiApi.ts"][0]).toContain("src/lib/vertalAi.ts");
+    const o = vertalAiRouteProblems({ mode: "offer", needs: active.needs }, files({ "src/lib/fabiApi.ts": FABI }));
+    expect(o["src/lib/fabiApi.ts"][0]).toContain("não existe neste projeto");
+    expect(o["src/lib/fabiApi.ts"][0]).toContain("Ativar Vertal AI");
+    // rota de conversa que vem na entrega (o Dev pediu backend próprio) e rota que não é de IA continuam fora
+    expect(vertalAiRouteProblems({ mode: "offer", needs: active.needs }, files({ "src/lib/fabiApi.ts": FABI, "supabase/functions/fabi-chat/index.ts": "Deno.serve(() => new Response('ok'))" }))).toEqual({});
+    expect(vertalAiRouteProblems({ mode: "offer", needs: active.needs }, files({ "src/lib/orders.ts": "supabase.functions.invoke('create-order')" }))).toEqual({});
   });
   it("o motor só PEDE correção (designProblems), nunca barra o arquivo", async () => {
     const { readFileSync } = await import("node:fs");
