@@ -140,6 +140,7 @@ import { chainStudioEdge } from "../_shared/chainStudio/edge.ts"; // CHAIN_STUDI
 import { chainStudioAllowed, chainStudioConfig, wantsChainStudioChat } from "../_shared/chainStudio/kit.ts"; // CHAIN_STUDIO
 import { appQaRequest } from "../_shared/vibeAppKit/appQaServer.ts"; // VIBE_GAME_KIT fase 7 (absorção): QA visual de qualquer app do Vibe Code
 import { wantsAppKitChat } from "../_shared/vibeAppKit/chat.ts"; // VIBE_GAME_KIT fase 7
+import { wantsStackRule } from "../_shared/vertalStack.ts"; // VERTAL_STACK: regra de stack pela necessidade só quando a conversa pede site/app
 import { gameQaRequest } from "../_shared/vibeGameKit/qaServer.ts"; // VIBE_GAME_KIT v3.6 Auto-QA: visão nos quadros do self-test
 import { gameKitAllowed, gameKitConfig, wantsGameKitChat } from "../_shared/vibeGameKit/core.ts"; // VIBE_GAME_KIT
 import { gameBriefBlock } from "../_shared/vibeGameKit/core.ts"; // VIBE_GAME_KIT v2: brief do jogo no Vertal Chat
@@ -974,6 +975,7 @@ async function handleAgentChat(
     ...(gamePublishOn ? { gamePublish: true } : {}), // GAME_PUBLISH
     ...(gameKitOn ? { gameKit: true } : {}), // VIBE_GAME_KIT
     ...(!delegated && !gameKitOn && wantsAppKitChat(all.filter((m) => m.role === "user").map((m) => String(m.content))) ? { appKit: true } : {}), // VIBE_GAME_KIT fase 7 (absorção): narração / QA visual / export em apps
+    ...(!delegated && !gameKitOn && wantsStackRule(all.filter((m) => m.role === "user").map((m) => String(m.content))) ? { stackRule: true } : {}), // VERTAL_STACK: mesma regra de stack do Vibe Code quando a conversa pede site/app
     ...(chainStudioOn ? { chainStudio: true } : {}), // CHAIN_STUDIO
     ...(gameKitOn ? { gameBrief: gameBriefBlock(all.filter((m) => m.role === "user").map((m) => String(m.content)).slice(-10)) } : {}), // VIBE_GAME_KIT v2: brief do jogo
     authKit: authKitOn,

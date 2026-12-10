@@ -210,6 +210,7 @@ export function checkEngine(base = 'origin/main') {
   vibeUiI18nAllow(violations, mergeBase); // VIBE_UI_I18N: rótulos da tela do Vibe Code em pt/en/es, só as próprias linhas (ver abaixo)
   vibeRollbackAllow(violations, mergeBase); // VIBE_ROLLBACK: rollback do cofre volta o checkpoint inteiro, só as próprias linhas (ver abaixo)
   vibeGhRollbackAllow(violations, mergeBase); // VIBE_GH_ROLLBACK: rollback no GitHub volta o checkpoint inteiro, só as próprias linhas novas (ver abaixo)
+  vertalStackAllow(violations, mergeBase); // VERTAL_STACK: stack pela necessidade (Chat + Vibe Code), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -1132,6 +1133,34 @@ export function vibeGhRollbackAllow(violations, mergeBase) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const added = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
     if (added && VIBE_GH_ROLLBACK_FLAGGED.includes(added[1]) && (own.get(added[1])?.has(added[2]) || VIBE_GH_ROLLBACK_LINE.test(added[2]))) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * VERTAL_STACK (10/12/2026, revisão ao vivo do Vibe Code): o mesmo pedido saía em HTML no Vertal Chat e em Vite + React
+ * no Vibe Code. A regra única mora em supabase/functions/_shared/vertalStack.ts; no motor entram só linhas NOVAS com o
+ * marcador (import, regra como mensagem separada, marcador do plano rápido, linha da stack na resposta, regra do chat).
+ * Nenhuma linha existente sai. Coberta por src/test/vertal-stack.test.ts ("engine guard").
+ */
+export const VERTAL_STACK_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts', 'supabase/functions/_shared/chatAgent.ts', 'supabase/functions/creative-router/index.ts'];
+export const VERTAL_STACK_LINE = /VERTAL_STACK/;
+export function vertalStackAllow(violations, mergeBase) {
+  const own = new Map();
+  if (mergeBase) {
+    for (const f of VERTAL_STACK_FLAGGED) {
+      const set = new Set();
+      let diff = '';
+      try { diff = git(['diff', '-U0', mergeBase, '--', f]); } catch { diff = ''; }
+      for (const l of diff.split('\n')) {
+        if (l.startsWith('+') && !l.startsWith('+++') && VERTAL_STACK_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+      }
+      own.set(f, set);
+    }
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const added = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (added && VERTAL_STACK_FLAGGED.includes(added[1]) && (own.get(added[1])?.has(added[2]) || VERTAL_STACK_LINE.test(added[2]))) violations.splice(i, 1);
   }
   return violations;
 }

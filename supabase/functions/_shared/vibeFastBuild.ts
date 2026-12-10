@@ -30,6 +30,7 @@ import { mapWithConcurrency, repairAgentJson } from "./chatOrchestrator.ts";
 import { type AgentTurn, type ChatMsg, parseAgentTurn } from "./vibeAgentCore.ts";
 import { GAME_KIT_FILES, gameKitProblems } from "./vibeGameKit/index.ts"; // VIBE_GAME_KIT: tipos e checagem dos dados do jogo
 import { NARRATION_PATH, readNarration } from "./vibeAppKit/narration.ts"; // VIBE_GAME_KIT fase 7: formato da narração no plano rápido
+import { fastPlanStackLine, VERTAL_STACK_HTML_MARKER } from "./vertalStack.ts"; // VERTAL_STACK: stack pela necessidade (regra única Chat + Vibe Code)
 
 type Env = Record<string, string | undefined>;
 
@@ -143,7 +144,8 @@ export const FAST_GROUP_BUDGET = 4; // soma de pesos por grupo (s=1, m=2, l=4)
 
 const SIZE_WEIGHT: Record<FastSize, number> = { s: 1, m: 2, l: 4 };
 
-export function fastPlanInstruction(excludedPaths: string[]): string {
+export function fastPlanInstruction(excludedAll: string[]): string {
+  const excludedPaths = excludedAll.filter((p) => p !== VERTAL_STACK_HTML_MARKER); // VERTAL_STACK: o marcador não é arquivo
   return [
     `${VIBE_FAST_MARKER} Projeto vazio: antes do código, faça SÓ o plano. Responda APENAS um objeto JSON:`,
     `{"thought":"o que entendeu (máx. 300 caracteres)","summary":"resposta ao usuário em 1 a 3 frases, no idioma dele, dizendo o que o app faz e o próximo passo",`,
@@ -152,7 +154,7 @@ export function fastPlanInstruction(excludedPaths: string[]): string {
     `"files":[{"path":"src/App.tsx","purpose":"o que este arquivo faz e o que exporta/importa","size":"s|m|l"}],`,
     `"requirements":[...],"memories":[...]}`,
     "Regras do plano:",
-    `- De 5 a ${FAST_MAX_FILES} arquivos, todos necessários para o app abrir e funcionar com \`npm install && npm run dev\` (package.json, index.html, configs, src/main.tsx, src/App.tsx, componentes, lib, estilos).`,
+    fastPlanStackLine(excludedAll.includes(VERTAL_STACK_HTML_MARKER) ? "html" : "react", FAST_MAX_FILES), // VERTAL_STACK: página estática → HTML/CSS/JS; login, banco ou várias telas → Vite + React
     "- Todo arquivo importado por outro precisa estar na lista (nada de import para arquivo que não existe). src/App.tsx e TODAS as telas/componentes que ele importa entram no plano; se faltar espaço, junte telas pequenas num arquivo só em vez de deixar alguma de fora.",
     "- size: s = até ~60 linhas, m = até ~150, l = até ~300. Prefira vários arquivos m a um gigante.",
     excludedPaths.length

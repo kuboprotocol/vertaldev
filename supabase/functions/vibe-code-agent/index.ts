@@ -144,6 +144,7 @@ import { VIBE_FILES_OFF, vibeFilesDropVirtual, vibeFilesForRequest, vibeFilesMes
 import { vibeFilesCleanActions } from "../_shared/vibeFiles/core.ts"; // VIBE_FILES: tira "message" que é só rótulo (ex.: "observação sobre a imagem")
 import { vaultRollbackCheckpoint, vibeVaultRollbackDeps } from "../_shared/vibeVaultRollback.ts"; // VIBE_ROLLBACK: rollback do cofre volta TODOS os arquivos do checkpoint
 import { githubRollbackCheckpoint } from "../_shared/vibeGithubRollback.ts"; // VIBE_GH_ROLLBACK: rollback no GitHub volta TODOS os arquivos do checkpoint
+import { stackLang, VERTAL_STACK_HTML_MARKER, vibeStackFor, vibeStackRule, withStackLine } from "../_shared/vertalStack.ts"; // VERTAL_STACK: stack pela necessidade (página estática → HTML/CSS/JS; login, banco ou várias telas → Vite + React)
 import { memoryImportVibeMessages } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: memória importada (Configurações → Memória) como DADOS; flag VERTAL_MEMORY_IMPORT_*
 
 /**
@@ -1396,6 +1397,8 @@ Deno.serve(async (req) => {
           { role: "user", content: prompt + treeBlock },
         ];
 
+        const vibeStack = vibeStackFor({ env: Deno.env.toObject(), prompt, treeLength: tree.length, hasSeed: !!chatAppSeed, kit: gameKitOn || chainKit.on }); // VERTAL_STACK: só projeto novo, fora dos kits; interruptor VERTAL_VIBE_STACK=false
+        if (vibeStack) messages.splice(messages.length - 1, 0, { role: "system", content: vibeStackRule(vibeStack) }); // VERTAL_STACK: regra como mensagem separada (o protocolo não muda)
         const proposed = new Map<string, { content: string; reason?: string }>();
         if (vibePatchEdit.enabled && chatAppSeed && projectId) await vibePatchEditSeed(vibePatchEdit, { userClient, projectId, chatAppSeed, messages, proposed, prompt, send }).catch((e) => console.warn("[vibe-code-agent] vibePatchEdit seed:", e instanceof Error ? e.message : e)); // VIBE_PATCH_EDIT: app do Chat inteiro como index.html base (sem corte em 16k)
         /* VIBE_CONTINUITY */ applyStagedCarry(await stagedCarryFor({ env: Deno.env.toObject(), admin, userId, conversationId, prompt }), { proposed, tree, messages, send }); messages.splice(messages.length - 1, 0, ...envWiringMessage(Deno.env.toObject())); // VIBE_CONTINUITY: preparados e não aplicados = ponto de partida (nada some); regra de variáveis/servidor em mensagem separada
@@ -1434,6 +1437,7 @@ Deno.serve(async (req) => {
         if (gameKitOn) vibeFastExcluded.push(...GAME_KIT_ENGINE_PATHS); // VIBE_GAME_KIT: motor é do Vertal
         if (narrationOn) vibeFastExcluded.push(...NARRATION_MANAGED_PATHS); // VIBE_GAME_KIT fase 7: runtime/áudio da narração são do Vertal (o plano rápido usa o runtime)
         vibeFastExcluded.push(...chainKitPaths(chainKit)); // CHAIN_STUDIO: off → nada
+        if (vibeStack?.stack === "html") vibeFastExcluded.push(VERTAL_STACK_HTML_MARKER); // VERTAL_STACK: plano rápido em HTML/CSS/JS (marcador, não arquivo)
         const vibeFastResult = vibeFastUser && isFastBuildCandidate({ treeLength: tree.length, hasChatSeed: !!chatAppSeed, prompt }) ? await runVibeFastBuild({ call: vibeFastCall, send, lint: lintGeneratedFile, audit: design.enabled ? (files) => auditGeneratedCode(files).findings : undefined, excluded: vibeFastExcluded, isExcluded: (p) => vibeFastExcluded.includes(p) || (authKit.enabled && isAuthKitPath(p)), concurrency: vibeFastCfg.concurrency, abort: abortIfRequested, log: (m) => console.log(m) }) : null; // VIBE_FAST
         if (vibeFastResult?.ok) { for (const [p, f] of vibeFastResult.files) proposed.set(p, f); reviewProblems = vibeFastResult.reviewProblems; repaired = vibeFastResult.repaired; firstProblems = vibeFastResult.firstProblems; finalTurn = vibeFastResult.finalTurn; vibeFastDone = true; } // VIBE_FAST: entregue → pula o loop
         const autoContinueVibeExtra = autoContinueAllowed(loadAutoContinueConfig(Deno.env.toObject()), userId); let autoContinueVibeUsed = false; // AUTO_CONTINUE (desligado = igual a antes)
@@ -1927,6 +1931,7 @@ Deno.serve(async (req) => {
           replyText = claims.reply;
         }
         replyText = vibeUserLangReply(replyText, vibeUserLang); // VIBE_USER_LANG: frases fixas no idioma do usuário (off/pt → igual)
+        if (vibeStack && (proposed.size > 0 || committedFiles.length > 0)) replyText = withStackLine(replyText, vibeStack, stackLang(body.lang, prompt)); // VERTAL_STACK: uma linha curta com a stack escolhida (pt/en/es)
         send({ kind: "reply", status: "success", title: "Resposta do agente", detail: replyText });
 
         if (origin === "vertal_chat") {
