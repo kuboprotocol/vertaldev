@@ -238,7 +238,7 @@ export class UI {
       ${row(tr("Subtitle and text size"), sel("textSize", [["small", tr("Small")], ["normal", tr("Normal")], ["large", tr("Large")], ["xl", tr("Extra large")]]))}
       ${row(tr("Easy-read font (dyslexia-friendly)"), chk("easyFont", !!s.easyFont))}
       ${row(tr("Bold, high-contrast text"), chk("boldText", !!s.boldText))}
-      ${row(tr("Objective marker"), sel("markerStyle", [["gold", tr("Golden light")], ["contrast", tr("High-visibility (colour-blind safe)")]]))}
+      ${row(tr("Objective marker"), sel("markerStyle", [["gold", tr("Golden light")], ["contrast", tr("Colour-blind safe")]]))}
       ${row(tr("Reduce motion (no blur, no camera glides)"), chk("reduceMotion", !!s.reduceMotion))}
       ${row(tr("Hints when stuck"), sel("hints", [[0, tr("Off")], [30, tr("After {n} s", { n: 30 })], [45, tr("After {n} s", { n: 45 })], [90, tr("After {n} s", { n: 90 })]], true))}
       ${h(tr("Graphics"))}${row(tr("Quality"), sel("quality", [["low", tr("Low (fast)")], ["medium", tr("Medium")], ["high", tr("High")], ["cinematic", tr("Cinematic")]]))}
