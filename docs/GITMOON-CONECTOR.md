@@ -51,3 +51,7 @@ O cartão some, as ações respondem `{enabled:false}`, o gatilho segue como ant
 - O gitmoon-sync monta o commit com `_shared/gitmoonVibeFiles.ts`: versão mais nova de cada arquivo do cofre (arquivo vazio ou caminho com `..` fica de fora) + `generated_code` como `index.html` quando o cofre não tem.
 - Sem laço (o gitmoon-sync só grava em `gitmoon_sync`) e sem duplicata (conteúdo igual = sem commit; repositório criado por nome determinístico, idempotente no GitMoon).
 - Desligar só esta parte: `drop trigger if exists vibe_checkpoints_gitmoon_sync on public.vibe_checkpoints;`
+
+## Contagem e "Sync now" com apps do Vibe Code (VIBE_GITMOON_COUNT, 10/12/2026)
+
+O status do conector (apps com código / não sincronizados) e o "Sync now" contam projetos com `generated_code` **e** apps do Vibe Code: projetos com checkpoint do cofre (`vibe_checkpoints.project_repo = "cofre:<project_id>"`), o mesmo critério do gatilho `vibe_checkpoints_gitmoon_sync`. Regra pura em `_shared/gitmoonVibeFiles.ts` (`vibeProjectIds`, `mergeSyncCandidates`). Sem SQL.

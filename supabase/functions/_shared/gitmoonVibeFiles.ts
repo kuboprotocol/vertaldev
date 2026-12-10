@@ -55,3 +55,51 @@ export function gitmoonNameSource(generatedCode: string | null | undefined, payl
   if (html.trim()) return html;
   return payload.find((f) => f.path === "index.html")?.content ?? "";
 }
+
+// VIBE_GITMOON_COUNT (10/12/2026): "Sync now" e o status do conector (Conectores > GitMoon) só contavam projetos com
+// generated_code. Apps do Vibe Code (só cofre) ficavam de fora da contagem e do "Sync now". Um app do Vibe Code é um
+// projeto com checkpoint do cofre (project_repo = "cofre:<project_id>"), o mesmo critério do gatilho
+// vibe_checkpoints_gitmoon_sync.
+
+const COFRE_RE = /^cofre:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/** Ids de projeto dos checkpoints do cofre, únicos, na ordem em que aparecem (mais novo primeiro se vierem assim). */
+export function vibeProjectIds(rows: ReadonlyArray<{ project_repo?: unknown }> | null | undefined, max = 300): string[] {
+  const out: string[] = [];
+  for (const r of rows ?? []) {
+    const m = COFRE_RE.exec(String(r?.project_repo ?? ""));
+    if (!m) continue;
+    const id = m[1].toLowerCase();
+    if (!out.includes(id)) out.push(id);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+export interface SyncCandidate {
+  id: string;
+  updated_at?: string | null;
+  generated_code?: string | null;
+}
+
+/**
+ * Apps que vão para o GitMoon: projetos com generated_code não vazio + projetos do Vibe Code (ids do cofre),
+ * sem repetir, mais recentes primeiro, até `limit`.
+ */
+export function mergeSyncCandidates<T extends SyncCandidate>(withHtml: ReadonlyArray<T> | null | undefined, vibe: ReadonlyArray<T> | null | undefined, vibeIds: ReadonlyArray<string>, limit: number): T[] {
+  const ids = new Set(vibeIds.map((s) => s.toLowerCase()));
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const p of withHtml ?? []) {
+    if (!p?.id || seen.has(p.id) || !String(p.generated_code ?? "").trim()) continue;
+    seen.add(p.id);
+    out.push(p);
+  }
+  for (const p of vibe ?? []) {
+    if (!p?.id || seen.has(p.id) || !ids.has(p.id.toLowerCase())) continue;
+    seen.add(p.id);
+    out.push(p);
+  }
+  out.sort((a, b) => String(b.updated_at ?? "").localeCompare(String(a.updated_at ?? "")));
+  return out.slice(0, Math.max(0, limit));
+}
