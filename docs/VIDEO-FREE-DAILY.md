@@ -1,4 +1,13 @@
-# VIDEO_FREE_DAILY — vídeo grátis por dia + aviso de créditos nos chats (10/12/2026)
+# VIDEO_FREE_DAILY — vídeo do dia + aviso de créditos nos chats (10/12/2026)
+
+> **Atualização VIDEO_DAILY_CHARGED (10/12 20:11, correção do Laércio: "Grátis entre aspas é descontado os créditos que a gente dá a eles").**
+> O "vídeo do dia" do plano grátis **não é custo zero**: é cobrado no preço normal, descontado dos créditos que a conta tem
+> (boas-vindas/presente inclusos). Plano grátis = **1 vídeo por dia, até 10 s**, cobrado; sem saldo → 402 "precisa de X, tem Y" + recarga;
+> 2º do dia ou pedido acima de 10 s → **429** `daily_video_used` / `daily_video_too_long` (recarregar vira usuário pago).
+> Pago = quantos quiser, mesmo preço. Preço fixo pela config `VERTAL_VIDEO_PRICE_CREDITS` (hoje **6**; vazio = estimativa de sempre arredondada).
+> Aberto a todos (`VERTAL_VIDEO_FREE_DAILY_ENABLED="all"`). Campos novos na cotação: `daily` (é o vídeo do dia do plano grátis),
+> `blocked` (`daily_used` | `too_long` | null). `free` agora é sempre `false`; `free_today_available` = o vídeo do dia ainda está disponível.
+> Falha/timeout devolve os créditos **e** libera o vídeo do dia. O texto antigo abaixo descreve a 1ª versão (grátis de verdade).
 
 Pedido do Laércio (10/12 19:03): no Vertal Dev, na LOUCA e no Picucho, quem nunca pagou ganha **1 vídeo grátis por dia, até 10 s**;
 quem já pagou/recarregou faz quantos quiser, **cobrados em créditos com o preço de sempre**. O chat avisa antes quanto custa,
@@ -30,6 +39,7 @@ mostra "você precisa de X créditos, tem Y" com botão de recarga, sugere recar
 - `VERTAL_VIDEO_FREE_DAILY_USER_IDS` — vazio = só a conta do Laércio.
 - `VERTAL_VIDEO_FREE_DAILY_TEST_FREE_IDS` — contas tratadas como grátis com saldo 0 (teste ao vivo sem gastar crédito). Deixar vazio fora de teste.
 - `VERTAL_VIDEO_FREE_DAILY_RECHARGE_URL` — padrão `https://vertal.dev/pricing#topup-title`.
+- `VERTAL_VIDEO_PRICE_CREDITS` — preço fixo do vídeo em créditos (inteiro); vazio = estimativa de sempre.
 
 Rollback sem deploy: `VERTAL_VIDEO_FREE_DAILY_ENABLED="false"`.
 

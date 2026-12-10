@@ -37,7 +37,7 @@ export function quoteFromInsufficient(e: InsufficientCredits): VideoQuote {
     ok: true, cost: e.needed, price: e.needed, balance: e.balance, enough: false, free: false,
     free_today_available: !!e.free_today_available, max_free_seconds: 10, seconds: 4, paid_user: false,
     needed: e.needed, missing: e.missing, low_balance: false, advise_short: true, recharge_url: e.recharge_url,
-    free_resets_at: e.free_resets_at ?? '', reason: 'insufficient_credits',
+    free_resets_at: e.free_resets_at ?? '', reason: 'insufficient_credits', daily: false, blocked: null,
   };
 }
 
