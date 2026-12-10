@@ -128,3 +128,23 @@ das imagens pela Vertal Visão, arquivos de dentro do ZIP, transcrição de áud
 persona continua. Com anexo, só o botão Vibe Code manda para o Vibe Code (ela lê o arquivo em vez de virar build).
 Flags: VERTAL_LOUCA_FILES_ENABLED ("off" desliga) / VERTAL_LOUCA_FILES_USER_IDS (vazio = só a conta do Laércio),
 mais VERTAL_CHAT_FILES_*. Sem cobrança. Código: _shared/louca/files.ts, src/lib/louca/files.ts, LoucaFilesBar.tsx.
+
+## Navegador na nuvem (VERTAL_LOUCA_NAVIGATOR_*)
+A LOUCA usa **o mesmo Vertal Navigator** do Vertal Chat e do Vibe Code (Worker `/api/navigator/*`, sandbox E2B
+`vertal-browser`, navd, tela ao vivo, várias abas, leitura da página, Cofre, cookies guardados, código 2FA, caixinha
+“Não sou um robô”, “Assumir controle” e a trava de pagamento). Sem navegador novo, sem template novo, sem preço novo:
+os minutos de sempre do Navigator.
+
+- Flags no `VERTAL_GPU_CONFIG`: `VERTAL_LOUCA_NAVIGATOR_ENABLED` (`"true"` liga) e `VERTAL_LOUCA_NAVIGATOR_USER_IDS`
+  (vazio = só a conta do Laércio; `"*"` = todos que a LOUCA libera — decisão dele). Sem flag de build no front.
+- Pedido: `/navegar …` ou verbo de abrir/acessar/ler + site (“abra example.com e me diga o título”), ou as pistas do
+  Vertal Chat (“navegue”, “entre no site…”). Pedido de construir continua indo para o Vibe Code. Crise, anexos e o botão
+  `</>` nunca abrem o navegador. Lógica: `supabase/functions/_shared/louca/navigator.ts`.
+- A ação `louca` só faz a passagem quando a tela diz que mostra o cartão (`navigator: true`, enviado por vertal.dev/louca).
+  Ela responde SEM chamar o modelo, com a fala do modo (pt/en/es) e `navigator: { task, url?, lang }`; a página roda
+  `runNavigatorTask` (store de sempre) e mostra o `VibeNavigatorCard` (o mesmo cartão ao vivo do Vibe Code) na mensagem
+  dela. Cartão rodando ao recarregar vira “cancelado” (a sessão segue no Vertal; Atividade mostra tudo).
+- Os apps próprios (louca.vertal.dev e Picucho) não mandam `navigator: true` pelo proxy: eles detectam o pedido e chamam o
+  Navigator pela ponte deles (`/api/navegador/*` → service binding para o Worker `vertaldev`, com a sessão Vertal do
+  usuário). Ver `app/docs/NAVEGADOR.md` no repo GitMoon `louca` e `docs/NAVEGADOR.md` no repo GitMoon `picucho`.
+- Desligar: `VERTAL_LOUCA_NAVIGATOR_ENABLED` = `"false"` (ou remover a chave).
