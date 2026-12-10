@@ -7,7 +7,7 @@ import { normalizeSpec, parseSpecText, replaceSpecText, specChainIdBlank, specTo
 import { chainStudioEdge, pickFreeChainId } from '../../supabase/functions/_shared/chainStudio/edge'
 import { filesFromVibeSteps } from '../../supabase/functions/_shared/vertalPersonaV21'
 import { CHAIN_STUDIO_CHAT_RULES } from '../../supabase/functions/_shared/chainStudio/kit'
-import { resolveChainSpecPrompt } from '@/lib/chainStudio/specPrompt'
+import { chainCardLine, chainCardTitle, resolveChainSpecPrompt } from '@/lib/chainStudio/specPrompt'
 import { CS_UI, chainUiLang } from '@/lib/chainStudio/ui'
 import { notifyChainRefresh, CHAIN_REFRESH_EVENT } from '@/lib/chainStudio/project'
 import { summarizeVibeStream } from '@/lib/chatAgent/vibeBridge'
@@ -86,6 +86,15 @@ describe('(b) chain ID escolhido pelo Vertal', () => {
     expect(r.check).toBe('unverified')
     expect(String(r.chainId)).toMatch(/^\d+$/)
     expect(r.prompt).toContain(`Chain ID: ${r.chainId}`)
+  })
+
+  it('o cartão do Chat mostra nome + chain ID (a ficha cortada escondia o número)', async () => {
+    const call = vi.fn(async () => ({ ok: true, spec: normalizeSpec({ stack: 'op-stack', name: 'Vertal Smoke Tres', chainId: 89043928 }), problems: [], chainIdCheck: 'free' as const }))
+    const r = await resolveChainSpecPrompt(CHAT_SPEC, call as never)
+    expect(chainCardTitle(r.spec!)).toBe('Vertal Smoke Tres · chain ID 89043928')
+    expect(chainCardLine(r.spec!, r.check)).toBe('**Chain ID 89043928** · chainid.network ✓')
+    const given = await resolveChainSpecPrompt(specToText(normalizeSpec({ stack: 'op-stack', name: 'X Net', chainId: 777003 })), call as never)
+    expect(chainCardTitle(given.spec!)).toBe('X Net · chain ID 777003')
   })
 
   it('regra do Chat manda dizer o chain ID', () => {

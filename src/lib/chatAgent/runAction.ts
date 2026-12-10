@@ -48,7 +48,7 @@ import { runDns } from '@/lib/vertalDns/runDns'; // DNS_TOOLS
 import { runCameras } from '@/lib/vertalCameras/runCameras'; // VERTAL_CAMERAS (flag do servidor; executa no navegador do dono)
 import { runGamePublish } from '@/lib/gamePublish/runGamePublish'; // GAME_PUBLISH (flag do servidor; abre a tela no navegador do dono)
 import { runChainStudio } from '@/lib/chainStudio/runChainStudio';
-import { resolveChainSpecPrompt } from '@/lib/chainStudio/specPrompt'; // CHAIN_STUDIO: ficha sem chain ID → o Vertal escolhe um livre antes do Vibe Code // CHAIN_STUDIO (flag do servidor; abre /chain-studio no navegador do dono)
+import { chainCardLine, chainCardTitle, resolveChainSpecPrompt, type ResolvedChainPrompt } from '@/lib/chainStudio/specPrompt'; // CHAIN_STUDIO: ficha sem chain ID → o Vertal escolhe um livre antes do Vibe Code // CHAIN_STUDIO (flag do servidor; abre /chain-studio no navegador do dono)
 import { domainBuyActionLabel, runDomainBuyAction, type DomainBuyAction } from '@/lib/domainBuy/runDomainBuy'; // DOMAIN_BUY: cartão "compro o domínio pra você"
 import { agentPayActionLabel, runAgentPayAction, type AgentPayAction } from '@/lib/agentPay/runAgentPay'; // AGENT_PAY: cartão do pedido do Vertal Agent Pay
 import { callFluxosApps, type FluxosDescribe } from '@/lib/fluxos/apps';
@@ -311,8 +311,10 @@ export async function runVibeCode(action: Extract<AgentAction, { tool: 'vibe_cod
 
   // CHAIN_STUDIO: ficha com "Chain ID:" vazio → chain ID livre (conferido ao vivo) escrito na ficha antes de sair. Sem ficha = igual.
   let chainNote = '';
+  let chainCard: ResolvedChainPrompt | null = null; // CHAIN_STUDIO: o cartão mostra "nome · chain ID N" (a ficha cortada escondia o número)
   if ('prompt' in action && typeof action.prompt === 'string' && /CHAIN SPEC/i.test(action.prompt)) {
     const rc = await resolveChainSpecPrompt(action.prompt);
+    if (rc.spec) chainCard = rc;
     if (rc.prompt !== action.prompt) {
       action = { ...action, prompt: rc.prompt };
       chainNote = ` Chain ID escolhido pelo Vertal: ${rc.chainId}${rc.check === 'free' ? ' (livre no chainid.network)' : ''}; mostre esse número na resposta.`;
@@ -379,10 +381,10 @@ export async function runVibeCode(action: Extract<AgentAction, { tool: 'vibe_cod
   const allFiles = [...new Set([...(previous?.files ?? []), ...out.files])];
   const files = allFiles.slice(0, 40); // a lista do cartão mostra até 40; a contagem é a real
   const fileCount = Math.max(allFiles.length, previous?.fileCount ?? 0);
-  const title = out.title ?? previous?.title ?? titleFrom(action.prompt);
+  const title = chainCard?.spec ? chainCardTitle(chainCard.spec) : out.title ?? previous?.title ?? titleFrom(action.prompt); // CHAIN_STUDIO
   const filesNote = (out.files.length ? ` ${out.applied ? 'Aplicados' : 'Prévia com'} ${out.files.length} arquivo(s): ${out.files.slice(0, 8).join(', ')}.` : '') + chainNote;
   return {
-    artifact: { id: previous?.id ?? ctx.newId(), kind: 'vibe', title, conversationId, summary: reply.slice(0, 2000), files, fileCount, ...(out.applied ? { applied: true } : {}) },
+    artifact: { id: previous?.id ?? ctx.newId(), kind: 'vibe', title, conversationId, summary: (chainCard?.spec ? `${chainCardLine(chainCard.spec, chainCard.check)}\n\n${reply}` : reply).slice(0, 2000), files, fileCount, ...(out.applied ? { applied: true } : {}) },
     result: {
       tool,
       ok: !out.error,

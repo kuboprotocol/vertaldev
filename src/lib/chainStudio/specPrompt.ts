@@ -10,14 +10,27 @@ export interface ResolvedChainPrompt {
   /** Chain ID que o Vertal escolheu agora (só quando a ficha veio sem). */
   chainId?: number | string
   check?: 'free' | 'taken' | 'unverified'
+  /** Ficha final (com o chain ID) quando o texto tem ficha. */
+  spec?: ChainSpec
+}
+
+/** Título do cartão no Chat: nome da rede + chain ID (a ficha inteira cortada escondia o número). */
+export function chainCardTitle(spec: ChainSpec): string {
+  return `${spec.name} · chain ID ${spec.chainId}`
+}
+
+/** Linha do topo do resumo no cartão (curta, igual em todos os idiomas). */
+export function chainCardLine(spec: ChainSpec, check?: ResolvedChainPrompt['check']): string {
+  return `**Chain ID ${spec.chainId}**${check === 'free' ? ' · chainid.network ✓' : ''}`
 }
 
 export async function resolveChainSpecPrompt(prompt: string, call: CallChainStudio = callChainStudio): Promise<ResolvedChainPrompt> {
-  if (!/CHAIN SPEC/i.test(prompt) || !specChainIdBlank(prompt)) return { prompt }
+  if (!/CHAIN SPEC/i.test(prompt)) return { prompt }
   const parsed = parseSpecText(prompt)
   if (!parsed) return { prompt }
+  if (!specChainIdBlank(prompt)) return { prompt, spec: parsed }
   const { chainId: _drop, ...rest } = parsed
   const r = await call<CsPlan>('plan', { spec: { ...rest, chainId: undefined } }).catch(() => null)
   const spec: ChainSpec = r?.ok && r.spec ? (r.spec as ChainSpec) : parsed
-  return { prompt: replaceSpecText(prompt, spec), chainId: spec.chainId, check: r?.ok ? r.chainIdCheck ?? 'unverified' : 'unverified' }
+  return { prompt: replaceSpecText(prompt, spec), chainId: spec.chainId, check: r?.ok ? r.chainIdCheck ?? 'unverified' : 'unverified', spec }
 }
