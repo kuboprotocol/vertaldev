@@ -121,7 +121,7 @@ export interface FastPlan {
   question?: string;
 }
 
-export const FAST_MAX_FILES = 14;
+export const FAST_MAX_FILES = 18; // FABI_FIX: 14 deixava o App e as telas fora do plano em apps de 5+ telas
 export const FAST_CONTRACT_MAX = 2000;
 /** Plano: 2.000 cortava (teste ao vivo 30/11, 1ª rodada: 2.000/2.000 tokens → fallback de 5 min). */
 export const FAST_PLAN_MAX_TOKENS = 4000;
@@ -129,6 +129,12 @@ export const FAST_PLAN_MAX_TOKENS = 4000;
 export const FAST_MAX_MISSING_IMPORTS = 8;
 /** Rodadas de "arquivos importados" (re-teste 30/11: 1 rodada deixou ./components/AiPanel sem arquivo). */
 export const FAST_IMPORT_ROUNDS = 2;
+/**
+ * Rodadas no total (FABI_FIX 10/12/2026): as 2 tentativas agora contam POR ARQUIVO. Antes eram 2 rodadas para a
+ * cadeia inteira: main.tsx → App.tsx (gasta as 2) → as 7 telas que o App importa viravam esqueleto vazio
+ * ("versão mínima") e o app saía com telas em branco (teste ao vivo do app Fabi, 10/12).
+ */
+export const FAST_IMPORT_MAX_ROUNDS = 5;
 /** Esqueletos mínimos no app todo: acima disso o build rápido não serve → caminho antigo. */
 export const FAST_MAX_STUBS = 6;
 /** Saída por grupo: bem abaixo do teto do motor sem raciocínio (8k), para nunca cortar. */
@@ -147,7 +153,7 @@ export function fastPlanInstruction(excludedPaths: string[]): string {
     `"requirements":[...],"memories":[...]}`,
     "Regras do plano:",
     `- De 5 a ${FAST_MAX_FILES} arquivos, todos necessários para o app abrir e funcionar com \`npm install && npm run dev\` (package.json, index.html, configs, src/main.tsx, src/App.tsx, componentes, lib, estilos).`,
-    "- Todo arquivo importado por outro precisa estar na lista (nada de import para arquivo que não existe).",
+    "- Todo arquivo importado por outro precisa estar na lista (nada de import para arquivo que não existe). src/App.tsx e TODAS as telas/componentes que ele importa entram no plano; se faltar espaço, junte telas pequenas num arquivo só em vez de deixar alguma de fora.",
     "- size: s = até ~60 linhas, m = até ~150, l = até ~300. Prefira vários arquivos m a um gigante.",
     excludedPaths.length
       ? `- NÃO inclua estes arquivos (o Vertal gera sozinho; só importe deles conforme o bloco do sistema): ${excludedPaths.join(", ")}.`
@@ -250,7 +256,15 @@ export function parseFastPlan(raw: string, isExcluded: (path: string) => boolean
     seen.add(path);
     const size = r.size === "s" || r.size === "m" || r.size === "l" ? r.size : "m";
     files.push({ path, purpose: str(r.purpose, 400), size });
-    if (files.length >= FAST_MAX_FILES) break;
+    if (files.length >= FAST_MAX_FILES * 2) break;
+  }
+  // FABI_FIX: plano maior que o teto → corta do fim, mas nunca o esqueleto do app (package.json, index.html, main, App).
+  if (files.length > FAST_MAX_FILES) {
+    const core = /^(package\.json|index\.html|src\/main\.tsx|src\/App\.tsx)$/;
+    const keep = files.filter((f) => core.test(f.path));
+    const rest = files.filter((f) => !core.test(f.path)).slice(0, Math.max(0, FAST_MAX_FILES - keep.length));
+    const chosen = new Set([...keep, ...rest]);
+    files.splice(0, files.length, ...files.filter((f) => chosen.has(f)));
   }
   const question = str(d.question, 500) || undefined;
   if (!files.length && !question) return null;
@@ -726,6 +740,16 @@ export function collectGroupFiles(
 }
 
 /** Rótulo de passo sem motor/fornecedor (marca branca). */
+/**
+ * FABI_FIX (10/12/2026): quando sobra esqueleto ("versão mínima"), a resposta diz quais arquivos e como completar —
+ * antes o resumo dizia que tudo estava pronto e as telas abriam em branco.
+ */
+export function fastStubNotice(stubbed: readonly string[]): string {
+  if (!stubbed.length) return "";
+  const list = stubbed.slice(0, 6).map((p) => `\`${p}\``).join(", ");
+  return `\n\nAtenção: ${stubbed.length === 1 ? "1 arquivo ficou" : `${stubbed.length} arquivos ficaram`} só com uma versão mínima para o app abrir (${list}). Peça "complete ${stubbed[0]}" para eu gerar ${stubbed.length === 1 ? "ele" : "eles"} de verdade.`;
+}
+
 export function fastStepDetail(ms: number, files: number): string {
   return `Motor Vertal · ${files} arquivo(s) · ${(ms / 1000).toFixed(1)} s`;
 }
@@ -883,8 +907,9 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
     // Import para arquivo que não existe (fora do plano): até FAST_IMPORT_ROUNDS rodadas paralelas, seguindo o uso real.
     const known = (p: string) => deps.isExcluded(p) || deps.excluded.includes(p);
     const stubbed: string[] = [];
+    const importTries = new Map<string, number>(); // FABI_FIX: tentativas por arquivo importado
     const fillImports = async (label: string) => {
-      for (let round = 1; round <= FAST_IMPORT_ROUNDS; round++) {
+      for (let round = 1; round <= FAST_IMPORT_MAX_ROUNDS; round++) {
         let dangling = unresolvedImports(out, known);
         // Caixa diferente de um arquivo que já existe (aiPanel.tsx p/ ./components/AiPanel): corrige o import, sem chamar o motor.
         for (const d of dangling) {
@@ -895,8 +920,9 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
             deps.log?.(`[vibe-fast] import ${d.spec} em ${d.importedBy} → ${hit}`);
           }
         }
-        dangling = unresolvedImports(out, known).slice(0, FAST_MAX_MISSING_IMPORTS);
-        if (!dangling.length) return;
+        dangling = unresolvedImports(out, known).filter((d) => (importTries.get(d.path) ?? 0) < FAST_IMPORT_ROUNDS).slice(0, FAST_MAX_MISSING_IMPORTS);
+        if (!dangling.length) break;
+        for (const d of dangling) importTries.set(d.path, (importTries.get(d.path) ?? 0) + 1);
         t = now();
         deps.send({ kind: "thinking", status: "running", title: `Completando ${dangling.length} arquivo(s) importado(s)`, detail: dangling.map((d) => `${d.path} ← ${d.importedBy}`).join("\n") });
         const extra = await mapWithConcurrency(dangling, deps.concurrency, async (d) => {
@@ -988,7 +1014,7 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
       files: out,
       finalTurn: {
         thought: plan.thought,
-        summary: plan.summary,
+        summary: plan.summary + fastStubNotice(stubbed),
         actions: [...out].map(([path, f]) => ({ type: "edit_file" as const, path, reason: f.reason, content: f.content })),
         requirements: plan.requirements,
         memories: plan.memories,

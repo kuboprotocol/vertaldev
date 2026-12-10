@@ -9,7 +9,7 @@ import ts from 'typescript';
 import {
   collectGroupFiles, FAST_GROUP_BUDGET, FAST_MAX_FILES, fastBuildUsable, fastGroupInstruction, fastPlanInstruction,
   fastRepairInstruction, fastStepDetail, groupFastFiles, isFastBuildCandidate, loadVibeFastConfig, parseFastPlan,
-  runVibeFastBuild, unresolvedImports, fastDelimiterProblem, fastLint, fastStubFile, importedBindings, rewriteImportSpec, sameImportTarget, FAST_IMPORT_ROUNDS, FAST_MAX_STUBS, VIBE_FAST_MARKER, VIBE_FAST_OWNER_IDS, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep, type FastFile,
+  runVibeFastBuild, unresolvedImports, fastDelimiterProblem, fastLint, fastStubFile, importedBindings, rewriteImportSpec, sameImportTarget, FAST_IMPORT_ROUNDS, FAST_MAX_STUBS, fastStubNotice, VIBE_FAST_MARKER, VIBE_FAST_OWNER_IDS, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep, type FastFile,
 } from '../../supabase/functions/_shared/vibeFastBuild';
 import { lintGeneratedFile } from '../../supabase/functions/_shared/vibeAgentCore';
 import { checkEngine, VIBE_FAST_FLAGGED, VIBE_FAST_LINE } from '../../scripts/vertal-code-ai/engine-guard.mjs';
@@ -441,5 +441,44 @@ describe('engine guard (vibe-code-agent)', () => {
       return; // checkout raso sem origin/main: o workflow "VERTAL Code AI guard" cobre
     }
     expect(res!.violations).toEqual([]);
+  });
+});
+
+// FABI_FIX (10/12/2026, teste ao vivo do app Fabi): plano sem App.tsx → App veio na rodada 2 e as 7 telas que ele
+// importa viraram esqueleto vazio porque as 2 rodadas valiam para a cadeia inteira.
+describe('FABI_FIX: imported files chain (main → App → screens)', () => {
+  const SCREENS = ['Chat', 'Protection', 'Contacts', 'Vault', 'Privacy', 'SosButton', 'SosOverlay'].map((n) => `src/components/${n}.tsx`);
+  const APP = `${SCREENS.map((p, i) => `import S${i} from './components/${p.split('/').pop()!.replace('.tsx', '')}';`).join('\n')}\nexport default function App(){ return null; }\n`;
+  it('fills App.tsx and then every screen it imports, without stubs', async () => {
+    const plan = { summary: 'Fabi pronta', thought: 'ok', contract: '', files: [
+      { path: 'package.json', size: 's' }, { path: 'index.html', size: 's' }, { path: 'src/main.tsx', size: 's' },
+    ] };
+    const main = "import App from './App';\nexport const m = App;\n";
+    const logs: string[] = [];
+    const eng = fakeEngine({
+      planRaw: JSON.stringify(plan),
+      extraPlanFiles: [{ path: 'src/main.tsx', content: main }],
+      importReply: (p, n) => (p === 'src/App.tsx' ? (n === 1 ? [] : [{ path: p, content: APP }]) : [{ path: p, content: 'export default function X(){ return null; }\n' }]),
+    });
+    const res = await runVibeFastBuild(baseDeps(eng.call, logs));
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    for (const sc of SCREENS) expect(res.files.get(sc)?.content).not.toContain('data-vertal-stub');
+    expect(logs.some((l) => l.startsWith('[vibe-fast] stub'))).toBe(false);
+    expect(eng.importCalls['src/App.tsx']).toBe(2);
+    expect(res.finalTurn.summary).not.toMatch(/versão mínima/);
+  });
+  it('the plan parser never drops App.tsx/main/package.json when the plan is over the cap', () => {
+    const files = [...Array.from({ length: 30 }, (_, i) => ({ path: `src/components/C${i}.tsx` })), { path: 'src/App.tsx' }, { path: 'src/main.tsx' }, { path: 'package.json' }];
+    const plan = parseFastPlan(JSON.stringify({ summary: 's', files }))!;
+    const paths = plan.files.map((f) => f.path);
+    expect(paths.length).toBe(FAST_MAX_FILES);
+    for (const c of ['src/App.tsx', 'src/main.tsx', 'package.json']) expect(paths).toContain(c);
+  });
+  it('a stub left behind is named in the reply (no more "tudo pronto" with blank screens)', () => {
+    expect(fastStubNotice([])).toBe('');
+    const n = fastStubNotice(['src/components/Chat.tsx', 'src/components/Vault.tsx']);
+    expect(n).toContain('2 arquivos ficaram');
+    expect(n).toContain('src/components/Chat.tsx');
   });
 });
