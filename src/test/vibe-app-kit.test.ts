@@ -27,7 +27,7 @@ describe('Fase 7 · QA visual de apps (app_qa)', () => {
       { label: 'bad', image: 'http://x/y.png' }, { image: img }, { image: img }, { image: img }, { image: img },
     ] });
     expect(shots).toHaveLength(4);
-    expect(shots[0].context).toEqual({ viewport: 'mobile', width: 390, screen: 1, title: 'Todo x', headings: ['Minhas tarefas'], overflowX: 42, wide: ['table.grid'], lowContrast: [{ text: 'cinza', ratio: 1.6 }] });
+    expect(shots[0].context).toEqual({ viewport: 'mobile', width: 390, screen: 1, title: 'Todo x', headings: ['Minhas tarefas'], overflowX: 42, wide: ['table.grid'], lowContrast: [{ text: 'cinza', ratio: 1.6 }], contrastMeasured: true });
     expect(parseAppContext('nope')).toBeUndefined();
     expect(shots[1].label).toBe('tela 2');
   });

@@ -49,6 +49,8 @@ export interface AppQaContext {
   tinyText?: number;
   brokenImages?: number;
   textChars?: number;
+  /** O Preview mediu o contraste do texto desta tela (lista vazia = nenhum texto com contraste baixo). */
+  contrastMeasured?: boolean;
 }
 export interface AppQaShotIn { label: string; image: string; context?: AppQaContext }
 export interface AppQaProblem {
@@ -78,6 +80,7 @@ export function parseAppContext(raw: unknown): AppQaContext | undefined {
   const ox = int(o.overflowX, 10_000); if (ox !== undefined) c.overflowX = ox;
   if (Array.isArray(o.wide)) { const h = o.wide.map((x) => str(x, 60)).filter(Boolean).slice(0, 4) as string[]; if (h.length) c.wide = h; }
   if (Array.isArray(o.lowContrast)) {
+    c.contrastMeasured = true;
     const l = o.lowContrast.slice(0, 5).map((x) => x as Record<string, unknown>).filter((x) => x && str(x.text, 40) && Number.isFinite(Number(x.ratio)))
       .map((x) => ({ text: str(x.text, 40)!, ratio: Math.round(Number(x.ratio) * 100) / 100 }));
     if (l.length) c.lowContrast = l;
@@ -109,6 +112,7 @@ export function appFramePrompt(ctx?: AppQaContext): string {
   if (ctx.headings?.length) f.push(`Headings on the page: ${ctx.headings.map((h) => `"${h}"`).join(", ")}.`);
   if (ctx.overflowX !== undefined) f.push(ctx.overflowX > 4 ? `Measured: the page is ${ctx.overflowX} px wider than the screen${ctx.wide?.length ? ` (too wide: ${ctx.wide.join("; ")})` : ""}.` : "Measured: nothing is wider than the screen.");
   if (ctx.lowContrast?.length) f.push(`Measured low-contrast text: ${ctx.lowContrast.map((l) => `"${l.text}" ${l.ratio}:1`).join("; ")}.`);
+  else if (ctx.contrastMeasured) f.push("Measured: every visible text has enough contrast with its background.");
   if (ctx.overlaps?.length) f.push(`Measured overlapping text: ${ctx.overlaps.join("; ")}.`);
   if (ctx.tinyText) f.push(`Measured: ${ctx.tinyText} text element(s) smaller than 11 px.`);
   if (ctx.brokenImages) f.push(`Measured: ${ctx.brokenImages} image(s) failed to load.`);
@@ -156,6 +160,30 @@ export function appKnownFalsePositive(p: AppQaProblem, ctx?: AppQaContext): "kee
   return "keep";
 }
 
+const CONTRAST_CLAIM = /contrast|hard to read|unreadable|illegible|too (light|faint|pale)|barely visible|washed out/i;
+const FOCUS_CLAIM = /focus|outline|\bring\b|glow|halo/i;
+const SPILL_CLAIM = /overflow|cut off|clipped|spill|outside (its|the) (box|field|input|button|container)|beyond (its|the) (box|border|edge)|extends past|too wide/i;
+
+/**
+ * Achado da visão que os fatos medidos no DOM desmentem: não some (fica como nota), mas nunca vai sozinho para
+ * "Corrigir erros". Teste ao vivo fase 7 (10/12): "low contrast" com lowContrast=[] medido e o anel de foco do campo
+ * lido como "text overflowing its box" vieram com auto:true.
+ * Devolve o motivo (para o log/nota) ou null quando o achado não contradiz nada.
+ */
+export function appContradictedByFacts(p: AppQaProblem, ctx?: AppQaContext): string | null {
+  if (!ctx) return null;
+  if ((p.category === "contrast" || CONTRAST_CLAIM.test(p.what)) && ctx.contrastMeasured && !ctx.lowContrast?.length) return "dom_contrast_ok";
+  if (FOCUS_CLAIM.test(`${p.what} ${p.where ?? ""}`) && (p.category === "overflow" || p.category === "layout" || p.category === "text" || SPILL_CLAIM.test(p.what))) return "focus_ring";
+  if ((p.category === "overflow" || SPILL_CLAIM.test(p.what)) && /\b(page|screen|viewport)\b/i.test(p.what) && ctx.overflowX !== undefined && ctx.overflowX <= 4) return "dom_no_overflow";
+  return null;
+}
+
+/** Rebaixa (gravidade low, confiança ≤ 0.4) o que os fatos desmentem. */
+export function downgradeContradicted(p: AppQaProblem, ctx?: AppQaContext): AppQaProblem & { contradicted?: string } {
+  const why = appContradictedByFacts(p, ctx);
+  return why ? { ...p, severity: "low", confidence: Math.min(p.confidence ?? 0.4, 0.4), contradicted: why } : p;
+}
+
 /** Vai sozinho para "Corrigir erros": grave + confiança ≥ 0.7 (ai_look: ≥ 0.85). */
 export function isAppAutoFix(p: AppQaProblem): boolean {
   const need = p.category === "ai_look" ? APP_QA_AI_LOOK_CONFIDENCE : APP_QA_AUTO_CONFIDENCE;
@@ -192,21 +220,25 @@ export async function handleAppQa(raw: unknown, deps: AppQaDeps): Promise<[numbe
   if (!shots.length) return [400, { error: "no_shots" }];
   const q = await deps.take();
   if (!q.ok) return [429, { error: "daily_quota", feature: "app_qa_vision", limit: q.limit }];
-  const problems: AppQaProblem[] = []; let checked = 0, filtered = 0;
+  const problems: AppQaProblem[] = []; let checked = 0, filtered = 0, downgraded = 0;
   const models = { own: 0, fallback: 0, none: 0 }; const names = new Set<string>();
   const one = async (s: AppQaShotIn, warm: boolean) => {
     const r = await deps.vision(s.image, appFramePrompt(s.context), { warm }).catch(() => null);
     if (!r) { models.none++; return []; }
     checked++; models[r.source === "fallback" ? "fallback" : "own"]++; if (r.model) names.add(r.model);
     const out: AppQaProblem[] = [];
-    for (const p of parseAppVerdict(r.text, s.label)) { if (appKnownFalsePositive(p, s.context) === "drop") { filtered++; continue; } out.push(p); }
+    for (const p of parseAppVerdict(r.text, s.label)) {
+      if (appKnownFalsePositive(p, s.context) === "drop") { filtered++; continue; }
+      const d = downgradeContradicted(p, s.context); if (d !== p) downgraded++;
+      out.push(d);
+    }
     return out;
   };
   problems.push(...(await one(shots[0], true)));
   const rest = await Promise.all(shots.slice(1).map((s) => one(s, false)));
   for (const p of rest) problems.push(...p);
   const list = dedupeAppProblems(problems).map((p) => ({ ...p, auto: isAppAutoFix(p), text: appProblemText(p) }));
-  return [200, { ok: true, checked, models: { ...models, names: [...names] }, auto: list.filter((p) => p.auto).length, filtered, problems: list }];
+  return [200, { ok: true, checked, models: { ...models, names: [...names] }, auto: list.filter((p) => p.auto).length, filtered, downgraded, problems: list }];
 }
 
 // ---------- flag ----------

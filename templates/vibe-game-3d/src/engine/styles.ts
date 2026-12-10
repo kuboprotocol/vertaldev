@@ -39,7 +39,7 @@ canvas.vgk-canvas { position: absolute; inset: 0; width: 100%; height: 100%; dis
 .vgk-modal .vgk-item { color: var(--ink); }
 .vgk-row { display: grid; grid-template-columns: 1fr 180px; align-items: center; gap: 16px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
 .vgk-row input[type=range] { width: 100%; accent-color: var(--accent); }
-.vgk-row select { font: inherit; padding: 4px 6px; background: var(--paper2); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); }
+.vgk-row select { width: 100%; min-width: 0; max-width: 100%; text-overflow: ellipsis; font: inherit; padding: 4px 6px; background: var(--paper2); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); }
 .vgk-btn { font: 700 15px "Nunito", system-ui, sans-serif; background: var(--ink); color: var(--paper); border: 0; border-radius: 999px; padding: 11px 22px; cursor: pointer; }
 .vgk-btn.ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .vgk-btn:focus-visible, .vgk-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -126,7 +126,7 @@ canvas.vgk-canvas { position: absolute; inset: 0; width: 100%; height: 100%; dis
 .vgk-bold .vgk-obj { background: rgba(0,0,0,.72); padding: 8px 12px; border-radius: 8px; }
 /* v3.8 settings groups, easy-read font, captions, recap, photo mode, one-handed touch, reduced motion */
 .vgk-sec { font: 800 11px "Nunito", sans-serif; letter-spacing: .14em; text-transform: uppercase; opacity: .55; margin: 18px 0 2px; }
-.vgk-settings .vgk-row { grid-template-columns: 1fr 200px; }
+.vgk-settings .vgk-row { grid-template-columns: minmax(0, 1fr) minmax(200px, 240px); }
 .vgk-easy, .vgk-easy .vgk-dialog .txt, .vgk-easy .vgk-obj .t, .vgk-easy .vgk-choice, .vgk-easy .vgk-item, .vgk-easy .vgk-caption, .vgk-easy .vgk-toast, .vgk-easy .vgk-card p, .vgk-easy .vgk-reflect li, .vgk-easy .vgk-modal h2, .vgk-easy .vgk-recap li {
   font-family: Verdana, "Atkinson Hyperlegible", Tahoma, "Trebuchet MS", system-ui, sans-serif !important; font-style: normal !important; letter-spacing: .03em; word-spacing: .12em; }
 .vgk-easy .vgk-dialog .txt { line-height: 1.65; }

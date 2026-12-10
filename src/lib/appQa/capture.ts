@@ -75,16 +75,63 @@ export const CAPTURE_SCRIPT = String.raw`
   }
   function bgColor(){ var b = rgba(getComputedStyle(document.body).backgroundColor); if (b && b[3] > 0.5) return getComputedStyle(document.body).backgroundColor; var h = rgba(getComputedStyle(document.documentElement).backgroundColor); return h && h[3] > 0.5 ? getComputedStyle(document.documentElement).backgroundColor : '#ffffff'; }
   function withTimeout(p, ms){ return Promise.race([p, new Promise(function(_, rej){ setTimeout(function(){ rej(new Error('timeout')); }, ms); })]); }
+  // Fontes da web embutidas ANTES do desenho (fase 7, 10/12): na cópia sem allow-same-origin o html-to-image não lê as
+  // folhas de outra origem (Google Fonts) → desenhava com a fonte reserva, mais larga, e o texto quebrava no meio da
+  // palavra (a visão reportava "text cut mid-word"). Aqui: espera document.fonts.ready, junta os @font-face das <style> e
+  // dos <link rel=stylesheet> (fetch com CORS), fica só com latin/sem unicode-range e troca cada url() por data: URL.
+  function toData(buf, type, href){
+    var bytes = new Uint8Array(buf), bin = '';
+    for (var i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, Array.prototype.slice.call(bytes, i, i + 32768));
+    var ct = (type || '').split(';')[0].trim(); var t = (/^(font\/|application\/(font|x-font))/i.test(ct) ? ct : '') || (/\.woff2(\?|$)/i.test(href) ? 'font/woff2' : /\.woff(\?|$)/i.test(href) ? 'font/woff' : /\.ttf(\?|$)/i.test(href) ? 'font/ttf' : 'application/octet-stream');
+    return 'data:' + t + ';base64,' + btoa(bin);
+  }
+  function faces(css, base){
+    var out = []; var m = String(css || '').match(/@font-face\s*\{[^}]*\}/g) || [];
+    for (var i = 0; i < m.length; i++) {
+      var ur = /unicode-range\s*:\s*([^;}]+)/i.exec(m[i]);
+      if (ur && !/U\+0+(?:-|,|;|\s|$)|U\+0000-00FF/i.test(ur[1])) continue; // só o subconjunto latino (pt/es/en)
+      out.push(base ? m[i].replace(/url\((['"]?)([^'")]+)\1\)/g, function(_x, q, u){ try { return 'url(' + q + new URL(u, base).href + q + ')'; } catch (e) { return _x; } }) : m[i]);
+    }
+    return out;
+  }
+  var fontCssP = null;
+  function fontCss(){
+    if (fontCssP) return fontCssP;
+    fontCssP = (async function(){
+      try { if (document.fonts && document.fonts.ready) await withTimeout(document.fonts.ready, 4000); } catch (e) {}
+      var list = []; var st = document.querySelectorAll('style');
+      for (var i = 0; i < st.length; i++) list = list.concat(faces(st[i].textContent, location.href && location.href !== 'about:srcdoc' ? location.href : ''));
+      var links = document.querySelectorAll('link[rel~="stylesheet"][href]');
+      for (var k = 0; k < links.length && k < 6; k++) {
+        try { var r = await withTimeout(fetch(links[k].href, { mode: 'cors' }), 5000); if (r.ok) list = list.concat(faces(await r.text(), links[k].href)); } catch (e) {}
+      }
+      if (!list.length) return '';
+      var css = list.slice(0, 16).join('\n'), total = 0, urls = css.match(/url\((['"]?)(https?:[^'")]+)\1\)/g) || [];
+      for (var u = 0; u < urls.length && u < 16; u++) {
+        var href = /url\((['"]?)([^'")]+)\1\)/.exec(urls[u])[2];
+        try {
+          var fr = await withTimeout(fetch(href, { mode: 'cors' }), 6000); if (!fr.ok) continue;
+          var buf = await fr.arrayBuffer(); total += buf.byteLength; if (total > 3500000) break;
+          css = css.split(href).join(toData(buf, fr.headers && fr.headers.get('content-type'), href));
+        } catch (e) {}
+      }
+      return css;
+    })().catch(function(){ return ''; });
+    return fontCssP;
+  }
   async function shot(y, h, skipFonts){
     var W = innerWidth;
+    var embed = skipFonts ? '' : await fontCss();
     var opts = { width: W, height: h, pixelRatio: VP.ratio, quality: 0.72, backgroundColor: bgColor(), cacheBust: false, skipFonts: !!skipFonts, imagePlaceholder: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=',
       style: y ? { transform: 'translateY(-' + y + 'px)', transformOrigin: 'top left' } : {} };
+    if (embed) opts.fontEmbedCSS = embed;
     return await withTimeout(window.htmlToImage.toJpeg(document.body, opts), 15000);
   }
   async function run(){
     try {
       if (!window.htmlToImage) throw new Error('no_renderer');
       try { window.scrollTo(0, 0); } catch (e) {}
+      try { await fontCss(); } catch (e) {}
       var f = facts(); var H = innerHeight; var shots = [];
       var screens = f.scrollH > H * 1.3 ? 2 : 1;
       for (var s = 0; s < screens; s++) {
