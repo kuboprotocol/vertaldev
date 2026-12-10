@@ -21,7 +21,7 @@ export function chainCardTitle(spec: ChainSpec): string {
 
 /** Linha do topo do resumo no cartão (curta, igual em todos os idiomas). */
 export function chainCardLine(spec: ChainSpec, check?: ResolvedChainPrompt['check']): string {
-  return `**Chain ID ${spec.chainId}**${check === 'free' ? ' · chainid.network ✓' : ''}`
+  return `Chain ID ${spec.chainId}${check === 'free' ? ' · chainid.network ✓' : ''}`
 }
 
 export async function resolveChainSpecPrompt(prompt: string, call: CallChainStudio = callChainStudio): Promise<ResolvedChainPrompt> {
