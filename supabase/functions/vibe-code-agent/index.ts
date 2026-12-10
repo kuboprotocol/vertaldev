@@ -137,6 +137,7 @@ import { vibeFreshProjectFor } from "../_shared/vibeFreshProjectStore.ts"; impor
 import { vibeUserLangFor, vibeUserLangMessages, vibeUserLangReply, vibeUserLangScrubStep } from "../_shared/vibeUserLang.ts"; // VIBE_USER_LANG: respostas e rótulos no idioma do usuário (flag desligada por padrão)
 import { adoptConversationProject, shouldSeedFromProjectApp, vibeProjectBindFor } from "../_shared/vibeProjectBinding.ts"; // VIBE_PROJECT_BIND: projeto da conversa vence + app salvo como ponto de partida (flag desligada por padrão)
 import { bindHandoffConversationProject, freshProjectForChatRequest } from "../_shared/vibeHandoffProject.ts"; // VIBE_HANDOFF_PROJECT: toda conversa do Vertal Chat tem o próprio projeto (nunca o projeto aberto no navegador)
+import { vibeReplyTense } from "../_shared/vibeReplyTense.ts"; // VIBE_HEALTH: resposta não promete "na próxima volta" o que já entregou
 import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibePatchEditMessages, vibePatchEditObservations, vibePatchEditRepairHint, vibePatchEditSeed } from "../_shared/vibePatchEdit.ts"; // VIBE_PATCH_EDIT: edição por trechos de arquivo grande (flag desligada por padrão)
 import { VIBE_FILES_OFF, vibeFilesDropVirtual, vibeFilesForRequest, vibeFilesMessages, vibeFilesPatchStore, vibeFilesSeedImport } from "../_shared/vibeFiles/server.ts"; // VIBE_FILES: "+" do Vibe Code (anexos do pedido; só a allowlist)
 import { vibeFilesCleanActions } from "../_shared/vibeFiles/core.ts"; // VIBE_FILES: tira "message" que é só rótulo (ex.: "observação sobre a imagem")
@@ -1906,6 +1907,7 @@ Deno.serve(async (req) => {
           pendingRequirements: pendingForReply,
         });
         if (vertalAi.state.mode !== "off") replyText = sanitizeVertalAiReply(replyText, { mode: vertalAi.state.mode === "active" ? "active" : "offer" }); // Vertal AI: sem "configure a chave/env"
+        replyText = vibeReplyTense(replyText, { filesReady: proposed.size > 0 || committedFiles.length > 0 }); // VIBE_HEALTH: arquivos já preparados/gravados → sem "na próxima volta entrego" nem "Confirma?" solto
         if (personaV3User) { // PERSONA_V3: o resumo só cita arquivos gravados (apply) ou preparados (preview) nesta rodada
           const claims = guardVibeFileClaims(replyText, mode === "preview" ? [...proposed.keys()] : committedFiles, detectLang(prompt));
           if (claims.unwritten.length) console.warn(`[vibe-code-agent] persona_v3: resumo citava arquivo(s) não gravado(s): ${claims.unwritten.join(", ")}`);

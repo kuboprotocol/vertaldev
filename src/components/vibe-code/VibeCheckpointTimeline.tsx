@@ -15,7 +15,7 @@ const AGENT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/vibe-code-a
  * recentes primeiro, com botão de rollback de 1 clique para qualquer ponto
  * anterior — não só "desfazer última ação".
  */
-export function VibeCheckpointTimeline({ projectRepo }: { projectRepo?: string }) {
+export function VibeCheckpointTimeline({ projectRepo, projectId }: { projectRepo?: string; projectId?: string }) { // VIBE_HEALTH: projeto atual vai junto no rollback
   const [checkpoints, setCheckpoints] = useState<VibeCheckpoint[]>([]);
   const [loading, setLoading] = useState(true);
   const [revertingId, setRevertingId] = useState<string | null>(null);
@@ -51,7 +51,7 @@ export function VibeCheckpointTimeline({ projectRepo }: { projectRepo?: string }
           Authorization: `Bearer ${session.access_token}`,
           apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
         },
-        body: JSON.stringify({ revertCheckpointId: checkpoint.id }),
+        body: JSON.stringify({ revertCheckpointId: checkpoint.id, ...(projectId ? { projectId } : {}) }), // VIBE_HEALTH: rollback no cofre do projeto (sem projeto o servidor lia/gravava fora dele)
       });
       if (!resp.ok || !resp.body) {
         toast.error("Falha ao reverter checkpoint.");

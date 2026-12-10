@@ -206,6 +206,7 @@ export function checkEngine(base = 'origin/main') {
   mediaV2Allow(violations); // MEDIA_V2: fotos e vídeos nos chats (proporção, editar foto, cartão), só as próprias linhas novas (ver abaixo)
   vibeApplyBarAllow(violations); // VIBE_APPLY_BAR: barra "Aplicar alterações" no idioma do usuário, só as próprias linhas (ver abaixo)
   vibeHandoffProjectAllow(violations); // VIBE_HANDOFF_PROJECT: conversa do Vertal Chat com projeto próprio, só as próprias linhas novas (ver abaixo)
+  vibeHealthAllow(violations, mergeBase); // VIBE_HEALTH: correções da revisão do Vibe Code (resposta, checkpoints, Live Preview), só as próprias linhas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -928,6 +929,51 @@ export function vibeHandoffProjectAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
     if (m && VIBE_HANDOFF_PROJECT_FLAGGED.includes(m[1]) && VIBE_HANDOFF_PROJECT_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * VIBE_HEALTH (10/12/2026, "quero que o Vibe Code funcione direito assim como o chat"): correções achadas no teste
+ * ao vivo do Vibe Code. Resposta que prometia "na próxima volta entrego" com os arquivos já prontos (a regra mora em
+ * _shared/vibeReplyTense.ts; no motor entram 2 linhas novas); Checkpoints listavam os de TODOS os projetos e o
+ * rollback ia sem projeto; Live Preview encolhia a uma faixa. Lista fechada: só as linhas novas abaixo e só estas
+ * linhas antigas podem sair. Coberta por src/test/vibe-health.test.ts ("engine guard").
+ */
+export const VIBE_HEALTH_FLAGGED = [
+  'supabase/functions/vibe-code-agent/index.ts',
+  'src/components/vibe-code/VibeCodeLayout.tsx',
+  'src/components/vibe-code/VibeCheckpointTimeline.tsx',
+];
+export const VIBE_HEALTH_LINE = /VIBE_HEALTH|vibeReplyTense|^<VibeCheckpointTimeline projectRepo=\{projectId \?|^<Tabs value=\{centerTab\} onValueChange=\{setCenterTab\} className="flex-1 flex flex-col min-h-\[480px\]">|^export function VibeCheckpointTimeline\(\{ projectRepo, projectId \}|^body: JSON\.stringify\(\{ revertCheckpointId: checkpoint\.id, \.\.\.\(projectId \? \{ projectId \} : \{\}\) \}\),/;
+export const VIBE_HEALTH_REPLACED = [
+  '<Tabs value={centerTab} onValueChange={setCenterTab} className="flex-1 flex flex-col min-h-0">',
+  '<VibeCheckpointTimeline projectRepo={undefined} />',
+  'export function VibeCheckpointTimeline({ projectRepo }: { projectRepo?: string }) {',
+  'body: JSON.stringify({ revertCheckpointId: checkpoint.id }),',
+];
+export function vibeHealthAllow(violations, mergeBase) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && VIBE_HEALTH_FLAGGED.includes(whole[1]) && mergeBase) {
+      const f = whole[1];
+      const own = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        const t = l.slice(1).trim();
+        if (l.startsWith('-') && !VIBE_HEALTH_REPLACED.includes(t)) own.push(`${f}: linha existente removida/alterada: ${t.slice(0, 120)}`);
+        else if (l.startsWith('+') && t && !VIBE_HEALTH_LINE.test(t)) own.push(`${f}: linha nova fora da revisão do Vibe Code: ${t.slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...own);
+      continue;
+    }
+    const added = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (added && VIBE_HEALTH_FLAGGED.includes(added[1]) && VIBE_HEALTH_LINE.test(added[2])) {
+      violations.splice(i, 1);
+      continue;
+    }
+    const removed = /^(.+?): linha existente removida\/alterada: (.*)$/.exec(violations[i]);
+    if (removed && VIBE_HEALTH_FLAGGED.includes(removed[1]) && VIBE_HEALTH_REPLACED.includes(removed[2])) violations.splice(i, 1);
   }
   return violations;
 }
