@@ -51,13 +51,13 @@ export function parseChainProject(files: Map<string, string>): ChainProject | nu
 }
 
 /** Evento de janela: uma execução do Vibe Code terminou (arquivos podem ter sido gravados). */
-export const VIBE_FILES_CHANGED_EVENT = 'vertal:vibe-files-changed'
+export const CHAIN_REFRESH_EVENT = 'vertal:vibe-files-changed'
 
-export function notifyVibeFilesChanged(): void {
+export function notifyChainRefresh(): void {
   if (typeof window === 'undefined') return
-  window.dispatchEvent(new Event(VIBE_FILES_CHANGED_EVENT))
+  window.dispatchEvent(new Event(CHAIN_REFRESH_EVENT))
   // O "Aplicar" pode terminar de gravar logo depois do fim do stream: uma segunda leitura curta garante a aba.
-  window.setTimeout(() => window.dispatchEvent(new Event(VIBE_FILES_CHANGED_EVENT)), 2500)
+  window.setTimeout(() => window.dispatchEvent(new Event(CHAIN_REFRESH_EVENT)), 2500)
 }
 
 /** Projeto da rede + liberação do servidor. Projeto comum (sem chain-studio.json) → null sem chamar o servidor. */
@@ -67,8 +67,8 @@ export function useChainProject(projectId: string | null | undefined, refreshKey
   useEffect(() => {
     if (typeof window === 'undefined') return
     const on = () => setBump((n) => n + 1)
-    window.addEventListener(VIBE_FILES_CHANGED_EVENT, on)
-    return () => window.removeEventListener(VIBE_FILES_CHANGED_EVENT, on)
+    window.addEventListener(CHAIN_REFRESH_EVENT, on)
+    return () => window.removeEventListener(CHAIN_REFRESH_EVENT, on)
   }, [])
   useEffect(() => {
     let alive = true

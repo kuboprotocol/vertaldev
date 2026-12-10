@@ -9,7 +9,7 @@ import { filesFromVibeSteps } from '../../supabase/functions/_shared/vertalPerso
 import { CHAIN_STUDIO_CHAT_RULES } from '../../supabase/functions/_shared/chainStudio/kit'
 import { resolveChainSpecPrompt } from '@/lib/chainStudio/specPrompt'
 import { CS_UI, chainUiLang } from '@/lib/chainStudio/ui'
-import { notifyVibeFilesChanged, VIBE_FILES_CHANGED_EVENT } from '@/lib/chainStudio/project'
+import { notifyChainRefresh, CHAIN_REFRESH_EVENT } from '@/lib/chainStudio/project'
 import { summarizeVibeStream } from '@/lib/chatAgent/vibeBridge'
 import { filesApplied, filesInPreview, moreFiles } from '@/lib/chatAgent/chatCardLang'
 
@@ -131,12 +131,12 @@ describe('(a) aba da rede', () => {
   it('fim da execução do Vibe Code avisa a aba (sem recarregar a página)', () => {
     vi.useFakeTimers()
     const seen = vi.fn()
-    window.addEventListener(VIBE_FILES_CHANGED_EVENT, seen)
-    notifyVibeFilesChanged()
+    window.addEventListener(CHAIN_REFRESH_EVENT, seen)
+    notifyChainRefresh()
     expect(seen).toHaveBeenCalledTimes(1)
     vi.advanceTimersByTime(3000)
     expect(seen).toHaveBeenCalledTimes(2)
-    window.removeEventListener(VIBE_FILES_CHANGED_EVENT, seen)
+    window.removeEventListener(CHAIN_REFRESH_EVENT, seen)
     vi.useRealTimers()
   })
 })
