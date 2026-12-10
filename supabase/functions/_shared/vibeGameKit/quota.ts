@@ -9,6 +9,7 @@
 //   online_check teste ao vivo dos serviços online              (padrão 20/dia)
 //   online_writes escritas de um jogo publicado (save/conquista/placar/estatística), POR JOGO (padrão 20000/dia)
 //   qa_vision    v3.6 Auto-QA: checagens por visão dos quadros do self-test (padrão 6 rodadas/dia, até 12 quadros cada)
+//   qa_vision_paid v3.6.1: quadros lidos pela reserva paga, só se o admin ligar VERTAL_VGK_QA_PAID_FALLBACK (padrão 24/dia)
 // Ajuste sem deploy: VERTAL_VGK_QUOTAS = {"voice_lines":500,...} (segredo avulso ou chave no VERTAL_GPU_CONFIG).
 // A conta do dono (Laércio) tem 10× o teto.
 //
@@ -20,12 +21,12 @@ import { GAME_KIT_OWNER_IDS } from "./core.ts";
 type Env = Record<string, string | undefined>;
 export type VgkQuotaFeature =
   | "voice_lines" | "images" | "music" | "build_desktop" | "build_android" | "build_steam" | "push_itch"
-  | "web_publish" | "online_check" | "online_writes" | "qa_vision";
+  | "web_publish" | "online_check" | "online_writes" | "qa_vision" | "qa_vision_paid";
 export type VgkKillFeature = "voices" | "images" | "music" | "desktop" | "android" | "steam" | "itch" | "web" | "online" | "qa";
 
 export const VGK_QUOTA_DEFAULTS: Record<VgkQuotaFeature, number> = {
   voice_lines: 300, images: 24, music: 3, build_desktop: 3, build_android: 3, build_steam: 5, push_itch: 10,
-  web_publish: 20, online_check: 20, online_writes: 20_000, qa_vision: 6,
+  web_publish: 20, online_check: 20, online_writes: 20_000, qa_vision: 6, qa_vision_paid: 24,
 };
 export const VGK_OWNER_MULTIPLIER = 10;
 
