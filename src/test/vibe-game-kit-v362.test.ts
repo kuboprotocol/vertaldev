@@ -65,6 +65,12 @@ describe('v3.6.2 engine director', () => {
     expect(g).toMatch(/this\.state === "dialogue" && !this\.cam\.first && this\.farShot\(\)/);
     expect(file('src/engine/director.ts')).toContain('v3.6.2: every kept frame carries scene facts');
   });
+  it('the objective beam fades out when it stands right at the lens (and then is not reported to the vision check)', () => {
+    const g = file('src/engine/game.ts');
+    expect(g).toMatch(/private fadeMarker\(\)/);
+    expect(g).toMatch(/smoothstep\(dl, 1\.5, 4\)/);
+    expect(g).toMatch(/this\.marker\.visible && \(this\.fadeMarker\(\), this\.markerFade > 0\.3\)/);
+  });
 });
 
 describe('v3.6.2 game_qa vision with scene facts', () => {
