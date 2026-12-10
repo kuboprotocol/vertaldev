@@ -12,6 +12,7 @@ import {
 } from "./core.ts";
 import { verifyRunnerToken } from "./oidc.ts";
 import { vgkCheckCleanup, vgkOnlineCheck } from "../vibeGameKit/online.ts";
+import { publishQuotaFor, vgkKilled, vgkQuotaRefund, vgkQuotaTake } from "../vibeGameKit/quota.ts";
 
 type Env = Record<string, string | undefined>;
 type Json = (status: number, body: unknown) => Response;
@@ -173,6 +174,9 @@ export async function gamePublishEdge(
     if (!UUID_RE.test(projectId)) return json(400, { error: "project_id" });
     const { data: proj } = await admin.from("projects").select("id, user_id").eq("id", projectId).maybeSingle();
     if (!proj || proj.user_id !== user.id) return json(404, { error: "project_not_found" });
+    if (vgkKilled(ctx.env, "online")) return json(503, { error: "feature_paused" });
+    const oq = await vgkQuotaTake(admin, ctx.env, user.id, "online_check", 1);
+    if (!oq.ok) return json(429, { error: "daily_quota", feature: "online_check", limit: oq.limit });
     const url = `${ctx.env.SUPABASE_URL}/functions/v1/get-games?vgk=1`;
     const r = await vgkOnlineCheck(url, projectId, { achievement: typeof b.achievement === "string" ? b.achievement.slice(0, 64) : undefined });
     await vgkCheckCleanup(admin, r.player);
@@ -188,6 +192,9 @@ export async function gamePublishEdge(
     const title = String(b.title ?? "").replace(/[\u0000-\u001f]/g, " ").trim().slice(0, 120) || "Game";
     const lim = await ctx.rateLimit(user.id, "game_publish_jobs", { max: 12, windowSeconds: 3600, userEmail: user.email ?? null });
     if (!lim.ok) return json(429, { error: "rate_limited" });
+    // rollout para todos (2026-12-10): interruptor do admin + cota diária por usuário (docs/VERTAL-GAME-KIT.md)
+    const pq = publishQuotaFor(provider);
+    if (pq && vgkKilled(ctx.env, pq.kill)) return json(503, { error: "feature_paused" });
     const version = validVersion(b.version) ?? new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
     let target: Record<string, unknown> = {};
     let loginSecret: unknown = null;
@@ -218,10 +225,14 @@ export async function gamePublishEdge(
       if (!plats.length) return json(400, { error: "platforms" });
       target = { platforms: plats, version, exe: exeBaseName(title), launch: steamLaunchPaths(title) };
     }
+    if (pq) {
+      const q = await vgkQuotaTake(admin, ctx.env, user.id, pq.quota, 1);
+      if (!q.ok) return json(429, { error: "daily_quota", feature: pq.quota, limit: q.limit });
+    }
     const { data: job, error } = await admin.from("game_publish_jobs").insert({
       user_id: user.id, project_id: projectId, provider, title, target, source_path: sourcePath, login_secret: loginSecret, status: "queued",
     }).select("*").single();
-    if (error || !job) return json(500, { error: "job_failed" });
+    if (error || !job) { if (pq) await vgkQuotaRefund(admin, user.id, pq.quota, 1); return json(500, { error: "job_failed" }); }
     const instant = await dispatchRunner(admin, job.id);
     return json(200, { ok: true, job: publicJob(job), instant });
   }

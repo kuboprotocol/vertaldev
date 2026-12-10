@@ -7,6 +7,7 @@
 // textures, generative music, subtitles with the soft murmur).
 import { gameAssetsConfig, gameKitAllowed, gameKitConfig, gameVoicesConfig } from "./core.ts";
 import { defaultOnline, GAME_ASSETS_PATH, type GameAssetsData, generateGameAssets, planGameAssets, readAssetsFile, readCharacters, readConfigArt, renderAssetsFile } from "./assets.ts";
+import { vgkKilled, vgkQuotaRefund, vgkQuotaTake, type VgkQuotaFeature } from "./quota.ts";
 import { castVoices, detectVoiceLang, generateVoices, planVoiceReplies, readVoiceLines, VOICE_PRESETS, voicePlanCost } from "./voices.ts";
 
 type Send = (e: Record<string, unknown>) => void;
@@ -32,15 +33,26 @@ export interface AssetsStepCtx {
   /** v3.1: at most this many lines recorded per run (default 120) and this much time for them (default 150 s). */
   maxVoiceLines?: number;
   voiceBudgetMs?: number;
+  /** rollout 2026-12-10: service-role client for the daily quotas (default: creative.ts supaAdmin()). */
+  // deno-lint-ignore no-explicit-any
+  admin?: any;
 }
 
 export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string[]; failed: string[]; voices?: { made: number; failed: number; left: number; stopped?: string } } | null> {
   const env = ctx.env ?? Deno.env.toObject();
-  const artOn = gameKitAllowed(gameAssetsConfig(env), ctx.userId);
-  const voicesOn = gameKitAllowed(gameVoicesConfig(env), ctx.userId);
+  const artOn = gameKitAllowed(gameAssetsConfig(env), ctx.userId) && !vgkKilled(env, "images");
+  const musicOn = artOn && !vgkKilled(env, "music");
+  const voicesOn = gameKitAllowed(gameVoicesConfig(env), ctx.userId) && !vgkKilled(env, "voices");
   const onlineOn = gameKitAllowed(gameKitConfig(env, "VERTAL_VGK_ONLINE"), ctx.userId); // v3.4: online by default
   if (!artOn && !voicesOn && !onlineOn) return null;
   const f = ctx.fetchImpl ?? fetch;
+  // daily quotas per user (rollout to all users, 2026-12-10): reserve before spending, refund what did not happen
+  // deno-lint-ignore no-explicit-any
+  let adminP: Promise<any> | null = null;
+  const admin = () => (adminP ??= ctx.admin ? Promise.resolve(ctx.admin) : env.SUPABASE_SERVICE_ROLE_KEY ? import("../creative.ts").then((m) => m.supaAdmin()).catch(() => null) : Promise.resolve(null));
+  const take = async (feature: VgkQuotaFeature, n: number) => vgkQuotaTake(await admin(), env, ctx.userId, feature, n);
+  const refund = async (feature: VgkQuotaFeature, n: number) => { if (n > 0) await vgkQuotaRefund(await admin(), ctx.userId, feature, n); };
+  const quotaNote = (what: string, limit: number) => ctx.send({ kind: "game_assets", status: "error", title: `Limite diário de ${what} atingido (${limit}/dia)`, detail: "o jogo usa os recursos próprios do motor; amanhã o Vertal continua de onde parou" });
   const call = async (fn: string, body: Record<string, unknown>, ms = 120_000) => {
     const r = await f(`${env.SUPABASE_URL}/functions/v1/${fn}`, {
       method: "POST",
@@ -64,7 +76,10 @@ export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string
 
     // ---- images (portraits, cover, textures) ----
     if (artOn) {
-      const jobs = planGameAssets(src, ctx.max ?? 8);
+      let jobs = planGameAssets(src, ctx.max ?? 8);
+      const iq = jobs.length ? await take("images", jobs.length) : { granted: 0, limit: 0, ok: true };
+      if (jobs.length && !iq.granted) quotaNote("imagens do jogo", iq.limit);
+      jobs = jobs.slice(0, iq.granted);
       if (jobs.length) {
         ctx.send({ kind: "game_assets", status: "running", title: `Vertal gerando ${jobs.length} imagem(ns) do jogo`, detail: jobs.map((j) => (j.kind === "cover" ? "capa" : j.kind === "texture" ? `textura ${j.id}` : `retrato ${j.id}`)).join(", ") });
         const image = async (prompt: string, size: string) => {
@@ -73,6 +88,7 @@ export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string
         };
         const res = await generateGameAssets(jobs, data, image);
         made = res.made; failed = res.failed;
+        await refund("images", jobs.length - res.made.length);
         if (res.made.length) { data = res.data; changed = true; }
         ctx.send({
           kind: "game_assets",
@@ -84,7 +100,9 @@ export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string
 
       // ---- theme (title/ending music) when the game has none ----
       const cfg = readConfigArt(src.config);
-      if (!cfg.music && !data.music) {
+      const mq = musicOn && !cfg.music && !data.music ? await take("music", 1) : null;
+      if (mq && !mq.granted) quotaNote("temas musicais", mq.limit);
+      if (mq?.granted) {
         ctx.send({ kind: "game_assets", status: "running", title: "Vertal compondo o tema do jogo", detail: "música instrumental para a tela de título e o final" });
         const g = await call("creative-music", { action: "generate", instrumental: true, title: cfg.title ? `${cfg.title} · Theme` : "Game theme", prompt: `Warm instrumental theme for a ${cfg.genre ?? "story adventure"} game${cfg.title ? ` called "${cfg.title}"` : ""}: gentle, hopeful, memorable melody, family friendly, loopable.` }).catch(() => null);
         const assetId = g && g.status === 200 && typeof g.body.asset_id === "string" ? g.body.asset_id : null;
@@ -96,6 +114,7 @@ export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string
           music = items.find((x) => typeof x.audio_url === "string" && /^https:\/\//.test(x.audio_url))?.audio_url ?? null;
           if (s?.body.status === "failed") break;
         }
+        if (!music) await refund("music", 1);
         if (music) { data.music = music; changed = true; data.notes = [...new Set([...(data.notes ?? []), "Theme music made with the Vertal Music Generator for this game."])]; }
         ctx.send({ kind: "game_assets", status: music ? "success" : "error", title: music ? "Tema do jogo pronto" : "Tema do jogo: fica a música gerada pelo motor", detail: !assetId && g ? String(g.body.error ?? g.status).slice(0, 120) : undefined });
       }
@@ -112,7 +131,10 @@ export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string
       const lang = detectVoiceLang(lines);
       const chars = readCharacters(src.world);
       const cast = castVoices(chars, lang);
-      const replies = planVoiceReplies(lines, data.voices, cast, VOICE_PRESETS[lang].male, ctx.maxVoiceLines ?? 120);
+      const want = planVoiceReplies(lines, data.voices, cast, VOICE_PRESETS[lang].male, ctx.maxVoiceLines ?? 120).reduce((n, r) => n + r.lines.length, 0);
+      const vq = want ? await take("voice_lines", want) : { granted: 0, limit: 0, ok: true };
+      if (want && !vq.granted) quotaNote("falas gravadas", vq.limit);
+      const replies = vq.granted ? planVoiceReplies(lines, data.voices, cast, VOICE_PRESETS[lang].male, vq.granted) : [];
       const todo = replies.reduce((n, r) => n + r.lines.length, 0);
       const missing = lines.filter((l) => !data.voices?.[l.key]).length;
       if (todo) {
@@ -134,6 +156,7 @@ export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string
           },
           deadline: Date.now() + (ctx.voiceBudgetMs ?? 150_000),
         });
+        await refund("voice_lines", todo - res.made.length);
         if (res.made.length) {
           data.voices = { ...(data.voices ?? {}), ...res.voices }; changed = true;
           data.notes = [...new Set([...(data.notes ?? []), "Voices: Vertal preset voices (synthetic; reference voices made with Kokoro-82M, Apache-2.0)."])];

@@ -52,7 +52,11 @@ export function boardAscending(kind: string | null | undefined): boolean { retur
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
-export interface VgkDeps { db: Db; ownerAllowed: (ownerId: string) => boolean }
+export interface VgkDeps {
+  db: Db; ownerAllowed: (ownerId: string) => boolean;
+  /** rollout 2026-12-10: daily write cap per published game (false = over the cap → 429). Optional (tests/old callers). */
+  writeAllowed?: (projectId: string, ownerId: string) => Promise<boolean>;
+}
 
 /** Handles one request against the vgk_* tables. Returns [status, body]. */
 export async function handleVgk(body: unknown, deps: VgkDeps): Promise<[number, Record<string, unknown>]> {
@@ -61,6 +65,7 @@ export async function handleVgk(body: unknown, deps: VgkDeps): Promise<[number, 
   const { data: proj } = await deps.db.from("projects").select("user_id").eq("id", r.project).maybeSingle();
   if (!proj?.user_id || !deps.ownerAllowed(String(proj.user_id))) return [404, { error: "not_enabled" }];
   const key = { project_id: r.project, player_key: r.player };
+  if (r.op !== "save_get" && deps.writeAllowed && !(await deps.writeAllowed(r.project, String(proj.user_id)))) return [429, { error: "daily_quota" }];
   switch (r.op) {
     case "save_get": {
       const { data } = await deps.db.from("vgk_saves").select("data,updated_at").match(key).maybeSingle();

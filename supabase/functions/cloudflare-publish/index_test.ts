@@ -8,7 +8,7 @@ const { handleRequest, __setDeps, workerName, workerSource } = await import("./i
 const USER = "11111111-1111-1111-1111-111111111111";
 const PID = "abcdef12-3456-7890-abcd-ef1234567890";
 
-function setup(opts: { env?: Record<string, string>; project?: any; uploadStatus?: number; vault?: any; vaultFile?: any; user?: string } = {}) {
+function setup(opts: { env?: Record<string, string>; project?: any; uploadStatus?: number; vault?: any; vaultFile?: any; user?: string; quota?: number } = {}) {
   const updates: any[] = [];
   const calls: { method: string; url: string }[] = [];
   const project = opts.project === undefined
@@ -20,7 +20,9 @@ function setup(opts: { env?: Record<string, string>; project?: any; uploadStatus
       update: (patch: any) => ({ eq: async () => (updates.push(patch), { error: null }) }),
     }),
     rpc: async (name: string) =>
-      name === "get_cloudflare_publish_config" ? { data: opts.vault ?? [], error: null } : { data: null, error: { code: "x" } },
+      name === "get_cloudflare_publish_config" ? { data: opts.vault ?? [], error: null }
+        : name === "vgk_quota_take" && opts.quota !== undefined ? { data: opts.quota, error: null }
+        : { data: null, error: { code: "x" } },
   };
   const env = opts.env ?? { CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "acc" };
   __setDeps({
@@ -122,4 +124,18 @@ Deno.test("publishWebVaultAllowed reads env and VERTAL_GPU_CONFIG", async () => 
   assert(!publishWebVaultAllowed(() => undefined, USER));
   assert(publishWebVaultAllowed((k) => (k === "VERTAL_GPU_CONFIG" ? JSON.stringify({ VERTAL_PUBLISH_WEB_VAULT_ENABLED: "all" }) : undefined), USER));
   assert(!publishWebVaultAllowed((k) => (k === "VERTAL_PUBLISH_WEB_VAULT_ENABLED" ? "false" : undefined), OWNER));
+});
+
+Deno.test("rollout: any user publishes a vault game within the daily quota; over it → 429; kill switch → 503", async () => {
+  const allEnv = { CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "acc", VERTAL_PUBLISH_WEB_VAULT_ENABLED: "all" };
+  const ok = setup({ project: vaultProject(USER), vaultFile: { path: "a" }, env: allEnv, quota: 1 });
+  assertEquals((await ok.call({ project_id: PID, html: "<p>jogo</p>" })).status, 200);
+  const over = setup({ project: vaultProject(USER), vaultFile: { path: "a" }, env: allEnv, quota: 0 });
+  const r = await over.call({ project_id: PID, html: "<p>jogo</p>" });
+  assertEquals(r.status, 429);
+  assertEquals(r.body.error, "daily_quota");
+  const nofn = setup({ project: vaultProject(USER), vaultFile: { path: "a" }, env: allEnv });
+  assertEquals((await nofn.call({ project_id: PID, html: "<p>jogo</p>" })).status, 429); // fail-closed without the SQL function
+  const killed = setup({ project: vaultProject(USER), vaultFile: { path: "a" }, env: { ...allEnv, VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_VGK_KILL: "web" }) }, quota: 1 });
+  assertEquals((await killed.call({ project_id: PID, html: "<p>jogo</p>" })).status, 503);
 });
