@@ -985,7 +985,7 @@ export function vibeHealthAllow(violations, mergeBase) {
  * mostrava rótulos em inglês (Projects, Download Desktop App, Visit Live, Live Preview, Console, Network, CONNECTORS,
  * CHECKPOINTS, "Turn on/Connect/Open", "Active in Branch: main"). Os textos moram em src/lib/vibeUiText.ts (pt/en/es).
  * Lista fechada: nestes arquivos só entram linhas novas com o marcador (VIBE_UI_I18N, vibeUiT, vibeUiStrings) e só
- * estas linhas antigas (os textos fixos trocados) podem sair. Coberta por src/test/vibe-ui-i18n.test.ts ("engine guard").
+ * estas linhas antigas (os textos fixos trocados) podem sair. Coberta por src/test/vibe-ui-i18n-guard.test.ts ("engine guard").
  */
 export const VIBE_UI_I18N_FLAGGED = [
   'src/components/vibe-code/VibeTopBar.tsx',

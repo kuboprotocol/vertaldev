@@ -1,9 +1,7 @@
-// @vitest-environment node
 // VIBE_UI_I18N (10/12/2026): rótulos da tela do Vibe Code em pt/en/es, sem inglês fixo na tela em português.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { vibeUiStrings } from "@/lib/vibeUiText";
-import * as guard from "../../scripts/vertal-code-ai/engine-guard.mjs";
 
 const read = (p: string) => readFileSync(p, "utf8");
 const FILES = [
@@ -44,20 +42,3 @@ describe("textos do Vibe Code por idioma", () => {
   });
 });
 
-describe("engine guard", () => {
-  it("só as linhas VIBE_UI_I18N entram; outra mudança nesses arquivos ainda falha", () => {
-    const other = [
-      "src/components/vibe-code/VibeConnectorPanel.tsx: linha existente removida/alterada: const x = 1;",
-      "src/components/vibe-code/VibeTopBar.tsx: linha nova fora do VERTAL Code AI: const y = 2;",
-    ];
-    expect(guard.vibeUiI18nAllow([...other], null)).toEqual(other);
-    expect(guard.vibeUiI18nAllow(["src/components/vibe-code/VibeTopBar.tsx: linha nova fora do VERTAL Code AI: const vibeUiT = useVibeUiT(); // VIBE_UI_I18N"], null)).toEqual([]);
-    let res: { violations: string[] } | null = null;
-    try {
-      res = guard.checkEngine("origin/main");
-    } catch {
-      return; // checkout raso sem origin/main
-    }
-    expect(res!.violations).toEqual([]);
-  });
-});
