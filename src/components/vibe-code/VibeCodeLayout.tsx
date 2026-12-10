@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, lazy, Suspense } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
+import { lazyWithRetry } from "@/lib/lazyWithRetry"; // CHAIN_STUDIO: aba Rede sob demanda
 import { useLocation } from "react-router-dom";
 import { 
   Bot, 
@@ -44,7 +45,7 @@ import { useChainProject } from "@/lib/chainStudio/project"; // CHAIN_STUDIO
 import { CS_UI, csLang } from "@/lib/chainStudio/ui"; // CHAIN_STUDIO
 import { useSchedulerUiLang } from "@/lib/chatScheduler/client"; // CHAIN_STUDIO: idioma da aba
 
-const ChainStudioPanel = lazy(() => import("./ChainStudioPanel").then((m) => ({ default: m.ChainStudioPanel }))); // CHAIN_STUDIO: aba "Rede" só em projeto do Chain Studio + conta liberada (carrega sob demanda)
+const ChainStudioPanel = lazyWithRetry(() => import("./ChainStudioPanel").then((m) => ({ default: m.ChainStudioPanel }))); // CHAIN_STUDIO: aba "Rede" só em projeto do Chain Studio + conta liberada (carrega sob demanda)
 
 export default function VibeCodeLayout() {
   const [activeTab, setActiveTab] = useState("agent");
