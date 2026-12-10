@@ -63,7 +63,7 @@ arranjo de banda). Agora:
    (`[Intro - violin solo]`, `[Verse …]`, `[Outro …]`) com a mesma duração do filme. Legenda "score" no estúdio, sem
    "punchy low end". Há rede de segurança: mesmo sem o diretor, palavras do plano (en/pt) acham as fontes.
 3. **Som da cena (foley):** HunyuanVideo-Foley XXL (Tencent) em L40S própria gera, plano a plano, o som sincronizado
-   com a imagem (o arco no violino, vento, cidade…), mixado sob a trilha (0,35 quando há solo; 0,5 sem) e abaixado sob
+   com a imagem (vento, cidade, passos…; o instrumento só entra no foley quando o filme não tem trilha), mixado só com ambiente/ações (0,15 quando a trilha tem o solo; 0,4 sem; o "violino" do foley saía fora do tom e derrubava o violino da mixagem) e abaixado sob
    as falas (sidechain). Master final em 2 passadas: -14 LUFS, -1,5 dBTP, LRA 14 (menos comprimida).
 4. **Licença:** pesos sob *Tencent Hunyuan Community License* — uso comercial permitido (até 100 mi usuários/mês), MAS
    não vale na UE, Reino Unido e Coreia do Sul e a saída não pode treinar outro modelo. Por isso: `region` (ISO-2 do

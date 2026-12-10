@@ -1083,7 +1083,7 @@ def make_cinema(spec: dict) -> dict:
             fc.append(f"{''.join(flabels)}amix=inputs={len(flabels)}:normalize=0:duration=longest,apad,atrim=0:{dur:.2f}[fol]")
         lead = (plan or {}).get("lead")
         fc += bed_mix_filter(len(vlabels), bool(music_path), bool(flabels), dur,
-                             float(spec.get("music_gain") or 0.6), float(spec.get("foley_gain") or (0.3 if lead else 0.45)))
+                             float(spec.get("music_gain") or 0.6), float(spec.get("foley_gain") or (0.15 if lead else 0.4)))
         if fc:
             # master em 2 passadas: mede a mixagem e aplica -14 LUFS linear (dinâmica preservada)
             import json as _json
