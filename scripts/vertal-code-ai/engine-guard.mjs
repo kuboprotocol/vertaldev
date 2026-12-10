@@ -945,12 +945,13 @@ export const VIBE_HEALTH_FLAGGED = [
   'src/components/vibe-code/VibeCodeLayout.tsx',
   'src/components/vibe-code/VibeCheckpointTimeline.tsx',
 ];
-export const VIBE_HEALTH_LINE = /VIBE_HEALTH|vibeReplyTense|^<VibeCheckpointTimeline projectRepo=\{projectId \?|^<Tabs value=\{centerTab\} onValueChange=\{setCenterTab\} className="flex-1 flex flex-col min-h-\[480px\]">|^export function VibeCheckpointTimeline\(\{ projectRepo, projectId \}|^body: JSON\.stringify\(\{ revertCheckpointId: checkpoint\.id, \.\.\.\(projectId \? \{ projectId \} : \{\}\) \}\),/;
+export const VIBE_HEALTH_LINE = /VIBE_HEALTH|vibeReplyTense|^<VibeCheckpointTimeline projectRepo=\{projectId \?|^<Tabs value=\{centerTab\} onValueChange=\{setCenterTab\} className="flex-1 flex flex-col min-h-\[480px\]">|^export function VibeCheckpointTimeline\(\{ projectRepo, projectId \}|^body: JSON\.stringify\(\{ revertCheckpointId: checkpoint\.id, \.\.\.\(projectId \? \{ projectId \} : \{\}\) \}\),|^<TabsContent value="network" className="mt-4 flex-1 rounded-2xl border border-dashed border-border\/40 flex items-center (?:justify-center data-\[state=inactive\]:hidden">)?/; // a violação vem cortada em 120 caracteres
 export const VIBE_HEALTH_REPLACED = [
   '<Tabs value={centerTab} onValueChange={setCenterTab} className="flex-1 flex flex-col min-h-0">',
   '<VibeCheckpointTimeline projectRepo={undefined} />',
   'export function VibeCheckpointTimeline({ projectRepo }: { projectRepo?: string }) {',
   'body: JSON.stringify({ revertCheckpointId: checkpoint.id }),',
+  '<TabsContent value="network" className="mt-4 flex-1 rounded-2xl border border-dashed border-border/40 flex items-center justify-center">',
 ];
 export function vibeHealthAllow(violations, mergeBase) {
   for (let i = violations.length - 1; i >= 0; i--) {
@@ -961,7 +962,7 @@ export function vibeHealthAllow(violations, mergeBase) {
       for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
         if (l.startsWith('+++') || l.startsWith('---')) continue;
         const t = l.slice(1).trim();
-        if (l.startsWith('-') && !VIBE_HEALTH_REPLACED.includes(t)) own.push(`${f}: linha existente removida/alterada: ${t.slice(0, 120)}`);
+        if (l.startsWith('-') && !VIBE_HEALTH_REPLACED.some((r) => r === t)) own.push(`${f}: linha existente removida/alterada: ${t.slice(0, 120)}`);
         else if (l.startsWith('+') && t && !VIBE_HEALTH_LINE.test(t)) own.push(`${f}: linha nova fora da revisão do Vibe Code: ${t.slice(0, 120)}`);
       }
       violations.splice(i, 1, ...own);
@@ -973,7 +974,7 @@ export function vibeHealthAllow(violations, mergeBase) {
       continue;
     }
     const removed = /^(.+?): linha existente removida\/alterada: (.*)$/.exec(violations[i]);
-    if (removed && VIBE_HEALTH_FLAGGED.includes(removed[1]) && VIBE_HEALTH_REPLACED.includes(removed[2])) violations.splice(i, 1);
+    if (removed && VIBE_HEALTH_FLAGGED.includes(removed[1]) && VIBE_HEALTH_REPLACED.some((r) => r.slice(0, 120) === removed[2])) violations.splice(i, 1);
   }
   return violations;
 }

@@ -79,3 +79,9 @@ describe("engine guard", () => {
     expect(res!.violations).toEqual([]);
   });
 });
+
+describe("Live Preview: aba Rede fechada não ocupa espaço", () => {
+  it("TabsContent da Rede some quando inativa (a classe flex vencia o hidden do Radix)", () => {
+    expect(read("src/components/vibe-code/VibeCodeLayout.tsx")).toContain('justify-center data-[state=inactive]:hidden">');
+  });
+});
