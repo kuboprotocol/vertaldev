@@ -20,7 +20,7 @@ import {
   GITMOON_FREE_TOKENS,
   buildRepoViews,
 } from "../_shared/gitmoonConnector.ts";
-import { gitmoonNameSource, gitmoonPayload } from "../_shared/gitmoonVibeFiles.ts"; // VIBE_GITMOON: apps do Vibe Code (só cofre) também vão
+import { gitmoonNameSource, gitmoonPayload, mergeSyncCandidates, vibeProjectIds } from "../_shared/gitmoonVibeFiles.ts"; // VIBE_GITMOON: apps do Vibe Code (só cofre) também vão
 
 const GITMOON_API = Deno.env.get("GITMOON_API_URL") ?? "https://gitmoon.dev/api/service/v1";
 const cors = {
@@ -163,6 +163,22 @@ async function syncProject(admin: SupabaseClient, cfg: Cfg, project: Project) {
   }
 }
 
+/** VIBE_GITMOON_COUNT: apps que contam no status e no "Sync now": generated_code + apps do Vibe Code (checkpoint do cofre). */
+async function syncCandidates(admin: SupabaseClient, userId: string, limit: number): Promise<Project[]> {
+  const [{ data: withHtml }, { data: cps }] = await Promise.all([
+    admin.from("projects").select("id, user_id, title, generated_code, updated_at").eq("user_id", userId)
+      .not("generated_code", "is", null).order("updated_at", { ascending: false }).limit(limit),
+    admin.from("vibe_checkpoints").select("project_repo").eq("user_id", userId).like("project_repo", "cofre:%")
+      .order("created_at", { ascending: false }).limit(2000),
+  ]);
+  const have = new Set((withHtml ?? []).map((p) => p.id as string));
+  const vibeIds = vibeProjectIds(cps ?? []).filter((id) => !have.has(id));
+  const { data: vibe } = vibeIds.length
+    ? await admin.from("projects").select("id, user_id, title, generated_code, updated_at").eq("user_id", userId).in("id", vibeIds)
+    : { data: [] };
+  return mergeSyncCandidates((withHtml ?? []) as Project[], (vibe ?? []) as Project[], vibeIds, limit);
+}
+
 async function connectorConfig(admin: SupabaseClient) {
   const { data } = await admin.from("vertal_ecosystem_config").select("value").eq("key", "gitmoon_connector").maybeSingle();
   return (data?.value ?? {}) as Record<string, unknown>;
@@ -185,14 +201,14 @@ async function connectorStatus(admin: SupabaseClient, cfg: Cfg, userId: string, 
     console.error("[gitmoon-sync] status tenant", userId, e instanceof Error ? e.message : String(e));
   }
 
-  const [{ data: rows }, { data: projects }, paused] = await Promise.all([
+  const [{ data: rows }, projects, paused] = await Promise.all([
     admin.from("gitmoon_sync")
       .select("project_id, repository_id, repository_slug, repository_full_name, head_sha, file_count, last_synced_at, last_error")
       .eq("user_id", userId),
-    admin.from("projects").select("id, title, generated_code").eq("user_id", userId).not("generated_code", "is", null).limit(500),
+    syncCandidates(admin, userId, 500), // VIBE_GITMOON_COUNT: apps do Vibe Code contam também
     isPaused(admin, userId),
   ]);
-  const withCode = (projects ?? []).filter((p) => String(p.generated_code ?? "").trim().length > 0);
+  const withCode = projects;
   const titles = new Map<string, string>((projects ?? []).map((p) => [p.id as string, String(p.title ?? "")]));
   const synced = new Set((rows ?? []).filter((r) => r.head_sha).map((r) => r.project_id));
   const linked = tenant?.linkedAccount && typeof tenant.linkedAccount === "object"
@@ -264,16 +280,9 @@ Deno.serve(async (req) => {
     }
     if (action === "sync_all") {
       const limit = Math.max(1, Math.min(50, typeof conf.sync_now_limit === "number" ? conf.sync_now_limit : 25));
-      const { data: projects } = await admin
-        .from("projects")
-        .select("id, user_id, title, generated_code, updated_at")
-        .eq("user_id", callerUserId)
-        .not("generated_code", "is", null)
-        .order("updated_at", { ascending: false })
-        .limit(limit);
+      const projects = await syncCandidates(admin, callerUserId, limit); // VIBE_GITMOON_COUNT: apps do Vibe Code entram no "Sync now"
       let committed = 0, unchanged = 0, failed = 0;
-      for (const p of (projects ?? []) as Project[]) {
-        if (!String(p.generated_code ?? "").trim()) continue;
+      for (const p of projects) {
         const r = await syncProject(admin, cfg, p) as Record<string, unknown>;
         if (r.error) failed++;
         else if (r.skipped) unchanged++;
