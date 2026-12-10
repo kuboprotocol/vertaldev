@@ -50,11 +50,11 @@ export function gradePass(): ShaderPass {
   });
 }
 /** Eases the grade toward the time of day; conversations get a slightly stronger, letterboxed look. */
-export function tickGrade(p: ShaderPass, g: Grade, talking: boolean, dt: number) {
+export function tickGrade(p: ShaderPass, g: Grade, talking: boolean, dt: number, letterbox = true) {
   const k = 1 - Math.exp(-3 * dt), u = p.uniforms;
   const e = (n: string, v: number) => { u[n].value += (v - u[n].value) * k; };
   e("sat", g.saturation * (talking ? 1.04 : 1)); e("con", g.contrast * (talking ? 1.03 : 1)); e("warm", g.warmth + (talking ? 0.01 : 0));
-  e("vig", g.vignette * (talking ? 1.35 : 1)); e("lift", g.lift); e("bars", talking ? 1 : 0);
+  e("vig", g.vignette * (talking ? 1.35 : 1)); e("lift", g.lift); e("bars", talking && letterbox ? 1 : 0);
 }
 
 // ---------- water ----------

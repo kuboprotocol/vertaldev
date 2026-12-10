@@ -4,6 +4,9 @@
 // wind in the grass, and colliders with heights so the camera can ray-test walls, stalls and trees.
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { cullChunks } from "./quality";
+import { compactRig } from "./characters";
+const CHUNK = 40;
 import { mat } from "./characters";
 import { pbr, setTextureQuality, tex } from "./textures";
 import { dressWorld, swayDecor } from "./environment";
@@ -127,6 +130,14 @@ export class World {
     this.mergeStatic();
   }
   private staticGroup: THREE.Group | null = null;
+  /** v3.7: merged static world pieces, one per material per cell (distance culling + far shadows off). */
+  chunks: THREE.Mesh[] = [];
+  /** v3.7: hide cells past the fog and stop far cells casting shadows (call once per frame with the camera position). */
+  cull(cam: THREE.Vector3) {
+    const fog = this.scene.fog as THREE.Fog | null;
+    const far = Math.max(60, (fog?.far ?? 200) + 30);
+    cullChunks(this.chunks, cam, far, this.quality === "high" || this.quality === "cinematic" ? 70 : 45);
+  }
   /** v3.5: how many decorations the environment kit added. */
   decor = 0;
 
@@ -134,14 +145,18 @@ export class World {
   private mergeStatic() {
     const g = this.staticGroup!; this.staticGroup = null;
     g.updateMatrixWorld(true);
-    const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    const byMat = new Map<string, { mt: THREE.Material; list: THREE.BufferGeometry[] }>();
     const keep: THREE.Object3D[] = [];
     const push = (mt: THREE.Material, geo: THREE.BufferGeometry, mw: THREE.Matrix4) => {
       for (const k of Object.keys(geo.attributes)) if (k !== "position" && k !== "normal" && k !== "uv") geo.deleteAttribute(k);
       if (!geo.attributes.uv) geo.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
       geo.clearGroups(); geo.applyMatrix4(mw);
-      if (!byMat.has(mt)) byMat.set(mt, []);
-      byMat.get(mt)!.push(geo);
+      // v3.7: one mesh per material per 40 m cell (was one per material for the whole map) → the GPU skips what is off
+      // screen (frustum culling) and far cells can be hidden / stop casting shadows (cull())
+      geo.computeBoundingBox(); const c = geo.boundingBox!.getCenter(new THREE.Vector3());
+      const key = `${mt.uuid}|${Math.floor(c.x / CHUNK)}|${Math.floor(c.z / CHUNK)}`;
+      if (!byMat.has(key)) byMat.set(key, { mt, list: [] });
+      byMat.get(key)!.list.push(geo);
     };
     g.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -155,11 +170,12 @@ export class World {
         }
       } else push(m.material as THREE.Material, base, m.matrixWorld);
     });
-    for (const [mt, list] of byMat) {
+    for (const { mt, list } of byMat.values()) {
       const merged = mergeGeometries(list, false);
       if (!merged) continue;
+      merged.computeBoundingSphere();
       const mesh = new THREE.Mesh(merged, mt); mesh.castShadow = true; mesh.receiveShadow = true;
-      this.group.add(mesh);
+      this.group.add(mesh); this.chunks.push(mesh);
     }
     for (const o of keep) { const w = new THREE.Vector3(); o.getWorldPosition(w); this.group.add(o); o.position.copy(w); }
   }
@@ -366,7 +382,7 @@ export class World {
       glow.scale.set(2.4, 2.4, 1); glow.position.set(0, 3.42, 0.62); o.add(glow); this.lampGlows.push(glow);
     }
     if (p.kind === "house" && p.litWindows !== false) { const d = (p.size ?? [7, 4, 6])[2], rot = ((p.rotation ?? 0) * Math.PI) / 180, f = d / 2 + 1.1; this.doors.push(new THREE.Vector3(x + Math.sin(rot) * f, this.height(x, z) + 2.3, z + Math.cos(rot) * f)); }
-    if (this.staticGroup && !p.id && !p.hidden) this.staticGroup.add(o); else this.group.add(o);
+    if (this.staticGroup && !p.id && !p.hidden) this.staticGroup.add(o); else { compactRig(o); this.group.add(o); } // v3.7: props the story moves/shows keep one group but few meshes
     if (p.id) { this.props.set(p.id, o); this.propDefs.set(p.id, p); }
     if (p.hidden) o.visible = false;
     if (collide) {
@@ -541,7 +557,8 @@ const shade = (c: string, k: number) => "#" + new THREE.Color(c).multiplyScalar(
 function buildProp(p: PropDef, windowMats: THREE.MeshStandardMaterial[]): THREE.Group {
   const g = new THREE.Group(); const col = p.color;
   const wood = pbr("wood", "#8a5e3b", { rough: 0.8 }), dark = pbr("wood", "#4a3424", { rough: 0.85 }), metal = pbr("metal", "#3d4146", { rough: 0.5, metal: 0.6 });
-  const windowMat = () => { const wm = new THREE.MeshStandardMaterial({ color: "#2b2420", emissive: new THREE.Color("#ffb45a"), emissiveIntensity: 2, roughness: 0.15, metalness: 0.1 }); windowMats.push(wm); return wm; };
+  // v3.7: every lit window shares one material (they always glow together) → one draw call per cell instead of one per house
+  const windowMat = () => { if (windowMats[0]) return windowMats[0]; const wm = new THREE.MeshStandardMaterial({ color: "#2b2420", emissive: new THREE.Color("#ffb45a"), emissiveIntensity: 2, roughness: 0.15, metalness: 0.1 }); windowMats.push(wm); return wm; };
   switch (p.kind) {
     case "house": {
       const [w, h, d] = p.size ?? [7, 4, 6];

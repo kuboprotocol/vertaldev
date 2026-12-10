@@ -1,4 +1,4 @@
-# Vertal Game Kit 3D · v3.5 (2026-12-09) · liberado para todos (2026-12-10)
+# Vertal Game Kit 3D · v3.7 (2026-12-10) · liberado para todos (2026-12-10)
 
 Laércio's ask (2026-12-09): make "The Old Man with the Big Sack" look much more realistic, and make game creation in
 Vertal Chat and Vibe Code significantly better. Everything here is behind the existing kit flag
@@ -128,6 +128,33 @@ Who gets it: everyone with the kit (already `all`, PR #578). Same model (own Ver
 Existing games: the engine files are Vertal-owned. On a game's next Vibe Code run `applyGameKit` sees that `src/engine/version.ts` carries an older `VGK_TEMPLATE` hash and rewrites `src/engine/*` with this template (the user's `src/game/*` is untouched). The Vertal Preview's self-test then sends the new `context` with each frame. A game that is not opened again keeps its old engine; its frames have no context and game_qa uses the base prompt (still generic, still with the beam explanation).
 
 Rollback: revert `director.ts`/`game.ts`/`qa.ts` and run `node scripts/game-kit/build-template.mjs`; or `VERTAL_VGK_KILL` with `qa` to pause the vision check.
+
+## Engine v3.7 · faster on phones, softer faces and cloth, mood colour, walk-in dialogue (2026-12-10, phase 6)
+
+Laércio's ask (2026-12-10 10:28 BRT): "Bora pra próxima fase e já espalha a tecnologia no Vertal Dev" — a more premium, faster,
+more realistic look for kids 7–12 (not horror, not AI-looking), for every Vertal Dev user (kit already open with quotas; no new prices).
+Generic for every kit game (no game names in the engine or the prompts).
+
+| Area | What changed |
+| --- | --- |
+| Device tier (`engine/quality.ts`) | The first graphics preset comes from the device: weak GPUs (old Mali/Adreno, PowerVR, software renderers) and phones with ≤ 3 GB / ≤ 4 cores start on **low**, recent phones on **medium**, computers on **high**, realistic games on fast computers on **cinematic**. Phones never render past 1.5× pixels. `config.quality` (`"auto"` default \| low \| medium \| high \| cinematic) pins one for every player; the player's own Settings choice always wins. Tests/self-test keep "high" unless `?tier=1`. Test API: `__game.device`. |
+| Dynamic resolution | When the frame rate sags the engine first renders fewer pixels (100 % → 60 % in steps, checked every second) and gives them back with headroom; only at 60 % and still under ~26 fps does it drop a preset (as before). |
+| World draw calls | Static props are merged per material **per 40 m cell** (frustum culling works; cells past the fog are hidden; cells farther than 45–70 m stop casting shadows). Props the story moves/shows (with an `id`) keep their group but their meshes are merged per material. All lit windows share one material. Characters: static pieces merged per joint and material (`compactRig`). Measured on "The Old Man with the Big Sack" ch3, low preset: **807 → 536 draw calls (−34 %)**. |
+| Skin, cloth, hair (`engine/shading.ts`, medium and up) | Skin: light peach-fuzz sheen + subsurface-lite (shadowed skin stays warm instead of grey). Cloth sheen (fabric / wool / burlap) and the hair strand normal map + anisotropic highlight are **opt-in** (`config.materialShine: true`) — off by default because on storybook characters they washed coats out and streaked hair. A soft rim light on every character, tinted by the time of day (warm dusk, cool night). The low preset keeps the plain materials. |
+| Faces + life (storybook rig) | Kids: smaller button nose, slightly larger irises, smaller ears, soft see-through blush instead of sticker cheeks; "spiky" hair = soft tufts swept back (no horn-like cones); rounder, less puffed shoulders. Eyes and head turn to whoever speaks (listeners look at the speaker, the speaker at their listener; people near the player glance at them while exploring), small eye darts (saccades), small nods that follow the recorded voice, a slow breath in the neck. |
+| Colour grading | Every game from medium up gets a grade = time of day nudged by the chapter `mood` (warm, joy brighter; sad, tense cooler/desaturated). `config.grading`: `"storybook"` (default stylized, gentle vignette) \| `"film"` (default cinematic) \| `"vivid"` \| `"soft"` \| `"none"`; `ChapterDef.grade` overrides the mood's colour for one chapter. Letterbox bars stay cinematic-only. |
+| Depth of field | High preset: gentle blur behind dialogue **close-ups and over-the-shoulder shots**, focused on the speaker's face (cinematic: the whole conversation, as before). |
+| Walk-in dialogue | Someone who talks to the player from **7–30 m** away (standing, not a follower, clear straight path) walks up to ~2.3 m first — the far over-the-shoulder shot follows them — then the talk gets a real two-shot / close-ups, and afterwards they walk back to their spot. Someone who talks from a **doorway or flat against a wall** (half hidden by the frame) first steps ~1 m out onto clear ground on the player's side. Camera grammar only: story data untouched; a chapter start or `place` step cancels it. Test API: `__game.approaching`. |
+
+Not done in 3.7 (honest list): **compressed GPU textures (KTX2/Basis)** — the engine's surfaces are painted procedurally at load (nothing to pre-compress) and the library JPEGs are only used by cinematic games; KTX2 would also need the Basis transcoder (wasm) inlined into offline/Android builds. **WebGPU** — three r170's `WebGPURenderer` needs node materials; the kit's sky, grass, grading and the 3.7 skin/rim shader patches are WebGL `ShaderMaterial`/`onBeforeCompile`, so a clean WebGPU path with WebGL fallback is a port, not a switch. **Tree/house impostors** — distance cells + shadow cut-off instead. **Atlas / vertex-colour houses** (most remaining draw calls are one unique material per house colour).
+
+Vibe Code / Vertal Chat: the agent prompt lists the 3.7 look and decides only `mood` per chapter (it now drives colour), optional `grade`, and `config.grading` / `config.quality` when asked (`gameLook()` reads "Graphics:" / "Color grading:" from a GAME SPEC or plain words → a hard hint line). The chat brief confirms graphics (default: automatic by device) and colour (default: storybook) in the same extras line, and the GAME SPEC has `Graphics` and `Color grading` plus `mood` per chapter.
+
+Who gets it: everyone with the kit (already `all`, PR #578). No new prices, no new quotas, no new flags.
+
+Existing games: on a game's next Vibe Code run `applyGameKit` sees the older `VGK_TEMPLATE` hash in `src/engine/version.ts` and rewrites `src/engine/*` with 3.7 (the user's `src/game/*` is untouched); a game that is not opened again keeps its engine.
+
+Rollback: `config.grading: "none"` / `config.quality` per game; engine: revert the template and run `node scripts/game-kit/build-template.mjs`.
 
 ## Rollout para todos (2026-12-10)
 

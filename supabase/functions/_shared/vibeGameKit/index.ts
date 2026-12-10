@@ -14,7 +14,7 @@ import { GAME_KIT_FILES, GAME_KIT_HASH } from "./template.generated.ts";
 export { GAME_KIT_FILES, GAME_KIT_HASH };
 export * from "./core.ts";
 export * from "./assets.ts";
-import { GAME_KIT_MARKER_PATH, gameRealism } from "./core.ts";
+import { GAME_KIT_MARKER_PATH, gameLook, gameRealism } from "./core.ts";
 import { GAME_ASSETS_PATH } from "./assets.ts";
 import { staticPlaytest } from "./playtest.ts";
 export { staticPlaytest } from "./playtest.ts";
@@ -32,6 +32,13 @@ function typesSource(): string {
 
 /** Bloco do sistema: o que o modelo escreve e o formato exato dos dados. */
 /** v3: uma linha extra no sistema quando o pedido decide o realismo (vazio quando não decide). */
+/** v3.7: the request's graphics preset / colour grading, as a hard hint for the agent (empty when it asks for nothing). */
+export function lookLine(prompt: string): string {
+  const l = gameLook(prompt); const out: string[] = [];
+  if (l.quality && l.quality !== "auto") out.push(`\`quality: "${l.quality}"\``);
+  if (l.grading) out.push(`\`grading: "${l.grading}"\``);
+  return out.length ? `- ESTE pedido pede ${out.join(" e ")} em src/game/config.ts.` : "";
+}
 export function gameRealismBlock(prompt: string): string {
   const r = gameRealism(prompt);
   return r === "cinematic" ? "\n- ESTE pedido pede realismo: escreva `realism: \"cinematic\"` em src/game/config.ts (pessoas reais, luz HDRI, gradação de cor).\n"
@@ -105,6 +112,16 @@ export function gameKitPromptBlock(opts: { existing: boolean; prompt?: string })
     "- Dublagem (v3.6, opcional): se o pedido quiser o jogo dublado em outra língua, escreva `src/game/dubs.ts` com",
     "  `export const dubs = { \"pt-BR\": { label: \"Português (BR)\", lines: { \"<fala original exata>\": \"<tradução>\" } } };` (TODAS as falas);",
     "  o Estúdio de Assets grava a dublagem e o jogador escolhe em Ajustes → Vozes.",
+    "- Visual v3.7 (o motor já faz sozinho): pele com luz suave por dentro, roupas de tecido/lã com brilho de pano, cabelo com fios e brilho,",
+    "  contorno de luz suave por hora do dia, rostos de criança mais delicados, olhos que piscam e olham para quem fala, cabeça que acompanha a fala,",
+    "  desfoque suave atrás do close na conversa (gráficos altos), cor do jogo por hora do dia + `mood` do capítulo, e quem fala de longe (7–30 m)",
+    "  vem andando até o jogador para a conversa (câmera, sem mexer nos dados). Desempenho: começa no preset do aparelho (celular fraco = leve),",
+    "  baixa a resolução antes de baixar o preset, mundo em blocos (o que está fora da tela não é desenhado), personagens com poucas chamadas de desenho.",
+    "  Você só DECIDE: `mood` em CADA capítulo (dá a cor); `grade` no capítulo só quando a cor deve diferir do mood; `config.grading`",
+    "  (\"storybook\" padrão estilizado | \"film\" padrão realista | \"vivid\" | \"soft\" | \"none\") e `config.quality` (\"auto\" padrão | \"low\" | \"medium\" | \"high\" | \"cinematic\")",
+    "  SÓ quando o pedido/ficha pedir (Graphics / Color grading na GAME SPEC). Nunca fixe quality alto em jogo para celular.",
+    "  `config.materialShine: true` (brilho de tecido e mecha no cabelo) SÓ se o pedido pedir roupa/cabelo brilhante; padrão desligado.",
+    lookLine(opts.prompt ?? ""),
     "- Água (v3): lagos/rios com `world.water: [{ at: [x, z], size: [largura, profundidade] }]` ou prop kind \"pond\" (size [w, 0, d]); ninguém anda por cima.",
     "- Sentar (v3): behavior sit sem banco/muro perto ganha um banquinho do motor; mesmo assim prefira um spot ao lado de um bench.",
     realism === "cinematic" ? "- ESTE pedido pede realismo: escreva `realism: \"cinematic\"` em src/game/config.ts." : realism === "stylized" && !opts.existing ? "- ESTE pedido é estilizado/infantil: deixe realism de fora (stylized)." : "",

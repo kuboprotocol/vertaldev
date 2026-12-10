@@ -3,6 +3,7 @@
 // faces with blinking eyes, brows and a talking mouth, cloth/wool/burlap PBR textures, and a
 // hand-tuned walk/idle/talk animation set. Everything is procedural: no downloaded models to license.
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { pbr } from "./textures";
 import type { CharacterDef, CharacterLook, Mood } from "./types";
 
@@ -85,6 +86,37 @@ function coatGeo(T: number, chestR: number, hipR: number, below: number, ragged:
   g.computeVertexNormals(); return g;
 }
 
+const hairMats = new Map<string, THREE.MeshStandardMaterial>();
+function hairMat(color: string) { let m = hairMats.get(color); if (!m) { m = new THREE.MeshStandardMaterial({ color, roughness: 0.75 }); m.userData.vgkKind = "hair"; hairMats.set(color, m); } return m; }
+let blushM: THREE.MeshStandardMaterial | null = null;
+function blush() { return blushM ??= new THREE.MeshStandardMaterial({ color: "#e98a78", roughness: 0.9, transparent: true, opacity: 0.38, depthWrite: false }); }
+/**
+ * v3.7: merges the static pieces of a character (everything but the animated mouth, smile, brows and the jointed groups)
+ * into one mesh per material per joint. Same look, far fewer draw calls.
+ */
+export function compactRig(root: THREE.Object3D) {
+  const groups: THREE.Object3D[] = []; root.traverse((o) => { if (!(o as THREE.Mesh).isMesh) groups.push(o); });
+  for (const g of groups) {
+    const by = new Map<THREE.Material, THREE.Mesh[]>();
+    for (const c of g.children) { const m = c as THREE.Mesh; if (!m.isMesh || m.children.length || m.userData.keep || Array.isArray(m.material)) continue; const k = m.material as THREE.Material; if (!by.has(k)) by.set(k, []); by.get(k)!.push(m); }
+    for (const [mt, list] of by) {
+      if (list.length < 2) continue;
+      const geos: THREE.BufferGeometry[] = [];
+      for (const m of list) {
+        m.updateMatrix();
+        let geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        for (const k of Object.keys(geo.attributes)) if (k !== "position" && k !== "normal" && k !== "uv") geo.deleteAttribute(k);
+        if (!geo.attributes.uv) geo.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+        geo.clearGroups(); geo.applyMatrix4(m.matrix); geos.push(geo); geo = null!;
+      }
+      const merged = mergeGeometries(geos, false); if (!merged) continue;
+      const one = new THREE.Mesh(merged, mt); one.castShadow = list.some((m) => m.castShadow); one.receiveShadow = true;
+      for (const m of list) g.remove(m);
+      g.add(one);
+    }
+  }
+}
+
 export interface Rig {
   /** Cinematic tier: the dressed, animated library body (humanoid.ts). */
   skinned?: import("./humanoid").Skinned;
@@ -119,6 +151,10 @@ export interface Rig {
   /** v2.1 idle: slow look-around and weight shift when standing still. */
   idleT: number;
   look: number;
+  /** v3.7: where the character is looking, relative to its body (radians; set by the game: the speaker, the listener, the player nearby). */
+  gaze?: { yaw: number; pitch: number } | null;
+  /** v3.7: tiny eye darts (saccades) so faces never stare like dolls. */
+  sacc: { t: number; x: number; y: number };
   dims: { hipY: number; thigh: number; shin: number; upper: number; fore: number; T: number };
 }
 
@@ -143,7 +179,7 @@ export function buildCharacter(def: CharacterDef): Rig {
   const fab = (c: string) => pbr("fabric", c, { rough: 0.92, repeat: 2, normal: 0.8 });
   const shirtM = fab(L.shirt), pantsM = fab(L.pants);
   const shoeM = mat(L.shoes ?? "#3b2a20", { rough: 0.55 });
-  const hairM = mat(L.hair, { rough: 0.75 });
+  const hairM = hairMat(L.hair); // v3.7: own material (shaded as hair, never shared with props)
   const coatM = L.coat ? pbr("wool", L.coat, { rough: 0.95, repeat: 2, normal: 1.1, side: THREE.DoubleSide }) : null;
   const shorts = kid && !!L.bandage;
   const sleeveM = coatM ?? shirtM;
@@ -195,8 +231,8 @@ export function buildCharacter(def: CharacterDef): Rig {
   const head = new THREE.Group(); head.position.y = neckL + hs * 0.95; neck.add(head);
   head.add(mesh(G.sphere, skinM, [hs * 0.9, hs, hs * 0.95]));
   head.add(mesh(G.sphere, skinM, [hs * 0.74, hs * 0.55, hs * 0.78], [0, -hs * 0.42, hs * 0.12])); // jaw/cheeks
-  for (const x of [-1, 1]) head.add(mesh(G.sphereLo, skinM, [hs * 0.12, hs * 0.22, hs * 0.08], [x * hs * 0.88, -hs * 0.04, -hs * 0.02])); // ears
-  const noseS = elder ? 1.35 : kid ? 0.85 : 1.1;
+  for (const x of [-1, 1]) head.add(mesh(G.sphereLo, skinM, [hs * (kid ? 0.1 : 0.12), hs * (kid ? 0.18 : 0.22), hs * 0.08], [x * hs * 0.87, -hs * 0.05, -hs * 0.02])); // ears
+  const noseS = elder ? 1.35 : kid ? 0.7 : 1.05; // v3.7: smaller button nose on kids
   head.add(mesh(G.sphere, skinM, [hs * 0.13 * noseS, hs * 0.17 * noseS, hs * 0.16 * noseS], [0, -hs * 0.1, hs * 0.94]));
   // eyes (each eye is a group so it can blink)
   const eyes: THREE.Group[] = [];
@@ -206,7 +242,7 @@ export function buildCharacter(def: CharacterDef): Rig {
   for (const x of [-1, 1]) {
     const e = new THREE.Group(); e.position.set(x * hs * 0.34, hs * 0.1, hs * 0.78); head.add(e);
     e.add(mesh(G.sphere, white, [eyeR, eyeR, eyeR * 0.7]));
-    e.add(mesh(G.sphere, iris, [eyeR * 0.6, eyeR * 0.6, eyeR * 0.3], [0, 0, eyeR * 0.52]));
+    e.add(mesh(G.sphere, iris, [eyeR * (kid ? 0.68 : 0.6), eyeR * (kid ? 0.68 : 0.6), eyeR * 0.3], [0, 0, eyeR * 0.52])); // v3.7: kids' irises a touch larger (friendlier, still not anime)
     e.add(mesh(G.sphereLo, pupil, [eyeR * 0.3, eyeR * 0.3, eyeR * 0.15], [0, 0, eyeR * 0.68]));
     e.add(mesh(G.sphereLo, mat("#ffffff", { emissive: "#ffffff" }), [eyeR * 0.1, eyeR * 0.1, eyeR * 0.05], [eyeR * 0.22 * x, eyeR * 0.22, eyeR * 0.74]));
     if (elder) e.add(mesh(G.sphere, skinM, [eyeR * 1.12, eyeR * 0.55, eyeR * 0.8], [0, eyeR * 0.52, eyeR * 0.05])); // heavy lids
@@ -214,14 +250,14 @@ export function buildCharacter(def: CharacterDef): Rig {
     // brow
     const browM = mat(L.beard ? (L.beardColor ?? L.hair) : L.hair, { rough: 0.8 });
     const brow = mesh(G.capsule, browM, [hs * (elder ? 0.06 : 0.035), hs * 0.14, hs * 0.04], [x * hs * 0.34, hs * 0.33, hs * 0.86], [0, 0, Math.PI / 2 + x * (elder ? -0.25 : 0.12)]);
-    brow.userData.rest = { y: brow.position.y, z: brow.rotation.z, side: x, hs }; head.add(brow); brows.push(brow);
+    brow.userData.rest = { y: brow.position.y, z: brow.rotation.z, side: x, hs }; brow.userData.keep = true; head.add(brow); brows.push(brow);
   }
   const mouth = mesh(G.sphereLo, mat("#6e2e2a", { rough: 0.5 }), [hs * 0.17, hs * 0.035, hs * 0.06], [0, -hs * 0.45, hs * 0.86]);
-  mouth.userData.baseY = hs * 0.035; mouth.userData.baseX = hs * 0.17; mouth.userData.y0 = -hs * 0.45; head.add(mouth);
+  mouth.userData.keep = true; mouth.userData.baseY = hs * 0.035; mouth.userData.baseX = hs * 0.17; mouth.userData.y0 = -hs * 0.45; head.add(mouth);
   // smile arc (shown for warm / joyful lines; flipped for sad ones)
   const smile = mesh(new THREE.TorusGeometry(hs * 0.16, hs * 0.028, 6, 14, Math.PI * 0.8), mat("#5e2724", { rough: 0.5 }), [1, 1, 0.6], [0, -hs * 0.36, hs * 0.88], [0, 0, Math.PI + Math.PI * 0.1]);
-  smile.visible = false; smile.userData.hs = hs; head.add(smile);
-  if (kid) for (const x of [-1, 1]) head.add(mesh(G.sphereLo, mat("#e07a6a", { rough: 0.8 }), [hs * 0.13, hs * 0.07, hs * 0.04], [x * hs * 0.5, -hs * 0.2, hs * 0.78])); // cheeks
+  smile.visible = false; smile.userData.keep = true; smile.userData.hs = hs; head.add(smile);
+  if (kid) for (const x of [-1, 1]) { const ch = mesh(G.sphereLo, blush(), [hs * 0.12, hs * 0.065, hs * 0.04], [x * hs * 0.5, -hs * 0.2, hs * 0.79]); ch.castShadow = false; ch.userData.keep = true; head.add(ch); } // cheeks (v3.7: soft blush, not stickers)
   // hair
   const style = L.hairStyle ?? "short";
   const HAIRCAP = new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2);
@@ -245,7 +281,8 @@ export function buildCharacter(def: CharacterDef): Rig {
     if (style !== "spiky" && !hatOn) head.add(mesh(G.sphere, hairM, [hs * 0.62, hs * 0.2, hs * 0.3], [-hs * 0.14, hs * 0.5, hs * 0.66], [0.55, 0, 0.2])); // fringe
     if (style === "long") { head.add(mesh(G.capsule, hairM, [hs * 0.8, hs * 0.65, hs * 0.38], [0, -hs * 0.45, -hs * 0.48])); }
     if (style === "bun") head.add(mesh(G.sphere, hairM, [hs * 0.36, hs * 0.36, hs * 0.36], [0, hs * 0.72, -hs * 0.62]));
-    if (style === "spiky") for (let i = 0; i < 9; i++) head.add(mesh(G.cone, hairM, [hs * 0.2, hs * 0.48, hs * 0.2], [((i % 5) - 2) * hs * 0.3, hs * 0.82, -hs * 0.25 + Math.floor(i / 5) * hs * 0.38], [-0.3 + Math.floor(i / 5) * 0.5, 0, ((i % 5) - 2) * -0.25]));
+    // v3.7: spiky = soft tufts swept back over the crown (the old upright cones read as horns from the side)
+    if (style === "spiky") for (let i = 0; i < 11; i++) { const row = i < 4 ? 0 : i < 8 ? 1 : 2, k = row === 0 ? i - 1.5 : row === 1 ? i - 5.5 : i - 9; head.add(mesh(G.cone, hairM, [hs * 0.19, hs * 0.34, hs * 0.15], [k * hs * 0.27, hs * (0.86 - row * 0.12), hs * (0.3 - row * 0.32)], [-1.05 - row * 0.2, 0, -k * 0.22])); }
   }
   if (L.beard) {
     const bM = pbr("wool", L.beardColor ?? "#e9e6df", { rough: 0.9, repeat: 3, normal: 1.4 });
@@ -280,9 +317,9 @@ export function buildCharacter(def: CharacterDef): Rig {
   // ---- arms: shoulder → elbow → wrist ----
   const arm = (side: number) => {
     const g = new THREE.Group(); g.position.set(side * shoulderW * 0.43, T * 0.9, 0); torso.add(g);
-    g.add(mesh(G.sphere, sleeveM, [limbR * 1.2, limbR * 1.15, limbR * 1.15]));
+    g.add(mesh(G.sphere, sleeveM, [limbR * 0.98, limbR * 0.96, limbR * 0.96])); // v3.7: rounder, not puffed
     g.add(mesh(limbGeo(upper, limbR * 1.15, limbR * 0.95), shortSleeve ? skinM : sleeveM));
-    if (shortSleeve) g.add(mesh(limbGeo(upper * 0.45, limbR * 1.3, limbR * 1.2), shirtM));
+    if (shortSleeve) g.add(mesh(limbGeo(upper * 0.4, limbR * 1.08, limbR * 1.05), shirtM));
     const elbow = new THREE.Group(); elbow.position.y = -upper; g.add(elbow);
     elbow.add(mesh(limbGeo(fore, limbR * 0.92, limbR * 0.72), shortSleeve ? skinM : sleeveM));
     if (!shortSleeve) elbow.add(mesh(G.cyl, sleeveM, [limbR * 0.98, fore * 0.12, limbR * 0.98], [0, -fore * 0.9, 0])); // cuff
@@ -325,13 +362,14 @@ export function buildCharacter(def: CharacterDef): Rig {
     torso.add(rope);
   }
   const hunch = L.hunch ?? 0;
-  root.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  root.traverse((o) => { if ((o as THREE.Mesh).isMesh && !o.userData.keep) { o.castShadow = true; o.receiveShadow = true; } });
+  compactRig(root); // v3.7: fewer draw calls per character
   return {
     root, body, hips, torso, head, neck,
     armL: AL.g, armR: AR.g, foreL: AL.elbow, foreR: AR.elbow,
     legL: LL.g, legR: LR.g, shinL: LL.knee, shinR: LR.knee, footL: LL.ankle, footR: LR.ankle,
     eyes, mouth, sack, cane, props: [sack, cane].filter((o): o is THREE.Object3D => !!o), height: H, phase: Math.random() * 6, hunch, kid, blinkT: 1 + Math.random() * 3, talking: false, breath: Math.random() * 6,
-    brows, smile, mood: "calm", face: { up: 0, tilt: 0, smile: 0.3, open: 0, wide: 1 }, idleT: Math.random() * 10, look: 0,
+    brows, smile, mood: "calm", face: { up: 0, tilt: 0, smile: 0.3, open: 0, wide: 1 }, idleT: Math.random() * 10, look: 0, gaze: null, sacc: { t: Math.random() * 2, x: 0, y: 0 },
     dims: { hipY, thigh, shin, upper, fore, T },
   };
 }
@@ -410,9 +448,22 @@ export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand")
     const want = Math.sin(r.idleT * 0.23) > 0.75 ? 0.45 : Math.sin(r.idleT * 0.23) < -0.8 ? -0.35 : 0;
     r.look += (want - r.look) * (1 - Math.exp(-2.5 * dt));
   } else r.look += (0 - r.look) * (1 - Math.exp(-6 * dt));
+  // v3.7 gaze: the head turns part of the way to whoever they look at, the eyes do the rest; small saccades always
+  if (r.gaze && pose !== "sleep") {
+    const want = THREE.MathUtils.clamp(r.gaze.yaw * 0.65, -0.75, 0.75);
+    r.look += (want - r.look) * (1 - Math.exp(-5 * dt));
+  }
   r.head.rotation.y = r.look;
+  r.sacc.t -= dt;
+  if (r.sacc.t < 0) { r.sacc.t = 0.45 + Math.random() * 1.8; r.sacc.x = (Math.random() - 0.5) * 0.12; r.sacc.y = (Math.random() - 0.5) * 0.06; }
+  const ey = r.gaze ? THREE.MathUtils.clamp(r.gaze.yaw - r.look, -0.38, 0.38) : 0, ex = r.gaze ? THREE.MathUtils.clamp(-r.gaze.pitch * 0.7, -0.25, 0.25) : 0;
+  for (const e of r.eyes) { e.rotation.y += (ey + r.sacc.x - e.rotation.y) * (1 - Math.exp(-18 * dt)); e.rotation.x += (ex + r.sacc.y - e.rotation.x) * (1 - Math.exp(-18 * dt)); }
   // walking: slight lean into the stride, heel-strike dip
   if (speed > 0.3) { r.head.rotation.x = -Math.min(speed / 5, 1) * 0.08; } else r.head.rotation.x = 0;
+  // v3.7 micro-motion: small nods that follow the voice while talking; a slow breath in the neck when quiet
+  if (r.talking) r.head.rotation.x += (r.lip ? r.lip.open * 0.07 : Math.abs(Math.sin(r.breath * 4.3)) * 0.035) - 0.015;
+  else r.head.rotation.x += Math.sin(r.breath * 1.6 + 0.6) * 0.012;
+  if (r.gaze && pose !== "sleep") r.head.rotation.x += THREE.MathUtils.clamp(-r.gaze.pitch * 0.4, -0.18, 0.18);
   // poses
   if (pose === "crouch") {
     r.body.position.y -= 0.13 * H; r.torso.rotation.x += 0.35;
