@@ -638,6 +638,7 @@ export class Game {
     this.world.follow(this.actors.get(this.playerId)!.pos);
     this.marker.rotation.y += dt * 1.5;
     (this.marker.children[0] as THREE.Mesh).position.y = 2.4 + Math.sin(t * 2.4) * 0.12;
+    this.fadeMarker();
     this.ui.tick(dt);
     this.ui.setFps(this.settings.showFps ? this.fpsAvg : null);
   }
@@ -1005,6 +1006,20 @@ export class Game {
     return x;
   }
   private narFocus = false;
+  /** v3.6.2: how much of the objective beam shows (0 = faded because it stands right at the lens). */
+  private markerFade = 1;
+  /**
+   * v3.6.2: the objective beam (a 6 m light column) fades out when it stands within ~1.5 m of the lens (an objective right
+   * behind/at the camera would fill the whole view with a translucent slab) and is fully back from ~4 m.
+   */
+  private fadeMarker() {
+    const mk = this.marker.position, dl = Math.hypot(mk.x - this.camPos.x, mk.z - this.camPos.z);
+    const k = THREE.MathUtils.smoothstep(dl, 1.5, 4); this.markerFade = k;
+    const [gem, beam, glow] = this.marker.children as [THREE.Mesh, THREE.Mesh, THREE.Sprite];
+    if (beam) (beam.material as THREE.MeshBasicMaterial).opacity = 0.12 * k;
+    if (glow) (glow.material as THREE.SpriteMaterial).opacity = 0.7 * k;
+    if (gem) gem.visible = k > 0.15;
+  }
   /** v3.6.2: the far-speaker shot (cached per speaker + places; shot null = no clear view, keep the follow camera). */
   private far: { key: string; shot: { pos: THREE.Vector3; aim: THREE.Vector3; fov: number } | null } | null = null;
   private farCut = "";
@@ -1300,7 +1315,7 @@ export class Game {
       if (dialogue || this.stepI === 0) {
         // v3.6.2: scene facts for the vision check (player from behind, speaker + distance, people in frame, objective light beam)
         const others = [...this.actors.values()].filter((a) => a.rig.root.visible && a.pos.distanceTo(this.camPos) < 40).map((a) => view(a)!);
-        const context = frameContext({ camera: this.camera, player: view(this.actors.get(this.playerId)), speaker: sp, listener: dialogue ? view(this.actors.get(this.shotLs ?? "")) : null, people: others, marker: this.marker.visible ? this.marker.position.clone() : null, narrator: dialogue && !this.dlgSpeaker, time: this.world.time, shot: dialogue ? `${this.shotKind} shot` : "chapter start" });
+        const context = frameContext({ camera: this.camera, player: view(this.actors.get(this.playerId)), speaker: sp, listener: dialogue ? view(this.actors.get(this.shotLs ?? "")) : null, people: others, marker: this.marker.visible && (this.fadeMarker(), this.markerFade > 0.3) ? this.marker.position.clone() : null, narrator: dialogue && !this.dlgSpeaker, time: this.world.time, shot: dialogue ? `${this.shotKind} shot` : "chapter start" });
         qa.snap(this.renderer, this.scene, this.camera, ch, at, context);
       }
     };
