@@ -73,3 +73,11 @@ Desligar sem deploy: `VERTAL_LOUCA_ENABLED` = `"false"`.
 - `.env.production`: `VITE_VERTAL_LOUCA`.
 
 Testes: `src/test/louca.test.tsx` (flags, persona, créditos baixos, ação com LLM falso, Persona Kit) + engine-guard.
+
+## Persona Kit no Vertal Chat: aviso de crédito baixo (PR separado)
+
+`<ChatLowCreditSlot>` no fim da conversa do Vertal Chat: relê o saldo depois de cada envio (no máximo 1x por minuto) e, abaixo
+de 20% / 5% da recarga de referência ou zerado, mostra o `LowCreditBanner` em voz neutra da Vertal com "Recarregar" → `/pricing`.
+Servidor: ação `persona_kit` (op `credit`) do `vertal-code-ai`, só leitura (`readCreditState`, o mesmo da LOUCA).
+Interruptores: `VERTAL_CHAT_LOW_CREDIT_ENABLED` / `_USER_IDS` (vazio = só a conta do Laércio) / `_PCTS` no `VERTAL_GPU_CONFIG`;
+front `VITE_VERTAL_CHAT_LOW_CREDIT`. Testes: `src/test/chat-low-credit.test.tsx`.

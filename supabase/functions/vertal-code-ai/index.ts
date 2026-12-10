@@ -104,6 +104,8 @@ import { handlePicucho, type PicuchoTier } from "../_shared/picucho/handler.ts";
 import { expandLoucaEnv } from "../_shared/louca/config.ts";
 import { handleLouca } from "../_shared/louca/handler.ts";
 import { referenceTopUp } from "../_shared/louca/persona.ts";
+// Persona Kit · aviso de crédito baixo no Vertal Chat (VERTAL_CHAT_LOW_CREDIT_*; desligado; só lê o saldo).
+import { expandChatCreditEnv, handleChatCredit, isChatLowCreditEnabled } from "../_shared/personaKit/chatCredit.ts";
 // Vertal Chat · extensão do navegador (aditivo, desligado: VERTAL_CHAT_EXTENSION_* no VERTAL_GPU_CONFIG). Ação
 // "chat_extension": status, código de uso único para a extensão abrir a própria sessão, passo do agente nas abas do usuário.
 import { expandChatExtEnv } from "../_shared/vertalChatExtension/config.ts";
@@ -541,6 +543,19 @@ async function mediaEstimate(admin: Loose, userId: string, kind: "image" | "vide
   return { ...base, credits: r.credits, charged: r.status === "charged" || r.status === "accrued", free: r.status === "free" || undefined };
 }
 
+/**
+ * LOUCA / Persona Kit: saldo existente (subscriptions) + recarga de referência (maior entrada dos últimos 30 dias em
+ * credit_transactions, sem devoluções/recompensas). Só leitura; null quando não há assinatura ativa.
+ */
+async function readCreditState(admin: Loose, userId: string): Promise<{ balance: number; reference: number | null } | null> {
+  const { data: sub } = await admin.from("subscriptions").select("edits_limit, edits_used").eq("user_id", userId).eq("is_active", true).maybeSingle();
+  if (!sub) return null;
+  const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const { data: tx } = await admin.from("credit_transactions").select("delta, reason").eq("user_id", userId).gt("delta", 0).gte("created_at", since).order("created_at", { ascending: false }).limit(60);
+  const balance = (Number(sub.edits_limit) || 0) - (Number(sub.edits_used) || 0);
+  return { balance, reference: referenceTopUp(((tx ?? []) as Loose[]).map((x) => ({ delta: Number(x.delta), reason: x.reason })), Number(sub.edits_limit) || null) };
+}
+
 /** Cobrança v2 para esta conta, ou null (interruptor desligado / conta fora da lista). */
 function vcaBillingRuntime(admin: Loose, userId: string): BillingRuntime | null {
   const benv = expandBillingEnv(env());
@@ -783,6 +798,18 @@ Deno.serve(async (req) => {
       return json(500, { error: "trade_ai_failed" });
     }
   }
+  // Persona Kit · crédito baixo no Vertal Chat: 404 se VERTAL_CHAT_LOW_CREDIT_ENABLED/lista não liberar. Só leitura.
+  if (action === "persona_kit") {
+    try {
+      const lang = typeof body.lang === "string" && /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(body.lang) ? body.lang : null;
+      const ccEnv = expandChatCreditEnv(env());
+      const r = handleChatCredit(ccEnv, userId, isChatLowCreditEnabled(ccEnv, userId) ? await readCreditState(admin, userId) : null, lang);
+      return json(r.status, r.body);
+    } catch (e) {
+      console.error("[persona-kit] falhou:", e instanceof Error ? e.message : e);
+      return json(502, { error: "persona_kit_failed" });
+    }
+  }
   // LOUCA: 404 se VERTAL_LOUCA_ENABLED/lista não liberar este usuário. Mesma cadeia de modelos do Picucho (só lida).
   if (action === "louca") {
     try {
@@ -790,14 +817,7 @@ Deno.serve(async (req) => {
         env: expandLoucaEnv(env()),
         userId,
         // Só leitura do saldo que já existe (subscriptions) e das entradas dos últimos 30 dias (credit_transactions).
-        credits: async () => {
-          const { data: sub } = await admin.from("subscriptions").select("edits_limit, edits_used").eq("user_id", userId).eq("is_active", true).maybeSingle();
-          if (!sub) return null;
-          const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
-          const { data: tx } = await admin.from("credit_transactions").select("delta, reason").eq("user_id", userId).gt("delta", 0).gte("created_at", since).order("created_at", { ascending: false }).limit(60);
-          const balance = (Number(sub.edits_limit) || 0) - (Number(sub.edits_used) || 0);
-          return { balance, reference: referenceTopUp(((tx ?? []) as Loose[]).map((x) => ({ delta: Number(x.delta), reason: x.reason })), Number(sub.edits_limit) || null) };
-        },
+        credits: () => readCreditState(admin, userId),
         llm: async (messages, o) => {
           const promptTokens = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 4) + o.maxTokens;
           const opt = { promptTokens, liveFreeIds: await liveFreeIds() };
