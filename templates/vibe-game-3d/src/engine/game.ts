@@ -1593,7 +1593,9 @@ export class Game {
       const key = `${this.chapterI}|${dialogue ? `${this.dlgLineI}|${this.dlgSpeaker}` : this.stepI === 0 ? "start" : ""}`;
       if (key === qaKey || (!dialogue && this.stepI !== 0) || (dialogue && (this.dlgLineI > 3 || !this.dlgSpeaker)) || (this.state !== "play" && !dialogue)) return;
       qaKey = key;
-      // v3.6.1: judge the frame only once the camera has settled (shot transition done); a cut/fade is never judged
+      // v3.8: people stepping out of a doorway / walking in for the talk finish their few steps first (a player sees them
+      // out by the time a line is read), then v3.6.1: judge the frame only once the camera has settled; a cut/fade is never judged
+      for (let i = 0; i < 140 && [...this.actors.values()].some((a) => a.approach && !a.approach.done && !a.approach.back); i++) this.updateActors(0.05);
       if (!this.settleCamera()) { qa.skipped++; return; }
       const view = (a: Actor | undefined | null): QaActor | null => a ? { id: a.def.id, name: a.def.name ?? a.def.id, pos: a.pos, height: a.rig.height, pose: a.pose, visible: a.rig.root.visible, yaw: a.yaw } : null;
       const sp = dialogue ? view(this.actors.get(this.dlgSpeaker!)) : null;
