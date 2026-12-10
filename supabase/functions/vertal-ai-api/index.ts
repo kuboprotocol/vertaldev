@@ -7,6 +7,8 @@
 //   POST …/vertal-ai-api/keys                     (JWT do usuário) create | list | revoke | set_cap | usage | statement
 //   …/v1/voices, /v1/audio/speech, /v1/audio/sing, /v1/voice-jobs/{id}, /v1/music/genres → voice.ts (flag própria)
 //   POST …/v1/videos/generations, GET …/v1/videos/{id} → video.ts (liberado por chave; trava de custo por minuto)
+//   POST …/v1/videos/generations {mode:"cinema"} → vídeo cinema (roteiro + planos + 1080p + som próprio; features.cinema)
+//   POST …/v1/music/generations, GET …/v1/music/{id} → music.ts (estúdio: ACE-Step SFT + master + stems; features.music)
 //   POST …/v1/sing, GET …/v1/sing/{id} → sing.ts (voz cantada + boca sincronizada; chaves com vídeo; VERTAL_SING_API_ENABLED)
 //
 // Cobrança v2 (VERTAL_BILLING_V2_ENABLED, desligada): atacado/marca branca = NOSSO custo real
@@ -37,7 +39,8 @@ import { billingFlags, billingV2For, expandBillingEnv, isBillingKind, isPriceErr
 import { type BillingRuntime, notifyIfLow, usageStatement } from "../_shared/vertalCodeAi/billingRuntime.ts";
 import { makeEngine as makeFluxosEngine } from "../_shared/fluxosApps.ts";
 import { handleVoiceApi } from "./voice.ts";
-import { handleVideoApi } from "./video.ts";
+import { handleVideoApi, type MediaDeps } from "./video.ts";
+import { handleMusicApi } from "./music.ts";
 import { handleSingApi } from "./sing.ts";
 import { CompatError, completionResponse, completionSse, errorBody, modelsList, parseChatRequest, requestIdFrom, sseDelta, sseEnd, sseError, sseRole } from "../_shared/vertalCodeAi/openaiCompat.ts";
 // Anti-clone canary (VERTAL_CANARY_ENABLED, off by default): see docs/VERTAL-ANTICLONE.md.
@@ -152,14 +155,44 @@ async function route(req: Request, admin: any, path: string): Promise<Response> 
   const voice = await handleVoiceApi(req, admin, path);
   if (voice) return voice;
   // Vídeo (marca branca): /v1/videos/generations, /v1/videos/{id} → video.ts (liberado por chave).
-  const video = await handleVideoApi(req, admin, path);
+  const video = await handleVideoApi(req, admin, path, mediaDeps(admin));
   if (video) return video;
+  // Música (marca branca): /v1/music/generations, /v1/music/{id} → music.ts (estúdio: ACE-Step SFT + master + stems).
+  const music = await handleMusicApi(req, admin, path, mediaDeps(admin));
+  if (music) return music;
   // Cantar (marca branca): /v1/sing, /v1/sing/{id} → sing.ts ("desenho cantando" com voz e boca de verdade).
   const sing = await handleSingApi(req, admin, path);
   if (sing) return sing;
   if (!path.endsWith("/v1/chat/completions")) return json(404, errorBody("Rota não encontrada.", "not_found"));
   if (req.method !== "POST") return json(405, errorBody("Use POST.", "method_not_allowed"));
   return await chatCompletions(req, admin);
+}
+
+/**
+ * LLM da Vertal para o roteiro do vídeo cinema e a letra da música (mesma cadeia do /v1/chat/completions, grátis
+ * primeiro). Sem a cadeia v2 ou sem modelo: null (o vídeo usa a decupagem padrão do motor; a música vira instrumental).
+ */
+function mediaDeps(admin: any): MediaDeps {
+  return {
+    llm: async (system: string, user: string, maxTokens: number) => {
+      try {
+        if (!apiChainV2On(envObj())) return null;
+        await Promise.race([loadFreeKeys(admin), new Promise((r) => setTimeout(r, 2_000))]);
+        const cenv = chainEnv();
+        const built = buildChain(cenv, { effort: "auto", needsVision: false, promptTokens: estimateTokens(system + user), liveFreeIds: await liveFreeIds() });
+        const chain = orderApiChain(built, "auto", { stream: false, maxTokens });
+        if (!chain.length) return null;
+        const res = await runApiChain(
+          { chain, messages: [{ role: "system", content: system }, { role: "user", content: user }], effort: "auto", maxTokens, temperature: 0.7, budgetMs: 60_000 },
+          { env: cenv, cooldown: selfCooldown, quota, log: (m: string) => console.log(m) },
+        );
+        return typeof res.value === "string" ? res.value : null;
+      } catch (e) {
+        console.warn(`[vertal-ai-api] media llm: ${e instanceof Error ? e.message : "err"}`);
+        return null;
+      }
+    },
+  };
 }
 
 async function chatCompletions(req: Request, admin: any): Promise<Response> {

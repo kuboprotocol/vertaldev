@@ -12,6 +12,12 @@
 // Liga por chave: vertal_ai_api_keys.features {"video": true} (ou VERTAL_VIDEO_API_ENABLED + _KEY_IDS no VERTAL_GPU_CONFIG;
 // VERTAL_VIDEO_API_ENABLED=false desliga tudo). Sem tabela nova: o id do job é
 // assinado (HMAC) e amarrado à chave; o MP4 fica em uploads/{dono}/videos/api/{job}.mp4.
+//
+// MODO CINEMA (dez/2026): POST /v1/videos/generations {mode:"cinema", prompt|script|shots, duration_seconds, style?,
+//   aspect?, characters?, series?, music?, narration?, language?} → roteiro da LLM da Vertal + decupagem em planos com
+//   câmera → motor Modal "vertal-cinema" (FLUX + Wan2.2 + Real-ESRGAN 1080p + trilha/voz/boca próprias). Trava de custo
+//   própria (VERTAL_VIDEO_API_CINEMA_MAX_COST_USD_PER_MIN, padrão US$3/min); liga por chave (features.cinema).
+//   GET /v1/videos/cin_… acompanha; pronto → video_url + poster_url (7 dias). Regras em _shared/vertalCodeAi/cinemaApi.ts.
 import { checkSpend, MICRO } from "../_shared/vertalCodeAi/pricing.ts";
 import { expandBillingEnv, loadBilling, pickBillingLocale, priceRequest, wholesaleBalanceGate, type BillingConfig } from "../_shared/vertalCodeAi/billing.ts";
 import { cleanEndUser, safeFetchUrl } from "../_shared/vertalCodeAi/voiceApi.ts";
@@ -19,14 +25,23 @@ import {
   cappedCostUsd, cleanVideoPrompt, loadVideoApiConfig, matchVideoRoute, planVideo, signVideoJob, verifyVideoJob, videoApiEnabledFor,
   videoCostUsd, videoEnvFrom, type VideoApiConfig, type VideoJobClaims, type VideoMode,
 } from "../_shared/vertalCodeAi/videoApi.ts";
+import {
+  cinemaCostCapUsd, cinemaEnabledFor, cinemaEngineUrl, cinemaEnginePayload, cinemaRetailPriceUsd, loadCinemaConfig, mediaEnvFrom,
+  parseCinemaRequest, parseScreenplay, screenplayMessages, signMediaJob, verifyMediaJob, withSeeds, type MediaJobClaims,
+} from "../_shared/vertalCodeAi/cinemaApi.ts";
 import { authKey, balanceOf, fail, json, type KeyRow } from "./voice.ts";
+
+/** LLM da Vertal (a mesma cadeia do /v1/chat/completions), injetada pelo index.ts; null = sem roteiro (o motor decupa). */
+export interface MediaDeps {
+  llm?: (system: string, user: string, maxTokens: number) => Promise<string | null>;
+}
 
 type Env = Record<string, string | undefined>;
 const RESULT_TTL_S = 7 * 24 * 3600;
 const BUCKET = "uploads";
 
 function env(): Env {
-  return expandBillingEnv(videoEnvFrom(Deno.env.toObject()));
+  return expandBillingEnv(mediaEnvFrom(videoEnvFrom(Deno.env.toObject())));
 }
 const secret = () => Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
@@ -38,7 +53,7 @@ function engine(e: Env) {
 
 const outPath = (owner: string, c: VideoJobClaims) => `${owner}/videos/api/${c.p}.mp4`;
 
-export async function handleVideoApi(req: Request, admin: any, path: string): Promise<Response | null> {
+export async function handleVideoApi(req: Request, admin: any, path: string, deps: MediaDeps = {}): Promise<Response | null> {
   const route = matchVideoRoute(req.method, path);
   if (route === "not_video") return null;
   if (route === null) return fail(405, "method_not_allowed", "Method not allowed for this route.");
@@ -48,21 +63,31 @@ export async function handleVideoApi(req: Request, admin: any, path: string): Pr
   const e = env();
   // Recurso por chave (coluna features; sem a migração, só a lista do config vale).
   const { data: feat } = await admin.from("vertal_ai_api_keys").select("features").eq("id", k.row.id).maybeSingle().then((r: any) => r, () => ({ data: null }));
-  if (!videoApiEnabledFor(e, { id: k.row.id, features: feat?.features })) return fail(404, "video_api_disabled", "Video endpoints are not enabled for this key yet.");
   const billing = loadBilling(e.VERTAL_BILLING_CONFIG).config;
+  const body = route.r === "create" ? ((await req.json().catch(() => ({}))) as Record<string, unknown>) : {};
+  const isCinema = route.r === "create" ? body.mode === "cinema" : route.id.startsWith("cin_");
+  if (isCinema) {
+    if (!cinemaEnabledFor(e, { id: k.row.id, features: feat?.features })) return fail(404, "cinema_disabled", "Cinema video is not enabled for this key yet.");
+    try {
+      return route.r === "create" ? await createCinema(req, body, admin, k, billing, e, deps) : await statusCinema(admin, k.row, billing, e, route.id);
+    } catch (err) {
+      console.error("[vertal-ai-api/cinema]", err instanceof Error ? err.message : err);
+      return fail(500, "internal_error", "Internal error.");
+    }
+  }
+  if (!videoApiEnabledFor(e, { id: k.row.id, features: feat?.features })) return fail(404, "video_api_disabled", "Video endpoints are not enabled for this key yet.");
   const cfg = loadVideoApiConfig(e, billing.wholesaleMarkup);
   try {
-    return route.r === "create" ? await create(req, admin, k, billing, cfg, e) : await status(admin, k.row, billing, cfg, e, route.id);
+    return route.r === "create" ? await create(req, body, admin, k, billing, cfg, e) : await status(admin, k.row, billing, cfg, e, route.id);
   } catch (err) {
     console.error("[vertal-ai-api/video]", err instanceof Error ? err.message : err);
     return fail(500, "internal_error", "Internal error.");
   }
 }
 
-async function create(req: Request, admin: any, k: { row: KeyRow; spentMicro: number }, billing: BillingConfig, cfg: VideoApiConfig, e: Env): Promise<Response> {
+async function create(req: Request, body: Record<string, unknown>, admin: any, k: { row: KeyRow; spentMicro: number }, billing: BillingConfig, cfg: VideoApiConfig, e: Env): Promise<Response> {
   const eng = engine(e);
   if (!eng) return fail(503, "video_engine_unavailable", "The video engine is unavailable. Nothing was charged.");
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const mode: VideoMode = body.mode === "cover" ? "cover" : "ai";
   const prompt = cleanVideoPrompt(body.prompt);
   if (mode === "ai" && prompt.length < 3) return fail(400, "invalid_prompt", "prompt (3-1500 chars) is required for mode=ai.");
@@ -124,11 +149,12 @@ function view(c: VideoJobClaims, id: string, extra: Record<string, unknown>) {
   return { id, object: "video.job", mode: c.m, duration_seconds: c.s, end_user: c.u ?? null, created_at: new Date(c.t * 1000).toISOString(), ...extra };
 }
 
-async function chargeVideo(admin: any, row: KeyRow, c: VideoJobClaims, billing: BillingConfig, costUsd: number) {
+async function chargeVideo(admin: any, row: KeyRow, c: Pick<VideoJobClaims, "p" | "s"> & { m: string }, billing: BillingConfig, costUsd: number) {
   const price = priceRequest(billing, { channel: "wholesale", kind: "video", costUsd });
   if (!price.ok) return null;
+  const model = c.m === "cover" ? "vertal-video-cover" : c.m === "cinema" ? "vertal-video-cinema" : "vertal-video-ai";
   const { data: rec, error } = await admin.rpc("vertal_ai_record_usage", {
-    _key_id: row.id, _owner_id: row.owner_id, _request_id: `video-job:${c.p}`, _model: c.m === "cover" ? "vertal-video-cover" : "vertal-video-ai", _cost_class: "video",
+    _key_id: row.id, _owner_id: row.owner_id, _request_id: `video-job:${c.p}`, _model: model, _cost_class: "video",
     _prompt_tokens: 0, _completion_tokens: 0, _cost_micro: price.micro, _response: { kind: "video", mode: c.m, seconds: c.s, cost_usd: costUsd },
   });
   if (error) {
@@ -204,5 +230,142 @@ async function status(admin: any, row: KeyRow, billing: BillingConfig, cfg: Vide
     expires_in: RESULT_TTL_S,
     ...(st ? { scenes: st.clips ?? null, render_seconds: st.cpu_s ?? null, gpu_seconds: st.gpu_s ?? null } : {}),
     billing: billed ? { credits: billed.credits, price_usd: billed.priceUsd } : null,
+  }));
+}
+
+// ───────────────────────────── MODO CINEMA ─────────────────────────────
+
+function cinemaEngine(e: Env) {
+  const url = cinemaEngineUrl(e);
+  const token = (e.VERTAL_OWN_VIDEO_TOKEN ?? "").trim();
+  return url && token ? { url, auth: { Authorization: `Bearer ${token}` } } : null;
+}
+const cinemaPath = (owner: string, c: MediaJobClaims, ext: "mp4" | "jpg") => `${owner}/videos/api/cinema/${c.p}.${ext}`;
+
+async function createCinema(
+  req: Request, body: Record<string, unknown>, admin: any, k: { row: KeyRow; spentMicro: number }, billing: BillingConfig, e: Env, deps: MediaDeps,
+): Promise<Response> {
+  const eng = cinemaEngine(e);
+  if (!eng) return fail(503, "video_engine_unavailable", "The cinema engine is unavailable. Nothing was charged.");
+  const ccfg = loadCinemaConfig(e, billing.wholesaleMarkup);
+  const parsed = parseCinemaRequest(ccfg, body);
+  if (parsed.ok === false) return fail(parsed.status, parsed.code, parsed.message);
+  const r = parsed.req;
+  const endUser = body.end_user == null ? null : cleanEndUser(body.end_user);
+  if (body.end_user != null && !endUser) return fail(400, "invalid_end_user", "end_user must be 1-128 chars [A-Za-z0-9._:@-].");
+
+  const costCap = cinemaCostCapUsd(ccfg, r.seconds);
+  const balance = await balanceOf(admin, k.row.owner_id);
+  const g = wholesaleBalanceGate(balance, pickBillingLocale([req.headers.get("Accept-Language")]));
+  if (g.ok === false) return fail(g.status, g.code, g.message);
+  const worst = priceRequest(billing, { channel: "wholesale", kind: "video", costUsd: costCap });
+  const { data: carry } = await admin.from("vertal_ai_carry").select("carry_micro").eq("owner_id", k.row.owner_id).maybeSingle();
+  const spend = checkSpend({
+    balanceCredits: balance,
+    carryMicro: Number(carry?.carry_micro ?? 0),
+    maxCostMicro: worst.ok ? worst.micro : 0,
+    keySpentMicroThisMonth: k.spentMicro,
+    keyMonthlyCapCredits: k.row.monthly_cap_credits === null ? null : Number(k.row.monthly_cap_credits),
+  });
+  if (spend.ok === false) {
+    const s = spend as { status: number; code: string; message: string };
+    return fail(s.status, s.code, s.message);
+  }
+
+  // Roteiro + decupagem pela LLM da Vertal (sem planos do cliente). Falhou → o motor faz a decupagem padrão.
+  let sp = null;
+  if (!r.shots.length && deps.llm) {
+    const m = screenplayMessages(r);
+    sp = parseScreenplay(await deps.llm(m.system, m.user, 3500).catch(() => null), r);
+  }
+  const payload = cinemaEnginePayload(ccfg, r, sp, costCap);
+  let providerId = "";
+  try {
+    const res = await fetch(`${eng.url}/cinema`, { method: "POST", headers: { ...eng.auth, "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(30_000) });
+    const d = await res.json().catch(() => ({}));
+    if (res.ok && typeof d?.id === "string" && /^fc-[A-Za-z0-9]+$/.test(d.id)) providerId = d.id;
+  } catch { /* abaixo */ }
+  if (!providerId) return fail(503, "video_engine_unavailable", "The cinema engine is busy. Try again shortly. Nothing was charged.");
+
+  const claims: MediaJobClaims = { p: providerId, k: k.row.id, m: "cinema", s: r.seconds, c: costCap, t: Math.floor(Date.now() / 1000), ...(endUser ? { u: endUser } : {}) };
+  const id = await signMediaJob(secret(), "cin", claims);
+  const estCost = Math.min(costCap, ccfg.estCostUsdPerSec * r.seconds + 0.15);
+  const est = priceRequest(billing, { channel: "wholesale", kind: "video", costUsd: estCost });
+  const shots = (payload.shots as Array<Record<string, unknown>>) ?? [];
+  return json(202, {
+    id, object: "video.job", mode: "cinema", status: "processing", style: r.style, aspect: r.aspect, duration_seconds: r.seconds, end_user: endUser,
+    eta_seconds: 150 + Math.ceil(Math.max(1, shots.length || r.seconds / 5) / 2) * 130,
+    plan: {
+      title: payload.title || null, screenplay: sp ? "vertal_ai" : r.shots.length ? "client" : "engine_default",
+      shots: shots.map((s) => ({ camera: s.camera, seconds: s.seconds, action: s.action, dialogue: s.dialogue ?? null })),
+      characters: withSeeds(payload.characters as any),
+    },
+    estimate: {
+      price_usd: est.ok ? est.priceUsd : null, credits: est.ok ? est.credits : null, max_price_usd: worst.ok ? worst.priceUsd : null,
+      max_cost_usd: costCap, suggested_retail_price_usd: cinemaRetailPriceUsd(ccfg, estCost),
+    },
+    poll: `/v1/videos/${id}`,
+  });
+}
+
+function cinemaView(c: MediaJobClaims, id: string, extra: Record<string, unknown>) {
+  return { id, object: "video.job", mode: "cinema", duration_seconds: c.s, end_user: c.u ?? null, created_at: new Date(c.t * 1000).toISOString(), ...extra };
+}
+
+async function statusCinema(admin: any, row: KeyRow, billing: BillingConfig, e: Env, id: string): Promise<Response> {
+  const c = await verifyMediaJob(secret(), "cin", id, row.id);
+  if (!c) return fail(404, "not_found", "Video job not found.");
+  const vpath = cinemaPath(row.owner_id, c, "mp4");
+  const ppath = cinemaPath(row.owner_id, c, "jpg");
+  const eng = cinemaEngine(e);
+  const existing = await admin.storage.from(BUCKET).createSignedUrl(vpath, RESULT_TTL_S);
+  let st: any = null;
+  if (eng) {
+    try {
+      const r = await fetch(`${eng.url}/status?id=${encodeURIComponent(c.p)}`, { headers: eng.auth, signal: AbortSignal.timeout(15_000) });
+      st = await r.json().catch(() => null);
+      if (!existing.data?.signedUrl && (r.status === 404 || st?.status === "failed" || st?.status === "expired")) {
+        return json(200, cinemaView(c, id, { status: "failed", error: String(st?.error ?? st?.status ?? "job_not_found"), message: "Generation failed. Nothing was charged." }));
+      }
+    } catch { /* abaixo */ }
+  }
+  if (!existing.data?.signedUrl) {
+    if (!eng || st?.status !== "completed") {
+      if (Date.now() / 1000 - c.t > 4 * 3600) return json(200, cinemaView(c, id, { status: "failed", error: "timeout", message: "Generation failed. Nothing was charged." }));
+      return json(200, cinemaView(c, id, { status: "processing", stage: st?.stage ?? null }));
+    }
+    try {
+      const [v, p] = await Promise.all([
+        fetch(`${eng.url}/result?id=${encodeURIComponent(c.p)}`, { headers: eng.auth, signal: AbortSignal.timeout(120_000) }),
+        fetch(`${eng.url}/result?id=${encodeURIComponent(c.p)}&part=poster`, { headers: eng.auth, signal: AbortSignal.timeout(60_000) }),
+      ]);
+      if (!v.ok) return json(200, cinemaView(c, id, { status: "processing", stage: "upload" }));
+      const up = await admin.storage.from(BUCKET).upload(vpath, new Uint8Array(await v.arrayBuffer()), { contentType: "video/mp4", upsert: true });
+      if (up.error) {
+        console.error("[vertal-ai-api/cinema] upload:", up.error.message);
+        return json(200, cinemaView(c, id, { status: "processing", stage: "upload" }));
+      }
+      if (p.ok) await admin.storage.from(BUCKET).upload(ppath, new Uint8Array(await p.arrayBuffer()), { contentType: "image/jpeg", upsert: true });
+    } catch {
+      return json(200, cinemaView(c, id, { status: "processing", stage: "upload" }));
+    }
+  }
+  const signed = existing.data?.signedUrl ? existing : await admin.storage.from(BUCKET).createSignedUrl(vpath, RESULT_TTL_S);
+  if (!signed.data?.signedUrl) return json(200, cinemaView(c, id, { status: "processing", stage: "upload" }));
+  const poster = await admin.storage.from(BUCKET).createSignedUrl(ppath, RESULT_TTL_S);
+  // Custo real medido pelo motor (GPU por tipo + CPU), nunca acima do teto do pedido.
+  const measured = st && typeof st.cost_usd === "number" ? st.cost_usd : c.c;
+  const cost = Math.round(Math.min(measured, c.c) * 1e6) / 1e6;
+  const billed = await chargeVideo(admin, row, { p: c.p, s: c.s, m: "cinema" }, billing, cost);
+  const ccfg = loadCinemaConfig(e, billing.wholesaleMarkup);
+  return json(200, cinemaView(c, id, {
+    status: "completed",
+    video_url: signed.data.signedUrl,
+    poster_url: poster.data?.signedUrl ?? null,
+    expires_in: RESULT_TTL_S,
+    ...(st ? { shots: st.shots ?? null, size: st.size ?? null, fps: st.fps ?? null, style: st.style ?? null, aspect: st.aspect ?? null, characters: st.characters ?? null, render_seconds: st.total_s ?? null } : {}),
+    billing: billed ? { credits: billed.credits, price_usd: billed.priceUsd } : null,
+    cost_usd: cost,
+    suggested_retail_price_usd: cinemaRetailPriceUsd(ccfg, cost),
   }));
 }

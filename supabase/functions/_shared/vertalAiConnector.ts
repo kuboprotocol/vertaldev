@@ -221,6 +221,9 @@ export function proxyRouteAllowed(method: string, path: string): boolean {
   // Cantar (VERTAL_SING): voz cantada + boca sincronizada, mesma cobrança do vídeo.
   if (m === "POST" && path === "/v1/sing") return true;
   if (m === "GET" && /^\/v1\/sing\/[A-Za-z0-9_.-]{10,500}$/.test(path)) return true;
+  // Música estúdio (dez/2026): só funciona em chave com features.music; cinema usa /v1/videos (features.cinema).
+  if (m === "POST" && path === "/v1/music/generations") return true;
+  if (m === "GET" && /^\/v1\/music\/mus_[A-Za-z0-9_.-]{10,480}$/.test(path)) return true;
   if (m === "POST" && path === "/v1/audio/speech") return true;
   if (m === "GET" && /^\/v1\/voice-jobs\/[A-Za-z0-9_.-]{6,400}$/.test(path)) return true;
   if (m === "GET" && (path === "/v1/voices" || path === "/v1/voices/languages")) return true;
@@ -578,6 +581,43 @@ export async function generateVideo(input: { prompt: string; durationSeconds?: n
   }
   if (job.status !== "completed" || !job.video_url) throw new VertalAiError(job.message ?? "O vídeo não ficou pronto.", 502, "video_failed");
   return { id: job.id, videoUrl: job.video_url };
+}
+
+/** Filme/desenho/micro-série com roteiro, planos de câmera, 1080p, trilha e falas (mode "cinema"; a chave precisa de cinema). */
+export async function generateMovie(input: {
+  prompt: string; durationSeconds?: number; style?: "realista" | "animacao_3d" | "animacao_2d" | "avatar" | "micro_serie";
+  aspect?: "16:9" | "9:16"; language?: string; characters?: Array<{ id: string; name?: string; description: string; voice?: string }>;
+  series?: { title: string; episode: number; previously?: string }; signal?: AbortSignal; onProgress?: (job: VideoJob & { stage?: string | null }) => void;
+}): Promise<{ id: string; videoUrl: string; posterUrl?: string }> {
+  let job = await call<VideoJob & { stage?: string | null; poster_url?: string }>("/v1/videos/generations", {
+    body: { mode: "cinema", prompt: input.prompt, duration_seconds: input.durationSeconds ?? 15, style: input.style, aspect: input.aspect,
+      language: input.language, characters: input.characters, series: input.series },
+    signal: input.signal,
+  });
+  for (let i = 0; i < 360 && job.status === "processing"; i++) {
+    input.onProgress?.(job);
+    await wait(10000);
+    job = await call(\`/v1/videos/\${encodeURIComponent(job.id)}\`, { method: "GET", signal: input.signal });
+  }
+  if (job.status !== "completed" || !job.video_url) throw new VertalAiError(job.message ?? "O filme não ficou pronto.", 502, "video_failed");
+  return { id: job.id, videoUrl: job.video_url, posterUrl: job.poster_url };
+}
+
+/** Música de estúdio (letra com seções, masterizada; stems opcionais). A chave precisa de music. */
+export async function generateMusic(input: {
+  prompt: string; lyrics?: string; instrumental?: boolean; durationSeconds?: number; language?: string; stems?: boolean; signal?: AbortSignal;
+}): Promise<{ id: string; audioUrl: string; stemsUrl?: string | null; lyrics?: string | null }> {
+  let job = await call<{ id: string; status: string; audio_url?: string; stems_url?: string | null; lyrics?: string | null; message?: string }>("/v1/music/generations", {
+    body: { prompt: input.prompt, lyrics: input.lyrics, instrumental: input.instrumental, duration_seconds: input.durationSeconds ?? 60, language: input.language, stems: input.stems },
+    signal: input.signal,
+  });
+  const lyrics = job.lyrics ?? null;
+  for (let i = 0; i < 120 && job.status === "processing"; i++) {
+    await wait(5000);
+    job = await call(\`/v1/music/\${encodeURIComponent(job.id)}\`, { method: "GET", signal: input.signal });
+  }
+  if (job.status !== "completed" || !job.audio_url) throw new VertalAiError(job.message ?? "A música não ficou pronta.", 502, "music_failed");
+  return { id: job.id, audioUrl: job.audio_url, stemsUrl: job.stems_url ?? null, lyrics };
 }
 
 export interface SingJob {
