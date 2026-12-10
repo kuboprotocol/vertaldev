@@ -35,7 +35,7 @@ export interface LoucaDeps {
   credits?: () => Promise<LoucaCredits | null>;
   /** Anexos do "+" (Vertal Chat · Arquivos). Ausente = desligado para esta conta. */
   files?: { context: (ids: string[]) => Promise<{ text: string; files: number }> };
-  /** Sorteio do humor quando o dono não escolhe (testável). */
+  /** Sorteio do humor quando a pessoa não escolhe (testável). */
   random?: () => number;
 }
 export interface LoucaResult { status: number; body: Record<string, unknown> }
