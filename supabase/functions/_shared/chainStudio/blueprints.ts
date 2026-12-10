@@ -128,7 +128,8 @@ function contractFiles(spec: ChainSpec): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [p, c] of Object.entries(CHAIN_TEMPLATE_FILES)) if (p.startsWith("contracts/")) out[p] = c;
   out["contracts/contracts.config.json"] = json(contractsConfig(spec));
-  out[".github/workflows/contracts.yml"] = `name: contracts
+  out["contracts/ci/contracts.yml"] = `# Copie para .github/workflows/contracts.yml no seu repositório (o Vibe Code não grava em .github/workflows).
+name: contracts
 on:
   push:
     paths: ["contracts/**", ".github/workflows/contracts.yml"]
@@ -256,11 +257,12 @@ function faucetFiles(spec: ChainSpec): Record<string, string> {
   return {
     "faucet/package.json": json({ name: `${spec.slug}-faucet`, private: true, type: "module", scripts: { start: "node server.mjs" }, dependencies: { viem: "^2.21.0" } }),
     "faucet/.env.example": `# Faucet da SUA rede. A chave é de uma conta sua, só com moedas de teste desta rede. Nunca use uma chave com dinheiro real.
-RPC_URL=${localNetwork(spec).rpc}
-CHAIN_ID=${Number(spec.chainId)}
+# Vazio = valores desta rede: RPC ${localNetwork(spec).rpc}, chain ID ${Number(spec.chainId)}, 0.5 por envio, porta 8787.
+RPC_URL=
+CHAIN_ID=
 FAUCET_PRIVATE_KEY=
-DRIP_AMOUNT_ETHER=0.5
-PORT=8787
+DRIP_AMOUNT_ETHER=
+PORT=
 `,
     "faucet/server.mjs": `// Faucet simples para a rede ${spec.name}: 1 envio por endereço a cada 24 h. Roda no seu servidor, com a sua chave.
 import { createServer } from 'node:http'
@@ -268,8 +270,13 @@ import { createWalletClient, createPublicClient, http, parseEther, isAddress, de
 import { privateKeyToAccount } from 'viem/accounts'
 
 const MAINNETS = new Set([${[1, 10, 56, 100, 137, 250, 324, 1101, 5000, 8453, 42161, 42170, 43114, 59144, 81457, 534352, 7777777].join(", ")}])
-const { RPC_URL, CHAIN_ID, FAUCET_PRIVATE_KEY, DRIP_AMOUNT_ETHER = '0.5', PORT = '8787' } = process.env
-if (!RPC_URL || !CHAIN_ID || !FAUCET_PRIVATE_KEY) throw new Error('Defina RPC_URL, CHAIN_ID e FAUCET_PRIVATE_KEY (veja .env.example)')
+const env = process.env
+const RPC_URL = env.RPC_URL || ${JSON.stringify(localNetwork(spec).rpc)}
+const CHAIN_ID = env.CHAIN_ID || '${Number(spec.chainId)}'
+const FAUCET_PRIVATE_KEY = env.FAUCET_PRIVATE_KEY
+const DRIP_AMOUNT_ETHER = env.DRIP_AMOUNT_ETHER || '0.5'
+const PORT = env.PORT || '8787'
+if (!FAUCET_PRIVATE_KEY) throw new Error('Defina FAUCET_PRIVATE_KEY no .env (conta sua, só com moedas de teste; veja .env.example)')
 const id = Number(CHAIN_ID)
 if (MAINNETS.has(id)) throw new Error('Faucet recusado: isto é uma rede principal (mainnet).')
 const chain = defineChain({ id, name: ${JSON.stringify(spec.name)}, nativeCurrency: ${JSON.stringify(nativeCurrency(spec))}, rpcUrls: { default: { http: [RPC_URL] } } })
@@ -329,15 +336,18 @@ function opStackFiles(spec: ChainSpec): Record<string, string> {
   const id = Number(spec.chainId);
   return {
     "chain/op-stack/.env.example": `# Preencha no SEU computador. Nunca suba este arquivo para o git.
-L1_RPC_URL=${SETTLEMENTS.sepolia.rpc}
-L1_BEACON_URL=https://REPLACE-WITH-A-SEPOLIA-BEACON-API
+# RPC da Sepolia (L1). Um público e grátis: ${SETTLEMENTS.sepolia.rpc}
+L1_RPC_URL=
+# API "beacon" da Sepolia (o op-node lê os blobs por ela). Use a do seu provedor de RPC.
+L1_BEACON_URL=
 # Conta que paga o gás de TESTE do deploy L1 (op-deployer apply). Use uma conta só de testnet.
 DEPLOYER_PRIVATE_KEY=
 # Preenchidos por "make op-roles" (keys/*.json):
 SEQUENCER_PRIVATE_KEY=
 BATCHER_PRIVATE_KEY=
 PROPOSER_PRIVATE_KEY=
-P2P_ADVERTISE_IP=127.0.0.1
+# IP público deste servidor para outros nós acharem o seu (vazio = 127.0.0.1, só local).
+P2P_ADVERTISE_IP=
 `,
     "chain/op-stack/.gitignore": ".env\nkeys/\n.deployer/state.json\nop-reth-data/\njwt.txt\n",
     "chain/op-stack/scripts/01-roles.sh": `#!/usr/bin/env bash
@@ -457,7 +467,7 @@ services:
       - "--p2p.listen.ip=0.0.0.0"
       - "--p2p.listen.tcp=9222"
       - "--p2p.listen.udp=9222"
-      - "--p2p.advertise.ip=\${P2P_ADVERTISE_IP}"
+      - "--p2p.advertise.ip=\${P2P_ADVERTISE_IP:-127.0.0.1}"
       - "--p2p.sequencer.key=\${SEQUENCER_PRIVATE_KEY}"
       - "--rpc.addr=0.0.0.0"
       - "--rpc.port=8547"
@@ -508,7 +518,8 @@ function orbitFiles(spec: ChainSpec): Record<string, string> {
       devDependencies: { tsx: "^4.19.2", typescript: "^5.6.3" },
     }),
     "chain/orbit/.env.example": `# Preencha no SEU computador. Contas só de testnet.
-PARENT_CHAIN_RPC=${SETTLEMENTS[spec.settlement]?.rpc ?? ""}
+# RPC da rede-mãe. Vazio = o público da ${SETTLEMENTS[spec.settlement]?.name ?? "rede"}: ${SETTLEMENTS[spec.settlement]?.rpc ?? ""}
+PARENT_CHAIN_RPC=
 DEPLOYER_PRIVATE_KEY=
 BATCH_POSTER_PRIVATE_KEY=
 VALIDATOR_PRIVATE_KEY=

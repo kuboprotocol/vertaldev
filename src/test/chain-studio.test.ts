@@ -70,7 +70,7 @@ describe('blueprints', () => {
         expect(a.files['contracts/src/ChainToken.sol']).toContain('ERC20Votes')
         expect(a.files['contracts/script/Deploy.s.sol']).toContain('MainnetRefused')
         expect(a.files['wallet/add-network.json']).toBeTruthy()
-        expect(a.files['.github/workflows/contracts.yml']).toContain('slither')
+        expect(a.files['contracts/ci/contracts.yml']).toContain('slither')
       }
     }
   })

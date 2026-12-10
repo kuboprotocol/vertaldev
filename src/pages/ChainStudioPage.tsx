@@ -132,7 +132,7 @@ export default function ChainStudioPage() {
     : info.settlements.map((id) => ({ id, layer: info.layer }))
 
   return (
-    <AppShell width="wide" topBar={<AppTopBar back={{ to: '/builder', label: t.back }} title={t.title} />}>
+    <AppShell width="wide" topBar={<AppTopBar back={{ to: '/creative/chat', label: t.back }} title={t.title} />}>
       <PanelHeader title={t.title} description={t.lead} />
       {access === 'loading' ? (
         <div className="flex items-center gap-2 py-16 text-[14px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden />{t.checking}</div>
