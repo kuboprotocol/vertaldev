@@ -1166,16 +1166,6 @@ export function vertalStackAllow(violations, mergeBase) {
   return violations;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const i = process.argv.indexOf('--base');
-  const base = i > -1 ? process.argv[i + 1] : 'origin/main';
-  const { mergeBase, changed, violations } = checkEngine(base);
-  if (violations.length) {
-    console.error(violations.join('\n'));
-    process.exit(1);
-  }
-  console.log(`motor intacto: ${changed.length} arquivo(s) mudados desde ${mergeBase.slice(0, 8)}, nenhum do motor (exceto linhas do VERTAL Code AI atrás do interruptor)`);
-}
 
 
 
@@ -1220,4 +1210,15 @@ export function vertalDanceChatAllow(violations, mergeBase) {
     if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
   }
   return violations;
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const i = process.argv.indexOf('--base');
+  const base = i > -1 ? process.argv[i + 1] : 'origin/main';
+  const { mergeBase, changed, violations } = checkEngine(base);
+  if (violations.length) {
+    console.error(violations.join('\n'));
+    process.exit(1);
+  }
+  console.log(`motor intacto: ${changed.length} arquivo(s) mudados desde ${mergeBase.slice(0, 8)}, nenhum do motor (exceto linhas do VERTAL Code AI atrás do interruptor)`);
 }

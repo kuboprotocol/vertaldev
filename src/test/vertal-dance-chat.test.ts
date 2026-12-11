@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { functions: { invoke: vi.fn() }, auth: { getSession: vi.fn() } } }));
 import {
   VERTAL_DANCE_CHAT_DEFAULT_USER_IDS, consentInText, danceBlockedReason, guardVertalDanceActions, parseVertalCinemaAction,
   parseVertalDanceAction, vertalDanceChatAllowed, vertalDanceChatEnvFrom, vertalDanceToolPrompt, wantsVertalCinema, wantsVertalDance,
