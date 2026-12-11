@@ -83,3 +83,6 @@ project_id = "sccizjlpwezsgaxkclot"
   # Desligada por padrão (GAMES_OFFERWALL_ENABLED). Entrada aditiva.
   [functions.games-offerwall-postback]
     verify_jwt = false
+  # Vertal Linux (agente + terminal; flag VERTAL_LINUX_AGENT_* no VERTAL_GPU_CONFIG, desligada por padrão). Exige login. Entrada aditiva.
+  [functions.vertal-linux]
+    verify_jwt = true

@@ -126,6 +126,7 @@ const VigiaMesasPage = lazy(() => import("./pages/creative/VigiaMesasPage"));
 const CamerasPage = lazy(() => import("./pages/creative/CamerasPage")); // VERTAL_CAMERAS (VITE_VERTAL_CAMERAS, desligada por padrão)
 const GamePublishPage = lazy(() => import("./pages/GamePublishPage")); // GAME_PUBLISH (VITE_GAME_PUBLISH; só contas liberadas)
 const ChainStudioPage = lazy(() => import("./pages/ChainStudioPage")); // CHAIN_STUDIO: a tela pede liberação ao servidor (fora dela → 404)
+const VertalLinuxPage = lazy(() => import("./pages/VertalLinuxPage")); // VERTAL Code AI · Vertal Linux (agente + terminal): a tela pede liberação ao servidor (fora dela → 404)
 const TransmitPage = lazy(() => import("./pages/cameras/TransmitPage")); // VERTAL_CAMERAS
 const AgentsHubPage = lazy(() => import("./pages/AgentsHubPage"));
 const VibeAgentsPage = lazy(() => import("./pages/VibeAgentsPage"));
@@ -326,6 +327,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/connectors/itchio/setup" element={<ProtectedRoute><GamePublishPage initialStore="itch" /></ProtectedRoute>} />{/* GAME_PUBLISH */}
                 <Route path="/publicar-jogo" element={<ProtectedRoute><GamePublishPage /></ProtectedRoute>} />{/* GAME_PUBLISH */}
                 <Route path="/chain-studio" element={<ProtectedRoute><ErrorBoundary resourceName="Chain Studio"><ChainStudioPage /></ErrorBoundary></ProtectedRoute>} />{/* CHAIN_STUDIO */}
+                <Route path="/linux" element={<ProtectedRoute><ErrorBoundary resourceName="Vertal Linux"><VertalLinuxPage /></ErrorBoundary></ProtectedRoute>} />{/* VERTAL Code AI · Vertal Linux */}
                 <Route path="/connectors/:slug/setup" element={<ProtectedRoute><ConnectorSetupPage /></ProtectedRoute>} />
                 {isVertalChatExtensionEnabled() && <Route path={CHAT_EXTENSION_CONNECT_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="VertalChatExtension"><VertalChatExtensionConnectPage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação chat_extension: rota só com o flag; o servidor ainda decide quem pode */}
                 {isVertalTradeEnabled() && <Route path="/trade" element={<ProtectedRoute><ErrorBoundary resourceName="VertalTrade"><VertalTradePage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação trade_ai: rota só com o flag; a tela ainda pede liberação do servidor */}

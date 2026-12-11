@@ -229,3 +229,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Vertal Linux (app Android, modo Local) — binários em `android/app/src/main/jniLibs/{arm64-v8a,x86_64}/`
+
+- **proot** 5.1.107 (pacote Termux `proot 5.1.107.105`): `libproot.so`, `libproot-loader.so`, `libproot-loader32.so`.
+  Licença **GPL-2.0**. Código-fonte: https://github.com/termux/proot (executado como programa separado, não ligado ao app).
+- **talloc** 2.5.0 (pacote Termux `libtalloc`): `libtalloc.so`. Licença **LGPL-3.0**. Fonte: https://talloc.samba.org
+- **libandroid-shmem** 0.7 (pacote Termux): `libandroid-shmem.so`. Licença **BSD-3-Clause**. Fonte: https://github.com/termux/libandroid-shmem
+- Os binários vieram de packages.termux.dev, ajustados com patchelf (`libtalloc.so.2` → `libtalloc.so`, RUNPATH removido).
+- **Alpine Linux** minirootfs 3.25.0: baixado pelo próprio app na primeira vez (não vai no APK), conferido por SHA-256.
