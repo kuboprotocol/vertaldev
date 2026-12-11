@@ -217,7 +217,7 @@ export const FAST_APP_HELPERS: Record<string, { module: string; what: string; ex
   },
   "src/lib/vertalInteract.ts": {
     module: "lib/vertalInteract", what: "brincar com os personagens (ações de contexto, reações, amigos que seguem, bola, corda, mini-jogos)",
-    exports: ["INTERACT_ACTS", "UNSAFE_ACTS", "bondOf", "actionsFor", "REACTIONS", "reactionText", "actLabel", "ACT_ICON", "ACT_DIST", "isKidSafe", "react", "nearestMate", "INTERACT_CSS", "Interactions", "followSlot", "followSpeed", "stepFollowers", "companionsReact", "solidFrom", "Ball", "Rope", "CatchGame", "JumpRopeGame", "ClapGame", "checkInteractions"],
+    exports: ["INTERACT_ACTS", "UNSAFE_ACTS", "bondOf", "actionsFor", "REACTIONS", "reactionText", "actLabel", "ACT_ICON", "ACT_DIST", "isKidSafe", "toAct", "react", "nearestMate", "INTERACT_CSS", "Interactions", "followSlot", "followSpeed", "stepFollowers", "companionsReact", "solidFrom", "Ball", "Rope", "CatchGame", "JumpRopeGame", "ClapGame", "checkInteractions"],
     use: "OBRIGATÓRIO usar o runtime (não escreva seguir, física de bola, ações ou placar próprios): o amigo que segue = stepFollowers; a bola = Ball (step a cada quadro); passar a bola = CatchGame; as ações perto de alguém = actionsFor(mate) + react(act, mate) (ou Interactions, que já desenha os chips). mates = [{ id, name, pos: mesh.position, kid, bond: \"friend\", character: createCharacter(findBones(modelo)) }]; const ui = new Interactions({ root, lang, toScreen, onAct }); ui.update(dt, jogador.position, mates, { hasBall }) a cada quadro (chips, E, 1–4, toque). Amigos: stepFollowers(dt, { pos, yaw, speed }, seguidores, solids) com solids = new VertalColliders() de lib/vertalCollision (o Vertal grava esse arquivo). Bola: new Ball(); throwTo/kickTo; step(dt, chao, solidFrom(solids)). Corda: new Rope(); update(dt, mãoA, mãoB); points(). Mini-jogos: CatchGame, JumpRopeGame, ClapGame (update, press/jump/clap, result). Nada de empurrar/agarrar/perseguir.",
   },
 };
@@ -225,7 +225,7 @@ const fastHelpersIn = (excluded: string[]) => Object.keys(FAST_APP_HELPERS).filt
 export function fastHelpersPlanRule(excluded: string[]): string {
   const list = fastHelpersIn(excluded);
   if (!list.length) return "";
-  return `- AJUDANTES DO VERTAL (obrigatório neste pedido; arquivos já prontos, não entram no plano): ${list.map((p) => `${FAST_APP_HELPERS[p].what} → importe de ${p}`).join("; ")}. Não planeje arquivo próprio para isso; cite no contract os imports que cada componente usa.`;
+  return `- AJUDANTES DO VERTAL (obrigatório neste pedido; arquivos já prontos, não entram no plano): ${list.map((p) => `${FAST_APP_HELPERS[p].what} → importe de ${p}`).join("; ")}. Não planeje arquivo próprio para isso; cite no contract os imports que cada componente usa.${list.includes("src/lib/vertalInteract.ts") ? " Brincar com personagens: não planeje simulação/seguir/física de bola/placar próprios (use stepFollowers, Ball, CatchGame, actionsFor+react) e use no contract os ids de ação do Vertal (wave, highfive, hug, ball, pass, kick, rope, clap, sit, stand, hide)." : ""}`;
 }
 export function fastHelpersGroupRule(excluded: string[]): string {
   const list = fastHelpersIn(excluded);
