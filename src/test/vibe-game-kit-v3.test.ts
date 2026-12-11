@@ -8,7 +8,7 @@ const file = (p: string) => GAME_KIT_FILES.find((f) => f.path === p)?.content ??
 
 describe('Vertal Game Kit 3D v3 · realism tier "cinematic"', () => {
   it('engine v3 ships the cinematic modules and the CC0 library manifest', () => {
-    expect(file('src/engine/version.ts')).toMatch(/"3\.[0-9]+\.[0-9]+"/);
+    expect(file('src/engine/version.ts')).toMatch(/"[34]\.[0-9]+\.[0-9]+"/);
     for (const p of ['src/engine/humanoid.ts', 'src/engine/cinematic.ts', 'src/engine/library.ts']) expect(file(p).length, p).toBeGreaterThan(500);
     const lib = file('src/engine/library.ts');
     expect(lib).toMatch(/vgk-library\/v1/);

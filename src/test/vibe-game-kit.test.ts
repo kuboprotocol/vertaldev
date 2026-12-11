@@ -189,7 +189,7 @@ export const world: WorldDef = { size: 50, props: [
     expect(paths).toEqual(expect.arrayContaining(['src/engine/textures.ts', 'src/engine/playtest.ts', 'src/game/assets.ts']));
     const game = GAME_KIT_FILES.find((f) => f.path === 'src/engine/game.ts')!.content;
     expect(game).toContain('UnrealBloomPass'); expect(game).toContain('GTAOPass'); expect(game).toContain('rayHit'); expect(game).toContain('runSelfTest'); expect(game).toContain('portraitOf');
-    expect(GAME_KIT_FILES.find((f) => f.path === 'src/engine/version.ts')!.content).toMatch(/[23]\.\d\.0/);
+    expect(GAME_KIT_FILES.find((f) => f.path === 'src/engine/version.ts')!.content).toMatch(/[234]\.\d\.0/);
     const styles = GAME_KIT_FILES.find((f) => f.path === 'src/engine/styles.ts')!.content;
     expect(styles).toContain('.vgk-hud.talking .vgk-help'); // dica de controles some durante o diálogo
   });
@@ -281,7 +281,7 @@ describe('Vertal Game Kit 3D v2.1 · completude', () => {
   });
   it('motor v2.1: rostos, câmera de diálogo, fade, tamanho de texto', () => {
     const src = (p: string) => GAME_KIT_FILES.find((f) => f.path === p)!.content;
-    expect(src('src/engine/version.ts')).toMatch(/[23]\.\d\.0/);
+    expect(src('src/engine/version.ts')).toMatch(/[234]\.\d\.0/);
     expect(src('src/engine/characters.ts')).toContain('export function setExpression');
     expect(src('src/engine/game.ts')).toContain('dialogueShot(');
     expect(src('src/engine/game.ts')).toContain('this.marker.visible = false; // the objective marker never shows');

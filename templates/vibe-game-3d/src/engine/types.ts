@@ -9,6 +9,10 @@ export type TimeOfDay = "morning" | "noon" | "dusk" | "night" | "moonless";
 /** v3.5 weather for a chapter: rain streaks + wet ground + rain sound, or low mist. Default "clear". */
 export type Weather = "clear" | "rain" | "mist";
 export type Mood = "calm" | "curious" | "tense" | "warm" | "sad" | "joy";
+/** v4.0: the face a line is said with (a Mood or one of these). Optional per line; read from the words when missing. */
+export type Emotion = Mood | "surprised" | "cross" | "shy" | "laugh" | "proud" | "sulky" | "thinking" | "scared";
+/** v4.0: body gestures (kid-safe: arguing is crossed arms, sulking, turning away, a palm held up — never hitting). */
+export type Gesture = "nod" | "shake" | "tilt" | "point" | "shrug" | "hips" | "crossed" | "laugh" | "slump" | "surprised" | "think" | "clap" | "wave" | "hug" | "highfive" | "pushaway" | "turnaway" | "jump" | "cheer" | "scratch" | "lookaround" | "stretch" | "hoist" | "beat" | "cover" | "kick" | "throw" | "catch" | "jumprope" | "bow";
 
 export interface GameConfig {
   title: string;
@@ -232,6 +236,10 @@ export interface Line {
   who: string; // character id, or "narrator"
   text: string;
   mood?: Mood;
+  /** v4.0: face for this line (default: read from the words + mood). */
+  emotion?: Emotion;
+  /** v4.0: body gesture for this line (default: read from the words + mood). */
+  gesture?: Gesture;
 }
 
 export interface Choice {

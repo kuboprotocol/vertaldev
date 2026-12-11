@@ -134,7 +134,7 @@ describe('v3.7 camera: far speakers walk up', () => {
     expect(g).toMatch(/if \(d < 7 && solidAt\(sp\.pos, 0\.8\)\)/);
     expect(g).toMatch(/if \(dp < 1\.1 \|\| solidAt\(to, 0\.5\)\) continue;/);
   });
-  it('engine version is 3.7 or later', () => { expect(file('src/engine/version.ts')).toMatch(/"3\.([7-9]|\d\d)\.\d+"/); });
+  it('engine version is 3.7 or later', () => { expect(file('src/engine/version.ts')).toMatch(/"(3\.([7-9]|\d\d)|4\.\d+)\.\d+"/); });
 });
 
 describe('v3.7 Vibe Code + Chat options', () => {

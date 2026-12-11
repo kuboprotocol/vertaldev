@@ -5,7 +5,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { pbr } from "./textures";
-import type { CharacterDef, CharacterLook, Mood } from "./types";
+import type { CharacterDef, CharacterLook, Emotion } from "./types";
+import { EMOTION_FACES } from "./life";
 
 const mats = new Map<string, THREE.MeshStandardMaterial>();
 /** Plain material (kept for props and the old API). flat=false gives smooth shading. */
@@ -146,8 +147,10 @@ export interface Rig {
   /** v2.1 face: brows (with their rest pose), a smile arc and the current/target expression. */
   brows: THREE.Mesh[];
   smile: THREE.Mesh;
-  mood: Mood;
-  face: { up: number; tilt: number; smile: number; open: number; wide: number };
+  mood: Emotion;
+  face: { up: number; tilt: number; smile: number; open: number; wide: number; eye?: number };
+  /** v4.0 living characters: gesture queue, idle fidgets, motion meter (life.ts). */
+  life?: import("./life").Life;
   /** v2.1 idle: slow look-around and weight shift when standing still. */
   idleT: number;
   look: number;
@@ -385,18 +388,13 @@ export function buildCharacter(def: CharacterDef): Rig {
 
 export type Pose = "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave";
 /** Face targets per mood: brow raise, inner-brow tilt (+ worried, - cross), smile (-1 frown .. 1 grin), mouth open, mouth width. */
-const FACES: Record<Mood, { up: number; tilt: number; smile: number; open: number; wide: number }> = {
-  calm: { up: 0, tilt: 0, smile: 0.3, open: 0, wide: 1 },
-  curious: { up: 0.9, tilt: 0.15, smile: 0.1, open: 0.5, wide: 0.75 },
-  tense: { up: -0.5, tilt: 0.55, smile: -0.2, open: 0.2, wide: 0.85 },
-  warm: { up: 0.25, tilt: 0.1, smile: 0.8, open: 0, wide: 1.1 },
-  sad: { up: -0.2, tilt: 0.9, smile: -0.7, open: 0, wide: 0.8 },
-  joy: { up: 0.7, tilt: -0.05, smile: 1, open: 0.35, wide: 1.25 },
-};
-/** Set the face a character should ease into (dialogue line mood). */
-export function setExpression(r: Rig, m: Mood | undefined) { if (m && FACES[m]) r.mood = m; }
+// v4.0: 14 emotions (life.ts EMOTION_FACES), each with brows, smile, mouth and eye openness; eased smoothly
+const FACES = EMOTION_FACES;
+/** Set the face a character should ease into (dialogue line mood / emotion). */
+export function setExpression(r: Rig, m: Emotion | undefined) { if (m && FACES[m]) r.mood = m; }
 function applyFace(r: Rig, dt: number) {
   const t = FACES[r.mood] ?? FACES.calm, k = 1 - Math.exp(-7 * dt), f = r.face;
+  f.eye = (f.eye ?? 1) + (t.eye - (f.eye ?? 1)) * k;
   f.up += (t.up - f.up) * k; f.tilt += (t.tilt - f.tilt) * k; f.smile += (t.smile - f.smile) * k; f.open += (t.open - f.open) * k; f.wide += (t.wide - f.wide) * k;
   for (const b of r.brows) { const rs = b.userData.rest as { y: number; z: number; side: number; hs: number }; b.position.y = rs.y + f.up * rs.hs * 0.07 + f.tilt * rs.hs * 0.02; b.rotation.z = rs.z - rs.side * f.tilt * 0.35; }
   const sm = r.smile, hs = sm.userData.hs as number, a = Math.abs(f.smile);
@@ -443,17 +441,20 @@ export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand")
   r.blinkT -= dt;
   const blink = r.blinkT < 0.12 ? Math.max(0.08, Math.abs(r.blinkT - 0.06) / 0.06) : 1;
   if (r.blinkT < 0) r.blinkT = 2.4 + Math.random() * 3.5;
-  for (const e of r.eyes) e.scale.y = blink;
+  for (const e of r.eyes) e.scale.y = blink * (r.face.eye ?? 1);
   r.mouth.scale.y = (r.mouth.userData.baseY as number) * ((r.lip ? 1 + r.lip.open * 2.6 : r.talking ? 1 + Math.abs(Math.sin(r.breath * 13)) * 1.8 : 1) + r.face.open * 1.6);
   applyFace(r, dt);
   if (r.lip) r.mouth.scale.x *= r.lip.wide;
   // idle life: when standing still, shift weight, breathe in the shoulders and glance around now and then
   if (speed < 0.05 && pose === "stand") {
     r.idleT += dt;
-    const sway = Math.sin(r.idleT * 0.55);
-    r.hips.rotation.z += sway * 0.025; r.body.position.x = sway * 0.012 * H;
-    r.armL.rotation.z += 0.04 + Math.sin(r.idleT * 1.1) * 0.015; r.armR.rotation.z -= 0.04 + Math.sin(r.idleT * 1.1 + 1) * 0.015;
-    r.torso.rotation.x += Math.sin(r.breath * 1.6) * 0.012;
+    // v4.0: a real weight shift (one knee softens, the hips drop on that side, the chest counters) and visible breathing
+    const sway = Math.sin(r.idleT * 0.55), soft = Math.max(0, sway), soft2 = Math.max(0, -sway);
+    r.hips.rotation.z += sway * 0.045; r.body.position.x = sway * 0.02 * H; r.body.position.y -= (soft + soft2) * 0.006 * H;
+    r.legL.rotation.x -= soft * 0.08; r.shinL.rotation.x += soft * 0.16; r.legR.rotation.x -= soft2 * 0.08; r.shinR.rotation.x += soft2 * 0.16;
+    r.torso.rotation.z -= sway * 0.03;
+    r.armL.rotation.z += 0.05 + Math.sin(r.idleT * 1.1) * 0.025; r.armR.rotation.z -= 0.05 + Math.sin(r.idleT * 1.1 + 1) * 0.025;
+    r.torso.rotation.x += Math.sin(r.breath * 1.6) * 0.02; r.torso.scale.set(1 + Math.sin(r.breath * 1.6) * 0.01, 1 + Math.sin(r.breath * 1.6) * 0.012, 1);
     const want = Math.sin(r.idleT * 0.23) > 0.75 ? 0.45 : Math.sin(r.idleT * 0.23) < -0.8 ? -0.35 : 0;
     r.look += (want - r.look) * (1 - Math.exp(-2.5 * dt));
   } else r.look += (0 - r.look) * (1 - Math.exp(-6 * dt));
@@ -487,6 +488,14 @@ export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand")
   if (pose === "sit") {
     r.legL.rotation.x = -1.5; r.legR.rotation.x = -1.5; r.shinL.rotation.x = 1.5; r.shinR.rotation.x = 1.5; r.footL.rotation.x = 0; r.footR.rotation.x = 0;
     r.body.position.y = d.shin + H * 0.04 - d.hipY; r.armL.rotation.set(-0.5, 0, 0.1); r.armR.rotation.set(-0.5, 0, -0.1); r.foreL.rotation.x = -0.6; r.foreR.rotation.x = -0.6;
+    // v4.0 seated life: breathing in the chest, a slow lean, the head looking around; kids swing their feet
+    r.idleT += dt;
+    r.torso.rotation.x += Math.sin(r.breath * 1.5) * 0.035 + Math.sin(r.idleT * 0.21) * 0.06;
+    r.torso.rotation.z += Math.sin(r.idleT * 0.37) * 0.03;
+    r.torso.scale.y = 1 + Math.sin(r.breath * 1.5) * 0.014;
+    r.armL.rotation.x += Math.sin(r.idleT * 0.5) * 0.05; r.armR.rotation.x += Math.sin(r.idleT * 0.5 + 1.3) * 0.05;
+    if (!r.gaze) { const want = Math.sin(r.idleT * 0.27) > 0.7 ? 0.5 : Math.sin(r.idleT * 0.27) < -0.75 ? -0.4 : 0; r.look += (want - r.look) * (1 - Math.exp(-2 * dt)); r.head.rotation.y = r.look; }
+    if (r.kid) { r.shinL.rotation.x += Math.sin(r.idleT * 3.1) * 0.25; r.shinR.rotation.x += Math.sin(r.idleT * 3.1 + 2.2) * 0.25; }
   }
   if (pose === "sleep") {
     r.body.rotation.set(-Math.PI / 2, 0, 0); r.body.position.set(0, 0.17 * H, -d.hipY * 0.9);
