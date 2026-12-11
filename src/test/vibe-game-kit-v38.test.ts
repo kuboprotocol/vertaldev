@@ -101,7 +101,7 @@ describe('v3.8 look fixes', () => {
     expect(g).toContain('this.doorwayListeners();');
     expect(g).toContain('if (ap.side)');
     expect(file('src/engine/shading.ts')).toContain('vgkSrc');
-    expect(file('src/engine/version.ts')).toMatch(/3\.(8|9)\.0/); // v3.9 keeps every 3.8 feature
+    expect(file('src/engine/version.ts')).toMatch(/(3\.(8|9)|4\.\d)\.0/); // v3.9 keeps every 3.8 feature
   });
 });
 

@@ -74,7 +74,7 @@ describe('v3.8.1 engine wiring', () => {
     expect(g).toContain('this.collisionSweep(6)');
     expect(g).toContain('collision: { colliders: this.world.colliders.length, checks, sweepWalks, sweepStuck, clips:');
     expect(g).toContain('qa.add([clipIssue(');
-    expect(file('src/engine/version.ts')).toMatch(/VGK_PATCH = "3\.(8\.1|9\.0)"/); // v3.9 keeps collision
+    expect(file('src/engine/version.ts')).toMatch(/VGK_PATCH = "(3\.8\.1|3\.9\.0|4\.\d+\.\d+)"/); // v3.9 keeps collision
   });
 });
 

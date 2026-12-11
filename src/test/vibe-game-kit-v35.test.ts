@@ -69,7 +69,7 @@ describe('Vertal Game Kit 3.5 · environment, shot director, child bodies, voice
     expect(o).toMatch(/async flush\(\): Promise<number>/);
     expect(file('src/engine/game.ts')).toMatch(/get onlinePending\(\)/);
     expect(file('src/engine/game.ts')).toMatch(/DefaultLoadingManager\.onProgress/);
-    expect(file('src/engine/version.ts')).toMatch(/"3\.([5-9]|[1-9][0-9])\.[0-9]+"/);
+    expect(file('src/engine/version.ts')).toMatch(/"(3\.([5-9]|[1-9][0-9])|4\.[0-9]+)\.[0-9]+"/);
   });
 
   it('game voices exist as files, stay out of the chat picker, and the Vibe Code / Chat prompts use the new kit', () => {

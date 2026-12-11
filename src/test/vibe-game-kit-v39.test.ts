@@ -18,8 +18,8 @@ const file = (p: string) => GAME_KIT_FILES.find((f) => f.path === p)?.content ??
 
 describe('v3.9 engine', () => {
   it('version and generated template are 3.9', () => {
-    expect(VGK_VERSION).toBe('3.9.0'); expect(VGK_PATCH).toBe('3.9.0');
-    expect(file('src/engine/version.ts')).toMatch(/3\.9\.0/);
+    expect(VGK_VERSION).toMatch(/^(3\.9|4\.\d)\.0$/); expect(VGK_PATCH).toMatch(/^(3\.9|4\.\d)\.0$/); // v4.0 keeps every 3.9 feature
+    expect(file('src/engine/version.ts')).toMatch(/(3\.9|4\.\d)\.0/);
     expect(file('src/engine/fonts.ts')).toMatch(/SIL Open Font License/);
   });
   it('perf budget: realistic per tier, low note without baseline, only growth > 15 % is news with one', () => {

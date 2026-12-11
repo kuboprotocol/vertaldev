@@ -45,7 +45,7 @@ describe('v3.6 AI Director / Auto-QA (engine)', () => {
   });
   it('engine 3.6 wires the director into the self-test, lip-sync, stems, atmosphere, narrator shots and dubs', () => {
     const g = file('src/engine/game.ts');
-    expect(file('src/engine/version.ts')).toMatch(/"3\.([6-9]|[1-9][0-9])\.[0-9]+"/);
+    expect(file('src/engine/version.ts')).toMatch(/"(3\.([6-9]|[1-9][0-9])|4\.[0-9]+)\.[0-9]+"/);
     expect(g).toMatch(/qa: \{ version: 1, issues: qaOut\.issues, shots: qaOut\.shots/);
     expect(g).toMatch(/this\.audio\.lip\(\)/);
     expect(g).toMatch(/this\.audio\.setIntensity\(this\.sceneIntensity\(\)\)/);

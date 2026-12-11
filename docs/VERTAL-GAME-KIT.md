@@ -233,6 +233,16 @@ work/game/final/phase8/perf9-*.jsonl in the project workspace (numbers in the ph
 
 Rollback: tree LOD is already off unless a game sets `world.lod: true`; engine: revert the template and run `node scripts/game-kit/build-template.mjs`.
 
+## Engine v4.0 · living characters (2026-12-11, phase 9)
+Laércio (2026-12-10 23:49): "O velho não se mexe… personagens possam se mexer, relacionar, brincar, brigar, conversar…". Cause found: standing people had only a 0.025 rad sway, seated people had no idle at all, everyone froze during every conversation (even the old man walking his route far away), and talkers only had a mouth + a random wave.
+- New engine file `src/engine/life.ts`: 30 body gestures (nod, shake, tilt, point, shrug, hands on hips, crossed arms, laugh, sad slump, surprised, think, clap, wave, hug, high-five, gentle "leave me be" palm, turn away, jump, cheer, scratch head, look around, stretch, hoist the sack, talking beats, cover eyes, kick, throw, catch, jump rope, bow), blended in/out smoothly over the storybook rig; the hand holding the sack rope never lets go (one-hand gestures use the free hand).
+- 14 emotion faces (calm, curious, tense, warm, sad, joy, surprised, cross, shy, laugh, proud, sulky, thinking, scared) with brows, smile/frown, mouth open/width and now eye openness (wide when surprised, squint when laughing).
+- Each line: optional `emotion` and `gesture` in the data; without them the engine reads them from the words + mood (haha → laugh, "No…" → head shake, "Maybe/I don't know" → shrug, "Look!" → point, a question → head tilt, sad → slump…). Listeners within 7 m react a beat later (nod, smile, surprise, think).
+- Idle life: real weight shift (knee softens, hips drop, chest counters), visible breathing, seated life (breathing, lean, look around, kids swing their feet), idle fidgets every 5–12 s fitting the person (elders hoist the sack / look around), talking hands while a line plays, a wave (elders nod) and turning to face the player when they walk up.
+- People who are not in the conversation and are > 6 m away keep walking their route / wandering during it (the old man no longer freezes mid-street).
+- Motion meter per character (`__game.motion()`: energy, seconds still, gesture, face); `__game.gesture(id, name)` for tests. Reduced motion skips idle fidgets.
+- Library (skinned) bodies: the gestures act on the procedural rig only (storybook games); library bodies keep their clips.
+
 ## Rollout para todos (2026-12-10)
 
 Pedido do Laércio (2026-12-10 07:12): "espalhe essa tecnologia para a base do Vertal Dev". Todos os usuários recebem o kit

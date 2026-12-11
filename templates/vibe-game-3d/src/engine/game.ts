@@ -15,6 +15,7 @@ import { animateSkinned, dressRig, loadHumanoidLibrary } from "./humanoid";
 import { LIBRARY_LICENSES } from "./library";
 import { applyGeneratedTextures, pbr } from "./textures";
 import { animate, buildCharacter, mat, portraitOf, setExpression, type Rig } from "./characters";
+import { gesture, lifeOf, live, reaction, readLine } from "./life";
 import { playtest } from "./playtest";
 import { BINDABLE, DEFAULT_KEYS, DEFAULT_PAD, Input, keyName, padName, type Bindable } from "./input";
 import { OPEN_DYSLEXIC_LICENSE, useDyslexicFont } from "./fonts";
@@ -94,6 +95,8 @@ export class Game {
   private shotSp: string | null = null;
   private shotLs: string | null = null;
   private lastTalker: string | null = null;
+  /** v4.0: who speaks in the conversation on screen (everyone else nearby keeps living). */
+  private dlgWho = new Set<string>();
   private dlgLineI = 0;
   private fovWant = 0;
   /** v3.5 establishing shot at the start of a chapter (seconds left). */
@@ -793,6 +796,7 @@ export class Game {
       if (a.joined || crowded(a)) { a.joined = false; this.unhide(a); a.rig.root.position.copy(a.pos); }
     }
     this.lineQueue = [...(d.lines ?? [])]; this.pendingChoice = d.choice ?? null; this.afterDialogue = after;
+    this.dlgWho = new Set((d.lines ?? []).map((l) => (l.who === "player" ? this.playerId : l.who)));
     this.dlgLineI = 0; this.shotKind = "two"; this.shotSp = null; this.shotLs = null; this.lastTalker = null;
     this.ui.hideCaption();
     this.doorwayListeners();
@@ -812,7 +816,16 @@ export class Game {
       if (!who) this.narratorShot(line.text); // v3.6: the narrator's line frames the person or place it mentions
       else if (this.narFocus) { this.narFocus = false; this.cam.focus = null; this.shotSp = null; }
       if (sp) {
-        setExpression(sp.rig, line.mood ?? this.chapter?.mood ?? "calm");
+        // v4.0: the line's emotion (data tag, else read from the words + mood) drives the face and a gesture; listeners react
+        const feel = readLine(line.text, line.mood ?? this.chapter?.mood ?? "calm", line.emotion, line.gesture);
+        setExpression(sp.rig, feel.emotion);
+        gesture(sp.rig, feel.gesture, 0.15, true);
+        let ri = 0;
+        for (const o of this.actors.values()) {
+          if (o === sp || !o.rig.root.visible || o.pose === "sleep" || o.pos.distanceTo(sp.pos) > 7) continue;
+          const re = reaction(feel.emotion, o.rig.kid, this.dlgLineI * 7 + ri * 3 + o.def.id.length);
+          setExpression(o.rig, re.emotion); if (re.gesture) gesture(o.rig, re.gesture, 0.55 + ri * 0.3); ri++;
+        }
         if (!this.sayLine(line, this.voiceRate(sp), sp)) this.audio.voice(sp.rig.kid ? 1.25 : sp.rig.hunch > 0.25 ? 0.7 : 0.9);
         // scene dialogues (no "talk" step) still get a two-shot when the speaker is close to the player
         const pl = this.actors.get(this.playerId)!;
@@ -1228,8 +1241,10 @@ export class Game {
       const voiced = this.state === "dialogue" && this.dlgSpeaker === a.def.id ? this.audio.lip() : null; // v3.6 lip-sync from the recording
       const talking = this.state === "dialogue" && this.dlgSpeaker === a.def.id && (!this.ui.typing.done || !!voiced);
       a.rig.talking = talking; a.rig.lip = voiced;
-      animate(a.rig, dt, a.speed, a.pose === "stand" && talking && Math.sin(a.t * 0.7) > 0.6 ? "wave" : a.pose);
+      animate(a.rig, dt, a.speed, a.pose);
       if (a.rig.skinned) animateSkinned(a.rig, dt, a.speed, a.pose);
+      // v4.0 living characters: gestures, idle fidgets, talking hands, emotion eyes, motion meter
+      live(a.rig, dt, { idle: a.speed < 0.05 && a.pose === "stand", sitting: a.pose === "sit", sleeping: a.pose === "sleep", talking, reduce: !!this.settings.reduceMotion });
       if (talking) a.rig.head.rotation.y += Math.sin(a.t * 2) * 0.06;
       let vis = !(this.cam.first && a.def.id === this.playerId && this.state === "play");
       if (this.cam.first && a.def.id === this.playerId && this.state !== "play") vis = true;
@@ -1273,10 +1288,22 @@ export class Game {
   }
   private npcThink(a: Actor, dt: number) {
     const b = a.behavior; let tx: number | null = null, tz: number | null = null, sp = 0;
-    const ap = a.approach;
+    const ap = a.approach, pl = this.actors.get(this.playerId);
     if (this.state === "dialogue") {
       if (ap && !ap.done && !ap.back) { this.walkTo(a, ap.to, a.rig.hunch > 0.25 ? 1.3 : 2.4, dt); ap.t += dt; if (a.pos.distanceTo(ap.to) < 0.35 || ap.t > 6) this.arrived(a); return; }
-      a.speed = damp(a.speed, 0, 8, dt); return;
+      // v4.0: people who are not in this conversation and are away from it keep living (walking their route, wandering)
+      const ambient = !ap && !this.dlgWho.has(a.def.id) && a.def.id !== this.shotSp && a.def.id !== this.shotLs && (b.type === "patrol" || b.type === "wander") && !!pl && a.pos.distanceTo(pl.pos) > 6;
+      if (!ambient) { a.speed = damp(a.speed, 0, 8, dt); return; }
+    }
+    // v4.0: someone standing or sitting around notices the player walking up: a wave (an elder nods) and they turn to face them
+    if (this.state === "play" && pl && a.pose !== "sleep" && !ap && a.rig.root.visible) {
+      const L = lifeOf(a.rig), d = a.pos.distanceTo(pl.pos);
+      if (d < 4.5 && !L.greeted) { L.greeted = true; if (a.behavior.type !== "follow" && !this.selfTesting) gesture(a.rig, a.rig.hunch > 0.25 || a.pose === "sit" ? "nod" : "wave", 0.25); }
+      else if (d > 9) L.greeted = false;
+      if (d < 4 && a.pose === "stand" && b.type === "idle" && a.speed < 0.1) {
+        let dy = Math.atan2(pl.pos.x - a.pos.x, pl.pos.z - a.pos.z) - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        if (Math.abs(dy) > 0.5) a.yaw += dy * (1 - Math.exp(-2.2 * dt));
+      }
     }
     // v3.7 walk-in: after the talk, back to where they were
     if (ap) {
@@ -1295,7 +1322,7 @@ export class Game {
       a.pose = this.input.sneak && t.def.id === this.playerId ? "crouch" : "stand";
     } else if (b.type === "patrol" && b.path.length) {
       const pt = b.path[a.patrolI % b.path.length];
-      if (Math.hypot(a.pos.x - pt[0], a.pos.z - pt[1]) < 0.5) { a.t = -(b.pauseAt ?? 2); a.patrolI++; }
+      if (Math.hypot(a.pos.x - pt[0], a.pos.z - pt[1]) < 0.5) { a.t = -(b.pauseAt ?? 2); a.patrolI++; gesture(a.rig, a.rig.sack && a.patrolI % 2 ? "hoist" : "lookaround", 0.3); } // v4.0: a pause on the route is a small moment, not a freeze
       else if (a.t > 0) { tx = pt[0]; tz = pt[1]; sp = b.speed ?? 1.1; }
     } else if (b.type === "wander") {
       if (!a.target || a.pos.distanceTo(a.target) < 0.4 || a.t > 8) { const ang = Math.random() * 6.28; const f = this.world.freeSpot(a.pos.x + Math.cos(ang) * b.radius * 0.5, a.pos.z + Math.sin(ang) * b.radius * 0.5, 0.35, 2); a.target = f ? new THREE.Vector3(f[0], 0, f[1]) : a.pos.clone(); a.t = 0; }
@@ -1893,6 +1920,9 @@ export class Game {
       get render() { const r = g.renderer.info.render; return { calls: r.calls, triangles: r.triangles }; },
       /** v3.9: what draws (visible meshes by group) and the mouth check for a character (Auto-QA debug). */
       drawStats: () => { const out: Record<string, number> = {}; const tag = (o: THREE.Object3D): string => { let p: THREE.Object3D | null = o; while (p) { if (p === g.world.group) return g.world.treeHi.includes(o as THREE.Mesh) ? "treesFull" : g.world.treeLo.includes(o as THREE.Mesh) ? "treesLight" : g.world.chunks.includes(o as THREE.Mesh) ? "worldCells" : "worldOther"; for (const a of g.actors.values()) if (p === a.rig.root) return "people"; p = p.parent; } return "other"; }; g.scene.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints) { const k = tag(o); out[k] = (out[k] ?? 0) + 1; } }); return out; },
+      /** v4.0: who is alive on screen: motion energy (joint+body change per second), seconds without motion, gesture, face. */
+      motion: () => [...g.actors.values()].filter((a) => a.rig.root.visible).map((a) => ({ id: a.def.id, energy: +(a.rig.life?.energy ?? 0).toFixed(3), still: +(a.rig.life?.still ?? 0).toFixed(1), gesture: a.rig.life?.g?.name ?? null, face: a.rig.mood, pose: a.pose, speed: +a.speed.toFixed(2) })),
+      gesture: (id: string, name: string) => { const a = g.actors.get(id); if (a) gesture(a.rig, name as never, 0, true); return !!a; },
       mouthCheck: (id: string) => { const a = g.actors.get(id); if (!a) return null; return { covered: g.mouthCovered(a), hit: g.mouthHit }; },
       get speaker() { return g.dlgSpeaker; },
       /** v3.4: live online round trip (needs ?online=1): unlock, cloud save + load, leaderboard score. */
