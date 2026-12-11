@@ -1,7 +1,23 @@
 // Vertal Game Kit 3D · input: keyboard + mouse, gamepad, touch (engine file, do not edit).
 import { el } from "./util";
 
-export type Action = "interact" | "back" | "pause" | "camera" | "switch" | "sneak" | "sprint" | "up" | "down" | "left" | "right" | "confirm" | "c1" | "c2" | "c3" | "c4";
+export type Action = "interact" | "back" | "pause" | "camera" | "switch" | "sneak" | "sprint" | "up" | "down" | "left" | "right" | "confirm" | "c1" | "c2" | "c3" | "c4" | "bag";
+
+/** v3.9 control remapping: actions the player can move to another key / gamepad button (saved per player in Settings). */
+export type Bindable = "forward" | "backward" | "strafeLeft" | "strafeRight" | "interact" | "sneak" | "sprint" | "camera" | "switch" | "bag" | "pause";
+export const BINDABLE: Bindable[] = ["forward", "backward", "strafeLeft", "strafeRight", "interact", "sneak", "sprint", "camera", "switch", "bag", "pause"];
+export const DEFAULT_KEYS: Record<Bindable, string> = { forward: "KeyW", backward: "KeyS", strafeLeft: "KeyA", strafeRight: "KeyD", interact: "KeyE", sneak: "KeyC", sprint: "ShiftLeft", camera: "KeyV", switch: "KeyQ", bag: "KeyI", pause: "Escape" };
+/** Standard gamepad layout: 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 LT, 7 RT, 8 Back, 9 Start, 10 L3, 11 R3. Movement stays on the left stick / d-pad. */
+export const DEFAULT_PAD: Partial<Record<Bindable, number>> = { interact: 0, camera: 3, switch: 4, sneak: 6, sprint: 7, bag: 2, pause: 9 };
+const PAD_NAMES = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "L3", "R3", "↑", "↓", "←", "→"];
+/** A key code as the player reads it ("KeyE" → "E", "ShiftLeft" → "Shift"). */
+export function keyName(code: string): string {
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  const m: Record<string, string> = { ShiftLeft: "Shift", ShiftRight: "Shift (R)", ControlLeft: "Ctrl", ControlRight: "Ctrl (R)", AltLeft: "Alt", Space: "Space", Enter: "Enter", Escape: "Esc", Tab: "Tab", Backspace: "⌫", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→" };
+  return m[code] ?? code;
+}
+export function padName(i: number | undefined): string { return i === undefined ? "—" : PAD_NAMES[i] ?? `#${i}`; }
 
 export class Input {
   move = { x: 0, y: 0 }; // -1..1 (y forward)
@@ -19,6 +35,15 @@ export class Input {
   private lookTouch = { id: -1, x: 0, y: 0 };
   private touchSneak = false;
   enabled = true;
+  /** v3.9: the player's key / gamepad bindings (Settings → Change controls); arrows, Enter/Space and the sticks always work too. */
+  keys2: Record<Bindable, string> = { ...DEFAULT_KEYS };
+  pad2: Partial<Record<Bindable, number>> = { ...DEFAULT_PAD };
+  private capture: ((how: { key?: string; pad?: number }) => void) | null = null;
+  setBindings(keys?: Partial<Record<Bindable, string>>, pad?: Partial<Record<Bindable, number>>) {
+    this.keys2 = { ...DEFAULT_KEYS, ...(keys ?? {}) }; this.pad2 = { ...DEFAULT_PAD, ...(pad ?? {}) };
+  }
+  /** v3.9: the next key or gamepad button the player presses goes to `cb` (remapping screen); Esc on the keyboard cancels. */
+  captureNext(cb: ((how: { key?: string; pad?: number }) => void) | null) { this.capture = cb; this.padPrev = this.padPrev.map(() => true); }
   /** v3.8: "two" thumbs (stick left, buttons right) or one hand: stick and buttons on the "left" / "right" half. */
   layout: "two" | "left" | "right" = "two";
   get hasTouch() { return !!this.touchUi; }
@@ -33,6 +58,7 @@ export class Input {
     addEventListener("keydown", (e) => {
       if ((e.target as HTMLElement)?.tagName === "INPUT") return;
       this.device = "keyboard";
+      if (this.capture) { const cb = this.capture; this.capture = null; e.preventDefault(); cb(e.code === "Escape" ? {} : { key: e.code }); return; }
       if (!e.repeat) this.keyAction(e.code);
       this.keys.add(e.code);
       if (["Space", "ArrowUp", "ArrowDown", "Tab"].includes(e.code)) e.preventDefault();
@@ -52,14 +78,23 @@ export class Input {
   }
 
   private keyAction(code: string) {
+    const b = this.keys2;
+    // fixed keys (always work): Enter/Space confirm, Esc pause, arrows navigate menus, 1–4 choices, Backspace back
     const map: Record<string, Action> = {
-      KeyE: "interact", Enter: "confirm", Space: "confirm", Escape: "pause", KeyP: "pause", KeyV: "camera",
-      KeyQ: "switch", Tab: "switch", Backspace: "back", ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
-      KeyW: "up", KeyS: "down", Digit1: "c1", Digit2: "c2", Digit3: "c3", Digit4: "c4",
+      Enter: "confirm", Space: "confirm", Escape: "pause", KeyP: "pause", Tab: "switch", Backspace: "back",
+      ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Digit1: "c1", Digit2: "c2", Digit3: "c3", Digit4: "c4",
     };
     const a = map[code];
     if (a) this.pressed.add(a);
-    if (code === "KeyE" || code === "Space" || code === "Enter") this.pressed.add("confirm");
+    // v3.9: the player's bindings
+    if (code === b.interact) { this.pressed.add("interact"); this.pressed.add("confirm"); }
+    if (code === b.camera) this.pressed.add("camera");
+    if (code === b.switch) this.pressed.add("switch");
+    if (code === b.pause) this.pressed.add("pause");
+    if (code === b.bag) this.pressed.add("bag");
+    if (code === b.forward) this.pressed.add("up");
+    if (code === b.backward) this.pressed.add("down");
+    if (code === "Space" || code === "Enter") this.pressed.add("confirm");
     if (code === "Space") this.pressed.add("interact");
   }
 
@@ -70,11 +105,11 @@ export class Input {
   press(a: Action) { this.pressed.add(a); }
 
   update() {
-    const k = this.keys;
-    let x = (k.has("KeyD") || k.has("ArrowRight") ? 1 : 0) - (k.has("KeyA") || k.has("ArrowLeft") ? 1 : 0);
-    let y = (k.has("KeyW") || k.has("ArrowUp") ? 1 : 0) - (k.has("KeyS") || k.has("ArrowDown") ? 1 : 0);
-    this.sprint = k.has("ShiftLeft") || k.has("ShiftRight");
-    this.sneak = k.has("KeyC") || k.has("ControlLeft") || this.touchSneak;
+    const k = this.keys, b2 = this.keys2;
+    let x = (k.has(b2.strafeRight) || k.has("ArrowRight") ? 1 : 0) - (k.has(b2.strafeLeft) || k.has("ArrowLeft") ? 1 : 0);
+    let y = (k.has(b2.forward) || k.has("ArrowUp") ? 1 : 0) - (k.has(b2.backward) || k.has("ArrowDown") ? 1 : 0);
+    this.sprint = k.has(b2.sprint) || (b2.sprint === "ShiftLeft" && k.has("ShiftRight"));
+    this.sneak = k.has(b2.sneak) || (b2.sneak === "KeyC" && k.has("ControlLeft")) || this.touchSneak;
     // gamepad
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const p = pads && [...pads].find((g) => g && g.connected);
@@ -85,18 +120,21 @@ export class Input {
       if (lx || ly) { x = lx; y = -ly; }
       this.look.x += rx * 14; this.look.y += ry * 10;
       const b = p.buttons.map((bt) => bt.pressed);
-      const edge = (i: number) => b[i] && !this.padPrev[i];
-      if (edge(0)) { this.pressed.add("interact"); this.pressed.add("confirm"); }
+      const edge = (i: number | undefined) => i !== undefined && b[i] && !this.padPrev[i];
+      if (this.capture) { const i = b.findIndex((v, n) => v && !this.padPrev[n]); if (i >= 0) { const cb = this.capture; this.capture = null; this.padPrev = b; cb({ pad: i }); return; } }
+      const P = this.pad2;
+      if (edge(P.interact)) { this.pressed.add("interact"); this.pressed.add("confirm"); }
       if (edge(1)) this.pressed.add("back");
-      if (edge(3)) this.pressed.add("camera");
-      if (edge(9)) this.pressed.add("pause");
-      if (edge(4) || edge(5)) this.pressed.add("switch");
+      if (edge(P.camera)) this.pressed.add("camera");
+      if (edge(P.pause)) this.pressed.add("pause");
+      if (edge(P.bag)) this.pressed.add("bag");
+      if (edge(P.switch) || (P.switch === 4 && edge(5))) this.pressed.add("switch");
       if (edge(12)) this.pressed.add("up");
       if (edge(13)) this.pressed.add("down");
       if (edge(14)) this.pressed.add("left");
       if (edge(15)) this.pressed.add("right");
-      if (b[7] || b[10]) this.sprint = true;
-      if (b[6] || b[11]) this.sneak = true;
+      if ((P.sprint !== undefined && b[P.sprint]) || b[10]) this.sprint = true;
+      if ((P.sneak !== undefined && b[P.sneak]) || b[11]) this.sneak = true;
       if (b[1] && !this.padPrev[1]) { /* back handled above */ }
       this.padPrev = b;
     }

@@ -11,6 +11,12 @@
 //   offscreen        v3.6.1: the speaker talks from far away (> 14 m), so the frame can't show them (low: staging hint)
 //   clipping         v3.8.1: someone stands or walks inside a tree, bush, house, wall, fence, stall or rock (measured
 //                    against the colliders every self-test frame + a walk-into sweep per chapter; always high)
+//   mouth-hidden     v3.9: in a close/two shot facing the speaker, their mouth is covered (beard, hand, hat, prop) so the
+//                    lip-sync can't be seen (ray from the lens to the front of the mouth; high)
+//   speaker-missing  v3.9: someone standing talks from > 30 m away and the engine found no way to bring them into the
+//                    shot (no free ground / no path); a real staging bug, unlike a far voice from a seated/sleeping person
+//   perf-budget      v3.9: a chapter's frame needs more draw calls / triangles than the device tier's budget (low/medium/
+//                    high/cinematic); low when within 25 % over, high beyond
 // Each problem becomes "[autoqa] …" with a data-level hint, sent to "Fix errors" in the Vertal Preview (the agent
 // fixes spots/poses/props in src/game/*). It also keeps one small JPEG per chapter for the optional vision check.
 // v3.6.1: frames are only judged once the camera has settled (no glide, no cut/fade in progress); a frame that never
@@ -22,7 +28,7 @@
 // a far speaker framed with a long lens (readable face) is judged like any other speaker instead of "offscreen".
 import * as THREE from "three";
 
-export type QaKind = "camera-in-wall" | "hidden" | "face-cut" | "floating" | "tiny" | "empty" | "offscreen" | "clipping";
+export type QaKind = "camera-in-wall" | "hidden" | "face-cut" | "floating" | "tiny" | "empty" | "offscreen" | "clipping" | "mouth-hidden" | "speaker-missing" | "perf-budget";
 export type QaSeverity = "high" | "low";
 export interface QaIssue { kind: QaKind; chapter: string; who?: string; at: string; hint: string; severity?: QaSeverity; chapters?: string[] }
 export interface QaShot { chapter: string; label: string; image: string; context?: QaContext }
@@ -102,7 +108,41 @@ const HINT: Record<QaKind, string> = {
   empty: "make sure the people in this conversation are placed in this chapter (npcs/at) and near the player",
   offscreen: "if they should be seen talking, place this character within ~5 m of the player for this conversation (npcs/at or a talk step); a voice from far away is fine otherwise",
   clipping: "move that spot (world.spots / npcs at) 1–2 m into the open, away from the prop; or give a prop people should walk through `solid: false`",
+  "mouth-hidden": "keep the speaker's mouth clear: no prop/hat brim/hand in front of it; for a beard the engine parts it at the lips (reopen the game in Vibe Code to get engine 3.9)",
+  "speaker-missing": "place this character near where the player is for this conversation (a `place` step to a spot within ~10 m, or a talk step), or give them free ground and a path to walk in",
+  "perf-budget": "fewer props in one place (merge decorative clutter, fewer lamps/flowers/fences in view), or let the engine's LOD handle trees (`world.lod` on, default)",
 };
+/** v3.9: the speaker's mouth is covered in a frame facing them (lip-sync not visible). */
+export function mouthIssue(chapter: string, who: string, at: string): QaIssue {
+  return { kind: "mouth-hidden", chapter, who, at, hint: HINT["mouth-hidden"], severity: "high" };
+}
+/** v3.9: a standing speaker the engine could not bring into the shot. */
+export function missingSpeakerIssue(chapter: string, who: string, at: string, m: number): QaIssue {
+  return { kind: "speaker-missing", chapter, who, at: `${at}, ${Math.round(m)} m away`, hint: HINT["speaker-missing"], severity: "high" };
+}
+/**
+ * v3.9 performance budget per device tier: draw calls and triangles of one frame. Calibrated on the kit's own games
+ * (phase 8 measurements: a busy village square is ~250–350 calls / 200–280k triangles on low after tree LOD) with headroom
+ * for what a phone of that tier keeps at ~30 fps — a budget flags a scene that is really heavy, not every busy street.
+ */
+export const PERF_BUDGET: Record<string, { calls: number; tris: number }> = {
+  low: { calls: 400, tris: 450_000 }, medium: { calls: 600, tris: 900_000 }, high: { calls: 900, tris: 1_800_000 }, cinematic: { calls: 1200, tris: 3_000_000 },
+};
+/** v3.9: a chapter is a regression when it draws > 15 % more than the same chapter on the same tier last time. */
+export const PERF_REGRESSION = 1.15;
+/**
+ * v3.9: one frame's cost → an issue or null. Inside the budget → null. Over it: with a baseline (the same chapter measured
+ * by an earlier self-test on this tier) it is only reported when it also got > 15 % heavier (high) — a scene that was already
+ * that heavy is not news; without a baseline it is a low note, and high only beyond 1.5× the budget.
+ */
+export function perfIssue(chapter: string, at: string, tier: string, calls: number, tris: number, base?: { calls: number; tris: number } | null): QaIssue | null {
+  const b = PERF_BUDGET[tier] ?? PERF_BUDGET.medium; const over = Math.max(calls / b.calls, tris / b.tris);
+  if (over <= 1) return null;
+  const grew = base ? calls > base.calls * PERF_REGRESSION || tris > base.tris * PERF_REGRESSION : null;
+  if (grew === false) return null;
+  const was = base ? ` (was ${base.calls} / ${Math.round(base.tris / 1000)}k)` : "";
+  return { kind: "perf-budget", chapter, at: `${at}: ${calls} draw calls / ${Math.round(tris / 1000)}k triangles${was}, budget ${tier} ${b.calls} / ${Math.round(b.tris / 1000)}k`, hint: HINT["perf-budget"], severity: grew || over > 1.5 ? "high" : "low" };
+}
 /** v3.8.1: one clipping finding (someone inside a solid prop) as an issue. */
 export function clipIssue(chapter: string, who: string, prop: string, at: string): QaIssue {
   return { kind: "clipping", chapter, who, at: `${at}: inside ${prop}`, hint: HINT.clipping, severity: "high" };
@@ -170,6 +210,9 @@ export function issueText(i: QaIssue): string {
     empty: "the conversation frame shows nobody",
     offscreen: `${i.who ?? "the speaker"} talks from far away, off screen`,
     clipping: `${i.who ?? "someone"} passes through a solid prop (${i.at})`,
+    "mouth-hidden": `${i.who ?? "the speaker"}'s mouth is covered, so the lip-sync can't be seen`,
+    "speaker-missing": `${i.who ?? "the speaker"} talks but never appears in the shot`,
+    "perf-budget": `this place is too heavy for the device tier`,
   };
   const more = i.chapters && i.chapters.length > 1 ? `chapters ${i.chapters.map((c) => `"${c}"`).join(", ")}` : `chapter "${i.chapter}" (${i.at})`;
   return `[autoqa] ${more}: ${what[i.kind]}. Fix: ${i.hint}.`;
@@ -199,8 +242,9 @@ export class Director {
   }
   wantsShot(chapter: string) { return !this.shotChapters.has(chapter) && this.shots.length < 16; }
   /** Draws the current view small (no post-processing) and keeps it as a JPEG data URL. */
-  snap(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, chapter: string, label: string, context?: QaContext) {
-    if (!this.wantsShot(chapter)) return;
+  snap(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, chapter: string, label: string, context?: QaContext, force = false) {
+    // v3.9: a frame with a high engine finding (hidden mouth, cut face) is always kept (within the 16-shot cap) so the vision check and a person can see it
+    if (force ? this.shots.length >= 16 : !this.wantsShot(chapter)) return;
     try {
       const size = renderer.getSize(new THREE.Vector2()), aspect = camera.aspect;
       renderer.setSize(480, 270, false); camera.aspect = 16 / 9; camera.updateProjectionMatrix();

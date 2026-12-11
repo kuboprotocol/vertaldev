@@ -130,6 +130,17 @@ canvas.vgk-canvas { position: absolute; inset: 0; width: 100%; height: 100%; dis
 .vgk-easy, .vgk-easy .vgk-dialog .txt, .vgk-easy .vgk-obj .t, .vgk-easy .vgk-choice, .vgk-easy .vgk-item, .vgk-easy .vgk-caption, .vgk-easy .vgk-toast, .vgk-easy .vgk-card p, .vgk-easy .vgk-reflect li, .vgk-easy .vgk-modal h2, .vgk-easy .vgk-recap li {
   font-family: Verdana, "Atkinson Hyperlegible", Tahoma, "Trebuchet MS", system-ui, sans-serif !important; font-style: normal !important; letter-spacing: .03em; word-spacing: .12em; }
 .vgk-easy .vgk-dialog .txt { line-height: 1.65; }
+.vgk-dys, .vgk-dys .vgk-dialog .txt, .vgk-dys .vgk-obj .t, .vgk-dys .vgk-choice, .vgk-dys .vgk-item, .vgk-dys .vgk-caption, .vgk-dys .vgk-toast, .vgk-dys .vgk-card p, .vgk-dys .vgk-card h2, .vgk-dys .vgk-reflect li, .vgk-dys .vgk-modal h2, .vgk-dys .vgk-recap li, .vgk-dys .vgk-row label {
+  font-family: "OpenDyslexic", Verdana, sans-serif !important; font-style: normal !important; letter-spacing: .02em; word-spacing: .1em; }
+.vgk-dys .vgk-dialog .txt { line-height: 1.75; }
+.vgk-bag { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 6px 0 14px; }
+.vgk-bagitem { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: rgba(43,36,56,.06); box-shadow: inset 0 0 0 1px rgba(43,36,56,.08); }
+.vgk-bagitem .ic { font-size: 26px; line-height: 1; } .vgk-bagitem .nm { font: 600 calc(14px * var(--vgk-ts, 1))/1.3 "Nunito", sans-serif; }
+.vgk-remap .vgk-keys { display: flex; gap: 8px; justify-content: flex-end; align-items: center; } .vgk-key { min-width: 64px; padding: 6px 10px; font: 700 13px "Nunito", sans-serif; }
+.vgk-filters { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); display: flex; gap: 8px; white-space: nowrap; }
+.vgk-chip { border: 0; border-radius: 999px; padding: 7px 14px; background: rgba(244,234,214,.86); color: var(--ink); font: 700 13px "Nunito", sans-serif; cursor: pointer; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.vgk-chip.on { background: var(--accent); color: #1b1408; }
+.vgk-vignette { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s; background: radial-gradient(ellipse at center, rgba(20,14,8,0) 55%, rgba(20,14,8,calc(var(--v, .2) * 1.6)) 100%); }
 .vgk-caption { position: absolute; left: 50%; bottom: 24%; transform: translate(-50%, 6px); max-width: min(620px, 88vw); background: rgba(20,16,12,.8); color: #f8eed8; padding: 10px 18px; border-radius: 12px; font: italic 500 calc(17px * var(--vgk-ts, 1))/1.4 "Fraunces", Georgia, serif; text-align: center; opacity: 0; transition: opacity .35s, transform .35s; pointer-events: none; }
 .vgk-caption.on { opacity: 1; transform: translate(-50%, 0); }
 .vgk-bold .vgk-caption { background: #0c0a07; color: #fff; font-weight: 800; box-shadow: 0 0 0 2px #fff; }

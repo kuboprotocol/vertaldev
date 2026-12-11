@@ -1,6 +1,6 @@
 // Vertal Game Kit 3D · game loop, camera, player, NPCs and the story runner (engine file, do not edit).
 import * as THREE from "three";
-import { checkFrame, clipIssue, Director, frameContext, type QaActor } from "./director";
+import { checkFrame, clipIssue, Director, frameContext, missingSpeakerIssue, mouthIssue, perfIssue, PERF_BUDGET, type QaActor } from "./director";
 import { Atmosphere } from "./atmosphere";
 import { Audio, type Bed, type Surface } from "./audio";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -16,7 +16,8 @@ import { LIBRARY_LICENSES } from "./library";
 import { applyGeneratedTextures, pbr } from "./textures";
 import { animate, buildCharacter, mat, portraitOf, setExpression, type Rig } from "./characters";
 import { playtest } from "./playtest";
-import { Input } from "./input";
+import { BINDABLE, DEFAULT_KEYS, DEFAULT_PAD, Input, keyName, padName, type Bindable } from "./input";
+import { OPEN_DYSLEXIC_LICENSE, useDyslexicFont } from "./fonts";
 import { Minigame } from "./minigames";
 import { setLang, t as tr } from "./i18n";
 import { Online, type BoardRow } from "./online";
@@ -30,12 +31,12 @@ import { basePixelRatio, deviceInfo, DynamicResolution, type DeviceInfo } from "
 import { gradeFor, setRimTime, shadeCharacter, type GradingStyle } from "./shading";
 import { Ambient, contactShadow } from "./environment";
 import { validate } from "./validate";
-import { directionWord, hintFor, lookables, MARKER_COLORS, photoName, storyPropIds, type Lookable } from "./comfort";
+import { bagIcon, directionWord, hintFor, lookables, MARKER_COLORS, PHOTO_FILTERS, photoFilter, photoName, photoWithFilter, storyPropIds, type Lookable } from "./comfort";
 export { VGK_VERSION } from "./version";
 
 type State = "title" | "card" | "play" | "dialogue" | "mini" | "modal" | "ending" | "fade" | "photo";
 
-interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean; /** v3.8: a listener stepping out of a doorway (no camera change on arrival) */ side?: boolean }; /** v3.8.1 walking around solids: the path being followed, where it leads, and the stuck watch */ nav?: { to: THREE.Vector3; pts: [number, number][]; t: number; stuck: number; last: THREE.Vector3 } }
+interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean; /** v3.8: a listener stepping out of a doorway (no camera change on arrival) */ side?: boolean; /** v3.9: brought in from far away (> 30 m): where they really stand, restored out of sight afterwards */ farHome?: THREE.Vector3 }; /** v3.8.1 walking around solids: the path being followed, where it leads, and the stuck watch */ nav?: { to: THREE.Vector3; pts: [number, number][]; t: number; stuck: number; last: THREE.Vector3 }; /** v3.9 face LOD */ faceFar?: boolean; faceParts?: THREE.Object3D[]; /** v3.9: brought in by a `place` step; checked once more when their talk starts */ joined?: boolean }
 
 export interface GameData { config: GameConfig; world: WorldDef; story: StoryDef }
 
@@ -127,7 +128,7 @@ export class Game {
   private picked = new Set<string>();
   private chChoices: string[] = [];
   private chPlayed = 0;
-  private photo = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, n: 0, prev: "play" as State };
+  private photo = { pos: new THREE.Vector3(), yaw: 0, pitch: 0, n: 0, prev: "play" as State, filter: "none" };
 
   constructor(private app: HTMLElement, private data: GameData) {
     const style = document.createElement("style"); style.textContent = CSS; document.head.appendChild(style);
@@ -178,7 +179,11 @@ export class Game {
     this.ui = new UI(app, data.config, this.audio, this.input);
     this.ui.portraitFor = (id) => this.portraitFor(id);
     this.ui.textSpeed = this.settings.textSpeed;
-    this.world = new World(this.scene, data.world, this.settings.quality);
+    // v3.9: props the story shows, hides, carries or lets the player pick up keep their own meshes; the rest merge with the scenery
+    const dyn = new Set<string>(); const walkSteps = (l: Step[] | undefined) => { for (const s of l ?? []) { if (s.type === "show") for (const id of [...(s.props ?? []), ...(s.hide ?? [])]) dyn.add(id); if (s.type === "carry") dyn.add(s.prop); if (s.type === "if") { walkSteps(s.then); walkSteps(s.else); } } };
+    for (const c of data.story.chapters) walkSteps(c.steps);
+    for (const p of data.world.props) if (p.id && (p.pickup || p.hidden)) dyn.add(p.id);
+    this.world = new World(this.scene, data.world, this.settings.quality, dyn);
     this.water = buildWater(this.scene, data.world, (x, z) => this.world.height(x, z));
     this.ambient = new Ambient(this.scene, this.settings.quality, (x, z) => this.world.height(x, z));
     // v3.6: soft map edge (hedge + haze) and light shafts; world.edge = false keeps the old hard edge
@@ -207,8 +212,8 @@ export class Game {
     }
     this.marker = this.buildMarker(); this.scene.add(this.marker);
     // v3.8 look-around: props with the game's own `look` line, plus neutral defaults for benches, swings, signs… (config.lookAround)
-    const used = new Set<string>(); for (const c of data.story.chapters) storyPropIds(c.steps ?? [], used);
-    this.looks = lookables(data.world.props, used, data.config.lookAround !== false, (x, z) => this.world.height(x, z));
+    this.applyLanguage(false); // v3.9: menus + story text in the player's language (Settings → Language / the dub)
+    this.buildLooks();
     this.faceLight = new THREE.PointLight("#ffd9a8", 0, 7, 1.8); this.faceLight.castShadow = false; this.scene.add(this.faceLight);
     this.applyQuality();
     addEventListener("resize", () => this.resize()); this.resize();
@@ -234,7 +239,7 @@ export class Game {
     rig.root.visible = false;
     this.actors.set(def.id, a);
   }
-  private place(a: Actor, at: Vec2, seated = false) {
+  private place(a: Actor, at: Vec2, seated = false, joining = false) {
     a.approach = undefined;
     a.pos.set(at[0], this.world.height(at[0], at[1]), at[1]);
     if (this.world.outside(a.pos)) console.warn(`[game] ${a.def.id} was placed inside a building; moved to its door.`);
@@ -258,8 +263,33 @@ export class Game {
     }
     // v3.8.1: never start inside a tree, bush, fence or rock either (place() above only knew houses/stalls/tables)
     if (!seated && this.world.overlap(a.pos.x, a.pos.z, 0.25).d > 0.05) { const f = this.world.freeSpot(a.pos.x, a.pos.z, 0.32, 8); if (f) a.pos.set(f[0], this.world.height(f[0], f[1]), f[1]); }
+    // v3.9: someone a `place` step brings next to a group the player is with must not stand right behind one of them (face
+    // hidden / cut in the next shot): pick the nearest free point around the spot that the player can see
+    if (joining && !seated) { this.unhide(a); a.joined = true; }
     a.nav = undefined;
     a.rig.root.position.copy(a.pos); a.rig.root.visible = true;
+  }
+  /** v3.9: is `a` hidden from the player by another person (within 0.6 m of the line, between them) or crowding someone (< 1 m)? */
+  private blockedFromPlayer(a: Actor, x: number, z: number): boolean {
+    const pl = this.actors.get(this.playerId); if (!pl || pl === a) return false;
+    const dx = x - pl.pos.x, dz = z - pl.pos.z, L = Math.hypot(dx, dz); if (L < 0.5 || L > 20) return false;
+    for (const o of this.actors.values()) {
+      if (o === a || o === pl || !(o.rig.root.visible || o.lens)) continue; // lens = only hidden from this camera, still standing there
+      if (Math.hypot(o.pos.x - x, o.pos.z - z) < 1.0) return true;
+      const t = ((o.pos.x - pl.pos.x) * dx + (o.pos.z - pl.pos.z) * dz) / (L * L);
+      if (t > 0.05 && t < 0.98 && Math.hypot(pl.pos.x + dx * t - o.pos.x, pl.pos.z + dz * t - o.pos.z) < 0.6) return true;
+    }
+    return false;
+  }
+  /** v3.9: move a newly placed person to the nearest point around their spot the player can see (no one in front of them). */
+  private unhide(a: Actor) {
+    if (!this.blockedFromPlayer(a, a.pos.x, a.pos.z)) return;
+    const x0 = a.pos.x, z0 = a.pos.z;
+    for (let r = 1.1; r <= 3.2; r += 0.5) for (let k = 0; k < 12; k++) {
+      const ang = k * (Math.PI / 6) + r * 0.7, x = x0 + Math.cos(ang) * r, z = z0 + Math.sin(ang) * r;
+      if (this.blockedFromPlayer(a, x, z) || this.world.insideAny(new THREE.Vector3(x, this.world.height(x, z) + 1, z), 0.3) || this.world.overlap(x, z, 0.25).d > 0.05) continue;
+      a.pos.set(x, this.world.height(x, z), z); return;
+    }
   }
   /** v3.8.1: story spots that sat inside a solid, moved to the nearest free ground (door side for houses). */
   private freeSpots = new Map<string, Vec2>();
@@ -366,6 +396,8 @@ export class Game {
     this.audio.setVolumes(this.settings);
     this.ui.textSpeed = this.settings.textSpeed;
     this.ui.applyText(this.settings);
+    if ((this.settings.font ?? (this.settings.easyFont ? "easy" : "standard")) === "dyslexic") useDyslexicFont(); // v3.9 bundled OpenDyslexic
+    this.input.setBindings(this.settings.keys, this.settings.pad); // v3.9 the player's controls
     this.input.setLayout(this.settings.touchLayout ?? "two"); // v3.8 one-handed touch
     this.styleMarker(); // v3.8 golden or colour-blind-safe marker
   }
@@ -394,6 +426,101 @@ export class Game {
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.78, 40), new THREE.MeshBasicMaterial({ color: "#0b3d91", transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06; ring.visible = false; g.add(ring);
     g.visible = false; return g;
+  }
+
+  // ---------------- v3.9 language ----------------
+  private buildLooks() {
+    const used = new Set<string>(); for (const c of this.data.story.chapters) storyPropIds(c.steps ?? [], used);
+    this.looks = lookables(this.data.world.props, used, this.data.config.lookAround !== false, (x, z) => this.world.height(x, z));
+  }
+  /** The interface language right now: Settings → Language, else the dub the player picked, else the story's language. */
+  private uiLangCode(): string { return this.settings.uiLang || this.settings.dub || this.data.config.lang || "en"; }
+  /** Original (story-language) text of every field this game translated, so switching back is exact. */
+  private origText = new Map<object, Record<string, unknown>>();
+  /**
+   * v3.9: menus (engine strings, en/pt/es) and the story's own words around the dialogue (chapter titles and intros,
+   * objectives, verbs, reflections, recaps, choices, prop labels and look lines, ending, achievements) follow the player's
+   * language. The translations come from the dub (`dubs[lang].strings`, keyed by the original text; dialogue lines keep
+   * using `dubs[lang].text`). Untranslated text stays in the story's language. Live: refreshes what is on screen.
+   */
+  applyLanguage(refresh = true) {
+    const code = this.uiLangCode(); setLang(code);
+    const base = (c: string) => c.toLowerCase().split(/[-_]/)[0];
+    const dubs = this.data.config.art?.dubs ?? {};
+    const entry = dubs[code] ?? Object.entries(dubs).find(([k]) => base(k) === base(code))?.[1];
+    const map = base(code) === base(this.data.config.lang ?? "en") ? null : entry?.strings ?? null;
+    const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+    const tx = (o: unknown, keys: string[]) => {
+      if (!o || typeof o !== "object") return;
+      const r = o as Record<string, unknown>; let orig = this.origText.get(r);
+      for (const k of keys) {
+        const cur = r[k];
+        const isStr = typeof cur === "string", isArr = Array.isArray(cur) && cur.length > 0 && cur.every((x) => typeof x === "string");
+        if (!isStr && !isArr) continue;
+        if (!orig) { orig = {}; this.origText.set(r, orig); }
+        if (!(k in orig)) orig[k] = isArr ? [...(cur as string[])] : cur;
+        const en = orig[k];
+        r[k] = Array.isArray(en) ? en.map((x: string) => map?.[norm(x)] ?? x) : map?.[norm(en as string)] ?? en;
+      }
+    };
+    const steps = (list: unknown) => { if (!Array.isArray(list)) return; for (const s of list) { tx(s, ["objective", "verb"]); const st = s as { then?: unknown; else?: unknown }; steps(st.then); steps(st.else); } };
+    const cfg = this.data.config;
+    tx(cfg, ["subtitle", "tagline"]);
+    for (const a of cfg.achievements ?? []) tx(a, ["title", "description"]);
+    for (const c of this.data.story.chapters) { tx(c, ["title", "intro", "recap", "reflection"]); steps(c.steps); }
+    for (const d of Object.values(this.data.story.dialogues ?? {})) {
+      const ch = (d as DialogueDef).choice; if (!ch) continue;
+      tx(ch, ["prompt"]); for (const o of ch.options ?? []) tx(o, ["text", "note"]);
+    }
+    tx(this.data.story.ending, ["title", "lines", "moral"]);
+    for (const p of this.data.world.props) tx(p, ["label", "look"]);
+    if (!refresh) return;
+    this.buildLooks();
+    this.ui.setHelp(this.input.device);
+    const s = this.steps[this.stepI], ch = this.chapter;
+    if (ch && s && (this.state === "play" || this.state === "modal" || this.state === "photo")) this.ui.setObjective(`${tr("Chapter")} ${ch.number} · ${ch.title}`, "objective" in s ? s.objective ?? "" : "");
+  }
+  /** Languages the player can pick: the story's own, plus every dub (dialogue + menus); en/pt/es menus always exist. */
+  private languageRows(): string {
+    const dubs = this.data.config.art?.dubs ?? {}; const own = this.data.config.lang ?? "en";
+    const names: Record<string, string> = { en: "English", pt: "Português (BR)", es: "Español" };
+    const opts: Array<[string, string]> = [["", tr("Same as the voices")], [own, names[own.split("-")[0]] ?? own]];
+    for (const [k, d] of Object.entries(dubs)) if (!opts.some(([v]) => v === k)) opts.push([k, d.label ?? names[k.split("-")[0]] ?? k]);
+    const esc3 = (x: string) => x.replace(/[<>&"]/g, "");
+    return `<div class="vgk-row"><label>${tr("Language")}</label><select data-vgk-lang>${opts.map(([v, l]) => `<option value="${esc3(v)}" ${(this.settings.uiLang ?? "") === v ? "selected" : ""}>${esc3(l)}</option>`).join("")}</select></div>`;
+  }
+
+  // ---------------- v3.9 bag (picked-up things) ----------------
+  /** Small "Your bag" screen: every little thing the player picked up (look-around `pickup: true` props), with its name. */
+  private openBag(back: () => void) {
+    const esc2 = (x: string) => x.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
+    const items = [...this.picked].map((id) => this.data.world.props.find((p) => p.id === id)).filter((p): p is NonNullable<typeof p> => !!p);
+    const body = items.length
+      ? `<div class="vgk-bag">${items.map((p) => `<div class="vgk-bagitem"><span class="ic" aria-hidden="true">${bagIcon(p.kind, p.label ?? "")}</span><span class="nm">${esc2(p.label ?? p.kind)}</span></div>`).join("")}</div>`
+      : `<p class="vgk-small">${tr("Nothing yet. Look around: some little things can be picked up.")}</p>`;
+    this.ui.openModal(`<h2>${tr("Your bag")}</h2><p class="vgk-small">${tr("{n} things found", { n: items.length })}</p>${body}`, [{ label: tr("Back"), action: () => { this.ui.closeModal(); back(); } }], () => { this.ui.closeModal(); back(); });
+  }
+  // ---------------- v3.9 control remapping ----------------
+  private openRemap(back: () => void, waiting?: { a: Bindable; kind: "key" | "pad" }) {
+    const keys = { ...DEFAULT_KEYS, ...(this.settings.keys ?? {}) }, pad = { ...DEFAULT_PAD, ...(this.settings.pad ?? {}) };
+    const label: Record<Bindable, string> = { forward: tr("Walk forward"), backward: tr("Walk back"), strafeLeft: tr("Step left"), strafeRight: tr("Step right"), interact: tr("Interact"), sneak: tr("Sneak"), sprint: tr("Run"), camera: tr("View"), switch: tr("Switch"), bag: tr("Your bag"), pause: tr("Pause") };
+    const rows = BINDABLE.map((a) => {
+      const kw = waiting?.a === a && waiting.kind === "key", pw = waiting?.a === a && waiting.kind === "pad";
+      const padCell = ["forward", "backward", "strafeLeft", "strafeRight"].includes(a) ? `<span class="vgk-small">${tr("Left stick")}</span>` : `<button class="vgk-btn ghost vgk-key" data-pad="${a}">${pw ? tr("Press a button…") : padName(pad[a])}</button>`;
+      return `<div class="vgk-row vgk-remap"><label>${label[a]}</label><span class="vgk-keys"><button class="vgk-btn ghost vgk-key" data-key="${a}">${kw ? tr("Press a key…") : keyName(keys[a])}</button>${padCell}</span></div>`;
+    }).join("");
+    this.ui.openModal(`<h2>${tr("Change controls")}</h2><p class="vgk-small">${tr("Click an action, then press the new key or gamepad button. Arrows, Enter, Space and the sticks always work too.")}</p>${rows}`,
+      [{ label: tr("Reset to default"), action: () => { this.settings = { ...this.settings, keys: undefined, pad: undefined }; this.save.saveSettings(this.settings); this.input.setBindings(); this.ui.closeModal(); this.openRemap(back); } },
+       { label: tr("Back"), action: () => { this.input.captureNext(null); this.ui.closeModal(); back(); } }],
+      () => { this.input.captureNext(null); this.ui.closeModal(); back(); });
+    const set = (a: Bindable, how: { key?: string; pad?: number }) => {
+      if (how.key) { const k = { ...keys }; const other = BINDABLE.find((b) => b !== a && k[b] === how.key); if (other) k[other] = k[a]; k[a] = how.key; this.settings = { ...this.settings, keys: k }; }
+      if (how.pad !== undefined) { const pd = { ...pad }; const other = BINDABLE.find((b) => b !== a && pd[b] === how.pad); if (other) pd[other] = pd[a]; pd[a] = how.pad; this.settings = { ...this.settings, pad: pd }; }
+      this.save.saveSettings(this.settings); this.input.setBindings(this.settings.keys, this.settings.pad);
+      this.ui.closeModal(); this.openRemap(back);
+    };
+    this.ui.root.querySelectorAll<HTMLButtonElement>(".vgk-remap button[data-key]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); const a = b.dataset.key as Bindable; this.ui.closeModal(); this.openRemap(back, { a, kind: "key" }); this.input.captureNext((how) => (how.key ? set(a, how) : (this.ui.closeModal(), this.openRemap(back)))); }));
+    this.ui.root.querySelectorAll<HTMLButtonElement>(".vgk-remap button[data-pad]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); const a = b.dataset.pad as Bindable; this.ui.closeModal(); this.openRemap(back, { a, kind: "pad" }); this.input.captureNext((how) => (how.pad !== undefined ? set(a, how) : (this.ui.closeModal(), this.openRemap(back)))); }));
   }
 
   // ---------------- menus ----------------
@@ -442,24 +569,29 @@ export class Game {
     this.ui.settings({ ...this.settings }, (s) => { const qChanged = s.quality !== this.settings.quality; this.settings = s; this.save.saveSettings(s); this.applyQuality(); if (qChanged) this.ui.toast(tr("Graphics updated.")); }, back, this.settingsRows(), { shine: this.materialShine, touch: this.input.hasTouch });
     // v3.2: the stats choice lives outside Settings (it is the player's consent, kept even when settings reset)
     this.ui.root.querySelector<HTMLInputElement>('input[data-vgk-stats]')?.addEventListener("change", (e) => this.online.setConsent((e.target as HTMLInputElement).checked));
-    this.ui.root.querySelector<HTMLSelectElement>("select[data-vgk-dub]")?.addEventListener("change", (e) => { this.settings = { ...this.settings, dub: (e.target as HTMLSelectElement).value }; this.save.saveSettings(this.settings); });
+    this.ui.root.querySelector<HTMLButtonElement>("button[data-vgk-remap]")?.addEventListener("click", (e) => { e.stopPropagation(); this.ui.closeModal(); this.openRemap(() => this.openSettings(back)); });
+    const relang = () => { this.applyLanguage(); this.ui.closeModal(); this.openSettings(back); }; // re-drawn in the new language at once
+    this.ui.root.querySelector<HTMLSelectElement>("select[data-vgk-dub]")?.addEventListener("change", (e) => { this.settings = { ...this.settings, dub: (e.target as HTMLSelectElement).value }; this.save.saveSettings(this.settings); if (!this.settings.uiLang) relang(); });
+    this.ui.root.querySelector<HTMLSelectElement>("select[data-vgk-lang]")?.addEventListener("change", (e) => { this.settings = { ...this.settings, uiLang: (e.target as HTMLSelectElement).value }; this.save.saveSettings(this.settings); relang(); });
   }
   private settingsRows(): string {
     const rows: string[] = [];
+    rows.push(`<div class="vgk-row"><label>${tr("Keys and gamepad buttons")}</label><button class="vgk-btn ghost" data-vgk-remap>${tr("Change controls…")}</button></div>`); // v3.9
     if (this.online.enabled) rows.push(`<div class="vgk-row"><label>${tr("Your player name")}</label><span>${this.online.name}</span></div>`);
     const dubs = this.data.config.art?.dubs ?? {};
+    if (Object.keys(dubs).length) rows.push(this.languageRows());
     if (Object.keys(dubs).length) rows.push(`<div class="vgk-row"><label>${tr("Voices")}</label><select data-vgk-dub><option value="">${tr("Original")}</option>${Object.entries(dubs).map(([k, d]) => `<option value="${k.replace(/[^\w-]/g, "")}" ${this.settings.dub === k ? "selected" : ""}>${(d.label ?? k).replace(/[<>&"]/g, "")}</option>`).join("")}</select></div>`);
     if (this.online.enabled && this.data.config.online?.analytics) rows.push(`<div class="vgk-row"><label>${tr("Share anonymous play stats")}</label><input type="checkbox" data-vgk-stats ${this.online.consent ? "checked" : ""}></div>`);
     return rows.join("");
   }
   private newGame() {
-    this.save.clear(); this.flags = {}; this.played = 0; this.ui.clearScreens();
+    this.save.clear(); this.flags = {}; this.played = 0; this.ui.clearScreens(); this.picked.clear();
     const start = this.data.config.startChapter ? Math.max(0, this.data.story.chapters.findIndex((c) => c.id === this.data.config.startChapter)) : 0;
     this.startChapter(start);
   }
   private continueGame() {
     const s = this.save.load(); if (!s) return this.newGame();
-    this.flags = s.flags ?? {}; this.played = s.playedSeconds ?? 0; this.ui.clearScreens();
+    this.flags = s.flags ?? {}; this.played = s.playedSeconds ?? 0; this.ui.clearScreens(); this.picked = new Set(Array.isArray(s.picked) ? s.picked : []);
     const i = Math.max(0, this.data.story.chapters.findIndex((c) => c.id === s.chapter));
     this.startChapter(i, s.step, s.player);
   }
@@ -471,6 +603,7 @@ export class Game {
     this.ui.openModal(`<h2>${tr("Paused")}</h2><p class="vgk-small">${tr("Chapter")} ${ch.number} · ${ch.title}</p>`, [
       { label: tr("Resume"), action: resume },
       { label: tr("Settings"), action: () => this.openSettings(() => { this.state = "play"; this.pause(); }) },
+      ...(this.data.config.inventory !== false ? [{ label: `${tr("Your bag")}${this.picked.size ? ` (${this.picked.size})` : ""}`, action: () => this.openBag(() => { this.state = "play"; this.pause(); }) }] : []),
       ...(this.data.config.photoMode !== false ? [{ label: tr("Photo mode"), action: () => { this.ui.closeModal(); this.enterPhoto(); } }] : []),
       { label: tr("Restart chapter"), action: () => { this.ui.closeModal(); this.startChapter(this.chapterI); } },
       { label: tr("Save and quit to title"), action: () => { this.persist(); this.ui.closeModal(); this.showTitle(); } },
@@ -488,7 +621,7 @@ export class Game {
     for (const [id, o] of this.items) { this.scene.remove(o); this.items.delete(id); }
     for (const s of this.stools) this.scene.remove(s); this.stools = [];
     this.carried = null;
-    for (const p of this.data.world.props) if (p.id) this.world.setVisible(p.id, !p.hidden);
+    for (const p of this.data.world.props) if (p.id) this.world.setVisible(p.id, !p.hidden && !this.picked.has(p.id)); // v3.9: what is in the bag stays picked up
     if (player && this.actors.get(player)?.def.playable) this.playerId = player; else this.playerId = this.data.story.player;
     const pl = this.actors.get(this.playerId)!;
     this.place(pl, this.spot(ch.playerAt));
@@ -509,6 +642,19 @@ export class Game {
     this.camCut = true; this.estOff = null; this.shot = null;
     this.ui.hideCard(); this.state = "play"; this.ui.showHud(true); this.ui.setHelp(this.input.device); this.input.setTouchVisible(true);
     this.activateStep();
+    this.faceObjective();
+  }
+  /**
+   * v3.9: a chapter opens with the player turned toward the first objective (2–40 m away), so the person to talk to or the
+   * goal is in front of the camera instead of behind it. Nothing moves; only the facing and the camera behind the player.
+   */
+  private faceObjective() {
+    const pl = this.actors.get(this.playerId); const o = this.objectiveAt(); if (!pl || !o || pl.pose !== "stand") return;
+    const dx = o.at.x - pl.pos.x, dz = o.at.z - pl.pos.z, d = Math.hypot(dx, dz);
+    // v3.9: from 0.6 m (the person to talk to standing right next to the player at the start) — otherwise the chapter kept
+    // the previous chapter's facing and opened looking down the whole village (more to draw, nothing to do there)
+    if (d < 0.6 || d > 40) return;
+    pl.yaw = Math.atan2(dx, dz); this.cam.yaw = pl.yaw + Math.PI; this.camCut = true;
   }
   private setBehavior(a: Actor, b: NpcBehavior) {
     a.behavior = b; a.patrolI = 0;
@@ -518,7 +664,7 @@ export class Game {
   /** Steps that complete instantly. Returns true when handled. */
   private applyInstant(s: Step, silent = false): boolean {
     if (s.type === "show") { for (const p of s.props ?? []) this.world.setVisible(p, true); for (const p of s.hide ?? []) this.world.setVisible(p, false); return true; }
-    if (s.type === "place") { const a = this.actors.get(s.who); if (a) { this.place(a, this.spot(s.at), s.behavior?.type === "sit" || s.behavior?.type === "sleep"); if (s.behavior) this.setBehavior(a, s.behavior); } return true; }
+    if (s.type === "place") { const a = this.actors.get(s.who); if (a) { this.place(a, this.spot(s.at), s.behavior?.type === "sit" || s.behavior?.type === "sleep", true); if (s.behavior) this.setBehavior(a, s.behavior); } return true; }
     if (s.type === "if") {
       const branch = this.flags[s.flag] ? s.then : s.else ?? [];
       this.steps.splice(this.stepI, 1, ...branch); this.stepI--; return true;
@@ -610,7 +756,7 @@ export class Game {
   }
   private persist() {
     if (this.state === "title") return;
-    const d: SaveData = { chapter: this.chapter?.id, step: this.stepI, flags: this.flags, companions: this.companions, player: this.playerId, playedSeconds: this.played, savedAt: Date.now() };
+    const d: SaveData = { chapter: this.chapter?.id, step: this.stepI, flags: this.flags, companions: this.companions, player: this.playerId, playedSeconds: this.played, savedAt: Date.now(), picked: [...this.picked] };
     this.save.save(d); this.online.pushSave(d);
   }
 
@@ -636,6 +782,16 @@ export class Game {
     const d = this.data.story.dialogues[id];
     if (!d) { console.warn(`[game] missing dialogue "${id}"`); after(); return; }
     this.state = "dialogue"; this.input.setTouchVisible(false); this.ui.setPrompt(null);
+    // v3.9: someone a `place` step just brought in may now stand right behind a friend (others appeared since): one more
+    // look before the first shot (a cut, so nobody sees the step)
+    // and two speakers of this talk standing inside each other (< 0.75 m, e.g. two cast on one spot after a walk) are spread
+    const pl0 = this.actors.get(this.playerId);
+    const crowded = (a: Actor) => [...this.actors.values()].some((o) => o !== a && o !== pl0 && (o.rig.root.visible || o.lens) && Math.hypot(o.pos.x - a.pos.x, o.pos.z - a.pos.z) < 0.75);
+    for (const a of this.actors.values()) {
+      const here = a.rig.root.visible || !!a.lens;
+      if (a === pl0 || !here || a.approach || a.pose !== "stand" || !(d.lines ?? []).some((l) => l.who === a.def.id)) { if (a.joined && !here) continue; a.joined = false; continue; }
+      if (a.joined || crowded(a)) { a.joined = false; this.unhide(a); a.rig.root.position.copy(a.pos); }
+    }
     this.lineQueue = [...(d.lines ?? [])]; this.pendingChoice = d.choice ?? null; this.afterDialogue = after;
     this.dlgLineI = 0; this.shotKind = "two"; this.shotSp = null; this.shotLs = null; this.lastTalker = null;
     this.ui.hideCaption();
@@ -770,6 +926,7 @@ export class Game {
 
   private updatePlay(dt: number) {
     if (this.input.hit("pause")) { this.pause(); return; }
+    if (this.input.hit("bag")) { this.state = "modal"; this.input.setTouchVisible(false); this.openBag(() => { this.ui.closeModal(); this.state = "play"; this.input.setTouchVisible(true); }); return; }
     if (this.input.hit("camera")) { this.cam.first = !this.cam.first; this.ui.toast(this.cam.first ? tr("First-person view") : tr("Third-person view"), 1400); }
     if (this.input.hit("switch")) this.switchCharacter();
     const p = this.actors.get(this.playerId)!;
@@ -1046,11 +1203,22 @@ export class Game {
     this.ui.toast(tr("Now playing as {name}", { name: this.actors.get(next)!.def.name }), 1600);
   }
 
+  /**
+   * v3.9 distance LOD for people: past ~13–22 m (by quality) the small face pieces (eyes, brows, mouth, smile, cheeks — a
+   * dozen draw calls per person, a few pixels on screen) stop drawing; they come back before a face can be read.
+   */
+  private faceLod(a: Actor, far: boolean) {
+    if (a.faceFar === far) return; a.faceFar = far;
+    if (!a.faceParts) { const r = a.rig; a.faceParts = [...r.eyes, ...r.brows, r.mouth, r.smile, ...(r.head?.children ?? []).filter((c) => c.userData.keep && !(c as THREE.Mesh).castShadow)].filter((o): o is THREE.Object3D => !!o); }
+    for (const o of a.faceParts) o.traverse((c) => c.layers.set(far ? 3 : 0));
+  }
   private updateActors(dt: number) {
     const view = this.camTarget.clone().sub(this.camPos).normalize();
     const pl = this.actors.get(this.playerId);
+    const faceD = this.settings.quality === "low" ? 13 : this.settings.quality === "medium" ? 17 : 22;
     for (const a of this.actors.values()) {
       if (!a.rig.root.visible && !a.lens) { if (a.blob) a.blob.visible = false; continue; }
+      this.faceLod(a, a.pos.distanceTo(this.camPos) > faceD);
       a.t += dt;
       if (a.def.id !== this.playerId) this.npcThink(a, dt);
       a.pos.y = this.world.height(a.pos.x, a.pos.z);
@@ -1111,7 +1279,14 @@ export class Game {
       a.speed = damp(a.speed, 0, 8, dt); return;
     }
     // v3.7 walk-in: after the talk, back to where they were
-    if (ap) { if (!ap.back) { ap.back = true; ap.t = 0; } this.walkTo(a, ap.home, a.rig.hunch > 0.25 ? 1.2 : 1.8, dt); ap.t += dt; if (a.pos.distanceTo(ap.home) < 0.4 || ap.t > 12) { a.approach = undefined; a.speed = 0; } return; }
+    if (ap) {
+      if (!ap.back) { ap.back = true; ap.t = 0; }
+      this.walkTo(a, ap.home, a.rig.hunch > 0.25 ? 1.2 : 1.8, dt); ap.t += dt;
+      // v3.9: someone brought in from far away walks out of the shot, then is put back on their own spot (out of sight)
+      if (ap.farHome && (a.pos.distanceTo(ap.home) < 0.4 || ap.t > 12) && (!this.inView(a.pos, 1.2) || ap.t > 30)) { a.pos.copy(ap.farHome); a.nav = undefined; a.approach = undefined; a.speed = 0; return; }
+      if (!ap.farHome && (a.pos.distanceTo(ap.home) < 0.4 || ap.t > 12)) { a.approach = undefined; a.speed = 0; }
+      return;
+    }
     if (b.type === "follow") {
       const t = this.actors.get(b.target); if (!t) return;
       const d = a.pos.distanceTo(t.pos), want = b.distance ?? 1.8;
@@ -1146,6 +1321,8 @@ export class Game {
    * afterwards they walk back to their spot. Not for seated/sleeping people, followers, or someone with no free ground.
    */
   private maybeApproach(sp: Actor, pl: Actor) {
+    // v3.9: still walking back from an earlier talk → a new talk starts fresh (someone brought in from far is first put back home)
+    if (sp.approach?.back) { if (sp.approach.farHome) sp.pos.copy(sp.approach.farHome); sp.approach = undefined; sp.nav = undefined; }
     if (sp === pl || sp.approach || !sp.rig.root.visible || sp.pose !== "stand" || sp.behavior.type === "follow" || sp.behavior.type === "sit" || sp.behavior.type === "sleep") return;
     const d = Math.hypot(sp.pos.x - pl.pos.x, sp.pos.z - pl.pos.z);
     const dir = new THREE.Vector3(sp.pos.x - pl.pos.x, 0, sp.pos.z - pl.pos.z).normalize();
@@ -1156,7 +1333,8 @@ export class Game {
       if (best) sp.approach = { to: best, home: sp.pos.clone(), t: 0, done: false, back: false };
       return;
     }
-    if (d < 7 || d > 30) return;
+    if (d < 7) return;
+    if (d > 30) { if (d <= 80 && this.state === "dialogue") this.bringIn(sp, pl, dir); return; }
     for (const r of [2.3, 2.8, 3.4]) {
       const to = pl.pos.clone().addScaledVector(dir, r); to.y = this.world.height(to.x, to.z);
       if (this.world.insideAny(new THREE.Vector3(to.x, to.y + 1, to.z), 0.35) || !this.world.free(to.x, to.z, 0.35)) continue; // v3.8.1: also trees, bushes, fences
@@ -1164,6 +1342,63 @@ export class Game {
       const from = sp.pos.clone().setY(sp.pos.y + 0.9), aim = to.clone().setY(to.y + 0.9), len = from.distanceTo(aim);
       if (this.world.rayHit(from, aim.clone().sub(from).normalize(), len) < len - 0.5 && !this.world.path([sp.pos.x, sp.pos.z], [to.x, to.z], 0.33)) return; // v3.8.1: a way round is fine
       sp.approach = { to, home: sp.pos.clone(), t: 0, done: false, back: false };
+      return;
+    }
+  }
+
+  /**
+   * v3.9 Auto-QA: in a shot that faces the speaker (camera in front, within 7 m), is the front of their mouth covered by
+   * something (their own beard / hat / a prop / another person)? Ray from the lens to the front point of the mouth mesh.
+   */
+  private mouthHit: { dist: number; len: number; type: string; color: string; owner: string } | null = null;
+  private mouthCovered(a: Actor): boolean {
+    const m = a.rig.mouth; if (!m) return false;
+    let o: THREE.Object3D | null = m; while (o) { if (!o.visible) return false; o = o.parent; } // library body on top: no storybook mouth
+    a.rig.root.updateMatrixWorld(true); this.camera.updateMatrixWorld();
+    const front = m.localToWorld(new THREE.Vector3(0, 0, 0.9)), ctr = m.localToWorld(new THREE.Vector3(0, 0, 0));
+    const lens = this.camera.position.clone(), len = front.distanceTo(lens);
+    if (len > 7) return false;
+    const fwd = front.clone().sub(ctr).setY(0).normalize(), toCam = lens.clone().sub(front).setY(0).normalize();
+    // v3.9.0 (checked): 3/4 views graze the speaker's own cheek, which is how a face looks, not a covered mouth → only judge
+    // shots that face the speaker (≤ ~45°), and only call it covered when the centre AND both corners of the lips are blocked
+    if (fwd.dot(toCam) < 0.7) return false;
+    const n = front.clone().project(this.camera); if (n.z >= 1 || Math.abs(n.x) > 1 || Math.abs(n.y) > 1) return false;
+    const targets = [...this.actors.values()].filter((x) => x.rig.root.visible && x.pos.distanceTo(a.pos) < 3).map((x) => x.rig.root);
+    for (const r of targets) r.updateMatrixWorld(true); // the self-test skips drawing: bring every bone/part matrix up to date first
+    const rc = new THREE.Raycaster();
+    let first: THREE.Intersection | null = null;
+    for (const lx of [0, -0.6, 0.6]) {
+      const pt = m.localToWorld(new THREE.Vector3(lx, 0, 0.9)), l = pt.distanceTo(lens);
+      rc.set(lens, pt.clone().sub(lens).normalize()); rc.near = 0.05; rc.far = l;
+      const hit = rc.intersectObjects(targets, true).find((h) => h.object !== m && h.object.visible && !(h.object as THREE.Mesh).userData?.qaIgnore && h.distance < l - 0.012);
+      if (!hit) { this.mouthHit = null; return false; }
+      first = first ?? hit;
+    }
+    const hit = first!;
+    this.mouthHit = { dist: +hit.distance.toFixed(3), len: +len.toFixed(3), type: (hit.object as THREE.Mesh).geometry?.type ?? hit.object.type, color: ((hit.object as THREE.Mesh).material as THREE.MeshStandardMaterial)?.color?.getHexString?.() ?? "", owner: [...this.actors.values()].find((x) => { let p: THREE.Object3D | null = hit.object; while (p) { if (p === x.rig.root) return true; p = p.parent; } return false; })?.def.id ?? "" };
+    return true;
+  }
+  /** v3.9: is this point inside the camera's view right now (with a margin in metres)? */
+  private inView(p: THREE.Vector3, margin = 0.5): boolean {
+    this.camera.updateMatrixWorld(); const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
+    return fr.intersectsSphere(new THREE.Sphere(p.clone().setY(p.y + 0.9), margin + 0.9));
+  }
+  /**
+   * v3.9 far speaker (30–80 m, e.g. a "place" step put them on a spot far from where the player really is): they come
+   * into the scene from their side, starting out of shot ~9–12 m away on free ground, and walk up for the talk; afterwards
+   * they walk back out and are put back on their own spot once nobody sees it. Story data untouched.
+   */
+  private bringIn(sp: Actor, pl: Actor, dir: THREE.Vector3) {
+    for (const r of [10, 12, 8, 14]) for (const turn of [0, 0.5, -0.5, 1, -1]) {
+      const c = Math.cos(turn), s = Math.sin(turn), dx = dir.x * c - dir.z * s, dz = dir.x * s + dir.z * c;
+      const st = new THREE.Vector3(pl.pos.x + dx * r, 0, pl.pos.z + dz * r); st.y = this.world.height(st.x, st.z);
+      if (this.world.outside(st) || !this.world.free(st.x, st.z, 0.35) || this.world.insideAny(new THREE.Vector3(st.x, st.y + 1, st.z), 0.35)) continue;
+      let to: THREE.Vector3 | null = null;
+      for (const k of [2.3, 2.8, 3.4]) { const v = pl.pos.clone().add(new THREE.Vector3(dx * k, 0, dz * k)); v.y = this.world.height(v.x, v.z); if (this.world.free(v.x, v.z, 0.35) && !this.world.insideAny(new THREE.Vector3(v.x, v.y + 1, v.z), 0.35)) { to = v; break; } }
+      if (!to || !this.world.path([st.x, st.z], [to.x, to.z], 0.33)) continue;
+      const farHome = sp.pos.clone();
+      sp.pos.copy(st); sp.nav = undefined; sp.yaw = Math.atan2(to.x - st.x, to.z - st.z);
+      sp.approach = { to, home: st.clone(), t: 0, done: false, back: false, farHome };
       return;
     }
   }
@@ -1237,10 +1472,18 @@ export class Game {
     this.photo.pos.copy(this.camPos); const f = this.camTarget.clone().sub(this.camPos).normalize();
     this.photo.yaw = Math.atan2(-f.x, -f.z); this.photo.pitch = Math.asin(clamp(-f.y, -1, 1));
     this.input.setTouchVisible(true); this.ui.hideCaption();
-    this.ui.photoMode(true, () => this.savePhoto(), () => this.exitPhoto());
+    this.ui.photoMode(true, () => this.savePhoto(), () => this.exitPhoto(), { list: PHOTO_FILTERS.map((f) => ({ id: f.id, label: tr(f.label) })), current: this.photo.filter, pick: (id) => this.setPhotoFilter(id) });
+    this.setPhotoFilter(this.photo.filter);
+  }
+  /** v3.9: photo filter preview (CSS on the canvas + a soft vignette layer); the saved PNG bakes in the same look. */
+  private setPhotoFilter(id: string) {
+    const f = photoFilter(id); this.photo.filter = f.id;
+    this.renderer.domElement.style.filter = f.css === "none" ? "" : f.css;
+    this.ui.photoVignette(f.vignette);
   }
   private exitPhoto() {
     if (this.state !== "photo") return;
+    this.renderer.domElement.style.filter = ""; this.ui.photoVignette(0);
     this.ui.photoMode(false); this.state = "play"; this.camCut = true; this.input.setTouchVisible(true);
   }
   private updatePhoto(dt: number) {
@@ -1262,7 +1505,7 @@ export class Game {
   private savePhoto(): string | null {
     try {
       if (this.composer) this.composer.render(0); else this.renderer.render(this.scene, this.camera);
-      const url = this.renderer.domElement.toDataURL("image/png");
+      const url = photoWithFilter(this.renderer.domElement, this.photo.filter ?? "none"); // v3.9 photo filters
       const a = document.createElement("a"); a.href = url; a.download = photoName(this.data.config.title, ++this.photo.n); document.body.appendChild(a); a.click(); a.remove();
       this.ui.flash(); this.ui.toast(tr("Photo saved."), 1600); this.audio.click();
       return url;
@@ -1287,9 +1530,10 @@ export class Game {
       let f = this.cam.focus;
       // v3.6.1: a two-shot frames whoever is talking now: when the speaker stands away from the talk's focus (a third
       // person joins in), the shot moves to the speaker and their listener instead of leaving them out of the frame
-      if (this.shotKind === "two" && sp && sp.rig.root.visible && sp.pos.distanceTo(f) > 2.2) {
-        const o = ls && ls.rig.root.visible ? ls : p;
-        f = o !== sp && o.pos.distanceTo(sp.pos) < 6 ? sp.pos.clone().add(o.pos).multiplyScalar(0.5) : sp.pos.clone();
+      // v3.9: a speaker only hidden because the lens is right next to them (lens) counts as there — that is exactly the frame to fix
+      if (this.shotKind === "two" && sp && (sp.rig.root.visible || sp.lens) && sp.pos.distanceTo(f) > 2.2) {
+        const o = ls && (ls.rig.root.visible || ls.lens) ? ls : p;
+        f = o !== sp && o.pos.distanceTo(sp.pos) < 7 ? sp.pos.clone().add(o.pos).multiplyScalar(0.5) : sp.pos.clone();
       }
       const key = `${this.shotKind}|${this.shotSp}|${this.shotLs}`;
       if (!this.shot || this.shot.focus.distanceToSquared(f) > 0.01 || this.shot.key !== key || (this.shot.t -= dt) < 0) {
@@ -1498,7 +1742,9 @@ export class Game {
   }
   private faceOf(a: Actor) { return new THREE.Vector3(a.pos.x, a.pos.y + a.rig.height * (a.pose === "sit" ? 0.66 : 0.9), a.pos.z); }
   /** Is the view from `pos` to `face` free of walls, carried props (sack, cane) and other people's bodies? */
-  private faceClear(pos: THREE.Vector3, face: THREE.Vector3, sp: Actor, also: Actor | null = null): boolean {
+  private faceClear(pos: THREE.Vector3, face: THREE.Vector3, sp: Actor, also: Actor | null = null, lips = true): boolean {
+    // v3.9: the lips must be clear too (a listener's cap/shoulder low in a close-up hid the mouth while the eyes showed)
+    if (lips && sp.rig.mouth) { sp.rig.root.updateMatrixWorld(true); const m = sp.rig.mouth.localToWorld(new THREE.Vector3(0, 0, 0.9)); if (!this.faceClear(pos, m, sp, also, false)) return false; }
     const fd = face.clone().sub(pos); const fl = fd.length(); fd.normalize();
     if (this.world.rayHit(pos, fd, fl) < fl - 0.2) return false;
     const blockers: THREE.Object3D[] = [];
@@ -1572,7 +1818,13 @@ export class Game {
       if (a !== sp) blockers.push(a.rig.root);
     }
     const ray = new THREE.Raycaster();
-    const want = 3.4; let best: { pos: THREE.Vector3; score: number } | null = null;
+    // v3.9: a speaker standing 3+ m from the one they talk to (someone who just joined the group) needs a wider two-shot,
+    // and both faces must land inside the frame (a 3.4 m shot from between them left the speaker beside the lens)
+    const other = this.shotLs ? this.actors.get(this.shotLs) ?? p : p;
+    const spread = sp && other && sp !== other ? Math.hypot(sp.pos.x - other.pos.x, sp.pos.z - other.pos.z) : 0;
+    const halfH = Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * (this.camera.aspect || 16 / 9));
+    const outOfFrame = (pos: THREE.Vector3, q: THREE.Vector3) => { const a = Math.atan2(aim.x - pos.x, aim.z - pos.z), b = Math.atan2(q.x - pos.x, q.z - pos.z); let d = Math.abs(b - a); if (d > Math.PI) d = Math.PI * 2 - d; return d > halfH * 0.8; };
+    const want = spread > 3 ? Math.min(7, 1.4 + spread * 0.85) : 3.4; let best: { pos: THREE.Vector3; score: number } | null = null;
     for (const da of [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6, Math.PI, Math.PI - 0.6, Math.PI + 0.6]) {
       const a = base + da; const dir = new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)).normalize();
       const hit = this.world.rayHit(from, dir, want + 0.6);
@@ -1593,6 +1845,12 @@ export class Game {
         const fd = face.clone().sub(pos); const fl = fd.length(); fd.normalize();
         ray.set(pos, fd); ray.far = fl - 0.15;
         hidden = blockers.length > 0 && ray.intersectObjects(blockers, true).some((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
+        // v3.9: and the lips (a neighbour's shoulder low in the frame hid the mouth while the eyes showed)
+        if (!hidden && blockers.length && sp.rig.mouth) {
+          sp.rig.root.updateMatrixWorld(true); const mp = sp.rig.mouth.localToWorld(new THREE.Vector3(0, 0, 0.9)), md = mp.clone().sub(pos), ml = md.length();
+          ray.set(pos, md.normalize()); ray.far = ml - 0.03;
+          hidden = ray.intersectObjects(blockers, true).some((h) => (h.object as THREE.Mesh).isMesh && h.object.visible);
+        }
         // people standing in the line of sight (cheap cylinder test, works for every body type)
         if (!hidden) for (const o of this.actors.values()) {
           if (o === sp || !o.rig.root.visible) continue;
@@ -1603,7 +1861,8 @@ export class Game {
       }
       // best around 3/4 front (front ≈ 0.82), still fine straight on; profiles and backs lose
       const frontScore = front > 0 ? 2.2 - Math.abs(front - 0.82) * 1.6 : front * 2.5;
-      const score = room * 0.5 - Math.abs(da) * 0.25 + (clear ? 0 : -3) + frontScore + (hidden ? -5 : 0);
+      const framed = spread > 3 && sp && face ? (outOfFrame(pos, face) ? -4 : 0) + (other && other !== sp && outOfFrame(pos, other.pos) ? -2 : 0) : 0; // v3.9
+      const score = room * 0.5 - Math.abs(da) * 0.25 + (clear ? 0 : -3) + frontScore + (hidden ? -5 : 0) + framed;
       if (!best || score > best.score) best = { pos, score };
     }
     if (best) return best.pos;
@@ -1632,6 +1891,9 @@ export class Game {
       get flags() { return { ...g.flags }; },
       get fps() { return g.fpsAvg; },
       get render() { const r = g.renderer.info.render; return { calls: r.calls, triangles: r.triangles }; },
+      /** v3.9: what draws (visible meshes by group) and the mouth check for a character (Auto-QA debug). */
+      drawStats: () => { const out: Record<string, number> = {}; const tag = (o: THREE.Object3D): string => { let p: THREE.Object3D | null = o; while (p) { if (p === g.world.group) return g.world.treeHi.includes(o as THREE.Mesh) ? "treesFull" : g.world.treeLo.includes(o as THREE.Mesh) ? "treesLight" : g.world.chunks.includes(o as THREE.Mesh) ? "worldCells" : "worldOther"; for (const a of g.actors.values()) if (p === a.rig.root) return "people"; p = p.parent; } return "other"; }; g.scene.traverseVisible((o) => { if ((o as THREE.Mesh).isMesh || (o as THREE.Sprite).isSprite || (o as THREE.Points).isPoints) { const k = tag(o); out[k] = (out[k] ?? 0) + 1; } }); return out; },
+      mouthCheck: (id: string) => { const a = g.actors.get(id); if (!a) return null; return { covered: g.mouthCovered(a), hit: g.mouthHit }; },
       get speaker() { return g.dlgSpeaker; },
       /** v3.4: live online round trip (needs ?online=1): unlock, cloud save + load, leaderboard score. */
       onlineCheck: (achievement?: string) => g.online.selfCheck(achievement),
@@ -1640,7 +1902,7 @@ export class Game {
       get shotInfo() { return { kind: g.shotKind, speaker: g.shotSp, listener: g.shotLs, fov: +g.camera.fov.toFixed(1) }; },
       get decor() { return g.world.decor; },
       /** v3.7: device tier, dynamic resolution scale, current preset, merged world cells. */
-      get device() { return { ...g.device, quality: g.settings.quality, scale: g.dynres.scale, chunks: g.world.chunks.length, grading: g.grading }; },
+      get device() { return { ...g.device, quality: g.settings.quality, scale: g.dynres.scale, chunks: g.world.chunks.length + g.world.treeHi.length + g.world.treeLo.length, lod: g.world.lodStats(), grading: g.grading }; },
       get scene() { return g.scene; },
       meshStats: () => { let world = 0, chars = 0, scene = 0; const n = (o: THREE.Object3D) => ((o as THREE.Mesh).isMesh || (o as THREE.InstancedMesh).isInstancedMesh ? 1 : 0); g.world.group.traverseVisible((o) => { world += n(o); }); for (const a of g.actors.values()) a.rig.root.traverseVisible((o) => { chars += n(o); }); g.scene.traverseVisible((o) => { scene += n(o); }); return { world, chars, scene }; },
       get approaching() { return [...g.actors.values()].filter((a) => a.approach).map((a) => ({ id: a.def.id, done: a.approach!.done, back: a.approach!.back })); },
@@ -1707,6 +1969,11 @@ export class Game {
     api.newGame(); this.selfTesting = true;
     // v3.6 AI Director / Auto-QA: looks at the frame a player would see at each chapter start and on the first lines of every conversation
     const qa = new Director(); let qaKey = "";
+    const perf: { chapter: string; calls: number; tris: number }[] = []; const perfSeen = new Set<string>(); // v3.9 perf budget per chapter
+    // v3.9: the last self-test's numbers on this tier for this game (this browser) are the baseline: only growth is news
+    const perfKey = `vgk-perf:${slug(this.data.config.title)}:${this.settings.quality}`;
+    const perfBase: Record<string, { calls: number; tris: number }> = (() => { try { return JSON.parse(localStorage.getItem(perfKey) ?? "{}") ?? {}; } catch { return {}; } })();
+    const mouthSeen: Array<{ chapter: string; who: string; at: string; hit: unknown }> = []; // v3.9: what covered each flagged mouth (debug)
     const qaLook = () => {
       const ch = this.chapter?.id ?? String(this.chapterI);
       const dialogue = this.state === "dialogue";
@@ -1721,7 +1988,17 @@ export class Game {
       const sp = dialogue ? view(this.actors.get(this.dlgSpeaker!)) : null;
       const cast = (dialogue ? [sp, view(this.actors.get(this.shotLs ?? this.playerId))] : [view(this.actors.get(this.playerId))]).filter((a): a is QaActor => !!a); // v3.6.1: no listener → the player
       const at = dialogue ? `line ${this.dlgLineI}, ${this.shotKind} shot` : "chapter start";
-      qa.add(checkFrame({ camera: this.camera, world: this.world, speaker: sp, cast, dialogue, chapter: ch, at, settled: true, playerId: this.playerId }));
+      const frameIssues = checkFrame({ camera: this.camera, world: this.world, speaker: sp, cast, dialogue, chapter: ch, at, settled: true, playerId: this.playerId });
+      qa.add(frameIssues);
+      if (frameIssues.some((i) => i.kind === "face-cut" && (i.severity ?? "high") === "high")) { qa.snap(this.renderer, this.scene, this.camera, ch, `${at} · face-cut`, undefined, true); mouthSeen.push({ chapter: ch, who: sp?.id ?? "", at: `${at} · face-cut`, hit: { cam: this.camera.position.toArray().map((v) => +v.toFixed(2)), sp: sp ? [+sp.pos.x.toFixed(2), +sp.pos.z.toFixed(2)] : null, people: [...this.actors.values()].filter((a) => a.rig.root.visible).map((a) => `${a.def.id}@${a.pos.x.toFixed(1)},${a.pos.z.toFixed(1)}`) } }); }
+      // v3.9 Auto-QA: hidden mouth in shots facing the speaker, a standing far speaker the engine could not bring in, perf budget
+      const spA = dialogue ? this.actors.get(this.dlgSpeaker!) : null, plA = this.actors.get(this.playerId)!;
+      if (spA && spA !== plA && spA.rig.root.visible && this.mouthCovered(spA)) { qa.add([mouthIssue(ch, spA.def.name ?? spA.def.id, at)]); mouthSeen.push({ chapter: ch, who: spA.def.id, at, hit: this.mouthHit }); qa.snap(this.renderer, this.scene, this.camera, ch, `${at} · mouth-hidden`, undefined, true); }
+      if (spA && spA !== plA && spA.rig.root.visible && spA.pose === "stand" && !spA.approach) { const m = Math.hypot(spA.pos.x - plA.pos.x, spA.pos.z - plA.pos.z); if (m > 30 && !this.inView(spA.pos, 0)) qa.add([missingSpeakerIssue(ch, spA.def.name ?? spA.def.id, at, m)]); }
+      if (!dialogue && this.stepI === 0 && !perfSeen.has(ch)) {
+        perfSeen.add(ch);
+        try { const info = this.renderer.info; this.renderer.render(this.scene, this.camera); const c = info.render.calls, tr0 = info.render.triangles; perf.push({ chapter: ch, calls: c, tris: tr0 }); const pi = perfIssue(ch, at, this.settings.quality, c, tr0, perfBase[ch]); if (pi) qa.add([pi]); } catch { /* no GL: skip */ }
+      }
       if (dialogue || this.stepI === 0) {
         // v3.6.2: scene facts for the vision check (player from behind, speaker + distance, people in frame, objective light beam)
         const others = [...this.actors.values()].filter((a) => a.rig.root.visible && a.pos.distanceTo(this.camPos) < 40).map((a) => view(a)!);
@@ -1763,7 +2040,8 @@ export class Game {
     for (const c of clips.values()) qa.add([clipIssue(c.chapter, c.who, c.prop, c.at)]);
     const qaOut = qa.report();
     for (const i of qaOut.issues) console.warn(i.text);
-    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots, notes: qaOut.notes, skipped: qaOut.skipped }, collision: { colliders: this.world.colliders.length, checks, sweepWalks, sweepStuck, clips: [...clips.values()].slice(0, 20) } };
+    try { if (perf.length) localStorage.setItem(perfKey, JSON.stringify(Object.fromEntries(perf.map((p) => [p.chapter, { calls: p.calls, tris: p.tris }])))); } catch { /* private mode */ }
+    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots, notes: qaOut.notes, skipped: qaOut.skipped }, collision: { colliders: this.world.colliders.length, checks, sweepWalks, sweepStuck, clips: [...clips.values()].slice(0, 20) }, perf: { tier: this.settings.quality, budget: PERF_BUDGET[this.settings.quality] ?? PERF_BUDGET.medium, maxCalls: Math.max(0, ...perf.map((p) => p.calls)), maxTris: Math.max(0, ...perf.map((p) => p.tris)), chapters: perf, baseline: Object.keys(perfBase).length ? perfBase : null, lod: this.world.lodStats?.() ?? null }, mouth: mouthSeen.slice(0, 20) };
     (window as unknown as Record<string, unknown>).__vgkSelfTest = result;
     try { parent.postMessage(result, "*"); } catch { /* not framed */ }
     console.error = orig;

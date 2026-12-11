@@ -59,7 +59,7 @@ describe('v3.7 world cells', () => {
   });
   it('merges static props per material per cell (not one mesh for the whole map)', () => {
     const w = file('src/engine/world.ts');
-    expect(w).toMatch(/Math\.floor\(c\.x \/ CHUNK\)/);
+    expect(w).toMatch(/Math\.floor\(c\.x \/ cs\)/); expect(w).toMatch(/const cs = treePart \? TREE_CELL : CHUNK/); // v3.9: trees in 16 m cells, the rest 40 m
     expect(w).toMatch(/this\.chunks\.push\(mesh\)/);
     expect(file('src/engine/game.ts')).toMatch(/this\.world\.cull\(this\.camPos\)/);
   });
@@ -123,7 +123,7 @@ describe('v3.7 grading + depth of field', () => {
 describe('v3.7 camera: far speakers walk up', () => {
   it('a speaker 7–30 m away walks to ~2.3 m (clear straight path), gets a two-shot, then walks back', () => {
     const g = file('src/engine/game.ts');
-    expect(g).toMatch(/if \(d < 7 \|\| d > 30\) return;/);
+    expect(g).toMatch(/if \(d < 7\) return;/); expect(g).toMatch(/if \(d > 30\) \{ if \(d <= 80 && this\.state === \"dialogue\"\) this\.bringIn\(sp, pl, dir\); return; \}/); // v3.9: 30–80 m brought in
     expect(g).toMatch(/for \(const r of \[2\.3, 2\.8, 3\.4\]\)/);
     expect(g).toMatch(/this\.maybeApproach\(sp, pl\)/);
     expect(g).toMatch(/this\.walkTo\(a, ap\.home/);

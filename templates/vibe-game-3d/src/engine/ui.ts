@@ -1,4 +1,5 @@
 // Vertal Game Kit 3D · menus, HUD, dialogue and cards (engine file, do not edit).
+import { OPEN_DYSLEXIC_LICENSE } from "./fonts";
 import type { Audio } from "./audio";
 import type { Input } from "./input";
 import type { Settings } from "./save";
@@ -125,7 +126,9 @@ export class UI {
   applyText(s: Settings) {
     this.root.style.setProperty("--vgk-ts", String(s.textSize === "xl" ? 1.5 : s.textSize === "large" ? 1.25 : s.textSize === "small" ? 0.88 : 1));
     this.root.classList.toggle("vgk-bold", !!s.boldText);
-    this.root.classList.toggle("vgk-easy", !!s.easyFont); // v3.8 easy-read font
+    const font = s.font ?? (s.easyFont ? "easy" : "standard");
+    this.root.classList.toggle("vgk-easy", font !== "standard"); // v3.8 easy-read font
+    this.root.classList.toggle("vgk-dys", font === "dyslexic"); // v3.9 bundled OpenDyslexic
     document.documentElement.classList.toggle("vgk-reduce", !!s.reduceMotion); // v3.8: no CSS motion either
   }
 
@@ -215,7 +218,7 @@ export class UI {
     this.openModal(`<h2>${tr("Credits")}</h2><div class="vgk-credits">${c.credits.map((x) => `<p class="role">${esc(x.role)}</p><p>${esc(x.name)}</p>`).join("")}
       <p class="role">${tr("Engine")}</p><p>Made with Vertal Dev · three.js (MIT)</p>
       ${(c.licenses ?? []).length ? `<p class="role">${tr("Licenses")}</p>${(c.licenses ?? []).map((l) => `<p class="vgk-small">${esc(l)}</p>`).join("")}` : ""}
-      <p class="vgk-small" style="margin-top:12px">${tr("Music and sound are generated live in your browser. Fonts: Fraunces and Nunito (SIL Open Font License).")}</p></div>`,
+      <p class="vgk-small" style="margin-top:12px">${tr("Music and sound are generated live in your browser. Fonts: Fraunces and Nunito (SIL Open Font License).")}</p><p class="vgk-small">${OPEN_DYSLEXIC_LICENSE}</p></div>`,
       [{ label: tr("Back"), action: () => { this.closeModal(); back(); } }], () => { this.closeModal(); back(); });
   }
 
@@ -236,7 +239,7 @@ export class UI {
       ${opts?.touch ? row(tr("Touch controls"), sel("touchLayout", [["two", tr("Two thumbs")], ["left", tr("One hand (left)")], ["right", tr("One hand (right)")]])) : ""}
       ${h(tr("Text and accessibility"))}${row(tr("Text speed"), rng("textSpeed", 0.5, 3, 0.25))}
       ${row(tr("Subtitle and text size"), sel("textSize", [["small", tr("Small")], ["normal", tr("Normal")], ["large", tr("Large")], ["xl", tr("Extra large")]]))}
-      ${row(tr("Easy-read font (dyslexia-friendly)"), chk("easyFont", !!s.easyFont))}
+      ${row(tr("Reading font"), sel("font", [["standard", tr("Storybook")], ["easy", tr("Easy-read")], ["dyslexic", "OpenDyslexic"]]))}
       ${row(tr("Bold, high-contrast text"), chk("boldText", !!s.boldText))}
       ${row(tr("Objective marker"), sel("markerStyle", [["gold", tr("Golden light")], ["contrast", tr("Colour-blind safe")]]))}
       ${row(tr("Reduce motion (no blur, no camera glides)"), chk("reduceMotion", !!s.reduceMotion))}
@@ -248,12 +251,13 @@ export class UI {
     const p = this.modal!;
     p.classList.add("vgk-settings");
     const setSel = (k: string, v: string | number | undefined) => { const e = p.querySelector(`select[data-k="${k}"]`) as HTMLSelectElement | null; if (e && v !== undefined) e.value = String(v); };
-    setSel("quality", s.quality); setSel("textSize", s.textSize ?? "normal"); setSel("markerStyle", s.markerStyle ?? "gold"); setSel("touchLayout", s.touchLayout ?? "two");
+    setSel("quality", s.quality); setSel("textSize", s.textSize ?? "normal"); setSel("markerStyle", s.markerStyle ?? "gold"); setSel("touchLayout", s.touchLayout ?? "two"); setSel("font", s.font ?? (s.easyFont ? "easy" : "standard"));
     setSel("hints", [0, 30, 45, 90].includes(s.hints ?? 45) ? s.hints ?? 45 : 45);
     p.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-k]").forEach((inp) => inp.addEventListener("input", () => {
       const k = inp.dataset.k as keyof Settings;
       const v = inp instanceof HTMLInputElement && inp.type === "checkbox" ? inp.checked : inp instanceof HTMLInputElement && inp.type === "range" ? Number(inp.value) : inp.hasAttribute("data-num") ? Number(inp.value) : inp.value;
-      onChange({ ...s, [k]: v } as Settings); (s as unknown as Record<string, unknown>)[k] = v;
+      const extra = k === "font" ? { easyFont: v !== "standard" } : {}; // v3.9: older readers of easyFont keep working
+      onChange({ ...s, [k]: v, ...extra } as Settings); (s as unknown as Record<string, unknown>)[k] = v; Object.assign(s, extra);
     }));
   }
 
@@ -277,14 +281,30 @@ export class UI {
       [{ label: tr("Continue"), action: () => { this.closeModal(); onDone(); } }]);
   }
   private photoBar: HTMLElement | null = null;
-  photoMode(on: boolean, onShot?: () => void, onExit?: () => void) {
+  photoMode(on: boolean, onShot?: () => void, onExit?: () => void, filters?: { list: Array<{ id: string; label: string }>; current: string; pick: (id: string) => void }) {
     this.photoBar?.remove(); this.photoBar = null;
     this.root.classList.toggle("vgk-photo-on", on);
     if (!on) return;
     const b = el("div", "vgk-photo", `<span class="vgk-small">${this.input.device === "touch" ? tr("Stick: move · drag: look") : tr("WASD: move · drag: look · Q/E: down/up")}</span>`);
+    // v3.9 photo filters: a row of gentle looks above the bar
+    if (filters?.list.length) {
+      const row = el("div", "vgk-filters"); row.setAttribute("role", "radiogroup"); row.setAttribute("aria-label", tr("Filter"));
+      for (const f of filters.list) {
+        const c = el("button", `vgk-chip${f.id === filters.current ? " on" : ""}`, f.label) as HTMLButtonElement; c.setAttribute("role", "radio"); c.setAttribute("aria-checked", String(f.id === filters.current));
+        c.addEventListener("click", (e) => { e.stopPropagation(); filters.pick(f.id); row.querySelectorAll(".vgk-chip").forEach((x) => { x.classList.toggle("on", x === c); x.setAttribute("aria-checked", String(x === c)); }); });
+        row.appendChild(c);
+      }
+      b.appendChild(row);
+    }
     const shot = el("button", "vgk-btn", `📷 ${tr("Save photo")}`) as HTMLButtonElement; shot.addEventListener("click", (e) => { e.stopPropagation(); onShot?.(); });
     const exit = el("button", "vgk-btn ghost", tr("Exit")) as HTMLButtonElement; exit.addEventListener("click", (e) => { e.stopPropagation(); onExit?.(); });
     b.append(shot, exit); this.root.appendChild(b); this.photoBar = b;
+  }
+  private vignetteEl: HTMLElement | null = null;
+  /** v3.9: soft vignette over the view while a photo filter is picked (0 = off). */
+  photoVignette(v: number) {
+    if (!this.vignetteEl) { this.vignetteEl = el("div", "vgk-vignette"); this.root.insertBefore(this.vignetteEl, this.root.firstChild?.nextSibling ?? null); }
+    this.vignetteEl.style.opacity = String(v > 0 ? 1 : 0); this.vignetteEl.style.setProperty("--v", String(v));
   }
   /** Brief flash after a photo is saved. */
   flash() { const f = el("div", "vgk-flash"); this.root.appendChild(f); setTimeout(() => f.remove(), 450); }

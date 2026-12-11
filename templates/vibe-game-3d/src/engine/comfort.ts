@@ -73,3 +73,37 @@ export const MARKER_COLORS = { gold: { gem: "#ffd77a", beam: "#ffd77a", glow: "#
 
 /** File name for a saved photo. */
 export function photoName(title: string, n: number) { return `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "game"}-photo-${n}.png`; }
+
+// ---------------- v3.9 photo filters + bag icons ----------------
+/** Four gentle, kid-safe photo filters (CSS filter strings; the same string is used for the preview and the saved PNG). */
+export const PHOTO_FILTERS: Array<{ id: string; label: string; css: string; vignette: number }> = [
+  { id: "none", label: "Natural", css: "none", vignette: 0 },
+  { id: "warm", label: "Warm afternoon", css: "sepia(0.22) saturate(1.12) brightness(1.04)", vignette: 0.18 },
+  { id: "storybook", label: "Storybook", css: "saturate(1.22) contrast(1.06) brightness(1.03)", vignette: 0.32 },
+  { id: "mono", label: "Black and white", css: "grayscale(1) contrast(1.08) brightness(1.04)", vignette: 0.22 },
+  { id: "soft", label: "Soft dream", css: "brightness(1.07) saturate(0.88) contrast(0.93)", vignette: 0.12 },
+];
+export function photoFilter(id: string | undefined) { return PHOTO_FILTERS.find((f) => f.id === id) ?? PHOTO_FILTERS[0]; }
+/** The canvas as a PNG data URL with the filter (and its soft vignette) baked in. Falls back to the plain frame. */
+export function photoWithFilter(src: HTMLCanvasElement, id: string): string {
+  const f = photoFilter(id);
+  if (f.id === "none") return src.toDataURL("image/png");
+  try {
+    const c = document.createElement("canvas"); c.width = src.width; c.height = src.height;
+    const x = c.getContext("2d"); if (!x) return src.toDataURL("image/png");
+    x.filter = f.css; x.drawImage(src, 0, 0); x.filter = "none";
+    if (f.vignette > 0) {
+      const g = x.createRadialGradient(c.width / 2, c.height / 2, Math.min(c.width, c.height) * 0.35, c.width / 2, c.height / 2, Math.hypot(c.width, c.height) / 2);
+      g.addColorStop(0, "rgba(20,14,8,0)"); g.addColorStop(1, `rgba(20,14,8,${f.vignette})`); x.fillStyle = g; x.fillRect(0, 0, c.width, c.height);
+    }
+    return c.toDataURL("image/png");
+  } catch { return src.toDataURL("image/png"); }
+}
+/** A friendly icon for a picked-up thing (by prop kind, then by words in its label). */
+export function bagIcon(kind: string, label: string): string {
+  const l = label.toLowerCase();
+  const byWord: Array<[RegExp, string]> = [[/flower|flor|rosa|daisy/, "🌼"], [/leaf|folha/, "🍃"], [/pebble|stone|pedra|rock/, "🪨"], [/button|botão/, "🔘"], [/feather|pena/, "🪶"], [/key|chave/, "🔑"], [/letter|carta|note|bilhete/, "✉️"], [/ball|bola/, "⚽"], [/shell|concha/, "🐚"], [/coin|moeda/, "🪙"], [/mango|manga|orange|laranja|apple|maçã|fruit|fruta/, "🥭"], [/car|carro|truck|caminhão|toy|brinquedo|top|pião/, "🧸"]];
+  for (const [re, ic] of byWord) if (re.test(l)) return ic;
+  const byKind: Record<string, string> = { flower: "🌼", toy: "🧸", letters: "✉️", rock: "🪨", crate: "📦", sack: "👜" };
+  return byKind[kind] ?? "✨";
+}

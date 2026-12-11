@@ -3,8 +3,11 @@ export interface Settings { master: number; music: number; sfx: number; sensitiv
   /** v3.8 accessibility + comfort (missing in older saves → defaults) */
   easyFont?: boolean; markerStyle?: "gold" | "contrast"; reduceMotion?: boolean; touchLayout?: "two" | "left" | "right";
   /** seconds without progress before a gentle hint (0 = off) */ hints?: number;
-  /** cloth + hair shine (undefined = the game's config.materialShine) */ shine?: boolean }
-export interface SaveData { chapter: string; step: number; flags: Record<string, boolean | number>; companions: string[]; player: string; playedSeconds: number; savedAt: number }
+  /** cloth + hair shine (undefined = the game's config.materialShine) */ shine?: boolean;
+  /** v3.9: interface + story-text language ("" = follow the dub, else the story's language) */ uiLang?: string;
+  /** v3.9: reading font (bundled OpenDyslexic offline); undefined = from easyFont */ font?: "standard" | "easy" | "dyslexic";
+  /** v3.9: the player's key / gamepad-button bindings (missing = defaults) */ keys?: Partial<Record<string, string>>; pad?: Partial<Record<string, number>> }
+export interface SaveData { chapter: string; step: number; flags: Record<string, boolean | number>; companions: string[]; player: string; playedSeconds: number; savedAt: number; /** v3.9: ids of the little things in the bag */ picked?: string[] }
 export const DEFAULT_SETTINGS: Settings = { master: 0.8, music: 0.6, sfx: 0.8, sensitivity: 1, invertY: false, quality: "high", fov: 60, textSpeed: 1, showFps: false, textSize: "normal", boldText: false, easyFont: false, markerStyle: "gold", reduceMotion: false, touchLayout: "two", hints: 45 };
 const mem = new Map<string, string>();
 function store(): Storage | null { try { const k = "__vgk"; localStorage.setItem(k, "1"); localStorage.removeItem(k); return localStorage; } catch { return null; } }

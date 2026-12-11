@@ -57,6 +57,8 @@ export interface GameConfig {
   lookAround?: boolean;
   recap?: boolean;
   photoMode?: boolean;
+  /** v3.9: "Your bag" screen for picked-up things (pause menu, key I / gamepad X). Default true. */
+  inventory?: boolean;
   markerStyle?: "gold" | "contrast";
   /** v3.8.1: draw every collider as a red outline on the ground (also `?colliders=1`). Debug only. */
   debugColliders?: boolean;
@@ -82,7 +84,9 @@ export interface LeaderboardDef { title: string; score: "time" | "choices" }
 
 /** Art and music Vertal generated for the game (src/game/assets.ts, written by Vertal). config.art always wins. */
 /** v3.6 one dubbed voice track (made by Vertal's Asset Studio). */
-export interface GameDub { label?: string; voices: Record<string, string>; text?: Record<string, string> }
+export interface GameDub { label?: string; voices: Record<string, string>; text?: Record<string, string>;
+  /** v3.9: the story's other words in this language (chapter titles/intros, objectives, verbs, reflections, recaps, choices, prop labels/looks, ending, achievements), keyed by the original text. */
+  strings?: Record<string, string> }
 
 export interface GameAssets {
   cover?: string;
@@ -214,6 +218,8 @@ export interface WorldDef {
   dressing?: boolean;
   /** v3.6: soft map edge (hedge line + haze into the fog) and light shafts. false = the old hard edge. */
   edge?: boolean;
+  /** v3.9: tree LOD (light trees past ~35–80 m by quality). Default on; false keeps full trees everywhere. */
+  lod?: boolean;
   characters: CharacterDef[];
   /** Named spawn points: player start per chapter / NPC positions. */
   spots: Record<string, Vec2>;

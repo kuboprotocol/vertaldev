@@ -68,7 +68,7 @@ describe('v3.8 settings + accessibility', () => {
   });
   it('the settings screen has graphics, shine, easy font, marker, reduced motion, hints, one-hand touch', () => {
     const ui = file('src/engine/ui.ts');
-    for (const k of ['"quality"', '"shine"', '"easyFont"', '"markerStyle"', '"reduceMotion"', '"hints"', '"touchLayout"', '"boldText"', '"textSize"']) expect(ui).toContain(k);
+    for (const k of ['"quality"', '"shine"', '"font"', '"markerStyle"', '"reduceMotion"', '"hints"', '"touchLayout"', '"boldText"', '"textSize"']) expect(ui).toContain(k);
   });
   it('colour-blind-safe marker is blue/white (no red/green) with a ground ring', () => {
     expect(MARKER_COLORS.contrast.gem).toBe('#ffffff');
@@ -101,7 +101,7 @@ describe('v3.8 look fixes', () => {
     expect(g).toContain('this.doorwayListeners();');
     expect(g).toContain('if (ap.side)');
     expect(file('src/engine/shading.ts')).toContain('vgkSrc');
-    expect(file('src/engine/version.ts')).toContain('3.8.0');
+    expect(file('src/engine/version.ts')).toMatch(/3\.(8|9)\.0/); // v3.9 keeps every 3.8 feature
   });
 });
 

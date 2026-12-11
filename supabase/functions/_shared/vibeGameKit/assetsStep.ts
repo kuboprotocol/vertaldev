@@ -213,8 +213,11 @@ export async function gameAssetsStep(ctx: AssetsStepCtx): Promise<{ made: string
             rec = res.voices; madeN = res.made.length;
             await refund("voice_lines", todo - res.made.length);
           }
-          if (madeN || Object.keys(text).length !== Object.keys(have.text ?? {}).length) {
-            data.dubs = { ...(data.dubs ?? {}), [spec.lang]: { label: spec.label ?? have.label, voices: { ...have.voices, ...rec }, text } };
+          // v3.9 (VIBE_GAME_KIT fase 8): the story's other words in this language (free: text only, no recording)
+          const strings = spec.ui ?? (have as { strings?: Record<string, string> }).strings;
+          const stringsChanged = JSON.stringify(strings ?? null) !== JSON.stringify((have as { strings?: Record<string, string> }).strings ?? null);
+          if (madeN || stringsChanged || Object.keys(text).length !== Object.keys(have.text ?? {}).length) {
+            data.dubs = { ...(data.dubs ?? {}), [spec.lang]: { label: spec.label ?? have.label, voices: { ...have.voices, ...rec }, text, ...(strings ? { strings } : {}) } };
             changed = true;
           }
           if (todo) ctx.send({ kind: "game_assets", status: madeN ? "success" : "error", title: madeN ? `Dublagem ${spec.label ?? spec.lang}: ${madeN} fala(s) gravada(s)` : "Não consegui gravar a dublagem agora" });
