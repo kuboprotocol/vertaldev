@@ -215,6 +215,11 @@ export const FAST_APP_HELPERS: Record<string, { module: string; what: string; ex
     exports: ["EMOTIONS", "GESTURES", "readLine", "findBones", "createCharacter", "startTalkingHead"],
     use: "3D: const c = createCharacter(findBones(modelo)); c.update(dt, { talking }) a cada quadro; c.say(texto) ou c.gesture(\"wave\"). 2D: const h = startTalkingHead(el); h.talking(true/false); CSS com --vc-mouth-open, --vc-eye, --vc-brow, --vc-smile, --vc-head-tilt.",
   },
+  "src/lib/vertalInteract.ts": {
+    module: "lib/vertalInteract", what: "brincar com os personagens (ações de contexto, reações, amigos que seguem, bola, corda, mini-jogos)",
+    exports: ["INTERACT_ACTS", "UNSAFE_ACTS", "bondOf", "actionsFor", "REACTIONS", "reactionText", "actLabel", "ACT_ICON", "ACT_DIST", "isKidSafe", "react", "nearestMate", "INTERACT_CSS", "Interactions", "followSlot", "followSpeed", "stepFollowers", "companionsReact", "solidFrom", "Ball", "Rope", "CatchGame", "JumpRopeGame", "ClapGame", "checkInteractions"],
+    use: "mates = [{ id, name, pos: mesh.position, kid, bond: \"friend\", character: createCharacter(findBones(modelo)) }]; const ui = new Interactions({ root, lang, toScreen, onAct }); ui.update(dt, jogador.position, mates, { hasBall }) a cada quadro (chips, E, 1–4, toque). Amigos: stepFollowers(dt, { pos, yaw, speed }, seguidores, solids) com solids = new VertalColliders() de lib/vertalCollision (o Vertal grava esse arquivo). Bola: new Ball(); throwTo/kickTo; step(dt, chao, solidFrom(solids)). Corda: new Rope(); update(dt, mãoA, mãoB); points(). Mini-jogos: CatchGame, JumpRopeGame, ClapGame (update, press/jump/clap, result). Nada de empurrar/agarrar/perseguir.",
+  },
 };
 const fastHelpersIn = (excluded: string[]) => Object.keys(FAST_APP_HELPERS).filter((p) => excluded.includes(p));
 export function fastHelpersPlanRule(excluded: string[]): string {

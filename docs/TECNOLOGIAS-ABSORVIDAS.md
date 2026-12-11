@@ -43,6 +43,22 @@ Origem: pedido do Laércio "O velho não se mexe… espalhe a tecnologia: face, 
 - Jogos do Game Kit recebem o motor 4.0/4.0.1 completo (vida parada, gestos, 14 emoções, grupos brincando/conversando/brigando e fazendo as pazes, mais ângulos, Auto-QA de parado/sumido/sobreposto) na próxima rodada do Vibe Code (hash do template).
 - Teste: `src/test/vibe-app-characters.test.ts`.
 
+## Fase 10 (motor 4.1 "brincar com os personagens", 2026-12-11)
+
+Origem: motor 4.1 (PR #630) + regra do Laércio "toda tecnologia do Game Kit vai para a plataforma" ("Próxima fase e implantação no Vertal Dev vibe code e chat", 2026-12-11 16:58).
+
+- **`src/lib/vertalInteract.ts`** (template `templates/vertal-app-kit/vertalInteract.ts`), para qualquer app 3D do Vibe Code e do Vertal Chat (three.js, React Three Fiber, Babylon, canvas — sem dependências, trabalha com `{x,y,z}`):
+  - Ações de contexto perto de alguém (`Interactions`): chips na tela (E / Enter faz a primeira, 1–4 escolhe, toque no chip), acenar, toca aqui (amigos crianças), abraço (família e amigos), jogar/passar/chutar bola, entrar na corda, jogo de palmas, sentar junto, esconde-esconde. Vínculo `bondOf` (família pelo nome/papel: mãe, avó, tio…; amigo = companheiro ou criança perto de criança).
+  - Reações (`react`, `REACTIONS`): a pessoa responde com rosto + gesto (o `Character` de `vertalCharacters`) e um balão curto (pt/en/es) posicionado na cabeça (`toScreen`).
+  - Amigos que seguem (`stepFollowers`, `followSlot`, `followSpeed`): atrás e ao lado (nunca em fila), no passo de criança com recuperação, separação entre eles, deslizando nos sólidos de `VertalColliders` (`src/lib/vertalCollision.ts`, fase 7b); `companionsReact` aponta o objetivo, comemora, se assusta.
+  - Bola com física (`Ball`: gravidade, quique que perde energia, rolar com atrito, desvia de sólidos, pega com a mão ou no pé) e corda de verdade (`Rope`: pontas nas mãos, gira em volta da linha, nunca entra no chão, `hop()` sincroniza o pulo).
+  - Mini-jogos curtos sem tela de derrota: `CatchGame` (bola de um para o outro), `JumpRopeGame` (conta pulos), `ClapGame` (palmas no ritmo); modo `assist` para crianças pequenas.
+  - `checkInteractions` acusa `[interact] …` (amigo muito atrás, bola dentro de sólido, ação sem resposta) no "Corrigir erros".
+  - Seguro para crianças por construção: não existe ação de empurrar, agarrar, perseguir ou capturar (`UNSAFE_ACTS` viram aceno).
+- Ligação: `APP_HELPERS.interact` (appKit39.ts) — entra quando o pedido fala de brincar/interagir com personagens, ações de contexto, amigos que seguem; palavras soltas (acenar, abraço, bola, corda, palmas, esconde-esconde) só num app com personagens/mundo 3D. Puxa `characters` junto; o prompt manda importar `VertalColliders` de `lib/vertalCollision` (o Vertal grava o runtime via `applyCollision3d`). Plano rápido: `FAST_APP_HELPERS["src/lib/vertalInteract.ts"]`. Vertal Chat: regra "brincar com os personagens do Vertal". Entrevista do jogo (Game Kit no Chat): pergunta "Como o jogador deve interagir com os personagens?" com o padrão marcado quando a conversa não diz (`INTERACTION_QUESTION`, item `interaction` do brief, linha `Play` da ficha).
+- Custo: roda no aparelho, sem crédito, sem cota, sem preço novo. Interruptores: `VERTAL_VGK_KILL` += `interact` ou `VERTAL_VIBE_APP_INTERACT_ENABLED=false` (também lido de `VERTAL_GPU_CONFIG`).
+- Teste: `src/test/vibe-app-interact.test.ts`.
+
 ## Checklist para promover uma tecnologia nova do Game Kit
 
 Quando uma fase do kit criar algo que não depende de 3D/história, antes de fechar a fase:

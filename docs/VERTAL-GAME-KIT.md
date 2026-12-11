@@ -272,6 +272,9 @@ Rollback: revert `templates/vibe-game-3d` (engine 4.0.1) and `node scripts/game-
 ### Absorção 4.0 (phase 9 C)
 Any Vibe Code / Vertal Chat app with a character, NPC, mascot or talking avatar gets `src/lib/vertalCharacters.ts` (idle life, gestures, 14 emotions, `readLine`, 2D talking head by CSS variables) — see docs/TECNOLOGIAS-ABSORVIDAS.md "Fase 9". Device-side, no credits; kill switch `characters`.
 
+### Absorção 4.1 (phase 10 B)
+Any Vibe Code / Vertal Chat 3D app where the player plays with characters gets `src/lib/vertalInteract.ts` (context actions with chips / E / tap, face + gesture + bubble reactions through `vertalCharacters`, companions that follow and slide along `vertalCollision` solids, ball physics, a real jump rope, short catch / jump-rope / clapping mini-games; kid-safe: no push, grab or chase) — see docs/TECNOLOGIAS-ABSORVIDAS.md "Fase 10". The Chat game interview now asks "Como o jogador deve interagir com os personagens?" (default: all actions + companions). Device-side, no credits; kill switch `interact`.
+
 ## Rollout para todos (2026-12-10)
 
 Pedido do Laércio (2026-12-10 07:12): "espalhe essa tecnologia para a base do Vertal Dev". Todos os usuários recebem o kit
