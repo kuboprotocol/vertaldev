@@ -157,7 +157,7 @@ export function readAloud(text: string, code: string = narrationLang()): Promise
 export function narrate(id: string, code: string = narrationLang()): Promise<void> {
   stopNarration();
   const rec = (narrationAudio as Record<string, Record<string, { url: string }>>)[code]?.[id];
-  const text = table[code]?.lines?.[id] ?? "";
+  const text = table[code]?.lines?.[id] ?? (/\\s/.test(id) ? id : ""); // fase 8: recebeu o texto em vez do ID → lê o texto (voz do aparelho), não fica mudo
   if (!rec?.url) return readAloud(text, code);
   return new Promise((resolve) => {
     const a = new Audio(rec.url); current = a;

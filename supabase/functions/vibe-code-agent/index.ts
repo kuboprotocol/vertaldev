@@ -133,6 +133,7 @@ import { vibeWebDocsMessages } from "../_shared/vibeWebDocs.ts"; // VIBE_WEB_SEA
 import { VIBE_FINAL_NUDGE, autoContinueAllowed, loadAutoContinueConfig } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: 1 volta extra para entregar em vez de parar no limite de leituras (flag + allowlist)
 import { isFastBuildCandidate, loadVibeFastConfig, runVibeFastBuild, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep } from "../_shared/vibeFastBuild.ts"; // VIBE_FAST: app novo em paralelo, sem raciocínio no volume de código (flag desligada por padrão)
 import { preferChatOnFlash, vibeFastFlashChatOn } from "../_shared/vibeFastBuild.ts"; // SPEED_FIX: flash sem raciocínio (VERTAL_VIBE_FAST_FLASH_CHAT)
+import { NARRATION_SOFT_PROBLEM } from "../_shared/vibeFastBuild.ts"; // VIBE_GAME_KIT fase 8: narrate(texto) não barra o arquivo
 import { vibeFreshProjectFor } from "../_shared/vibeFreshProjectStore.ts"; import { vibeFreshProjectEnabled } from "../_shared/vibeFreshProject.ts"; // VIBE_FRESH_PROJECT: app novo em conversa nova = projeto novo (kill switch ligado por padrão)
 /* VIBE_CONTINUITY */ import { applyEnvWiring, applyStagedCarry, envWiringMessage, handoffReuseFor, stagedCarryFor } from "../_shared/vibeContinuityStore.ts"; // VIBE_CONTINUITY: arquivos preparados não somem, chat continua na mesma conversa/projeto, variáveis do app declaradas (kill switches ligados por padrão)
 import { vibeUserLangFor, vibeUserLangMessages, vibeUserLangReply, vibeUserLangScrubStep } from "../_shared/vibeUserLang.ts"; // VIBE_USER_LANG: respostas e rótulos no idioma do usuário (flag desligada por padrão)
@@ -1703,6 +1704,7 @@ Deno.serve(async (req) => {
         abortIfRequested();
 
         // Arquivos com problema grave não entram; sintaxe vira aviso.
+        for (const path of Object.keys(reviewProblems)) reviewProblems[path] = reviewProblems[path].filter((p) => !NARRATION_SOFT_PROBLEM.test(p)); // VIBE_GAME_KIT fase 8: narrate(texto) não barra o arquivo (o runtime lê o texto); já passou pela rodada de correção
         const rejected: string[] = [];
         for (const [path, problems] of Object.entries(reviewProblems)) {
           if (problems.some((p) => !p.startsWith("sintaxe"))) {

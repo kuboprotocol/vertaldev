@@ -190,6 +190,9 @@ export function fastNarrationGroupRule(): string {
   ].join("\n");
 }
 /** Problemas de narração num arquivo do plano rápido (vazio = ok). */
+/** Fase 8 (10/12): problemas da narração que NÃO barram o arquivo (o runtime lê o texto se receber texto). Barrar tirava o
+ *  componente inteiro (ex.: Onboarding.tsx) e o App.tsx ficava importando um arquivo que não existe. Continua indo para a rodada de correção. */
+export const NARRATION_SOFT_PROBLEM = /^narração: narrate\(\) recebe o ID/;
 export function fastNarrationProblems(path: string, content: string): string[] {
   const out: string[] = [];
   if (path === NARRATION_PATH) {
