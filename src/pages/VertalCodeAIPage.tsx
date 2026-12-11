@@ -151,11 +151,26 @@ function VertalCodeAIScreen() {
     })();
   }, []);
 
+  // VCA_OPEN: conta aberta vê a tabela de preços antes de usar (o servidor manda em {action:"status"}).
+  const [openPrices, setOpenPrices] = useState<Record<string, number | string | null> | null>(null);
+  useEffect(() => {
+    (async () => {
+      const t = await token();
+      if (!t) return;
+      try {
+        const r = await fetch(functionUrl(), { method: 'POST', headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'status' }) });
+        const d = r.ok ? await r.json() : null;
+        if (d?.open && d.prices) setOpenPrices(d.prices);
+      } catch {
+        /* sem tabela = conta da lista antiga (sem cobrança) */
+      }
+    })();
+  }, []);
   // VIDEO_FREE_DAILY: aviso de preço/saldo antes de gerar o vídeo (cartão com Gerar / Recarregar).
-  const [videoAsk, setVideoAsk] = useState<{ prompt: string; quote: VideoQuote } | null>(null);
+  const [videoAsk, setVideoAsk] = useState<{ prompt: string; quote: VideoQuote; seconds?: number } | null>(null);
   /** Vertal Imagem / Vertal Vídeo: gera e mostra no balão do agente. */
   const runMedia = useCallback(
-    async (prompt: string, kind: 'imagem' | 'video', confirmed = false) => {
+    async (prompt: string, kind: 'imagem' | 'video', confirmed = false, seconds?: number) => {
       const text = prompt.trim();
       if (!text || running) return;
       const t = await token();
@@ -189,12 +204,12 @@ function VertalCodeAIScreen() {
         } else {
           let sub: { job: string; model: { label: string; cost?: string }; billing?: VideoQuote };
           try {
-            sub = await postAction<{ job: string; model: { label: string; cost?: string }; billing?: VideoQuote }>(t, { action: 'video', prompt: text, app: 'vertal_dev' });
+            sub = await postAction<{ job: string; model: { label: string; cost?: string }; billing?: VideoQuote }>(t, { action: 'video', prompt: text, app: 'vertal_dev', ...(seconds ? { seconds } : {}) });
           } catch (e) {
             // VIDEO_FREE_DAILY / VIDEO_DAILY_CHARGED: sem saldo ou vídeo do dia já feito → mostra o cartão "precisa de X, tem Y" com Recarregar.
             if (e instanceof Error && ['insufficient_credits', 'daily_video_used', 'daily_video_too_long'].includes(e.message)) {
-              const q = await fetchVideoQuote(functionUrl(), t).catch(() => null);
-              if (q) setVideoAsk({ prompt: text, quote: q });
+              const q = await fetchVideoQuote(functionUrl(), t, seconds).catch(() => null);
+              if (q) setVideoAsk({ prompt: text, quote: q, seconds });
             }
             throw e;
           }
@@ -513,13 +528,25 @@ function VertalCodeAIScreen() {
             quote={videoAsk.quote}
             lang={videoLang()}
             onConfirm={() => {
-              const p = videoAsk.prompt;
+              const { prompt: p, seconds: secs } = videoAsk;
               setVideoAsk(null);
-              void runMedia(p, 'video', true);
+              void runMedia(p, 'video', true, secs ?? videoAsk.quote.seconds);
+            }}
+            onSeconds={async (secs) => {
+              // VIDEO_PER_SECOND: nova cotação para a duração escolhida (4 s = 6 créditos, 10 s = 15).
+              const t = await token();
+              const q = t ? await fetchVideoQuote(functionUrl(), t, secs).catch(() => null) : null;
+              if (q) setVideoAsk((cur) => (cur ? { ...cur, quote: q, seconds: secs } : cur));
             }}
             onCancel={() => setVideoAsk(null)}
           />
         </div>
+      )}
+      {openPrices && (
+        <p data-testid="vca-open-prices" className="mx-3 mb-1 text-[11px] text-muted-foreground">
+          {`Custos em créditos: texto nos modelos grátis 0 · GPU/modelos premium a partir de ${openPrices.text_gpu_or_paid_min} · imagem ${openPrices.image} (reserva ${openPrices.image_backup}) · vídeo ${openPrices.video_per_second ?? '—'}/s (4 s = ${Math.ceil(Number(openPrices.video_per_second ?? 0) * 4)}, 10 s = ${Math.ceil(Number(openPrices.video_per_second ?? 0) * 10)}) · foto/ouvir ${openPrices.photo} · novela ${openPrices.novela}. `}
+          <a className="underline" href={String(openPrices.recharge_url)} target="_blank" rel="noopener noreferrer">Recarregar</a>
+        </p>
       )}
       {notice && (
         <div role="status" className="mx-3 mb-2 rounded-lg border border-border/60 bg-secondary/50 px-3 py-2 text-xs">

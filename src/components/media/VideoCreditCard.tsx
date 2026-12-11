@@ -7,11 +7,24 @@ const T = {
   es: { make: 'Generar video', daily: 'Tu video del día', credits: 'créditos', recharge: 'Recargar créditos', cancel: 'Ahora no', title: 'Antes de generar el video' },
 };
 
-export function VideoCreditCard({ quote, lang, onConfirm, onCancel, busy }: { quote: VideoQuote; lang: VideoLang; onConfirm?: () => void; onCancel?: () => void; busy?: boolean }) {
+/** VIDEO_PER_SECOND: durações oferecidas no cartão (o preço vem da cotação: 1,5 crédito por segundo). */
+export const VIDEO_CARD_SECONDS = [4, 10] as const;
+
+export function VideoCreditCard({ quote, lang, onConfirm, onCancel, busy, onSeconds }: { quote: VideoQuote; lang: VideoLang; onConfirm?: () => void; onCancel?: () => void; busy?: boolean; onSeconds?: (s: number) => void }) {
   const t = T[lang];
   return (
     <div role="status" data-testid="video-credit-card" className="rounded-xl border border-white/10 bg-white/[0.04] p-3 text-sm text-white/85">
       <p className="mb-1 font-medium text-white">{t.title}</p>
+      {onSeconds && (
+        <div className="mb-2 flex gap-1.5" role="group" aria-label="duration">
+          {VIDEO_CARD_SECONDS.map((s) => (
+            <button key={s} type="button" disabled={busy} aria-pressed={quote.seconds === s} onClick={() => onSeconds(s)}
+              className={`rounded-md px-2 py-0.5 text-xs ${quote.seconds === s ? 'bg-white text-black' : 'border border-white/20 text-white/80 hover:bg-white/10'}`}>
+              {`${s} s`}
+            </button>
+          ))}
+        </div>
+      )}
       <p>{videoQuoteLine(lang, quote)}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         {quote.enough && onConfirm && (
