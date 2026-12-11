@@ -4,6 +4,7 @@
 // (CI checks it is up to date with --check).
 import fs from "node:fs";
 import path from "node:path";
+import { API_OUT, renderApi } from "./helper-api.mjs"; // fase 10 C: API exata dos ajudantes (prompts + checagem das chamadas)
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const dir = path.join(root, "templates/vertal-app-kit");
 const out = path.join(root, "supabase/functions/_shared/vibeAppKit/runtimes.generated.ts");
@@ -13,10 +14,12 @@ export function render() {
     `export const APP_KIT_RUNTIMES: Readonly<Record<string, string>> = ${JSON.stringify(Object.fromEntries(files.map((f) => [f.name, f.content])), null, 0)};\n`;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
-  const text = render();
+  const outs = [[out, render()], [API_OUT, renderApi()]];
   if (process.argv.includes("--check")) {
-    const cur = fs.existsSync(out) ? fs.readFileSync(out, "utf8") : "";
-    if (cur !== text) { console.error("runtimes.generated.ts is out of date: run node scripts/app-kit/build-runtimes.mjs"); process.exit(1); }
-    console.log("app kit runtimes up to date");
-  } else { fs.writeFileSync(out, text); console.log(`wrote ${path.relative(root, out)} (${text.length} bytes)`); }
+    for (const [f, text] of outs) {
+      const cur = fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "";
+      if (cur !== text) { console.error(`${path.basename(f)} is out of date: run node scripts/app-kit/build-runtimes.mjs`); process.exit(1); }
+    }
+    console.log("app kit runtimes + helper API up to date");
+  } else for (const [f, text] of outs) { fs.writeFileSync(f, text); console.log(`wrote ${path.relative(root, f)} (${text.length} bytes)`); }
 }

@@ -118,6 +118,7 @@ import { appNarrationStep } from "../_shared/vibeAppKit/narrationStep.ts"; // VI
 import { fixErrorsCodeFirst } from "../_shared/vibeAppKit/appQa.ts"; // VIBE_GAME_KIT fase 8: Corrigir erros lê o código primeiro
 import { applyCollision3d, collisionPromptBlock, wantsCollision3d } from "../_shared/vibeAppKit/collision3d.ts"; // VIBE_GAME_KIT fase 7b: colisão 3D em qualquer app
 import { APP_HELPERS, applyHelpers, helpersPromptBlock, wantedHelpers } from "../_shared/vibeAppKit/appKit39.ts"; // VIBE_GAME_KIT fase 8: acessibilidade, fotos e 3D rápido em qualquer app
+import { FAST_COLLISION_PATH, setFastContractCheck } from "../_shared/vibeAppKit/helperApi.ts"; // VIBE_GAME_KIT fase 10 C: API exata dos ajudantes + checagem de contratos no plano rápido
 import { warmNarrationVoices } from "../_shared/vibeAppKit/narrationStep.ts"; // VIBE_GAME_KIT fase 8: liga a GPU de voz enquanto o código é gerado
 import { gameAssetsStep } from "../_shared/vibeGameKit/assetsStep.ts"; // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): retratos/capa que faltam, gerados pelo Vertal
 import { gameRealismBlock } from "../_shared/vibeGameKit/index.ts"; // VIBE_GAME_KIT v3: realismo escolhido pelo pedido
@@ -1444,6 +1445,8 @@ Deno.serve(async (req) => {
         const vibeFastExcluded = [...vertalAiFilesFor(vertalAi.state), ...sniperpayFilesFor(sniperpay.state, sniperpay.cfg)].map((f) => f.path); // VIBE_FAST: o Vertal gera estes sozinho
         if (gameKitOn) vibeFastExcluded.push(...GAME_KIT_ENGINE_PATHS); // VIBE_GAME_KIT: motor é do Vertal
         if (appHelpers.length) vibeFastExcluded.push(...appHelpers.map((h) => APP_HELPERS[h].path)); // VIBE_GAME_KIT fase 8: runtimes dos ajudantes são do Vertal
+        if (collisionOn) vibeFastExcluded.push(FAST_COLLISION_PATH); // VIBE_GAME_KIT fase 10 C: colisão é runtime do Vertal (antes o plano rápido gerava um próprio, com outra API)
+        setFastContractCheck(vibeFastCfg.contractCheck !== false); // VIBE_GAME_KIT fase 10 C: interruptor VERTAL_VIBE_FAST_CONTRACT_CHECK (padrão ligado)
         if (narrationOn) vibeFastExcluded.push(...NARRATION_MANAGED_PATHS); // VIBE_GAME_KIT fase 7: runtime/áudio da narração são do Vertal (o plano rápido usa o runtime)
         vibeFastExcluded.push(...chainKitPaths(chainKit)); // CHAIN_STUDIO: off → nada
         if (vibeStack?.stack === "html") vibeFastExcluded.push(VERTAL_STACK_HTML_MARKER); // VERTAL_STACK: plano rápido em HTML/CSS/JS (marcador, não arquivo)

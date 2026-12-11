@@ -153,6 +153,7 @@ export class Interactions {
   facts = { tried: 0, answered: 0, last: "" as string };
   private sig = ""; private off: () => void = () => {};
   constructor(private o: InteractOptions) {
+    if (!o || !o.root) this.o = o = { ...(o ?? {}), root: document.body }; // root missing → page body (never crash on start)
     const doc = o.root.ownerDocument;
     if (!doc.getElementById("vi-style")) { const s = doc.createElement("style"); s.id = "vi-style"; s.textContent = INTERACT_CSS; doc.head.appendChild(s); }
     if (getComputedStyle(o.root).position === "static") o.root.style.position = "relative";
@@ -362,6 +363,14 @@ export class Rope {
 }
 
 // ---------------------------------------------------------------- mini-games (short, kind, no losing screen)
+/** { hand, feet } from { hand, feet } or a plain position (hand 1 m up). */
+function handsOf(x: unknown): { hand: P3; feet: P3 } | null {
+  const o = x as { hand?: P3; feet?: P3; x?: number; z?: number } | null | undefined;
+  if (!o) return null;
+  if (o.hand && typeof o.hand.x === "number") return { hand: o.hand, feet: o.feet ?? { x: o.hand.x, y: 0, z: o.hand.z } };
+  if (typeof o.x === "number" && typeof o.z === "number") { const y = (o as P3).y ?? 0; return { hand: { x: o.x, y: y + 1, z: o.z }, feet: { x: o.x, y, z: o.z } }; }
+  return null;
+}
 export interface MiniResult { score: number; best: number; misses: number; done: boolean }
 /**
  * Catch: player and a friend throw a ball back and forth. The friend catches by themselves; the player catches with
@@ -369,23 +378,38 @@ export interface MiniResult { score: number; best: number; misses: number; done:
  */
 export class CatchGame {
   ball = new Ball(); score = 0; best = 0; misses = 0; turn: "player" | "friend" = "player"; wait = 0.6; private armed = false;
-  constructor(public friend: Mate, public opts: { assist?: boolean; rounds?: number } = {}) {}
-  /** hands/feet of both, every frame. Returns events: "throw" | "caught" | "friend_caught" | "miss" | null. */
-  update(dt: number, player: { hand: P3; feet: P3 }, friend: { hand: P3; feet: P3 }, ground: Ground = () => 0, solid: Solid = () => false): string | null {
+  friend: Mate; opts: { assist?: boolean; rounds?: number };
+  /** new CatchGame(friend, { assist }) — friend and options are optional (new CatchGame() / new CatchGame({ assist: true }) work too). */
+  constructor(friend?: Mate | { assist?: boolean; rounds?: number }, opts: { assist?: boolean; rounds?: number } = {}) {
+    const isMate = !!friend && typeof (friend as Mate).pos === "object";
+    this.friend = isMate ? (friend as Mate) : { id: "friend", pos: { x: 0, y: 0, z: 0 } };
+    this.opts = isMate ? (opts ?? {}) : { ...((friend as { assist?: boolean; rounds?: number }) ?? {}), ...(opts ?? {}) };
+  }
+  /** Passes in a row (same as score). */
+  get passes() { return this.score; }
+  /** Always defined: { score, passes, best, misses, turn, held } (read it for a scoreboard). */
+  get state() { return { score: this.score, passes: this.score, best: Math.max(this.best, this.score), misses: this.misses, turn: this.turn, held: this.ball.held }; }
+  /** hands/feet of both, every frame. Returns events: "throw" | "caught" | "friend_caught" | "miss" | null.
+   *  player / friend: { hand, feet } — a plain position { x, y, z } (or a three.js Vector3) also works (hand = 1 m above it). */
+  update(dt: number, playerIn?: { hand: P3; feet: P3 } | P3, friendIn?: { hand: P3; feet: P3 } | P3, groundIn: Ground | number = 0, solidIn?: Solid | MoverLike | unknown): string | null {
+    const player = handsOf(playerIn), friend = handsOf(friendIn ?? this.friend.pos);
+    if (!player || !friend) return null;
+    const ground = asGround(groundIn), solid = asSolid(solidIn); dt = Math.min(Math.max(Number(dt) || 0, 0), 0.1);
     if (this.ball.held) {
       this.wait -= dt; if (this.wait > 0) return null;
       const from = this.turn === "player" ? player.hand : friend.hand, to = this.turn === "player" ? friend.hand : player.hand;
       this.ball.throwTo(from, to, 0.95); this.armed = this.turn === "friend"; this.turn = this.turn === "player" ? "friend" : "player"; return "throw";
     }
     this.ball.step(dt, ground, solid);
-    if (this.turn === "friend" && this.ball.catchable(friend.hand, friend.feet)) { this.ball.hold(friend.hand); this.ball.facts.catches++; this.score++; this.wait = 0.8; this.friend.character?.gesture("cheer"); this.friend.character?.emotion("joy"); return "friend_caught"; }
+    if (this.turn === "friend" && this.ball.catchable(friend.hand, friend.feet)) { this.ball.hold(friend.hand); this.ball.facts.catches++; this.score++; this.wait = 0.8; this.friend?.character?.gesture("cheer"); this.friend?.character?.emotion("joy"); return "friend_caught"; }
     if (this.turn === "player" && this.armed && this.opts.assist && this.ball.catchable(player.hand, player.feet)) return this.press(player.hand) ? "caught" : null;
-    if (this.ball.rest > 0.3) { this.misses++; this.best = Math.max(this.best, this.score); this.score = 0; this.ball.hold(friend.hand); this.turn = "friend"; this.wait = 1; this.friend.character?.gesture("nod"); return "miss"; }
+    if (this.ball.rest > 0.3) { this.misses++; this.best = Math.max(this.best, this.score); this.score = 0; this.ball.hold(friend.hand); this.turn = "friend"; this.wait = 1; this.friend?.character?.gesture("nod"); return "miss"; }
     return null;
   }
   /** Player's catch (E / tap). True when the ball was in reach. */
-  press(hand: P3): boolean {
-    if (this.turn !== "player" || this.ball.held) return false;
+  press(handIn?: P3 | { hand: P3 }): boolean {
+    const hand = (handIn as { hand?: P3 })?.hand ?? (handIn as P3 | undefined);
+    if (!hand || typeof hand.x !== "number" || this.turn !== "player" || this.ball.held) return false;
     const p = this.ball.pos; if (Math.hypot(p.x - hand.x, p.y - (hand.y ?? 1), p.z - hand.z) > 0.9) return false;
     this.ball.hold(hand); this.ball.facts.catches++; this.score++; this.best = Math.max(this.best, this.score); this.wait = 0.5; return true;
   }
