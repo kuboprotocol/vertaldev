@@ -136,3 +136,11 @@ describe('vertalInteract wired into Vibe Code, Vertal Chat and the game brief', 
     expect(gameBriefBlock(['jogo 3D, o jogador pode abraçar a avó e jogar bola'])).not.toContain(INTERACTION_QUESTION);
   });
 });
+
+describe('vertalInteract: generated apps must use the runtime (live test 2026-12-11)', () => {
+  it('prompt and fast plan say to use stepFollowers / Ball / CatchGame / actionsFor+react instead of own code', () => {
+    for (const t of [helpersPromptBlock(['interact']), FAST_APP_HELPERS['src/lib/vertalInteract.ts'].use]) {
+      expect(t).toMatch(/OBRIGATÓRIO/); for (const k of ['stepFollowers', 'Ball', 'CatchGame', 'actionsFor', 'react']) expect(t).toContain(k);
+    }
+  });
+});
