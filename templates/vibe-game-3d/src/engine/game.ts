@@ -15,7 +15,7 @@ import { animateSkinned, dressRig, loadHumanoidLibrary } from "./humanoid";
 import { LIBRARY_LICENSES } from "./library";
 import { applyGeneratedTextures, pbr } from "./textures";
 import { animate, buildCharacter, mat, portraitOf, setExpression, type Rig } from "./characters";
-import { arguePhase, ballArc, gesture, lifeOf, live, reaction, readLine } from "./life";
+import { arguePhase, ballArc, gesture, lifeOf, live, reaction, readLine, settle } from "./life";
 import { playtest } from "./playtest";
 import { BINDABLE, DEFAULT_KEYS, DEFAULT_PAD, Input, keyName, padName, type Bindable } from "./input";
 import { OPEN_DYSLEXIC_LICENSE, useDyslexicFont } from "./fonts";
@@ -825,7 +825,7 @@ export class Game {
         // v4.0: the line's emotion (data tag, else read from the words + mood) drives the face and a gesture; listeners react
         const feel = readLine(line.text, line.mood ?? this.chapter?.mood ?? "calm", line.emotion, line.gesture);
         setExpression(sp.rig, feel.emotion);
-        gesture(sp.rig, feel.gesture, 0.15, true);
+        settle(sp.rig); gesture(sp.rig, feel.gesture, 0.15);
         let ri = 0;
         for (const o of this.actors.values()) {
           if (o === sp || !o.rig.root.visible || o.pose === "sleep" || o.pos.distanceTo(sp.pos) > 7) continue;
@@ -1277,7 +1277,8 @@ export class Game {
       animate(a.rig, dt, a.speed, a.pose);
       if (a.rig.skinned) animateSkinned(a.rig, dt, a.speed, a.pose);
       // v4.0 living characters: gestures, idle fidgets, talking hands, emotion eyes, motion meter
-      live(a.rig, dt, { idle: a.speed < 0.05 && a.pose === "stand", sitting: a.pose === "sit", sleeping: a.pose === "sleep", talking, reduce: !!this.settings.reduceMotion });
+      // v4.0.1: no fidgets inside a conversation
+      live(a.rig, dt, { idle: a.speed < 0.05 && a.pose === "stand" && !(this.state === "dialogue" && this.dlgWho.has(a.def.id)), sitting: a.pose === "sit", sleeping: a.pose === "sleep", talking, reduce: !!this.settings.reduceMotion });
       if (talking) a.rig.head.rotation.y += Math.sin(a.t * 2) * 0.06;
       let vis = !(this.cam.first && a.def.id === this.playerId && this.state === "play");
       if (this.cam.first && a.def.id === this.playerId && this.state !== "play") vis = true;
@@ -1982,7 +1983,8 @@ export class Game {
     const r = new THREE.Vector3(d.z, 0, -d.x);
     let best: { pos: THREE.Vector3; aim: THREE.Vector3; score: number } | null = null;
     for (const [back, sideW] of [[0.8, 0.5], [0.8, -0.5], [1.1, 0.65], [1.1, -0.65]]) {
-      const pos = lh.clone().addScaledVector(d, back).addScaledVector(r, sideW); pos.y = Math.max(lh.y, face.y - 0.25) + 0.12;
+      // v4.0.1: a bearded speaker is seen from lip level (from below, the beard hides the lips)
+      const pos = lh.clone().addScaledVector(d, back).addScaledVector(r, sideW); pos.y = Math.max(lh.y, face.y - (sp.def.look?.beard ? 0.04 : 0.25)) + 0.12;
       if (pos.y < this.world.height(pos.x, pos.z) + 0.35 || this.world.insideAny(pos, 0.25)) continue;
       if (!this.faceClear(pos, face, sp, ls)) continue;
       // the listener's head must not sit in the middle of the frame

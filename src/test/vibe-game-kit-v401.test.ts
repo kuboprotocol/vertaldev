@@ -48,4 +48,13 @@ describe('v4.0.1 people together', () => {
     const o = overlapIssue('ch12', 'Tico', 'Pedrinho', 'step 2', 0.31); expect(o.who).toBe('Tico + Pedrinho'); expect(issueText(o)).toMatch(/stand inside each other/);
     const g = file('src/engine/game.ts'); expect(g).toMatch(/st > 4 && this\.inView\(a\.pos, 0\)/); expect(g).toMatch(/life: \{ frozen: frozen\.size/);
   });
+  it('faces stay readable: speakers settle a fidget at their line, no fidgets inside a talk, face up while talking, bearded speakers from lip level, the OTS shoulder never covers the lips', () => {
+    const g = file('src/engine/game.ts'), l = file('src/engine/life.ts');
+    expect(g).toMatch(/settle\(sp\.rig\); gesture\(sp\.rig, feel\.gesture, 0\.15\)/);
+    expect(g).toMatch(/!\(this\.state === "dialogue" && this\.dlgWho\.has\(a\.def\.id\)\)/);
+    expect(l).toMatch(/whoever is talking keeps the face up/);
+    expect(g).toMatch(/sp\.def\.look\?\.beard \? 0\.04 : 0\.25/);
+    expect(g).toMatch(/if \(!this\.mouthClearFrom\(pos, aim, sp\)\) continue;/);
+    expect(g).toMatch(/private separate\(dt: number\)/);
+  });
 });
