@@ -1,4 +1,4 @@
-# Vertal Game Kit 3D · v3.8.1 (2026-12-10) · liberado para todos (2026-12-10)
+# Vertal Game Kit 3D · v4.1 (2026-12-11; was v3.8.1 2026-12-10) · liberado para todos (2026-12-10)
 
 Laércio's ask (2026-12-09): make "The Old Man with the Big Sack" look much more realistic, and make game creation in
 Vertal Chat and Vibe Code significantly better. Everything here is behind the existing kit flag
@@ -250,6 +250,24 @@ Laércio (2026-12-10 23:49): "O velho não se mexe… personagens possam se mexe
 - People never stand inside each other: standing people ease apart to ~0.55 m on free ground (fixed the two friends on one spot whose hat brim covered the other's mouth).
 - Shot director: three-shot when three or more people stand around the speaker (every face must be in frame), over-the-shoulder alternates shoulders line by line and rejects a shoulder that would cover the lips (same test as Auto-QA), close-ups between a grown-up and a kid sit at the kid's eye level (looking up) or look down at the kid, and when every angle has the mouth behind someone the camera looks again from higher up. A speaker only hidden because they stood near the lens is framed, not dropped (fixed the "face cut" on a newly placed speaker).
 - Auto-QA (self-test): `frozen` (someone on screen without any motion for 4+ s), `friend-missing` (speaks in the chapter but never seen: in the cast → high, voice only → low), `overlap` (two people inside each other; the player is not judged since the self-test teleports it). The self-test result has `life: { frozen, overlaps, missing, groups }`.
+
+## Engine v4.1 · the player plays with the characters (2026-12-11, phase 10 A)
+
+Laércio's ask (2026-12-11 16:58): "Próxima fase e implantação no Vertal Dev vibe code e chat". New file `engine/play.ts`.
+
+| Area | What changed |
+| --- | --- |
+| Context actions | Next to someone (≤ 2.3 m) chips show every action, best first: wave (everyone), high-five (kid friends), hug (family + friends), play ball / pass / kick (ball game), join the jump rope, clapping game and hide-and-seek (kid friends, only in calm daytime chapters), sit together (someone seated), stand up. E / A / tapping the prompt does the highlighted one (then the next), 1–4 or a tap on a chip picks one. The player takes the last steps to the right distance (hug 0.62 m, high-five 0.85 m) before both play their part. Story prompts always win the E key. |
+| Answers | The other person turns, plays a gesture, changes face (`REACTIONS`) and says a short bubble (en/pt/es interjections only — never story words, nothing that changes the plot); a game they are in waits ~2 s while they answer. |
+| Bond | `CharacterDef.bond: "family" \| "friend" \| "other"`; guessed from id/name/role (mom, dad, grandma, mãe, avó…) and from being a companion / a kid next to a kid player. |
+| Companions | Follow to a slot behind and beside the player (two friends never in one line), at the leader's speed plus a catch-up (kid run cap 5.4 m/s, elders walk), turn to the player when stopped, point at each new goal ("That way!"), cheer when a step is done, cover their eyes and look scared when a sneak gets loud. New step `{ type: "team", join?: [ids], leave?: [ids] }` for friends who join mid-chapter. |
+| Ball | `BallBody`: gravity, bounces that lose energy, rolling friction, slides off solids, caught by the nearest hand (or trapped at the feet); a missed ball is fetched by the nearest friend. Throws are aimed by flight time, kicks hop once then roll. The player joins, catches, and passes/kicks to whoever they face. |
+| Jump rope | `Rope`: a real 20-segment rope between two hands turning round the line between them. Two holders (`turnrope` gesture) + a jumper in the middle; with only two kids each turns their own rope in turn (hands by the hips, over the head, under the feet). The rope never goes under the ground and the jumper's hop is timed by the rope (up when it sweeps the floor). The engine picks a rope line with open ground around it (no swing post / trunk in the sweep). The player joins in the middle. |
+| Kid-safe | No push, grab, chase or capture action exists; hide-and-seek is walking, counting with eyes covered, a laugh when found. |
+| Auto-QA | Self-test `play` block once per chapter (everyone put back afterwards): every wave/high-five/hug next to up to three people must get gesture + face + bubble (`play-silent`, high), ball caught + inside solids (`prop-clip`), rope sweeps / clips / jumper in the air, companions' gap during a 6.5 s walk+run (`companion-lag`, low > 6 m, high > 9 m) and overlaps. Test API: `act(act, who?, now?)`, `actionsNear()`, `playFacts`, `standBy(who, dist)`, `playCheck()`. |
+| Fix | The phase-9 "life missing 1" was ch3 of the Old Man: Dad speaks at dinner but was never placed (now a `place` step in the game's data). |
+
+Rollback: revert `templates/vibe-game-3d` (engine 4.0.1) and `node scripts/game-kit/build-template.mjs`; games pick it up on their next Vibe Code run.
 
 ### Absorção 4.0 (phase 9 C)
 Any Vibe Code / Vertal Chat app with a character, NPC, mascot or talking avatar gets `src/lib/vertalCharacters.ts` (idle life, gestures, 14 emotions, `readLine`, 2D talking head by CSS variables) — see docs/TECNOLOGIAS-ABSORVIDAS.md "Fase 9". Device-side, no credits; kill switch `characters`.
