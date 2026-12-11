@@ -10,7 +10,8 @@ const plan: FastPlan = { summary: 'app', contract: '', files: [{ path: 'src/App.
 describe('FAST_APP_HELPERS', () => {
   it('has exactly the APP_HELPERS paths, modules and exports', () => {
     const fromKit = Object.fromEntries(Object.values(APP_HELPERS).map((h) => [h.path, { module: h.module, exports: h.exports }]));
-    const fromFast = Object.fromEntries(Object.entries(FAST_APP_HELPERS).map(([p, h]) => [p, { module: h.module, exports: h.exports }]));
+    // fase 10 C: vertalCollision também é ajudante do plano rápido (runtime de collision3d.ts, não de APP_HELPERS)
+    const fromFast = Object.fromEntries(Object.entries(FAST_APP_HELPERS).filter(([p]) => p !== 'src/lib/vertalCollision.ts').map(([p, h]) => [p, { module: h.module, exports: h.exports }]));
     expect(fromFast).toEqual(fromKit);
   });
   it('plan rule only for helpers in excluded', () => {

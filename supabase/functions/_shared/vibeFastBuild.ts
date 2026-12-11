@@ -23,6 +23,7 @@
  *   VERTAL_VIBE_FAST_USER_IDS  allowlist (uuids). Vazio = só a conta do Laércio. "*" = todos (decisão dele).
  *   VERTAL_VIBE_FAST_MODEL     modelo sem raciocínio para o código (padrão "deepseek-chat").
  *   VERTAL_VIBE_FAST_CONCURRENCY  chamadas em paralelo (padrão 5, 1–8).
+ *   VERTAL_VIBE_FAST_CONTRACT_CHECK  "false" desliga a checagem de contratos depois do build (fase 10 C; padrão ligada).
  * Desligada ou fora da allowlist: o vibe-code-agent fica byte a byte como antes.
  */
 
@@ -31,6 +32,7 @@ import { type AgentTurn, type ChatMsg, parseAgentTurn } from "./vibeAgentCore.ts
 import { GAME_KIT_FILES, gameKitProblems } from "./vibeGameKit/index.ts"; // VIBE_GAME_KIT: tipos e checagem dos dados do jogo
 import { NARRATION_PATH, readNarration } from "./vibeAppKit/narration.ts"; // VIBE_GAME_KIT fase 7: formato da narração no plano rápido
 import { fastPlanStackLine, VERTAL_STACK_HTML_MARKER } from "./vertalStack.ts"; // VERTAL_STACK: stack pela necessidade (regra única Chat + Vibe Code)
+import { contractProblems, fastContractCheckOn, helperApiBlock, helpersImportedBy, localImportsOf } from "./vibeAppKit/helperApi.ts"; // VIBE_GAME_KIT fase 10 C: API exata dos ajudantes + checagem de contratos
 
 type Env = Record<string, string | undefined>;
 
@@ -68,6 +70,8 @@ export interface VibeFastConfig {
   concurrency: number;
   /** SPEED_FIX: tier flash sem raciocínio no loop antigo (VERTAL_VIBE_FAST_FLASH_CHAT, desligado por padrão). */
   flashChat?: boolean;
+  /** Fase 10 C: checa chamadas aos ajudantes do Vertal + contratos entre arquivos e corrige antes do Preview (padrão ligada). */
+  contractCheck?: boolean;
 }
 
 export function loadVibeFastConfig(envIn: Env): VibeFastConfig {
@@ -81,7 +85,8 @@ export function loadVibeFastConfig(envIn: Env): VibeFastConfig {
   const c = Number.parseInt(env.VERTAL_VIBE_FAST_CONCURRENCY ?? "", 10);
   const concurrency = Number.isFinite(c) ? Math.min(8, Math.max(1, c)) : 5;
   const flashChat = TRUTHY.test((env.VERTAL_VIBE_FAST_FLASH_CHAT ?? "").trim());
-  return { enabled, allUsers, userIds, model, concurrency, flashChat };
+  const contractCheck = !/^(0|false|no|off|nao|não)$/i.test((env.VERTAL_VIBE_FAST_CONTRACT_CHECK ?? "").trim());
+  return { enabled, allUsers, userIds, model, concurrency, flashChat, contractCheck };
 }
 
 export function vibeFastAllowed(cfg: VibeFastConfig, userId: string | null | undefined): boolean {
@@ -120,10 +125,13 @@ export interface FastPlan {
   memories: unknown;
   /** Pergunta ao usuário em vez de construir: o caminho rápido não segue (loop normal decide). */
   question?: string;
+  /** Fase 10 C: lista de interfaces entre arquivos (assinatura exata de cada export usado por outro arquivo). */
+  interfaces?: Array<{ path: string; exports: string }>;
 }
 
 export const FAST_MAX_FILES = 18; // FABI_FIX: 14 deixava o App e as telas fora do plano em apps de 5+ telas
 export const FAST_CONTRACT_MAX = 2000;
+export const FAST_INTERFACES_MAX = 4000; // fase 10 C: soma das assinaturas da lista de interfaces
 /** Plano: 2.000 cortava (teste ao vivo 30/11, 1ª rodada: 2.000/2.000 tokens → fallback de 5 min). */
 export const FAST_PLAN_MAX_TOKENS = 4000;
 /** Arquivos importados mas fora do plano: gerados numa rodada extra (máx.). */
@@ -152,11 +160,13 @@ export function fastPlanInstruction(excludedAll: string[]): string {
     `"title":"título curto (máx. 60)","conversation_summary":"resumo da conversa (máx. 600)",`,
     `"contract":"contrato compartilhado que TODOS os arquivos vão seguir (máx. ${FAST_CONTRACT_MAX} caracteres): tipos/interfaces com campos, nome e assinatura de cada export, props de cada componente, chaves de localStorage, rotas, tokens do tema (cores, fontes, raios) e como a IA do app é chamada",`,
     `"files":[{"path":"src/App.tsx","purpose":"o que este arquivo faz e o que exporta/importa","size":"s|m|l"}],`,
+    `"interfaces":[{"path":"src/components/Joystick.tsx","exports":"export function Joystick(props: { onMove: (x: number, y: number) => void; size?: number }): JSX.Element"},{"path":"src/hooks/useGame.ts","exports":"export function useGame(): { score: number; reset: () => void }"}],`,
     `"requirements":[...],"memories":[...]}`,
     "Regras do plano:",
     fastPlanStackLine(excludedAll.includes(VERTAL_STACK_HTML_MARKER) ? "html" : "react", FAST_MAX_FILES), // VERTAL_STACK: página estática → HTML/CSS/JS; login, banco ou várias telas → Vite + React
     "- Todo arquivo importado por outro precisa estar na lista (nada de import para arquivo que não existe). src/App.tsx e TODAS as telas/componentes que ele importa entram no plano; se faltar espaço, junte telas pequenas num arquivo só em vez de deixar alguma de fora.",
     "- size: s = até ~60 linhas, m = até ~150, l = até ~300. Prefira vários arquivos m a um gigante.",
+    "- interfaces: para CADA arquivo cujo export é usado por outro, a assinatura TypeScript exata (props completas de cada componente, parâmetros e retorno de cada hook/função, campos de cada tipo). Os arquivos são gerados em paralelo e só se conhecem por esta lista: quem importa usa exatamente estes nomes e props.",
     excludedPaths.length
       ? `- NÃO inclua estes arquivos (o Vertal gera sozinho; só importe deles conforme o bloco do sistema): ${excludedPaths.join(", ")}.`
       : "",
@@ -220,6 +230,12 @@ export const FAST_APP_HELPERS: Record<string, { module: string; what: string; ex
     exports: ["INTERACT_ACTS", "UNSAFE_ACTS", "bondOf", "actionsFor", "REACTIONS", "reactionText", "actLabel", "ACT_ICON", "ACT_DIST", "isKidSafe", "toAct", "react", "nearestMate", "INTERACT_CSS", "Interactions", "followSlot", "followSpeed", "asFollower", "stepFollowers", "companionsReact", "solidFrom", "Ball", "Rope", "CatchGame", "JumpRopeGame", "ClapGame", "checkInteractions"],
     use: "OBRIGATÓRIO usar o runtime (não escreva seguir, física de bola, ações ou placar próprios): o amigo que segue = stepFollowers; a bola = Ball (step a cada quadro); passar a bola = CatchGame; as ações perto de alguém = actionsFor(mate) + react(act, mate) (ou Interactions, que já desenha os chips). mates = [{ id, name, pos: mesh.position, kid, bond: \"friend\", character: createCharacter(findBones(modelo)) }]; const ui = new Interactions({ root, lang, toScreen, onAct }); ui.update(dt, jogador.position, mates, { hasBall }) a cada quadro (chips, E, 1–4, toque). Amigos: stepFollowers(dt, { pos, yaw, speed }, seguidores, solids) com solids = new VertalColliders() de lib/vertalCollision (o Vertal grava esse arquivo). Bola: new Ball(); throwTo/kickTo; step(dt, chao, solidFrom(solids)). Corda: new Rope(); update(dt, mãoA, mãoB); points(). Mini-jogos: CatchGame, JumpRopeGame, ClapGame (update, press/jump/clap, result). Nada de empurrar/agarrar/perseguir.",
   },
+  // fase 10 C: a colisão também é runtime do Vertal; antes ficava fora da lista e o plano rápido gerava um vertalCollision.ts próprio
+  "src/lib/vertalCollision.ts": {
+    module: "lib/vertalCollision", what: "colisão 3D (ninguém atravessa árvore, parede, móvel)",
+    exports: ["VertalColliders", "checkOverlaps", "penetration", "SpatialGrid", "findPath"],
+    use: "const solids = new VertalColliders(tamanho); solids.addCircle(x, z, raio) / addBox(x, z, largura, profundidade, rotY); a cada quadro solids.move(pos, dx, dz, 0.32); solids.solids é um ARRAY (não função).",
+  },
 };
 const fastHelpersIn = (excluded: string[]) => Object.keys(FAST_APP_HELPERS).filter((p) => excluded.includes(p));
 export function fastHelpersPlanRule(excluded: string[]): string {
@@ -233,6 +249,7 @@ export function fastHelpersGroupRule(excluded: string[]): string {
   return [
     "AJUDANTES DO VERTAL (já existem no projeto; importe-os mesmo não estando na lista acima; NUNCA escreva esses arquivos):",
     ...list.map((p) => `- ${FAST_APP_HELPERS[p].what}: \`import { … } from "<caminho relativo>/${FAST_APP_HELPERS[p].module}"\` — exports: ${FAST_APP_HELPERS[p].exports.join(", ")}. ${FAST_APP_HELPERS[p].use}`),
+    helperApiBlock(list), // fase 10 C: .d.ts exato + exemplo de cada ajudante (antes só prosa → APIs chutadas)
   ].join("\n");
 }
 /** Problemas de narração num arquivo do plano rápido (vazio = ok). */
@@ -326,10 +343,34 @@ export function parseFastPlan(raw: string, isExcluded: (path: string) => boolean
     conversationSummary: str(d.conversation_summary, 600) || undefined,
     contract: str(d.contract, FAST_CONTRACT_MAX),
     files,
+    interfaces: parseInterfaces(d.interfaces, files),
     requirements: d.requirements,
     memories: d.memories,
     question,
   };
+}
+
+/** Fase 10 C: lista de interfaces do plano (só arquivos do plano; teto FAST_INTERFACES_MAX). */
+export function parseInterfaces(raw: unknown, files: FastFile[]): Array<{ path: string; exports: string }> | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const known = new Set(files.map((f) => f.path));
+  const out: Array<{ path: string; exports: string }> = [];
+  let total = 0;
+  for (const it of raw) {
+    if (!it || typeof it !== "object") continue;
+    const r = it as Record<string, unknown>;
+    const path = typeof r.path === "string" ? r.path.trim().replace(/^\.\//, "") : "";
+    const ex = typeof r.exports === "string" ? r.exports.trim() : Array.isArray(r.exports) ? r.exports.filter((x) => typeof x === "string").join("\n") : "";
+    if (!path || !ex || !known.has(path)) continue;
+    const cut = ex.slice(0, 800);
+    if (total + cut.length > FAST_INTERFACES_MAX) break;
+    total += cut.length; out.push({ path, exports: cut });
+  }
+  return out.length ? out : undefined;
+}
+export function fastInterfacesBlock(plan: Pick<FastPlan, "interfaces">): string {
+  if (!plan.interfaces?.length) return "";
+  return ["INTERFACES ENTRE OS ARQUIVOS (exatas; quem exporta implementa assim, quem importa usa assim — mesmos nomes, mesmas props, mesmo retorno):", ...plan.interfaces.map((i) => `// ${i.path}\n${i.exports}`)].join("\n");
 }
 
 /** Configs pequenas juntas; o resto empacotado por peso (nunca passa de FAST_GROUP_BUDGET, salvo arquivo "l" sozinho). */
@@ -360,6 +401,7 @@ export function fastPlanAsAssistant(plan: FastPlan): string {
     summary: plan.summary,
     contract: plan.contract,
     files: plan.files,
+    ...(plan.interfaces?.length ? { interfaces: plan.interfaces } : {}),
   });
 }
 
@@ -370,6 +412,7 @@ export function fastGroupInstruction(plan: FastPlan, group: FastFile[], excluded
     ...group.map((f) => `- ${f.path}: ${f.purpose || "conforme o plano"}`),
     `Arquivos do app inteiro (para imports corretos): ${all}.`,
     plan.contract ? `Contrato compartilhado (siga à risca nomes, tipos, exports e props):\n${plan.contract}` : "",
+    fastInterfacesBlock(plan), // fase 10 C: assinaturas exatas entre arquivos paralelos
     isGameKitFiles(plan.files) ? fastGameKitGroupRule() : "", // VIBE_GAME_KIT
     plan.files.some((f) => f.path === NARRATION_PATH) ? fastNarrationGroupRule() : "", // VIBE_GAME_KIT fase 7: formato exato da narração
     fastHelpersGroupRule(excluded), // VIBE_GAME_KIT fase 8: ajudantes do Vertal (podem ser importados mesmo fora da lista)
@@ -752,10 +795,11 @@ export function fastLint(base: (path: string, content: string) => string[], path
   return probs.flatMap((p) => (/^sintaxe: .*delimitador/.test(p) ? (real ? [`sintaxe: ${real}`] : []) : [p]));
 }
 
-export function fastRepairInstruction(path: string, problems: string[], content: string): string {
+export function fastRepairInstruction(path: string, problems: string[], content: string, context = ""): string {
   return [
     `${VIBE_FAST_MARKER} A auto-revisão achou problemas em ${path}:`,
     ...problems.map((p) => `- ${p}`),
+    context, // fase 10 C: API exata dos ajudantes que o arquivo usa + exports/props dos arquivos que ele importa
     'Corrija TODOS e responda APENAS o JSON {"thought":"...","actions":[{"type":"edit_file","path":"' + path + '","reason":"correção","content":"ARQUIVO COMPLETO corrigido"}],"final":true}.',
     `Arquivo atual (DADOS):\n<<<FILE\n${content}\nFILE>>>`,
   ].join("\n");
@@ -868,6 +912,8 @@ export interface FastBuildDeps {
   concurrency: number;
   /** Lança se o usuário apertou "Parar" (propaga, não vira fallback). */
   abort?: () => void;
+  /** Fase 10 C: checagem de contratos (ajudantes + props/imports/hooks entre arquivos) com correção antes do Preview. Padrão ligada. */
+  contractCheck?: boolean;
   now?: () => number;
   log?: (msg: string) => void;
 }
@@ -1018,6 +1064,25 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
     const importFixes = fixDefaultNamedImports(out);
     if (importFixes.length) deps.log?.(`[vibe-fast] default/named ${JSON.stringify(importFixes)}`);
 
+    const contractOn = deps.contractCheck ?? fastContractCheckOn();
+    const contractNow = (): Record<string, string[]> => {
+      if (!contractOn) return {};
+      try {
+        const all = contractProblems(out);
+        for (const p of Object.keys(all)) if (!out.has(p) || known(p)) delete all[p];
+        return all;
+      } catch (e) {
+        deps.log?.(`[vibe-fast] contract check failed: ${e instanceof Error ? e.message : e}`);
+        return {};
+      }
+    };
+    /** Para a correção: API exata dos ajudantes que o arquivo importa + exports/props dos arquivos locais que ele importa. */
+    const repairContext = (p: string): string => {
+      if (!contractOn) return "";
+      const content = out.get(p)?.content ?? "";
+      const sig = localImportsOf(out, p, content).map((q) => ({ q, sig: exportSignatures(out.get(q)?.content ?? "", 1_500) })).filter((x) => x.sig).map((x) => `// ${x.q}\n${x.sig}`).join("\n").slice(0, 6_000);
+      return [helperApiBlock(helpersImportedBy(content)), sig ? `Exports e props REAIS dos arquivos que ${p} importa (use exatamente assim):\n${sig}` : ""].filter(Boolean).join("\n");
+    };
     const problemsNow = () => {
       const pr: Record<string, string[]> = {};
       for (const [path, f] of out) {
@@ -1031,6 +1096,7 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
         }
       }
       if (isGameKitFiles(plan.files)) for (const [p, list] of Object.entries(gameKitProblems(out))) if (out.has(p)) (pr[p] ??= []).push(...list.map((m) => `jogo: ${m}`)); // VIBE_GAME_KIT
+      for (const [p, list] of Object.entries(contractNow())) (pr[p] ??= []).push(...list); // fase 10 C: chamadas aos ajudantes + contratos entre arquivos
       return pr;
     };
     const toFix = problemsNow();
@@ -1041,13 +1107,35 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
       t = now();
       await mapWithConcurrency(failing, deps.concurrency, async (p) => {
         try {
-          const r = await call([...base, { role: "user", content: fastRepairInstruction(p, toFix[p], out.get(p)!.content) }], FAST_GROUP_MAX_TOKENS);
+          const r = await call([...base, { role: "user", content: fastRepairInstruction(p, toFix[p], out.get(p)!.content, repairContext(p)) }], FAST_GROUP_MAX_TOKENS);
           for (const f of collectGroupFiles(parseAgentTurn(r.content).actions, [p]).files) out.set(f.path, { content: f.content, reason: out.get(f.path)?.reason ?? f.reason });
         } catch (e) {
           deps.log?.(`[vibe-fast] repair failed: ${p}: ${e instanceof Error ? e.message : e}`);
         }
       });
       timing.repair = now() - t;
+    }
+    // Fase 10 C: contratos de novo depois da correção (a correção de um arquivo pode quebrar quem o usa). Até 1 rodada extra, só contratos.
+    let contractLeft: Record<string, string[]> = contractOn ? contractNow() : {};
+    if (Object.keys(contractLeft).length) {
+      const list = Object.keys(contractLeft);
+      deps.send({ kind: "review", status: "running", title: `Conferindo contratos: ${list.length} arquivo(s) chamam algo fora da API; corrigindo`, detail: list.map((p) => `- ${p}: ${contractLeft[p].join("; ")}`).join("\n").slice(0, 2_000) });
+      t = now();
+      await mapWithConcurrency(list, deps.concurrency, async (p) => {
+        try {
+          const r = await call([...base, { role: "user", content: fastRepairInstruction(p, contractLeft[p], out.get(p)!.content, repairContext(p)) }], FAST_GROUP_MAX_TOKENS);
+          for (const f of collectGroupFiles(parseAgentTurn(r.content).actions, [p]).files) out.set(f.path, { content: f.content, reason: out.get(f.path)?.reason ?? f.reason });
+        } catch (e) {
+          deps.log?.(`[vibe-fast] contract repair failed: ${p}: ${e instanceof Error ? e.message : e}`);
+        }
+      });
+      timing.contractRepair = now() - t;
+      contractLeft = contractNow();
+    }
+    if (contractOn) {
+      const left = Object.entries(contractLeft);
+      deps.send({ kind: "review", status: "success", title: left.length ? `Contratos: ${left.length} arquivo(s) ainda com aviso` : "Contratos conferidos: chamadas aos ajudantes e props entre arquivos batem", detail: left.length ? left.map(([p, l]) => `- ${p}: ${l.join("; ")}`).join("\n").slice(0, 2_000) : undefined });
+      if (left.length) deps.log?.(`[vibe-fast] contract left ${JSON.stringify(contractLeft).slice(0, 1_500)}`);
     }
     if (unresolvedImports(out, known).length) await fillImports("AfterRepair");
     fixDefaultNamedImports(out);
