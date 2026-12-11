@@ -11,6 +11,9 @@ import com.getcapacitor.Plugin;
  * "VertalNode" (native/node-sdks/capacitor) para o painel de recompensas ativar o compartilhamento
  * dentro do próprio app (tela de consentimento da Cash Raven + serviço com notificação fixa).
  * Desligado (padrão), o plugin nem entra no APK. Reflexão: compila nos dois casos.
+ *
+ * Vertal Linux: ponte "VertalLinux" (Linux Alpine via proot dentro do app) para o modo Local da tela /linux.
+ * Só responde à página do próprio app; o servidor decide quem pode usar (flag VERTAL_LINUX_AGENT_*).
  */
 public class MainActivity extends BridgeActivity {
     @Override
@@ -24,5 +27,10 @@ public class MainActivity extends BridgeActivity {
             }
         }
         super.onCreate(savedInstanceState);
+        try {
+            getBridge().getWebView().addJavascriptInterface(new VertalLinux(this, getBridge().getWebView()), "VertalLinux");
+        } catch (Throwable ignored) {
+            // sem a ponte, a tela /linux mostra só o modo Nuvem
+        }
     }
 }
