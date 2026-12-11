@@ -16,6 +16,13 @@ const spyChar = () => ({ gesture: vi.fn(), emotion: vi.fn() });
 const mate = (over: Partial<Mate> = {}): Mate => ({ id: 'bia', name: 'Bia', pos: { x: 1, y: 0, z: 0 }, kid: true, ...over });
 
 describe('vertalInteract: context actions + reactions (kid-safe)', () => {
+  it('offers passing the ball when the app made a Ball but called actionsFor(mate) with no context (live test fase 10)', async () => {
+    const fresh = await import('../../templates/vertal-app-kit/vertalInteract?fresh-ball');
+    expect(fresh.actionsFor(mate())).not.toContain('pass');
+    new fresh.Ball();
+    expect(fresh.actionsFor(mate()).slice(0, 2)).toEqual(['pass', 'kick']);
+    expect(fresh.actionsFor(mate(), { hasBall: false })).not.toContain('pass');
+  });
   it('offers the right actions by bond, pose and game; nothing aggressive exists', () => {
     expect(bondOf({ id: 'mae', name: 'Mãe' })).toBe('family');
     expect(bondOf({ id: 'leo', kid: true })).toBe('friend');
@@ -160,5 +167,23 @@ describe('vertalInteract: fast plan rule', () => {
     const { fastHelpersPlanRule } = await import('../../supabase/functions/_shared/vibeFastBuild');
     expect(fastHelpersPlanRule(['src/lib/vertalInteract.ts'])).toMatch(/não planeje simulação.*wave, highfive, hug/);
     expect(fastHelpersPlanRule(['src/lib/vertalPhoto.ts'])).not.toMatch(/simulação/);
+  });
+});
+
+describe('vertalInteract forgives how generated apps call it (live test 2026-12-11, "Parquinho da Bia" run 3)', () => {
+  it('stepFollowers with plain mates + solidFrom(...) function; Ball.step with a { y } ground; throwTo(target, T); ball.position', async () => {
+    const I = await import('../../templates/vertal-app-kit/vertalInteract');
+    const bia = { id: 'bia', name: 'Bia', pos: { x: 3, y: 0, z: 0 }, kid: true, bond: 'friend' as const };
+    const colliders = { free: (x: number, z: number) => !(Math.hypot(x - 1.5, z) < 0.6), move: () => {} };
+    const solidos = I.solidFrom(colliders);
+    const player = { pos: { x: 0, y: 0, z: 0 }, yaw: 0, speed: 4 };
+    for (let i = 0; i < 300; i++) { player.pos.z += 4 / 60; expect(() => I.stepFollowers(1 / 60, player, [bia], solidos)).not.toThrow(); }
+    expect(Math.hypot(bia.pos.x - player.pos.x, bia.pos.z - player.pos.z)).toBeLessThan(4);
+    expect(I.stepFollowers(1 / 60, player.pos, bia, colliders)).toHaveLength(1);
+    expect(I.companionsReact([bia], 'done')).toBeTruthy();
+    const b = new I.Ball(); b.hold({ x: 0, y: 1, z: 0 }); b.throwTo({ x: 3, y: 0.9, z: 0 }, 1.1);
+    for (let i = 0; i < 120; i++) expect(() => b.step(1 / 60, { y: 0.22 } as never, solidos)).not.toThrow();
+    expect(b.position).toBe(b.pos); expect(Number.isFinite(b.pos.x)).toBe(true); expect(b.pos.y).toBeGreaterThanOrEqual(b.r - 1e-6);
+    expect(() => b.step(1 / 60, 0, undefined)).not.toThrow();
   });
 });
