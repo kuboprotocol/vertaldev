@@ -112,6 +112,13 @@ export interface FreshProjectInput {
   projectTitle?: string | null;
   /** O projeto já tem um app (generated_code) ou arquivos no cofre. */
   projectHasApp: boolean;
+  /**
+   * VIBE_EMPTY_PROJECT_CLAIMED (11/12/2026, MABUX): o projeto (mesmo vazio) já pertence a OUTRA conversa do Vibe Code.
+   * Caso real: conversa nova pedindo a landing do MABUX caiu no projeto vazio "Fabi Diário" (f9262562), que era o
+   * "ativo" do navegador e já tinha a conversa dele; a landing foi gravada lá, publicada como vertal-fabi-diario-… e
+   * listada como "Fabi Diário". Projeto vazio só é reaproveitado quando ninguém o usa ainda (recém-criado).
+   */
+  projectHasOtherConversation?: boolean;
 }
 
 /**
@@ -119,7 +126,9 @@ export interface FreshProjectInput {
  * Qualquer outro caso → nada muda (continua o projeto, com a semente de antes).
  */
 export function shouldStartFreshProject(input: FreshProjectInput): boolean {
-  if (!input?.enabled || !input.isNewConversation || !input.projectId || !input.projectHasApp) return false;
+  if (!input?.enabled || !input.isNewConversation || !input.projectId) return false;
+  // Projeto vazio e livre (recém-criado, sem conversa): usa ele mesmo. Vazio mas de outra conversa: segue a regra abaixo.
+  if (!input.projectHasApp && !input.projectHasOtherConversation) return false;
   if (!isNewAppRequest(input.prompt)) return false;
   return !refersToProject(input.prompt, input.projectTitle);
 }

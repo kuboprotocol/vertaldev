@@ -58,11 +58,19 @@ function GamePublishView({ initialStore }: { initialStore?: Store }) {
 
   useEffect(() => {
     void refresh()
-    void supabase.from('projects').select('id,title').order('updated_at', { ascending: false }).limit(50).then(({ data }) => {
+    void supabase.from('projects').select('id,title').order('updated_at', { ascending: false }).limit(50).then(async ({ data }) => {
       const rows = (data ?? []) as Array<{ id: string; title: string }>
+      // GP_PROJECT_PARAM (11/12/2026): o projeto do link (?project=) pode estar fora dos 50 mais recentes (o updated_at
+      // de projects não muda quando o Vibe Code grava arquivos no cofre) → a lista não o mostrava e o select ficava errado.
+      const wanted = params.get('project')
+      if (wanted && !rows.some((r) => r.id === wanted)) {
+        const { data: one } = await supabase.from('projects').select('id,title').eq('id', wanted).maybeSingle()
+        if (one) rows.unshift(one as { id: string; title: string })
+      }
       setProjects(rows)
       setProjectId((cur) => cur || rows[0]?.id || '')
     })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refresh])
 
   // Envio em andamento → acompanha a cada 5 s.

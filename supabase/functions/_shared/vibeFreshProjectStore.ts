@@ -17,7 +17,7 @@ export interface FreshProjectCtx {
   send?: (event: Record<string, unknown>) => void;
 }
 
-async function projectInfo(ctx: FreshProjectCtx, projectId: string): Promise<{ title: string; hasApp: boolean }> {
+async function projectInfo(ctx: FreshProjectCtx, projectId: string): Promise<{ title: string; hasApp: boolean; hasOtherConversation: boolean }> {
   const { data } = await ctx.userClient.from("projects").select("title, generated_code").eq("id", projectId).maybeSingle();
   const code = typeof data?.generated_code === "string" ? data.generated_code : "";
   let hasApp = !!code.trim();
@@ -25,7 +25,13 @@ async function projectInfo(ctx: FreshProjectCtx, projectId: string): Promise<{ t
     const { data: rows } = await ctx.admin.from("vibe_project_files").select("id").eq("user_id", ctx.userId).eq("project_id", projectId).limit(1);
     hasApp = (rows ?? []).length > 0;
   }
-  return { title: String(data?.title ?? ""), hasApp };
+  // VIBE_EMPTY_PROJECT_CLAIMED: projeto vazio que já tem conversa (de outro app) não é "livre".
+  let hasOtherConversation = false;
+  if (!hasApp) {
+    const { data: convs } = await ctx.admin.from("vibe_conversations").select("id").eq("user_id", ctx.userId).eq("project_id", projectId).limit(1);
+    hasOtherConversation = (convs ?? []).length > 0;
+  }
+  return { title: String(data?.title ?? ""), hasApp, hasOtherConversation };
 }
 
 async function createProject(ctx: FreshProjectCtx): Promise<string | null> {
@@ -62,7 +68,7 @@ export async function vibeFreshProjectFor(ctx: FreshProjectCtx): Promise<string 
       if (!isNewAppRequest(ctx.prompt)) return null;
       if (ctx.projectId) {
         const info = await projectInfo(ctx, ctx.projectId);
-        if (!shouldStartFreshProject({ enabled: true, isNewConversation: true, prompt: ctx.prompt, projectId: ctx.projectId, projectTitle: info.title, projectHasApp: info.hasApp })) return null;
+        if (!shouldStartFreshProject({ enabled: true, isNewConversation: true, prompt: ctx.prompt, projectId: ctx.projectId, projectTitle: info.title, projectHasApp: info.hasApp, projectHasOtherConversation: info.hasOtherConversation })) return null;
       }
       fresh = await createProject(ctx);
     } else {
