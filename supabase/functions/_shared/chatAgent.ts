@@ -59,6 +59,7 @@ import { CAMERAS_PRICE_LABEL, CAMERAS_RULES, CAMERAS_TOOL_PROMPT, parseCamerasAc
 import { SCHEDULER_RULES, SCHEDULER_TOOL_PROMPT, parseSchedulerAction, type SchedulerOp } from "./chatScheduler.ts";
 // Clonador de voz (flag VERTAL_OWN_VOICE_ENABLED, só contas liberadas): a ferramenta só entra no prompt com ctx.voiceClone.
 import { VOICE_CLONE_RULES, parseVoiceCloneAction, voiceCloneToolPrompt, type VoiceCloneAction } from "./voiceClone.ts";
+import { VERTAL_DANCE_PRICE_LABEL, parseVertalCinemaAction, parseVertalDanceAction, vertalCinemaToolPrompt, vertalDanceToolPrompt, type VertalCinemaAction, type VertalDanceAction } from "./vertalDance/danceChat.ts"; // VERTAL_DANCE_CHAT: dança/cinema da API Vertal AI (flag VERTAL_DANCE_CHAT_*)
 import { VERTAL_SING_PRICE_LABEL, parseVertalSingAction, vertalSingToolPrompt, type VertalSingAction } from "./singing/singChat.ts"; // VERTAL_SING: desenho/foto cantando (flag VERTAL_SING_CHAT_*)
 // Posts automáticos nas redes do próprio usuário (flag SOCIAL_POSTS_*, desligada por padrão): só entra no prompt com ctx.social.
 import { SOCIAL_PRICE_LABEL, SOCIAL_RULES, SOCIAL_TOOL_PROMPT, parseSocialAction, type SocialAction } from "./socialPosts/chatTool.ts";
@@ -218,6 +219,8 @@ export type AgentAction =
   // Clonador de voz (flag): configurar, listar, falar e cantar com a voz clonada do próprio usuário.
   | VoiceCloneAction
   | VertalSingAction // VERTAL_SING: desenho/foto cantando de verdade (voz cantada + boca sincronizada)
+  | VertalDanceAction // VERTAL_DANCE_CHAT: foto → vídeo dançando (consentimento obrigatório)
+  | VertalCinemaAction // VERTAL_DANCE_CHAT: vídeo cinema com roteiro
   | MarketingSquadAction // MARKETING_SQUAD: 15 agentes de marketing (menu e run); só com a flag ligada para a conta
   | WebGrowthAction // WEB_GROWTH: radar, rascunhos, relatório (aprovação sempre no cartão); só com a flag ligada para a conta
   // Posts automáticos (flag): rascunho, publicar, agendar e séries com rodízio nas redes conectadas pelo usuário.
@@ -320,6 +323,8 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   agendador: "grátis (você confirma no cartão; o que a tarefa fizer tem o custo normal de cada ferramenta)",
   voice_clone: "salvar a voz é grátis; falar 1 crédito; cantar uma música 3 créditos (devolvidos se falhar)",
   sing: VERTAL_SING_PRICE_LABEL, // VERTAL_SING
+  dance: VERTAL_DANCE_PRICE_LABEL, // VERTAL_DANCE_CHAT
+  cinema: VERTAL_DANCE_PRICE_LABEL, // VERTAL_DANCE_CHAT
   social: SOCIAL_PRICE_LABEL, // SOCIAL_POSTS
   squad: MARKETING_SQUAD_PRICE_LABEL, // MARKETING_SQUAD
   web_growth: WEB_GROWTH_PRICE_LABEL, // WEB_GROWTH
@@ -389,6 +394,8 @@ export interface AgentPromptContext {
   voiceClone?: { create: number; speak: number; sing: number };
   webGrowth?: boolean; // WEB_GROWTH: ferramenta web_growth só com a flag ligada para a conta E a conversa falando de crescer na internet. Ausente = prompt igual ao de antes.
   marketingSquad?: boolean; // MARKETING_SQUAD: ferramenta squad só com a flag ligada para a conta E a conversa falando de marketing. Ausente = prompt igual ao de antes.
+  vertalDance?: boolean; // VERTAL_DANCE_CHAT: ferramenta dance só com a flag ligada para a conta E o pedido de dança.
+  vertalCinema?: boolean; // VERTAL_DANCE_CHAT: ferramenta cinema só com a flag ligada para a conta E o pedido de vídeo cinema.
   vertalSing?: boolean; // VERTAL_SING: ferramenta sing (desenho/foto cantando) só com a flag ligada para a conta E o pedido de cantar. Ausente = prompt igual ao de antes.
   /** Atitude Vertal (flag VERTAL_PERSONA_ENABLED, ligada por padrão): soma a camada de personalidade após a PERSONA. */
   persona?: boolean;
@@ -649,6 +656,8 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.social ? SOCIAL_TOOL_PROMPT : "", // SOCIAL_POSTS
     ctx.voiceClone ? voiceCloneToolPrompt(ctx.voiceClone) : "",
     ctx.vertalSing ? vertalSingToolPrompt() : "", // VERTAL_SING
+    ctx.vertalDance ? vertalDanceToolPrompt() : "", // VERTAL_DANCE_CHAT
+    ctx.vertalCinema ? vertalCinemaToolPrompt() : "", // VERTAL_DANCE_CHAT
     ctx.marketingSquad ? marketingSquadToolPrompt() : "", // MARKETING_SQUAD
     ctx.webGrowth ? webGrowthToolPrompt() : "", // WEB_GROWTH
     ctx.chatFiles ? CHAT_FILES_TOOL_PROMPT : "", // CHAT_FILES
@@ -1251,6 +1260,8 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
     case "voice_clone":
       return parseVoiceCloneAction(a);
     case "sing": return parseVertalSingAction(a); // VERTAL_SING
+    case "dance": return parseVertalDanceAction(a); // VERTAL_DANCE_CHAT
+    case "cinema": return parseVertalCinemaAction(a); // VERTAL_DANCE_CHAT
     case "voice_input":
       return {
         tool: "voice_input",

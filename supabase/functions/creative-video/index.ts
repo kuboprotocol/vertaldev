@@ -25,6 +25,8 @@ import { MEDIA_V2_AVATAR_TIMEOUT_MINUTES, mediaV2Allowed } from "../_shared/medi
 // Vertal Cantar (VERTAL_SING): "desenho cantando" do Vertal Chat — voz cantada + boca sincronizada (mesmo motor do Avatar).
 import { vertalSingChatAllowed, vertalSingEnvFrom } from "../_shared/singing/singCore.ts";
 import { vertalSingStatusAction, vertalSingSubmit } from "./sing.ts";
+import { vertalDanceChatAllowed, vertalDanceChatEnvFrom } from "../_shared/vertalDance/danceChat.ts"; // VERTAL_DANCE_CHAT
+import { handleAgentVideo } from "../vertal-ai-api/video.ts"; // VERTAL_DANCE_CHAT: mesmos modos da API Vertal AI
 
 const FAL_RUN = "https://fal.run/";
 const FAL_QUEUE = "https://queue.fal.run/";
@@ -52,6 +54,13 @@ Deno.serve(withRefundOnFailure(async (req) => {
       const fal = !!Deno.env.get("FAL_KEY");
       const own = ownAvatar ? await avatarOwnCapabilities(user.id, avatarEnv) : {};
       return j(200, { ok: true, avatar: fal || ownAvatar, video_ai: fal, avatar_engine: ownAvatar ? "own" : fal ? "fal" : null, ...own });
+    }
+    if (body.mode === "agent_dance" || body.mode === "agent_cinema") { // VERTAL_DANCE_CHAT: agente do Vertal Chat → API Vertal AI (dança/cinema)
+      if (!vertalDanceChatAllowed(vertalDanceChatEnvFrom(Deno.env.toObject()), user.id)) return j(403, { error: "dance_not_enabled" });
+      const { mode: _m, ...rest } = body as Record<string, unknown>;
+      const res = await handleAgentVideo(req, supaAdmin(), user.id, body.mode === "agent_dance" ? "dance" : "cinema", rest);
+      const out = await res.json().catch(() => ({}));
+      return j(res.status, out);
     }
     if (body.mode === "sing") {
       const singEnv = vertalSingEnvFrom(avatarEnv);
