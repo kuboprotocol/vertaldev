@@ -28,7 +28,21 @@ export const CAPTURE_SCRIPT = String.raw`
   var VP = window.__VQA_VP || { id: 'mobile', ratio: 1 };
   function post(m){ var msg = Object.assign({ type: 'vibe-visualqa', viewport: VP.id }, m); try { if (window.__VQA_POST) window.__VQA_POST(msg); else parent.postMessage(msg, '*'); } catch (e) {} }
   function lum(c){ var a = c.map(function(v){ v = v / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126*a[0] + 0.7152*a[1] + 0.0722*a[2]; }
-  function rgba(s){ var m = /rgba?\(([^)]+)\)/.exec(s || ''); if (!m) return null; var p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; }
+  // oklch()/lab()/color(): o Chrome devolve a cor computada assim (Tailwind v4) → converte pintando 1 px num canvas (fase 8).
+  var cvx = null;
+  function rgba(s){
+    var m = /^rgba?\(([^)]+)\)/.exec(s || ''); if (m) { var p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; }
+    if (!s || s === 'transparent' || s === 'none') return null;
+    try {
+      if (!cvx) { var cv = document.createElement('canvas'); cv.width = cv.height = 1; cvx = cv.getContext('2d', { willReadFrequently: true }); }
+      if (!cvx) return null;
+      cvx.fillStyle = '#010203'; cvx.fillStyle = s; if (cvx.fillStyle === '#010203') return null;
+      cvx.clearRect(0, 0, 1, 1); cvx.fillRect(0, 0, 1, 1); var d = cvx.getImageData(0, 0, 1, 1).data;
+      return [d[0], d[1], d[2], Math.round(d[3] / 255 * 100) / 100];
+    } catch (e) { return null; }
+  }
+  // Fundo da tela sem cor própria: color-scheme dark (sem fundo no html/body) pinta o canvas escuro, não branco.
+  function canvasBg(){ try { var cs = getComputedStyle(document.documentElement).colorScheme || ''; return /^\s*dark/.test(cs) || (/dark/.test(cs) && !/light/.test(cs)) ? [18, 18, 18, 1] : [255, 255, 255, 1]; } catch (e) { return [255, 255, 255, 1]; } }
   function label(el){ var t = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 28); var c = (typeof el.className === 'string' ? el.className : '').split(/\s+/).filter(Boolean).slice(0, 2).join('.'); return el.tagName.toLowerCase() + (c ? '.' + c : '') + (t ? ' "' + t + '"' : ''); }
   function bgOf(el){
     for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
@@ -36,7 +50,7 @@ export const CAPTURE_SCRIPT = String.raw`
       if (cs.backgroundImage && cs.backgroundImage !== 'none') return { c: null };
       var b = rgba(cs.backgroundColor); if (b && b[3] > 0.85) return { c: b };
     }
-    return { c: [255, 255, 255, 1] };
+    return { c: canvasBg() };
   }
   function visible(el, r){ if (r.width < 1 || r.height < 1) return false; var cs = getComputedStyle(el); return cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.15; }
   function facts(){
@@ -73,7 +87,7 @@ export const CAPTURE_SCRIPT = String.raw`
     }
     return f;
   }
-  function bgColor(){ var b = rgba(getComputedStyle(document.body).backgroundColor); if (b && b[3] > 0.5) return getComputedStyle(document.body).backgroundColor; var h = rgba(getComputedStyle(document.documentElement).backgroundColor); return h && h[3] > 0.5 ? getComputedStyle(document.documentElement).backgroundColor : '#ffffff'; }
+  function bgColor(){ var b = rgba(getComputedStyle(document.body).backgroundColor); if (b && b[3] > 0.5) return 'rgb(' + b[0] + ',' + b[1] + ',' + b[2] + ')'; var h = rgba(getComputedStyle(document.documentElement).backgroundColor); if (h && h[3] > 0.5) return 'rgb(' + h[0] + ',' + h[1] + ',' + h[2] + ')'; var c = canvasBg(); return 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')'; }
   function withTimeout(p, ms){ return Promise.race([p, new Promise(function(_, rej){ setTimeout(function(){ rej(new Error('timeout')); }, ms); })]); }
   // Fontes da web embutidas ANTES do desenho (fase 7, 10/12): na cópia sem allow-same-origin o html-to-image não lê as
   // folhas de outra origem (Google Fonts) → desenhava com a fonte reserva, mais larga, e o texto quebrava no meio da
