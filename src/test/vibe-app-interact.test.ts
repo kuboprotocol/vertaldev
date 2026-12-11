@@ -16,6 +16,13 @@ const spyChar = () => ({ gesture: vi.fn(), emotion: vi.fn() });
 const mate = (over: Partial<Mate> = {}): Mate => ({ id: 'bia', name: 'Bia', pos: { x: 1, y: 0, z: 0 }, kid: true, ...over });
 
 describe('vertalInteract: context actions + reactions (kid-safe)', () => {
+  it('offers passing the ball when the app made a Ball but called actionsFor(mate) with no context (live test fase 10)', async () => {
+    const fresh = await import('../../templates/vertal-app-kit/vertalInteract?fresh-ball');
+    expect(fresh.actionsFor(mate())).not.toContain('pass');
+    new fresh.Ball();
+    expect(fresh.actionsFor(mate()).slice(0, 2)).toEqual(['pass', 'kick']);
+    expect(fresh.actionsFor(mate(), { hasBall: false })).not.toContain('pass');
+  });
   it('offers the right actions by bond, pose and game; nothing aggressive exists', () => {
     expect(bondOf({ id: 'mae', name: 'Mãe' })).toBe('family');
     expect(bondOf({ id: 'leo', kid: true })).toBe('friend');

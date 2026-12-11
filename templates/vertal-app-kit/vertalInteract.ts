@@ -41,12 +41,14 @@ export function bondOf(m: Pick<Mate, "id" | "name" | "role" | "bond" | "kid">, p
   return "other";
 }
 
+let ballsMade = 0;
 /** Actions on offer next to someone, best first (the first is what E / a tap on the prompt does). */
 export function actionsFor(m: Mate, c: PlayCtx = {}, companion = false): InteractAct[] {
   if (m.pose === "sleep" || c.sneaking) return [];
   if (c.sitting) return ["stand", "wave"];
   const bond = bondOf(m, c.playerKid ?? true, companion), kid = m.kid ?? false, out: InteractAct[] = [];
-  if (c.hasBall) out.push("pass", "kick");
+  // hasBall not given: if the app made a Ball, passing it is on offer (apps that call actionsFor(mate) with no context).
+  if (c.hasBall ?? ballsMade > 0) out.push("pass", "kick");
   if (m.game === "ball" && !m.joined && !c.hasBall) out.push("ball");
   if (m.game === "jumprope" && !m.joined) out.push("rope");
   if (m.pose === "sit") out.push("sit");
@@ -280,7 +282,7 @@ export interface BallFacts { bounces: number; catches: number; misses: number; c
 export class Ball {
   pos = { x: 0, y: 0, z: 0 }; vel = { x: 0, y: 0, z: 0 }; held = true; airT = 0; rest = 0; spin = 0;
   facts: BallFacts = { bounces: 0, catches: 0, misses: 0, clips: 0, maxSpeed: 0 };
-  constructor(public r = 0.11) {}
+  constructor(public r = 0.11) { ballsMade++; }
   /** Same as pos (three.js style). */
   get position() { return this.pos; }
   /** Soft throw that lands on `to` after T seconds. throwTo(to) / throwTo(to, T) throw from where the ball is. */
