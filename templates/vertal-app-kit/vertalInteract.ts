@@ -221,8 +221,28 @@ export interface Follower { mate: Mate; speed: number; yaw: number; stuck: numbe
  * Steps every companion toward their slot (simple seek + arrive, separation from each other, sliding along solids).
  * Returns the gap of each one (m). Turns them to face the leader when they stop.
  */
-export function stepFollowers(dt: number, leader: { pos: P3; yaw: number; speed?: number }, list: Follower[], solids?: MoverLike, want = 1.6): number[] {
+const followState = new WeakMap<object, Follower>();
+/** A Follower for a Mate (kept between frames), so stepFollowers also takes plain mates. */
+export function asFollower(x: Follower | Mate): Follower {
+  if ((x as Follower).mate) return x as Follower;
+  let f = followState.get(x); if (!f) { f = { mate: x as Mate, speed: 0, yaw: (x as Mate).yaw ?? 0, stuck: 0 }; followState.set(x, f); } return f;
+}
+/** Anything with move(p, dx, dz, r) (VertalColliders); a solid(x, z, r) function or anything else is used as a wall check. */
+function asMover(s: unknown): MoverLike | undefined {
+  if (s && typeof (s as MoverLike).move === "function") return s as MoverLike;
+  if (typeof s === "function") { const solid = s as Solid; return { move: (p, dx, dz, r = 0.3) => { // steer round the solid: straight, then turned ±30°…±120°
+    for (const a of [0, 0.52, -0.52, 1.05, -1.05, 1.57, -1.57, 2.09, -2.09]) { const c = Math.cos(a), s = Math.sin(a), x = dx * c - dz * s, z = dx * s + dz * c; if (!solid(p.x + x, p.z + z, r)) { p.x += x; p.z += z; return; } }
+  } }; }
+  return undefined;
+}
+export function stepFollowers(dt: number, leader: { pos?: P3; position?: P3; yaw?: number; speed?: number } | P3, items: Array<Follower | Mate> | Follower | Mate, solidsIn?: MoverLike | Solid | unknown, want = 1.6): number[] {
+  const L = leader as { pos?: P3; position?: P3; yaw?: number; speed?: number }, lp = L.pos ?? L.position ?? (leader as P3);
+  if (!lp || typeof lp.x !== "number") return [];
+  const lead = { pos: lp, yaw: L.yaw ?? 0, speed: L.speed ?? 0 };
+  const list = (Array.isArray(items) ? items : [items]).filter((x) => x && ((x as Follower).mate?.pos || (x as Mate).pos)).map(asFollower);
+  const solids = asMover(solidsIn); dt = Math.min(Math.max(Number(dt) || 0, 0), 0.1);
   return list.map((f, k) => {
+    const leader = lead;
     const slot = followSlot(leader.pos, leader.yaw, k, want), p = f.mate.pos;
     const gap = flat(p, leader.pos), toSlot = Math.hypot(slot.x - p.x, slot.z - p.z);
     const v = Math.max(followSpeed(gap, want, f.mate.kid ?? true, false, leader.speed ?? 0), toSlot > 0.25 ? Math.min(1.6, toSlot * 1.5) : 0);
@@ -239,7 +259,8 @@ export function stepFollowers(dt: number, leader: { pos: P3; yaw: number; speed?
   });
 }
 /** Companions react together: point at a new goal, cheer when a step is done, worry (eyes covered) when it gets loud. */
-export function companionsReact(list: Follower[], kind: "goal" | "done" | "worry", lang = "pt"): string {
+export function companionsReact(items: Array<Follower | Mate>, kind: "goal" | "done" | "worry", lang = "pt"): string {
+  const list = (items ?? []).filter(Boolean).map(asFollower);
   const g = kind === "goal" ? "point" : kind === "done" ? "cheer" : "think", e = kind === "worry" ? "scared" : "joy";
   for (const f of list) { f.mate.character?.emotion(e); f.mate.character?.gesture(g); }
   const L = langOf(lang);
@@ -249,28 +270,37 @@ export function companionsReact(list: Follower[], kind: "goal" | "done" | "worry
 // ---------------------------------------------------------------- ball (physics)
 type Ground = (x: number, z: number) => number;
 type Solid = (x: number, z: number, r: number) => boolean;
-/** solid(x, z, r) from a VertalColliders (free(x, z, r) = not solid). */
-export const solidFrom = (c?: MoverLike): Solid => (x, z, r) => !!c?.free && !c.free(x, z, r);
+/** solid(x, z, r) from a VertalColliders (free(x, z, r) = not solid); a function is returned as is. */
+export const solidFrom = (c?: MoverLike | Solid | unknown): Solid => (typeof c === "function" ? (c as Solid) : (x, z, r) => !!(c as MoverLike)?.free && !(c as MoverLike).free!(x, z, r));
+/** ground(x, z): a function, a number, or { y } (the ball radius is added by the ball). */
+const asGround = (g: unknown): Ground => (typeof g === "function" ? (g as Ground) : typeof g === "number" ? () => g : g && typeof (g as { y?: number }).y === "number" ? () => 0 : () => 0);
+const asSolid = (s: unknown): Solid => (s ? solidFrom(s) : () => false);
 export interface BallFacts { bounces: number; catches: number; misses: number; clips: number; maxSpeed: number }
 /** A real ball: gravity, bounces that lose energy, rolling friction, slides off solids, caught by a near hand. */
 export class Ball {
   pos = { x: 0, y: 0, z: 0 }; vel = { x: 0, y: 0, z: 0 }; held = true; airT = 0; rest = 0; spin = 0;
   facts: BallFacts = { bounces: 0, catches: 0, misses: 0, clips: 0, maxSpeed: 0 };
   constructor(public r = 0.11) {}
-  /** Soft throw that lands on `to` after T seconds. */
-  throwTo(from: P3, to: P3, T = 0.9, g = 9.8) {
+  /** Same as pos (three.js style). */
+  get position() { return this.pos; }
+  /** Soft throw that lands on `to` after T seconds. throwTo(to) / throwTo(to, T) throw from where the ball is. */
+  throwTo(from: P3, to?: P3 | number, T = 0.9, g = 9.8) {
+    if (typeof to !== "object" || !to) { if (typeof to === "number") T = to; to = from; from = { ...this.pos }; }
+    T = Math.max(0.2, Number(T) || 0.9);
     const fy = from.y ?? 1, ty = to.y ?? 1; this.pos = { x: from.x, y: fy, z: from.z }; this.held = false; this.airT = 0; this.rest = 0;
     this.vel = { x: (to.x - from.x) / T, y: (ty - fy + 0.5 * g * T * T) / T, z: (to.z - from.z) / T };
   }
   /** Kick along the ground toward `to` (one hop, then it rolls). */
-  kickTo(from: P3, to: P3, speed = 5.2) {
+  kickTo(from: P3, to?: P3 | number, speed = 5.2) {
+    if (typeof to !== "object" || !to) { if (typeof to === "number") speed = to; to = from; from = { ...this.pos, y: 0 }; }
     this.pos = { x: from.x, y: (from.y ?? 0) + this.r, z: from.z }; this.held = false; this.airT = 0; this.rest = 0;
     const dx = to.x - from.x, dz = to.z - from.z, L = Math.max(0.01, Math.hypot(dx, dz)), v = Math.min(speed, Math.sqrt(2 * 1.1 * L + 1.2));
     this.vel = { x: (dx / L) * v, y: 1.6, z: (dz / L) * v };
   }
   /** One step; returns true while the ball still moves. */
-  step(dt: number, ground: Ground = () => 0, solid: Solid = () => false): boolean {
+  step(dt: number, groundIn?: Ground | number | { y?: number }, solidIn?: Solid | MoverLike | unknown): boolean {
     if (this.held) return false;
+    const ground = asGround(groundIn), solid = asSolid(solidIn); dt = Math.min(Math.max(Number(dt) || 0, 0), 0.1);
     const sub = Math.max(1, Math.ceil(dt / 0.016)), h = dt / sub, p = this.pos, v = this.vel;
     for (let i = 0; i < sub; i++) {
       this.airT += h; v.y -= 9.8 * h;
@@ -399,9 +429,9 @@ export class ClapGame {
  * Dev / test check: friends left far behind, a ball inside a solid, an action without an answer. Each problem goes to
  * console.error("[interact] …") so the Vertal Preview's "Fix errors" sees it. Returns the list.
  */
-export function checkInteractions(o: { followers?: Follower[]; leader?: P3; ball?: Ball; solid?: Solid; interactions?: Interactions }): string[] {
+export function checkInteractions(o: { followers?: Array<Follower | Mate>; leader?: P3; ball?: Ball; solid?: Solid; interactions?: Interactions }): string[] {
   const out: string[] = [];
-  if (o.leader) for (const f of o.followers ?? []) { const g = flat(f.mate.pos, o.leader); if (g > 9) out.push(`companion "${f.mate.id}" is ${g.toFixed(1)} m behind the player`); }
+  if (o.leader) for (const f of (o.followers ?? []).filter(Boolean).map(asFollower)) { const g = flat(f.mate.pos, o.leader); if (g > 9) out.push(`companion "${f.mate.id}" is ${g.toFixed(1)} m behind the player`); }
   if (o.ball && o.solid && !o.ball.held && o.solid(o.ball.pos.x, o.ball.pos.z, o.ball.r * 0.5)) out.push("the ball is inside a solid");
   const i = o.interactions; if (i && i.facts.tried > i.facts.answered) out.push(`${i.facts.tried - i.facts.answered} action(s) got no answer (give the mate a character)`);
   for (const m of out) console.error(`[interact] ${m}`);
