@@ -72,8 +72,8 @@ export const REACTIONS: Record<InteractAct, Reaction> = {
   stand: { gesture: "wave", emotion: "warm", text: { en: ["See you!", "Bye!", "Later!"], pt: ["Até mais!", "Tchau!", "Até já!"], es: ["¡Hasta luego!", "¡Adiós!", "¡Nos vemos!"] } },
   hide: { gesture: "think", emotion: "joy", text: { en: ["I'll count to ten!", "Ready or not…", "Go hide!"], pt: ["Vou contar até dez!", "Lá vou eu…", "Vai esconder!"], es: ["¡Cuento hasta diez!", "Allá voy…", "¡Escóndete!"] } },
 };
-const langOf = (lang: string): Lang => (lang.startsWith("pt") ? "pt" : lang.startsWith("es") ? "es" : "en");
-export function reactionText(act: InteractAct, lang = "pt", seed = 0): string { const xs = REACTIONS[act].text[langOf(lang)]; return xs[Math.abs(Math.floor(seed)) % xs.length]; }
+const langOf = (lang: string = "pt"): Lang => (lang.startsWith("pt") ? "pt" : lang.startsWith("es") ? "es" : "en");
+export function reactionText(act: InteractAct | string, lang = "pt", seed = 0): string { const xs = REACTIONS[toAct(act)].text[langOf(String(lang ?? "pt"))]; return xs[Math.abs(Math.floor(seed)) % xs.length]; }
 const LABELS: Record<InteractAct, [string, string, string]> = {
   wave: ["Wave to {n}", "Acenar para {n}", "Saludar a {n}"], highfive: ["High-five {n}", "Toca aqui com {n}", "Chocar los cinco con {n}"],
   hug: ["Hug {n}", "Abraçar {n}", "Abrazar a {n}"], ball: ["Play ball with {n}", "Jogar bola com {n}", "Jugar a la pelota con {n}"],
@@ -82,18 +82,32 @@ const LABELS: Record<InteractAct, [string, string, string]> = {
   sit: ["Sit with {n}", "Sentar com {n}", "Sentarse con {n}"], stand: ["Stand up", "Levantar", "Levantarse"],
   hide: ["Hide-and-seek with {n}", "Esconde-esconde com {n}", "Escondite con {n}"],
 };
-export function actLabel(act: InteractAct, name: string, lang = "pt"): string { const L = langOf(lang); return LABELS[act][L === "pt" ? 1 : L === "es" ? 2 : 0].replace("{n}", name); }
+export function actLabel(act: InteractAct | string, name = "", lang = "pt"): string { const L = langOf(String(lang ?? "pt")); return LABELS[toAct(act)][L === "pt" ? 1 : L === "es" ? 2 : 0].replace("{n}", String(name ?? "")).replace(/\s+(com|para|a|con|to)\s*$/i, "").trim(); }
 export const ACT_ICON: Record<InteractAct, string> = { wave: "👋", highfive: "✋", hug: "🤗", ball: "⚽", pass: "🏐", kick: "⚽", rope: "🪢", clap: "👏", sit: "🪑", stand: "🧍", hide: "🙈" };
 /** How close the player stands for each action (m): the app walks the player there before both play their part. */
 export const ACT_DIST: Record<InteractAct, number> = { wave: 2.2, highfive: 0.85, hug: 0.62, ball: 2.6, pass: 3.5, kick: 4, rope: 1.6, clap: 0.8, sit: 0.9, stand: 0, hide: 1.4 };
 export function isKidSafe(act: string): act is InteractAct { return (INTERACT_ACTS as string[]).includes(act); }
+/** Ids apps write in their own words (pt/es/en) → the action. Unknown or unsafe → "wave" (never throws). */
+const ALIASES: Array<[RegExp, InteractAct]> = [
+  [/^(wave|acen|ola|olá|oi|hola|salud|cumpriment|tchau)/, "wave"], [/^(high.?five|highfive|toca|bate|choca|five)/, "highfive"],
+  [/^(hug|abra[cç]|abraz)/, "hug"], [/^(pass|passa|pasa|lan[cç]|throw|jog(a|ar)( a)? bola|catch|pega)/, "pass"], [/^(kick|chut|pate)/, "kick"],
+  [/^(ball|bola|pelota)/, "ball"], [/^(rope|jump.?rope|corda|cuerda|pular)/, "rope"], [/^(clap|palma)/, "clap"],
+  [/^(sit|senta|sient)/, "sit"], [/^(stand|levanta|de p[eé])/, "stand"], [/^(hide|escond|seek)/, "hide"],
+];
+export function toAct(id: unknown): InteractAct {
+  const s = String(id ?? "").trim().toLowerCase().replace(/[_-]+/g, " ");
+  if (isKidSafe(s)) return s;
+  if (/(push|shove|grab|pull|hit|punch|slap|chase|tackle|trip|person|empurr|agarr|puxa|bater|soco|tapa|persegu|captur|rasteira)/.test(s)) return "wave";
+  for (const [re, a] of ALIASES) if (re.test(s)) return a;
+  return "wave";
+}
 
 /**
  * Play an action: the mate turns face + gesture (their vertalCharacters character), the player's character answers, and
  * the bubble text comes back. An unknown / unsafe act becomes a wave.
  */
 export function react(act: string, m: Mate, opts: { lang?: string; seed?: number; player?: CharacterLike } = {}): { act: InteractAct; text: string; gesture: string; emotion: string } {
-  const a: InteractAct = isKidSafe(act) ? act : "wave"; const r = REACTIONS[a];
+  const a: InteractAct = (UNSAFE_ACTS as readonly string[]).includes(String(act).toLowerCase()) ? "wave" : toAct(act); const r = REACTIONS[a];
   m.character?.emotion(r.emotion); m.character?.gesture(r.gesture);
   if (r.player) opts.player?.gesture(r.player);
   return { act: a, text: reactionText(a, opts.lang ?? "pt", opts.seed ?? Math.random() * 3), gesture: r.gesture, emotion: r.emotion };

@@ -144,3 +144,21 @@ describe('vertalInteract: generated apps must use the runtime (live test 2026-12
     }
   });
 });
+
+describe('vertalInteract: ids in the app\'s own words never crash (live test 2026-12-11: actLabel("acenar") threw)', () => {
+  it('maps pt/es/en ids, keeps unsafe ones a wave, labels without a name', async () => {
+    const { toAct, actLabel: label, reactionText: say, react: answer } = await import('../../templates/vertal-app-kit/vertalInteract');
+    expect(['acenar', 'toca', 'abraco', 'abraçar', 'bola', 'passar', 'corda', 'palmas', 'esconde-esconde', 'high_five', 'Hug'].map(toAct)).toEqual(['wave', 'highfive', 'hug', 'hug', 'ball', 'pass', 'rope', 'clap', 'hide', 'highfive', 'hug']);
+    for (const bad of ['empurrar', 'push', 'grab', 'catch_person', 'chase', 'kick_person', undefined, 42]) expect(toAct(bad)).toBe('wave');
+    expect(label('acenar')).toBe('Acenar'); expect(label('toca', 'Bia')).toBe('Toca aqui com Bia'); expect(label('abraco', '', 'en')).toBe('Hug');
+    expect(say('bola')).toBeTruthy(); expect(answer('agarrar', { id: 'x', pos: { x: 0, z: 0 } }).act).toBe('wave');
+  });
+});
+
+describe('vertalInteract: fast plan rule', () => {
+  it('tells the plan not to write its own simulation and to use the Vertal action ids', async () => {
+    const { fastHelpersPlanRule } = await import('../../supabase/functions/_shared/vibeFastBuild');
+    expect(fastHelpersPlanRule(['src/lib/vertalInteract.ts'])).toMatch(/não planeje simulação.*wave, highfive, hug/);
+    expect(fastHelpersPlanRule(['src/lib/vertalPhoto.ts'])).not.toMatch(/simulação/);
+  });
+});
