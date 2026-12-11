@@ -58,6 +58,8 @@ void main(){
 export class World {
   group = new THREE.Group();
   colliders: Collider[] = [];
+  /** v4.1: sight-only solids (a signpost's board, up off the ground): the camera and face checks see them, walking does not. */
+  sight: Collider[] = [];
   props = new Map<string, THREE.Object3D>();
   propDefs = new Map<string, PropDef>();
   private sun: THREE.DirectionalLight;
@@ -455,7 +457,8 @@ export class World {
     if (p.id) { this.props.set(p.id, o); this.propDefs.set(p.id, p); }
     if (p.hidden) o.visible = false;
     // v3.8.1: border trees (collide = false) now block walking too, as edge colliders the camera ignores
-    for (const c of collidersFor(p)) { const rot = ((p.rotation ?? 0) * Math.PI) / 180, lx = c.x, lz = c.z; c.x = x + lx * Math.cos(rot) + lz * Math.sin(rot); c.z = z - lx * Math.sin(rot) + lz * Math.cos(rot); c.rot = -rot; c.kind = p.kind; c.id = p.id; c.y0 = this.height(x, z); if (!collide) c.edge = true; this.colliders.push(c); } // v2.1: -rot = the inverse turn resolve()/rayHit() expect (boxes at 15°/20° were mirrored before)
+    for (const c of collidersFor(p)) { const rot = ((p.rotation ?? 0) * Math.PI) / 180, lx = c.x, lz = c.z; c.x = x + lx * Math.cos(rot) + lz * Math.sin(rot); c.z = z - lx * Math.sin(rot) + lz * Math.cos(rot); c.rot = -rot; c.kind = p.kind; c.id = p.id; c.y0 = this.height(x, z); if (!collide) c.edge = true; this.colliders.push(c); }
+    if (collide && p.solid !== false) for (const c of sightFor(p)) { const rot = ((p.rotation ?? 0) * Math.PI) / 180; c.rot = -rot; c.x = x; c.z = z; c.kind = p.kind; c.id = p.id; c.y0 = this.height(x, z) + (c.y0 ?? 0); this.sight.push(c); } // v2.1: -rot = the inverse turn resolve()/rayHit() expect (boxes at 15°/20° were mirrored before)
     return o;
   }
 
@@ -590,7 +593,7 @@ export class World {
   /** Distance along a ray to the first wall/house/stall/trunk (or terrain), up to max. */
   rayHit(o: THREE.Vector3, d: THREE.Vector3, max: number): number {
     let best = max;
-    for (const c of this.colliders) {
+    for (const c of this.sight.length ? [...this.colliders, ...this.sight] : this.colliders) {
       if (c.edge || !this.active(c)) continue;
       const y0 = c.y0 ?? 0, y1 = y0 + (c.h ?? 2.5);
       if (c.r !== undefined) {
@@ -630,6 +633,12 @@ function collidersFor(p: PropDef): Collider[] {
   if (typeof p.solid === "number" && p.solid > 0) return [{ x: 0, z: 0, r: p.solid, h: (p.size?.[1] || 1.5) }];
   if (p.kind === "goal") return [{ x: -1.8, z: 0, r: 0.12, h: 2 }, { x: 1.8, z: 0, r: 0.12, h: 2 }]; // the two posts (the bar is overhead)
   const c = colliderFor(p); return c ? [c] : [];
+}
+/** v4.1: sight-only boxes (y0 = height of the bottom above the ground). A signpost's board stands 1.8–2.4 m up, past the
+ * post's round solid, and hid a face in a shot the camera thought was clear. */
+export function sightFor(p: PropDef): Collider[] {
+  if (p.kind === "sign") return [{ x: 0, z: 0, hw: 0.74, hd: 0.08, y0: 1.75, h: 0.7 }];
+  return [];
 }
 function colliderFor(p: PropDef): Collider | null {
   const [w, h, d] = p.size ?? [0, 0, 0];

@@ -15,7 +15,7 @@ const calm = { hasBall: false, sitting: false, calm: true, sneaking: false, carr
 
 describe('v4.1 the player plays with the characters', () => {
   it('version 4.1 and play.ts in the generated template', () => {
-    expect(VGK_VERSION).toBe('4.1.0'); expect(VGK_PATCH).toBe('4.1.0');
+    expect(VGK_VERSION).toBe('4.1.0'); expect(VGK_PATCH).toMatch(/^4\.1\.\d+$/);
     expect(file('src/engine/play.ts')).toMatch(/export class BallBody/); expect(file('src/engine/game.ts')).toMatch(/private playCheck\(/);
   });
   it('context actions: hug only for family and friends, high-five for kid friends, everyone gets a wave', () => {

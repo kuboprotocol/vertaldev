@@ -11,11 +11,11 @@ import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
 import { BokehPass } from "three/examples/jsm/postprocessing/BokehPass.js";
 import type { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { buildWater, GRADES, gradePass, HDRI_INTENSITY, hdriEnvironment, tickGrade, type Water } from "./cinematic";
-import { animateSkinned, dressRig, loadHumanoidLibrary } from "./humanoid";
+import { animateSkinned, dressRig, loadHumanoidLibrary, retargetGesture } from "./humanoid";
 import { LIBRARY_LICENSES } from "./library";
 import { applyGeneratedTextures, pbr } from "./textures";
 import { animate, buildCharacter, mat, portraitOf, setExpression, type Rig } from "./characters";
-import { arguePhase, busy, gesture, lifeOf, live, reaction, readLine, settle } from "./life";
+import { arguePhase, busy, gesture, GESTURES, lifeOf, live, reaction, readLine, settle } from "./life";
 import { playtest } from "./playtest";
 import { lang as uiLang } from "./i18n";
 import { actionsFor, actLabel, ACT_ICON, BallBody, bondOf, Bubble, followSlot, followSpeed, handOf, PLAY_CSS, reactionText, REACTIONS, Rope, type PlayAct } from "./play";
@@ -1310,6 +1310,8 @@ export class Game {
       // v4.0 living characters: gestures, idle fidgets, talking hands, emotion eyes, motion meter
       // v4.0.1: no fidgets inside a conversation
       live(a.rig, dt, { idle: a.speed < 0.05 && a.pose === "stand" && !(this.state === "dialogue" && this.dlgWho.has(a.def.id)), sitting: a.pose === "sit", sleeping: a.pose === "sleep", talking, reduce: !!this.settings.reduceMotion });
+      // v4.1: the same gesture on a library (rigged) body: arms retargeted from the storybook pose, nod / bow on head and spine
+      const LG = a.rig.life?.g; if (a.rig.skinned && LG) { const gd = GESTURES[LG.name]; const gp = gd.f(LG.t, Math.min(1, LG.t / LG.dur)); retargetGesture(a.rig, LG.w, { left: LG.left, hands: gd.hands, head: gp.add?.head, torso: gp.add?.torso }); }
       if (a.hop) a.rig.body.position.y += a.hop; // v4.1: jumping the rope
       if (talking) a.rig.head.rotation.y += Math.sin(a.t * 2) * 0.06;
       let vis = !(this.cam.first && a.def.id === this.playerId && this.state === "play");
@@ -1339,14 +1341,23 @@ export class Game {
    * one they talk to; while exploring, people standing near the player glance at them. Null = their own idle look-around. */
   private gazeOf(a: Actor, pl: Actor | null): { yaw: number; pitch: number } | null {
     if (a.pose === "sleep") return null;
-    let t: Actor | null = null;
+    let t: Actor | null = null, pt: THREE.Vector3 | null = null;
     if (this.state === "dialogue" && this.dlgSpeaker) {
       const sp = this.actors.get(this.dlgSpeaker) ?? null;
       if (sp === a) t = (this.shotLs ? this.actors.get(this.shotLs) : null) ?? (a !== pl ? pl : this.lastTalker && this.lastTalker !== a.def.id ? this.actors.get(this.lastTalker) ?? null : null);
       else if (sp && sp.rig.root.visible && sp.pos.distanceTo(a.pos) < 8) t = sp;
-    } else if (this.state === "play" && pl && a !== pl && a.speed < 0.1 && a.pos.distanceTo(pl.pos) < 4) t = pl;
-    if (!t || t === a || !t.rig.root.visible) return null;
-    const me = this.faceOf(a), to = this.faceOf(t);
+    } else if (this.state === "play" && pl) {
+      // v4.1 eye contact: answering the player → the player; in a game → the ball in the air or the friend they face; the
+      // player looks at whoever they are about to play with; otherwise someone standing near the player looks at them
+      const g = a.group, B = g?.body;
+      if (a !== pl && (a.reactT ?? 0) > 0) t = pl;
+      else if (g && B && !(B.held && g.members[g.holder] === a) && a.pos.distanceTo(B.pos) < 14) pt = B.pos;
+      else if (g && a.faceTo) { let bd = 1.2; for (const m of g.members) { if (m === a) continue; const d = m.pos.distanceTo(a.faceTo); if (d < bd) { bd = d; t = m; } } }
+      else if (a === pl) { const n = this.pend?.a ?? this.actNear?.a; if (n && n.pos.distanceTo(a.pos) < 3.2) t = n; }
+      else if (a.speed < 0.1 && a.pos.distanceTo(pl.pos) < 4) t = pl;
+    }
+    if (!pt && (!t || t === a || !t.rig.root.visible)) return null;
+    const me = this.faceOf(a), to = pt ?? this.faceOf(t!);
     let yaw = Math.atan2(to.x - me.x, to.z - me.z) - a.yaw;
     yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
     if (Math.abs(yaw) > 1.9) return null; // behind them: they do not twist round

@@ -391,3 +391,47 @@ export function animateSkinned(r: Rig, dt: number, speed: number, pose: Pose) {
   if (old) { const sp = s.bones.get("spine_02"), nk = s.bones.get("neck_01"); if (sp) sp.rotateX(-s.hunch * 0.35); if (nk) nk.rotateX(s.hunch * 0.25); }
   const hd = s.bones.get("Head"); if (hd && r.look) hd.rotateY(r.look * 0.8);
 }
+
+// ---------- v4.1 gestures on the library bodies ----------
+// The gesture poses (life.ts) are written for the storybook rig, which keeps animating underneath the skinned body. While a
+// gesture plays, each arm bone of the library skeleton (Mixamo / Unreal-style names) is turned so it points where the
+// storybook arm points (direction retarget in world space: no axis conventions needed), blended by the gesture's weight;
+// head and spine get the gesture's nod / tilt / bow as world-axis turns. The clip (idle, talk, walk) stays underneath.
+const LIMBS: Array<[keyof Rig, string, string]> = [["armR", "upperarm_r", "lowerarm_r"], ["foreR", "lowerarm_r", "hand_r"], ["armL", "upperarm_l", "lowerarm_l"], ["foreL", "lowerarm_l", "hand_l"]];
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3(), _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _w = new THREE.Quaternion(), _id = new THREE.Quaternion();
+function boneByName(s: Skinned, n: string): THREE.Bone | undefined { return s.bones.get(n) ?? s.bones.get(n.replace(/_([lr])$/, (_m, c) => `_${c.toUpperCase()}`)); }
+/** Turn a bone in world space by quaternion q (keeps the parent chain). */
+function turnWorld(b: THREE.Bone, q: THREE.Quaternion) {
+  b.updateWorldMatrix(true, false);
+  const pw = b.parent ? b.parent.getWorldQuaternion(_p) : _p.identity();
+  b.getWorldQuaternion(_w); _w.premultiply(q); b.quaternion.copy(pw.invert().multiply(_w));
+  b.updateMatrixWorld(true);
+}
+/**
+ * After the clip and the storybook gesture (call once per frame): w = the gesture's weight (0 = clip only), hands = which
+ * arms the gesture uses (0 none, 1 one, 2 both), head/torso = the gesture's extra nod/turn (radians, storybook axes).
+ */
+export function retargetGesture(r: Rig, w: number, o: { left?: boolean; hands?: number; head?: [number, number, number]; torso?: [number, number, number] } = {}): number {
+  const s = r.skinned; if (!s || !s.shown || w < 0.02) return 0;
+  let moved = 0;
+  const yaw = r.root.rotation.y, right = _d.set(Math.cos(yaw), 0, -Math.sin(yaw)).clone(), up = new THREE.Vector3(0, 1, 0);
+  if (o.hands) for (const [j, bn, cn] of LIMBS) {
+    const left = (j as string).endsWith("L"); if (o.hands === 1 && left !== !!o.left) continue;
+    const src = r[j] as THREE.Object3D, b = boneByName(s, bn), c = boneByName(s, cn); if (!src || !b || !c) continue;
+    src.updateWorldMatrix(true, false); const want = _a.set(0, -1, 0).applyQuaternion(src.getWorldQuaternion(_q)).normalize().clone();
+    b.updateWorldMatrix(true, true); const now = c.getWorldPosition(_b).sub(b.getWorldPosition(_a)).normalize();
+    if (now.lengthSq() < 0.5) continue;
+    const q = new THREE.Quaternion().setFromUnitVectors(now, want); q.slerp(_id, 1 - Math.min(1, w));
+    moved += 2 * Math.acos(Math.min(1, Math.abs(q.w)));
+    turnWorld(b, q);
+  }
+  const hd = boneByName(s, "Head"), sp = boneByName(s, "spine_03") ?? boneByName(s, "spine_02");
+  const nodTurn = (b: THREE.Bone | undefined, v?: [number, number, number]) => {
+    if (!b || !v) return; const k = Math.min(1, w);
+    if (Math.abs(v[0]) > 1e-3) turnWorld(b, new THREE.Quaternion().setFromAxisAngle(right, v[0] * k)); // nod / bow (storybook +x = head down)
+    if (Math.abs(v[1]) > 1e-3) turnWorld(b, new THREE.Quaternion().setFromAxisAngle(up, v[1] * k)); // shake / look
+    moved += Math.abs(v[0] * k) + Math.abs(v[1] * k);
+  };
+  nodTurn(hd, o.head); nodTurn(sp, o.torso);
+  return moved;
+}
