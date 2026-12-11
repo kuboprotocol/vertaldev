@@ -141,7 +141,13 @@ export type NpcBehavior =
   | { type: "patrol"; path: Vec2[]; speed?: number; pauseAt?: number }
   | { type: "follow"; target: string; distance?: number }
   | { type: "sleep" }
-  | { type: "sit" };
+  | { type: "sit" }
+  /** v4.0: kids playing together (ball passing, running in a ring, jump rope, hide-and-seek, clapping game) with the others in `with`. */
+  | { type: "play"; game?: "ball" | "tag" | "jumprope" | "hideseek" | "clap"; with?: string[] }
+  /** v4.0: an ambient chat with the others in `with` (turn-taking, gestures, laughs; no audio). */
+  | { type: "chat"; with?: string[] }
+  /** v4.0: a friendly argument with `with` that ends making up (kid-safe: words, crossed arms, sulking, a palm held up — never hitting). Then they chat. */
+  | { type: "argue"; with: string; makeUp?: "highfive" | "hug" };
 
 export interface CharacterDef {
   id: string;

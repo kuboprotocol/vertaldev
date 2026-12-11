@@ -18,7 +18,7 @@ const file = (p: string) => GAME_KIT_FILES.find((f) => f.path === p)?.content ??
 
 describe('v3.9 engine', () => {
   it('version and generated template are 3.9', () => {
-    expect(VGK_VERSION).toMatch(/^(3\.9|4\.\d)\.0$/); expect(VGK_PATCH).toMatch(/^(3\.9|4\.\d)\.0$/); // v4.0 keeps every 3.9 feature
+    expect(VGK_VERSION).toMatch(/^(3\.9|4\.\d)\.0$/); expect(VGK_PATCH).toMatch(/^(3\.9\.0|4\.\d\.\d)$/); // v4.0 keeps every 3.9 feature
     expect(file('src/engine/version.ts')).toMatch(/(3\.9|4\.\d)\.0/);
     expect(file('src/engine/fonts.ts')).toMatch(/SIL Open Font License/);
   });
@@ -45,7 +45,7 @@ describe('v3.9 engine', () => {
     expect(g).toMatch(/private blockedFromPlayer\(/); expect(g).toMatch(/private unhide\(/);
     expect(g).toMatch(/this\.spot\(s\.at\), s\.behavior\?\.type === "sit" \|\| s\.behavior\?\.type === "sleep", true\)/);
     expect(g).toMatch(/lips && sp\.rig\.mouth/);
-    expect(g).toMatch(/const want = spread > 3 \? Math\.min\(7, 1\.4 \+ spread \* 0\.85\) : 3\.4/);
+    expect(g).toMatch(/const want = spread > 3 \|\| grp\.length \? Math\.min\(7, Math\.max\(3\.4, 1\.4 \+ spread \* 0\.85\)\) : 3\.4/); // v4.0.1: three-shots widen too
   });
   it('perf baseline is kept per game and tier in the browser', () => {
     const g = file('src/engine/game.ts');

@@ -89,6 +89,8 @@ export function gesture(r: Rig, name: Gesture | undefined, delay = 0, now = fals
   if (now) { L.q.length = 0; L.g = null; }
   if (L.q.length < 3) L.q.push({ name, at: delay });
 }
+/** v4.0.1: end what the hands are doing (a fidget) with a quick blend out — a speaker starting a line never talks behind a raised arm. */
+export function settle(r: Rig) { const L = r.life; if (!L) return; L.q.length = 0; if (L.g) L.g.t = Math.max(L.g.t, L.g.dur * 0.8); L.fidget = Math.max(L.fidget, 6); }
 export function busy(r: Rig) { const L = r.life; return !!(L && (L.g || L.q.length)); }
 
 /** What a line feels like and the gesture that goes with it: the data tags win, else read from the words and the mood. */
@@ -169,7 +171,11 @@ export function live(r: Rig, dt: number, o: { idle: boolean; sitting: boolean; s
         if (side === "R" && r.sack) continue; // never let go of the sack rope (the cane hand may gesture: the cane goes along)
         const obj = r[j] as THREE.Object3D;
         if (set) { obj.rotation.x += (v[0] - obj.rotation.x) * w; obj.rotation.y += (v[1] - obj.rotation.y) * w; obj.rotation.z += (v[2] - obj.rotation.z) * w; }
-        else { obj.rotation.x += v[0] * w; obj.rotation.y += v[1] * w; obj.rotation.z += v[2] * w; }
+        else {
+          // v4.0.1: whoever is talking keeps the face up (a slump/bow while speaking hid the face under a hat brim)
+          const down = o.talking && (j === "head" || j === "torso" || j === "neck") && v[0] > 0 ? 0.3 : 1;
+          obj.rotation.x += v[0] * w * down; obj.rotation.y += v[1] * w; obj.rotation.z += v[2] * w;
+        }
       }
     };
     apply(true, p.set); apply(false, p.add);
@@ -189,4 +195,19 @@ export function live(r: Rig, dt: number, o: { idle: boolean; sitting: boolean; s
     L.still = rate < 0.02 ? L.still + dt : 0;
   }
   L.prev = cur;
+}
+
+/**
+ * v4.0 friendly argument timeline (seconds from the start): words → sulking back to back → one says sorry (the other holds
+ * up a palm: "leave me be", no contact) → making up (high-five or hug) → friends again. Kid-safe by construction.
+ */
+export const ARGUE_BEATS: Array<{ from: number; phase: "argue" | "sulk" | "sorry" | "makeup" | "friends" }> = [
+  { from: 0, phase: "argue" }, { from: 9, phase: "sulk" }, { from: 14, phase: "sorry" }, { from: 17.5, phase: "makeup" }, { from: 21, phase: "friends" },
+];
+export function arguePhase(t: number) { let p = ARGUE_BEATS[0].phase; for (const b of ARGUE_BEATS) if (t >= b.from) p = b.phase; return p; }
+/** Gestures a social beat may use (never rough): what the self-test and the docs promise. */
+export const KIND_GESTURES: Gesture[] = ["hips", "point", "shake", "shrug", "crossed", "turnaway", "pushaway", "bow", "scratch", "highfive", "hug", "laugh", "nod", "beat", "throw", "catch", "kick", "cheer", "clap", "jumprope", "cover", "lookaround", "wave"];
+/** Ball flight between two hands: a soft arc (apex above the higher hand). k = 0..1. */
+export function ballArc(from: THREE.Vector3, to: THREE.Vector3, k: number, apex = 0.9): THREE.Vector3 {
+  const p = from.clone().lerp(to, k); p.y += Math.sin(Math.PI * k) * apex; return p;
 }
