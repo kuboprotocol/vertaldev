@@ -251,6 +251,9 @@ Laércio (2026-12-10 23:49): "O velho não se mexe… personagens possam se mexe
 - Shot director: three-shot when three or more people stand around the speaker (every face must be in frame), over-the-shoulder alternates shoulders line by line and rejects a shoulder that would cover the lips (same test as Auto-QA), close-ups between a grown-up and a kid sit at the kid's eye level (looking up) or look down at the kid, and when every angle has the mouth behind someone the camera looks again from higher up. A speaker only hidden because they stood near the lens is framed, not dropped (fixed the "face cut" on a newly placed speaker).
 - Auto-QA (self-test): `frozen` (someone on screen without any motion for 4+ s), `friend-missing` (speaks in the chapter but never seen: in the cast → high, voice only → low), `overlap` (two people inside each other; the player is not judged since the self-test teleports it). The self-test result has `life: { frozen, overlaps, missing, groups }`.
 
+### Absorção 4.0 (phase 9 C)
+Any Vibe Code / Vertal Chat app with a character, NPC, mascot or talking avatar gets `src/lib/vertalCharacters.ts` (idle life, gestures, 14 emotions, `readLine`, 2D talking head by CSS variables) — see docs/TECNOLOGIAS-ABSORVIDAS.md "Fase 9". Device-side, no credits; kill switch `characters`.
+
 ## Rollout para todos (2026-12-10)
 
 Pedido do Laércio (2026-12-10 07:12): "espalhe essa tecnologia para a base do Vertal Dev". Todos os usuários recebem o kit
