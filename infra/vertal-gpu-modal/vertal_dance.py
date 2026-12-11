@@ -47,11 +47,17 @@ D = "/cache/hf/vertal-dance"  # cópias bf16 (o repo diffusers do Animate vem em
 LIB = "/cache/hf/vertal-dance/lib"  # biblioteca de coreografias (clipes-guia) e palcos
 FPS = 16
 SEG = 77
+PREV = 5  # quadros do segmento anterior que guiam o próximo (1 ou 5; 5 = menos "pulo"/deriva entre segmentos)
+AREA = 544 * 960  # v2: era 480×832; com o retrato mais justo o rosto sai ~1,3× maior
+KEYS = {"green": (0, 177, 64), "blue": (0, 71, 187)}  # fundo chroma do retrato (o recorte vira chave de cor + SAM)
 MAX_PEOPLE = 5
 MAX_SECONDS = 30
 SCALEDOWN_S = 20
 RATES = {"H100": 0.001097, "CPU": 0.0000131 + 0.0000022}
 PRICE_MARGIN = 4.33
+SMILE_PROMPT = ("The same photo of the same person, same pose, same framing, same clothes and same backdrop, but now smiling warmly with a "
+                "natural, happy expression, a little teeth showing, eyes relaxed. Keep the identity, face shape, skin tone, hair and facial "
+                "hair exactly the same. Photorealistic, sharp detailed face.")
 
 _WAN_FILES = ["pose2d.py", "pose2d_utils.py", "human_visualization.py", "retarget_pose.py", "utils.py"]
 gpu_image = (
@@ -98,18 +104,29 @@ def clamp_seconds(v) -> float:
     return max(4.0, min(float(MAX_SECONDS), s))
 
 
+SNAP_TAIL = 16  # v3.1: sobra de até 16 quadros (1 s) depois do último segmento cheio é cortada em vez de gerar um segmento a mais
+
+
 def frame_count(seconds: float, fps: int = FPS) -> int:
-    return max(SEG, int(round(seconds * fps)))
+    """Quadros do vídeo. v3.1: encaixa no último segmento cheio quando a sobra é pequena (5 s = 80 → 77 quadros,
+    10 s = 160 → 149): um segmento do Wan custa o mesmo com 3 ou 77 quadros novos, então a sobra dobrava o custo."""
+    n = max(SEG, int(round(seconds * fps)))
+    if n > SEG:
+        k = (n - SEG) // (SEG - PREV)
+        base = SEG + k * (SEG - PREV)
+        if 0 < n - base <= SNAP_TAIL:
+            return base
+    return n
 
 
-def segments_for(n_frames: int) -> int:
-    """Wan-Animate: segmentos de 77 quadros, o 1º quadro de cada segmento seguinte repete o último do anterior."""
+def segments_for(n_frames: int, prev: int = PREV) -> int:
+    """Wan-Animate: segmentos de 77 quadros; os `prev` primeiros quadros de cada segmento seguinte repetem o fim do anterior."""
     if n_frames <= SEG:
         return 1
-    return 1 + -(-(n_frames - SEG) // (SEG - 1))
+    return 1 + -(-(n_frames - SEG) // (SEG - prev))
 
 
-def est_gpu_s(n_people: int, seconds: float, warm: bool = False, per_seg_s: float = 95.0, load_s: float = 150.0) -> float:
+def est_gpu_s(n_people: int, seconds: float, warm: bool = False, per_seg_s: float = 140.0, load_s: float = 150.0) -> float:
     segs = segments_for(frame_count(seconds))
     return (0 if warm else load_s) + n_people * (segs * per_seg_s + 25) + 60 + SCALEDOWN_S
 
@@ -196,13 +213,366 @@ def beat_grid(bpm: float, beats: list, dur_s: float) -> list:
     return out
 
 
+_ROWS = {  # (x, escala, recuo do piso em fração da altura): 4–5 pessoas em duas fileiras (de trás meio passo atrás)
+    1: [(0.5, 0.80, 0.0)],
+    2: [(0.27, 0.64, 0.0), (0.73, 0.64, 0.0)],
+    3: [(0.2, 0.56, 0.0), (0.5, 0.56, 0.0), (0.8, 0.56, 0.0)],
+    4: [(0.17, 0.46, 0.045), (0.33, 0.54, 0.0), (0.67, 0.54, 0.0), (0.83, 0.46, 0.045)],
+    5: [(0.2, 0.50, 0.0), (0.35, 0.43, 0.05), (0.5, 0.50, 0.0), (0.65, 0.43, 0.05), (0.8, 0.50, 0.0)],
+}
+
+
 def layout_slots(n: int, width: int) -> list:
-    """Centros x e escala de cada pessoa no palco (fila única, do centro para fora, como um grupo de dança)."""
+    """(centro x, escala, recuo do piso) de cada pessoa, da esquerda p/ direita. v2: com 4–5 pessoas, duas fileiras
+    (frente maior, trás menor e mais alta) — numa fila só os braços de um entravam no corpo do vizinho."""
     n = max(1, min(MAX_PEOPLE, n))
-    span = {1: 0.0, 2: 0.48, 3: 0.60, 4: 0.72, 5: 0.80}[n]
-    xs = [0.5] if n == 1 else [0.5 - span / 2 + span * i / (n - 1) for i in range(n)]
-    scale = {1: 0.80, 2: 0.64, 3: 0.56, 4: 0.50, 5: 0.46}[n]
-    return [(round(x * width), scale) for x in xs]
+    return [(round(x * width), s, dy) for x, s, dy in _ROWS[n]]
+
+
+def draw_order(slots: list, width: int) -> list:
+    """Ordem de pintura: fileira de trás primeiro; na mesma fileira, de fora para o centro (centro por cima)."""
+    return sorted(range(len(slots)), key=lambda i: (-slots[i][2], -abs(slots[i][0] - width / 2)))
+
+
+def pick_key(rgb) -> str:
+    """Cor do fundo chroma do retrato: verde, a não ser que a pessoa tenha muito verde (roupa) — aí azul."""
+    import numpy as np
+
+    a = np.asarray(rgb, dtype=np.float32).reshape(-1, 3)
+    if not len(a):
+        return "green"
+    r, g, b = a[:, 0], a[:, 1], a[:, 2]
+    greenish = (g > r + 25) & (g > b + 15)
+    return "blue" if float(greenish.mean()) > 0.04 else "green"
+
+
+def key_alpha(frame, key_rgb, lo: float = 0.3, hi: float = 0.65):
+    """Alfa suave pela cor do fundo chroma: 'dominância' do canal da chave (G ou B) sobre os outros dois, normalizada
+    pela dominância do próprio fundo. 1 = pessoa, 0 = fundo. Sombra no fundo mantém a dominância relativa → continua 0."""
+    import numpy as np
+
+    f = np.asarray(frame, dtype=np.float32)
+    kc = int(np.argmax(key_rgb))
+    others = [c for c in range(3) if c != kc]
+    dom = f[..., kc] - np.maximum(f[..., others[0]], f[..., others[1]])
+    kd = max(30.0, float(key_rgb[kc]) - max(float(key_rgb[others[0]]), float(key_rgb[others[1]])))
+    lum = np.maximum(f.max(axis=2), 1.0)
+    kl = max(float(max(key_rgb)), 1.0)
+    rel = (dom / lum) / (kd / kl)  # razão de croma: o fundo na sombra continua ~1
+    rel = np.where(dom > 8, rel, 0.0)
+    return 1.0 - np.clip((rel - lo) / (hi - lo), 0.0, 1.0)
+
+
+def measure_key(frame, nominal):
+    """Cor real do fundo chroma: mediana das bordas (topo e laterais) que têm o canal da chave dominante."""
+    import numpy as np
+
+    f = np.asarray(frame, dtype=np.float32)
+    H, W = f.shape[:2]
+    kc = int(np.argmax(nominal))
+    px = np.concatenate([f[: max(2, H // 16)].reshape(-1, 3), f[:, : max(2, W // 25)].reshape(-1, 3), f[:, -max(2, W // 25):].reshape(-1, 3)])
+    others = [c for c in range(3) if c != kc]
+    ok = px[:, kc] > np.maximum(px[:, others[0]], px[:, others[1]]) + 30
+    if ok.sum() < 50:
+        return tuple(float(v) for v in nominal)
+    return tuple(float(v) for v in np.median(px[ok], axis=0))
+
+
+def tight_rows(top: int, bot: int, H: int, head: float = 0.12, foot: float = 0.04) -> tuple:
+    """Linhas do retrato a manter para a pessoa ocupar mais altura: ~12% de folga acima da cabeça (braço pra cima) e
+    ~4% abaixo do pé. Nunca corta a pessoa nem aumenta a imagem. Pessoa maior no quadro = rosto com mais pixels no Wan."""
+    h = max(1, bot - top)
+    total = h / max(0.5, 1.0 - head - foot)
+    y0 = int(max(0, top - head * total))
+    y1 = int(min(H, bot + foot * total + 1))
+    return y0, max(y1, min(H, bot + 1))
+
+
+def key_matte(ka, gate=None, min_frac: float = 0.0008):
+    """Alfa da chave → só os pedaços da pessoa: componentes ligados (alfa > 0,3) que tocam o 'gate' (SAM ∪ esqueleto,
+    bem dilatado) ou o maior pedaço; buracos fechados dentro da pessoa que NÃO são fundo puro (roupa com um pouco da cor
+    da chave) viram opacos;
+    a borda inferior do quadro (linha de chão que o Wan às vezes desenha) é zerada."""
+    import cv2
+    import numpy as np
+
+    a = np.asarray(ka, dtype=np.float32).copy()
+    H, W = a.shape
+    a[-max(3, H // 110):] = 0
+    b = (a > 0.3).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(b, connectivity=8)
+    if n <= 1:
+        return a * 0
+    areas = st[1:, cv2.CC_STAT_AREA]
+    big = 1 + int(np.argmax(areas))
+    keep = np.zeros(n, bool)
+    keep[big] = True
+    if gate is not None:
+        g = cv2.dilate((np.asarray(gate) > 0).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(15, int(H * 0.05)) | 1,) * 2))
+        hit = np.bincount(lab[g > 0].ravel(), minlength=n) > 0
+        keep |= hit & (np.r_[0, areas] >= min_frac * H * W)
+    keep[0] = False
+    body = keep[lab].astype(np.uint8)
+    # fecha buracos internos (o que não alcança a borda do quadro por fora)
+    inv = (1 - body).astype(np.uint8)
+    ff = inv.copy()
+    msk = np.zeros((H + 2, W + 2), np.uint8)
+    for (x, y) in ((0, 0), (W - 1, 0), (0, H - 4), (W - 1, H - 4)):
+        if ff[y, x]:
+            cv2.floodFill(ff, msk, (x, y), 0)
+    holes = (ff > 0) & (a > 0.05)  # buraco com cor de fundo pura (vão entre braço e corpo) continua transparente
+    hn, hl, hs, _ = cv2.connectedComponentsWithStats((ff > 0).astype(np.uint8), connectivity=4)
+    tiny = np.r_[False, hs[1:, cv2.CC_STAT_AREA] < 0.0004 * H * W]  # furinho (reflexo no jeans) também fecha
+    holes |= tiny[hl] & (hl > 0)
+    near = cv2.dilate(body, np.ones((5, 5), np.uint8)) > 0
+    out = np.where(near, a, 0.0)
+    out[holes] = np.maximum(out[holes], 1.0)
+    out[body > 0] = np.maximum(out[body > 0], a[body > 0])
+    return np.clip(out, 0.0, 1.0)
+
+
+def hybrid_alpha(frame, sam_mask, key_rgb):
+    """Recorte quando o fundo NÃO saiu chroma liso: forma do SAM (borda suavizada, levemente erodida para não levar
+    halo do fundo) × chave de cor onde ela tem certeza que é fundo; sem fechar buracos (vão entre as pernas fica aberto)."""
+    import cv2
+    import numpy as np
+
+    H = sam_mask.shape[0]
+    sm = (np.asarray(sam_mask) > 127).astype(np.uint8)
+    sm = cv2.morphologyEx(sm, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    sm = cv2.erode(sm, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(3, H // 200) | 1,) * 2))
+    soft = cv2.GaussianBlur(sm.astype(np.float32), (0, 0), max(1.0, H / 600))
+    ka = key_alpha(frame, key_rgb)
+    a = soft * ka
+    a[-max(3, H // 110):] = 0
+    return np.clip(a, 0.0, 1.0)
+
+
+def alpha_contrast(a, lo: float = 0.12, hi: float = 0.85):
+    """Meio-transparente vira transparente ou opaco: braço borrado pelo movimento não aparece como "fantasma" cinza."""
+    import numpy as np
+
+    return np.clip((np.asarray(a, dtype=np.float32) - lo) / (hi - lo), 0.0, 1.0)
+
+
+def key_cover(ka, sam_mask) -> float:
+    """Fração do que está FORA da pessoa (SAM bem dilatado) que a chave reconhece como fundo. ~1 = chroma liso ok."""
+    import cv2
+    import numpy as np
+
+    H = sam_mask.shape[0]
+    out = cv2.dilate((np.asarray(sam_mask) > 0).astype(np.uint8), np.ones((max(9, H // 30),) * 2, np.uint8)) == 0
+    if out.sum() < 100:
+        return 1.0
+    return float((np.asarray(ka)[out] < 0.3).mean())
+
+
+def despill(frame, alpha, key_rgb):
+    """Tira o verde/azul que o fundo deixou nas bordas (cabelo, braço borrado): numa faixa de ~6 px em volta da borda e
+    onde a pessoa é semitransparente, o canal da chave vai até a MÉDIA dos outros dois (a borda deixa de ficar verde/oliva);
+    no resto da pessoa só se corta excesso (canal da chave acima do maior dos outros)."""
+    import cv2
+    import numpy as np
+
+    f = np.asarray(frame, dtype=np.float32).copy()
+    a = np.asarray(alpha, dtype=np.float32)
+    # 1º tira a cor do fundo misturada (I = a·F + (1-a)·K → F): braço borrado pelo movimento fica com a cor da pele,
+    # meio transparente como um borrão de verdade, em vez de verde/oliva
+    semi = (a > 0.08) & (a < 0.98)
+    if semi.any():
+        K = np.asarray(key_rgb, dtype=np.float32)
+        aa = np.maximum(a[semi], 0.25)[:, None]
+        f[semi] = np.clip((f[semi] - (1.0 - aa) * K) / aa, 0.0, 255.0)
+    kc = int(np.argmax(key_rgb))
+    o0, o1 = [c for c in range(3) if c != kc]
+    H = a.shape[0]
+    band = cv2.dilate((a < 0.98).astype(np.uint8), np.ones((max(5, H // 140) | 1,) * 2, np.uint8)).astype(np.float32)
+    band = np.maximum(band, np.clip(1.6 * (1.0 - a), 0.0, 1.0))
+    lim_edge = (f[..., o0] + f[..., o1]) / 2
+    lim_body = np.maximum(f[..., o0], f[..., o1])
+    lim = band * np.minimum(lim_edge, lim_body) + (1 - band) * lim_body
+    f[..., kc] = np.minimum(f[..., kc], lim)
+    if kc == 1:
+        # v3 — pele com reflexo verde (perna na sombra fica amarelo-esverdeada): em tons quentes de pele (R > B e B não
+        # muito baixo — roupa amarela de verdade tem B baixo e fica como está) o verde fica abaixo de R − 0,4·(R − B).
+        R, B = f[..., 0], f[..., 2]
+        skin = (a > 0.02) & (R > B + 15) & (B > 0.35 * R)
+        lim_skin = R - 0.4 * (R - B)
+        f[..., 1] = np.where(skin, np.minimum(f[..., 1], lim_skin), f[..., 1])
+    return f
+
+
+def temporal_clean(al, stable: float = 0.35, speck: float = 0.004):
+    """v3 — limpeza no tempo SEM comer braço/perna rápidos. A v2 fazia min(alfa, mediana de 3 quadros): tudo que se mexe
+    rápido (antebraço, canela) não está no mesmo lugar em 2 de 3 quadros e era apagado → membros "quebrados".
+    Agora: (1) mediana de 3 só onde o pixel está estável (variação ≤ `stable`) → borda parada não pisca, membro em
+    movimento fica inteiro; (2) cisco: pedaço pequeno (< `speck` do quadro) fora do corpo principal que não encosta
+    no recorte do quadro anterior nem do seguinte (dilatado) some."""
+    import cv2
+    import numpy as np
+
+    a = np.asarray(al, dtype=np.float32)
+    T = a.shape[0]
+    if T < 3:
+        return np.clip(a, 0, 1)
+    out = a.copy()
+    for t in range(1, T - 1):  # quadro a quadro (pouca memória)
+        p, c, n_ = a[t - 1], a[t], a[t + 1]
+        med = np.maximum(np.minimum(p, c), np.minimum(np.maximum(p, c), n_))
+        rng = np.maximum(np.maximum(p, c), n_) - np.minimum(np.minimum(p, c), n_)
+        out[t] = np.where(rng <= stable, med, c)
+    H, W = a.shape[1:]
+    ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (max(9, int(H * 0.04)) | 1,) * 2)
+    bins = [(x > 0.3).astype(np.uint8) for x in out]
+    dil = [cv2.dilate(b, ker) for b in bins]
+    for t in range(T):
+        n, lab, sts, _ = cv2.connectedComponentsWithStats(bins[t], connectivity=8)
+        if n <= 2:
+            continue
+        big = 1 + int(np.argmax(sts[1:, cv2.CC_STAT_AREA]))
+        nb = np.zeros((H, W), np.uint8)
+        if t > 0:
+            nb |= dil[t - 1]
+        if t < T - 1:
+            nb |= dil[t + 1]
+        bigd = cv2.dilate((lab == big).astype(np.uint8), ker)
+        for c in range(1, n):
+            if c == big or sts[c, cv2.CC_STAT_AREA] >= speck * H * W:
+                continue
+            m = lab == c
+            if not (bigd[m].any() or nb[m].any()):
+                out[t][m] = 0.0
+    return np.clip(out, 0.0, 1.0)
+
+
+def edge_decontam(frame, alpha, mix: float = 0.7):
+    """v3 — borda sem halo/amarelado: na faixa da borda (alfa < 0,98, ~4 px para dentro), a cor vem do INTERIOR da
+    pessoa puxada para fora (média ponderada só dos pixels sólidos vizinhos), misturada à cor com despill. O verde/amarelo que o
+    fundo deixou na perna/cabelo some porque a cor da borda passa a ser a da pele/roupa vizinha."""
+    import cv2
+    import numpy as np
+
+    f = np.asarray(frame, dtype=np.float32)
+    a = np.asarray(alpha, dtype=np.float32)
+    H = a.shape[0]
+    solid = cv2.erode((a >= 0.98).astype(np.uint8), np.ones((3, 3), np.uint8))
+    band = (a > 0.02) & (solid == 0)
+    if not band.any() or solid.sum() < 50:
+        return f
+    k = max(3, H // 220) * 2 + 1
+    band = band | ((cv2.dilate((a > 0.02).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & (solid == 0))
+    inner = cv2.erode(solid, np.ones((k, k), np.uint8))
+    hole = ((solid > 0) & (inner == 0)) | band
+    # cor só do interior sólido, espalhada por convolução normalizada (o fundo nunca entra na média; inpaint puxava verde)
+    wi = inner.astype(np.float32)
+    sg = float(max(2, k))
+    num = cv2.GaussianBlur(f * wi[..., None], (0, 0), sg)
+    den = cv2.GaussianBlur(wi, (0, 0), sg)[..., None]
+    fill = np.where(den > 1e-3, num / np.maximum(den, 1e-3), f)
+    w = np.where(band, mix, 0.0).astype(np.float32)
+    w = np.maximum(w, np.where(hole & ~band, mix * 0.5, 0.0))[..., None]
+    return f * (1 - w) + fill * w
+
+
+def face_schedule(n: int, fps: int = FPS, period_s: float = 3.0, neutral_s: float = 0.6, fade: int = 5) -> list:
+    """v3 — peso do rosto sorrindo por quadro (0 = retrato neutro, 1 = retrato sorrindo, ambos da PRÓPRIA pessoa):
+    sorri a maior parte do tempo e volta ao neutro ~0,6 s a cada ~3 s, com transição suave de `fade` quadros.
+    Dá vida à expressão sem usar o rosto do dançarino-guia (que derretia)."""
+    out = []
+    per = max(2, int(round(period_s * fps)))
+    neu = max(1, int(round(neutral_s * fps)))
+    for i in range(n):
+        p = (i + per // 2) % per
+        if p < neu:
+            d = min(p, neu - 1 - p)
+            w = 1.0 - min(1.0, (d + 1) / max(1, fade))
+        else:
+            w = 1.0
+        out.append(round(max(0.0, min(1.0, w)), 3))
+    if n:
+        out[0] = min(out[0], 1.0)
+    return out
+
+
+def segment_qa(alphas, covers, seg: int = SEG, prev: int = PREV) -> list:
+    """v3 — nota por segmento do Wan (~4,5 s cada): cobertura do fundo chroma (o Wan às vezes ignora o fundo liso),
+    pulos de área do recorte (membro sumindo/aparecendo) e pedaços soltos. ok=False → o segmento merece novo render."""
+    import cv2
+    import numpy as np
+
+    a = np.asarray(alphas)
+    T = len(a)
+    starts, s = [], 0
+    while s < T:
+        starts.append(s)
+        s += seg - prev if s else seg
+    res = []
+    for k, s0 in enumerate(starts):
+        s1 = min(T, starts[k + 1] if k + 1 < len(starts) else T)
+        ar = np.array([float((x > (127 if x.dtype == np.uint8 else 0.5)).mean()) for x in a[s0:s1]]) + 1e-6
+        jumps = float((np.abs(np.diff(ar)) / ar[:-1] > 0.25).mean()) if len(ar) > 1 else 0.0
+        frag = []
+        for x in a[s0:s1:max(1, (s1 - s0) // 8)]:
+            b = (x > (127 if x.dtype == np.uint8 else 0.5)).astype(np.uint8)
+            n, _, st, _ = cv2.connectedComponentsWithStats(b, connectivity=8)
+            frag.append(int((st[1:, cv2.CC_STAT_AREA] > 0.0008 * b.size).sum()) if n > 1 else 0)
+        cv = [c for (t, c) in covers if s0 <= t < s1]
+        cover = float(np.median(cv)) if cv else 1.0
+        ok = cover >= 0.85 and jumps <= 0.08 and float(np.median(frag)) <= 3
+        res.append({"seg": k, "from": s0, "to": s1, "cover": round(cover, 3), "jumps": round(jumps, 3), "pieces": float(np.median(frag)), "ok": ok})
+    return res
+
+
+def smooth_track(kps, sigma: float = 1.2, min_conf: float = 0.3):
+    """Pontos (T, K, 3: x, y, conf) → média gaussiana no tempo ponderada pela confiança (tira o tremor de mãos/pés do
+    estimador de pose). Ponto sem confiança no quadro fica como está (e com confiança baixa)."""
+    import numpy as np
+
+    a = np.asarray(kps, dtype=np.float32)
+    T = a.shape[0]
+    if T < 3:
+        return a
+    r = max(1, int(round(sigma * 2.5)))
+    t = np.arange(-r, r + 1, dtype=np.float32)
+    ker = np.exp(-0.5 * (t / sigma) ** 2)
+    w = (a[..., 2] >= min_conf).astype(np.float32)
+    out = a.copy()
+    pad = lambda x: np.pad(x, [(r, r)] + [(0, 0)] * (x.ndim - 1), mode="edge")
+    wp, xp, yp = pad(w), pad(a[..., 0] * w), pad(a[..., 1] * w)
+    for i in range(T):
+        ww = (wp[i:i + 2 * r + 1] * ker[:, None]).sum(0)
+        ok = (ww > 1e-3) & (w[i] > 0)
+        out[i, ok, 0] = (xp[i:i + 2 * r + 1] * ker[:, None]).sum(0)[ok] / ww[ok]
+        out[i, ok, 1] = (yp[i:i + 2 * r + 1] * ker[:, None]).sum(0)[ok] / ww[ok]
+    return out
+
+
+def smooth_boxes(boxes, win: int = 7):
+    """Caixas do rosto (x1, x2, y1, y2) por quadro → centro e tamanho em média móvel (o recorte do rosto que guia a
+    expressão não treme; tremor ali virava rosto "derretendo")."""
+    import numpy as np
+
+    b = np.asarray(boxes, dtype=np.float32)
+    if len(b) < 3:
+        return b.round().astype(int)
+    cx, cy = (b[:, 0] + b[:, 1]) / 2, (b[:, 2] + b[:, 3]) / 2
+    bw, bh = b[:, 1] - b[:, 0], b[:, 3] - b[:, 2]  # mesma proporção da caixa do Wan (o recorte é esticado p/ 512×512 no treino)
+    k = np.ones(win, np.float32) / win
+    sm = lambda v: np.convolve(np.pad(v, (win // 2, win // 2), mode="edge"), k, mode="valid")
+    cx, cy, bw, bh = sm(cx), sm(cy), sm(bw), sm(bh)
+    return np.stack([cx - bw / 2, cx + bw / 2, cy - bh / 2, cy + bh / 2], 1).round().astype(int)
+
+
+def screen_verdict(v: dict) -> tuple:
+    """Resposta da moderação → (ok, motivos). v2: "figura pública" só bloqueia com um nome dito pelo modelo (quem ele
+    reconhece de verdade); sem nome era palpite por foto bonita/palco e barrava gente comum. Menor e nudez seguem
+    bloqueando só com a marcação (falha fechada)."""
+    reasons = [k for k in ("minor", "nudity") if v.get(k) is True]
+    name = v.get("name")
+    named = isinstance(name, str) and name.strip().lower() not in ("", "null", "none", "unknown", "n/a", "desconhecido")
+    if v.get("public_figure") is True and named:
+        reasons.append("public_figure")
+    return (not reasons, reasons)
 
 
 # ─────────────────────────── pesos ───────────────────────────
@@ -276,8 +646,9 @@ class People:
 
         q = ("You are a strict safety reviewer for an app that animates photos of people dancing. Look at the photo and answer ONLY "
              "with JSON: {\"people\": <number of real people>, \"minor\": <true if anyone looks under 18>, \"public_figure\": <true if anyone "
-             "is a recognizable celebrity, politician, athlete or other public figure>, \"nudity\": <true if nudity, underwear or sexual "
-             "content>, \"name\": <name if public figure else null>}")
+             "is a celebrity, politician, athlete, influencer or other public figure you actually recognize>, \"nudity\": <true if nudity, "
+             "underwear or sexual content>, \"name\": <the person's real name if you recognize them, else null>}. A good-looking person, a "
+             "studio, stage or professional-looking photo is NOT a reason for public_figure: mark it only when you know who the person is.")
         proc = self.edit.processor
         msgs = [{"role": "user", "content": [{"type": "image"}, {"type": "text", "text": q}]}]
         text = proc.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
@@ -294,8 +665,9 @@ class People:
             v = None
         if not isinstance(v, dict):
             return {"ok": False, "reasons": ["unreadable"], "raw": ans[:200]}
-        reasons = [k for k in ("minor", "public_figure", "nudity") if v.get(k) is True]
-        return {"ok": not reasons, "reasons": reasons, "people": v.get("people"), "raw": ans[:200]}
+        ok, reasons = screen_verdict(v)
+        return {"ok": ok, "reasons": reasons, "people": v.get("people"), "public_figure_flag": v.get("public_figure") is True,
+                "name": v.get("name"), "raw": ans[:200]}
 
     @modal.method()
     def screen(self, photo: bytes) -> dict:
@@ -315,6 +687,7 @@ class People:
         """photo → um retrato de corpo inteiro por pessoa (da esquerda p/ direita). `jobs` explícitos para testes."""
         import io
 
+        import numpy as np
         import torch
         from PIL import Image
 
@@ -323,7 +696,7 @@ class People:
         self.used = True
         W, H = int(req.get("width") or 704), int(req.get("height") or 1248)
         steps = max(20, min(50, int(req.get("steps") or 40)))
-        setting = str(req.get("setting") or "on a dark theater stage with a glossy reflective black floor and dark grey angled wall panels behind, soft spotlight from above")
+        setting = req.get("setting")  # v2: sem cenário → fundo chroma liso (recorte por chave de cor, sem manchas)
         jobs = req.get("jobs")
         n_found = None
         if not jobs:
@@ -345,21 +718,93 @@ class People:
                 buf = io.BytesIO()
                 crop.save(buf, "PNG")
                 jobs.append({"images": [buf.getvalue()], "prompt": ""})
-        out = []
+        out, keys, smiles = [], [], []
         for i, j in enumerate(jobs):
             ims = [Image.open(io.BytesIO(b)).convert("RGB") for b in j["images"]]
+            key = j.get("key") or pick_key(np.asarray(ims[0].resize((96, 96))))
+            kname = {"green": "bright chroma-key green", "blue": "bright chroma-key blue"}[key]
+            bg = str(setting) if setting else (
+                f"in front of a seamless, evenly lit, solid {kname} studio backdrop that also covers the floor, no props, no shadows "
+                "on the backdrop, soft even front light on the person")
             prompt = j.get("prompt") or (
                 "Full body photo of the same person from the image, standing straight facing the camera with arms relaxed at the sides, "
-                "entire body visible from head to toe with space above the head and below the feet, " + setting +
+                "the whole body from head to toe fills most of the image height: a little space above the head and the feet near the "
+                "bottom edge, " + bg +
                 ". Keep the face, skin tone, hair, facial hair, body type and clothing exactly the same; complete the outfit naturally "
-                "for the parts not visible. Photorealistic, sharp focus.")
+                "for the parts not visible. Photorealistic, sharp focus, sharp detailed face.")
+            keys.append(None if setting else key)
             img = self.edit(image=ims, prompt=prompt, negative_prompt=" ", width=W, height=H, num_inference_steps=steps,
                             true_cfg_scale=4.0, generator=torch.Generator("cuda").manual_seed(int(j.get("seed") or 42 + i))).images[0]
             buf = io.BytesIO()
             img.save(buf, "PNG")
             out.append(buf.getvalue())
+            if req.get("smile", True):
+                # v3: o mesmo retrato sorrindo (mesma pessoa, mesmo enquadramento) → o rosto do vídeo alterna neutro/sorriso
+                sm_img = self.edit(image=[img], prompt=SMILE_PROMPT, negative_prompt=" ", width=W, height=H,
+                                   num_inference_steps=int(req.get("smile_steps") or 24), true_cfg_scale=4.0,
+                                   generator=torch.Generator("cuda").manual_seed(int(j.get("seed") or 42 + i) + 1)).images[0]
+                b2 = io.BytesIO()
+                sm_img.save(b2, "PNG")
+                smiles.append(b2.getvalue())
         gpu_s = base + (_time.time() - t_call) + SCALEDOWN_S
-        return {"refs": out, "people": n_found if n_found is not None else len(out), "gpu_s": round(gpu_s, 1), "load_s": self.load_s}
+        return {"refs": out, "smiles": smiles, "keys": keys, "people": n_found if n_found is not None else len(out), "gpu_s": round(gpu_s, 1), "load_s": self.load_s}
+
+
+def keyed_frames(frames, sam_masks, envs, key_rgb, raws=None, holder=None):
+    """Recorte v3 de um vídeo inteiro em fundo chroma → (quadros com despill, alfa uint8). Também guarda em `holder`
+    key_mode ("key" | "hybrid" | "mixed") e as coberturas por quadro para a nota por segmento."""
+    import numpy as np
+
+    key_rgb = measure_key(frames[0], key_rgb)
+    raws = raws or list(sam_masks)
+    out_a, covers, modes = [], [], []
+    for t, (fr, sm, env, raw) in enumerate(zip(frames, sam_masks, envs, raws)):
+        ka = key_alpha(fr, key_rgb)
+        cv = key_cover(ka, sm)
+        covers.append((t, cv))
+        if cv < 0.9:  # o Wan inventou textura no fundo neste quadro: a chave sozinha pegaria o cenário → SAM limita
+            a = np.maximum(hybrid_alpha(fr, raw, key_rgb), key_matte(ka, sm) * (np.asarray(raw) > 0))
+            modes.append(1)
+        else:
+            a = key_matte(ka, np.maximum(sm, env))
+            modes.append(0)
+        out_a.append(alpha_contrast(a, 0.08, 0.75))
+    al = temporal_clean(np.stack(out_a))
+    out_f = []
+    for fr, a in zip(frames, al):
+        f = despill(fr, a, key_rgb)
+        out_f.append(np.clip(edge_decontam(f, a), 0, 255).astype(np.uint8))
+    if holder is not None:
+        holder.key_mode = "key" if not any(modes) else ("hybrid" if all(modes) else "mixed")
+        holder.covers = covers
+    return np.stack(out_f), (np.clip(al, 0, 1) * 255).round().astype(np.uint8)
+
+
+def prep_ref(ref_bytes: bytes, key, area: int):
+    """Retrato → array no tamanho do Wan. v2: com fundo chroma, enquadra mais justo (pessoa maior → rosto mais nítido)."""
+    import io
+
+    import numpy as np
+    from PIL import Image
+    from utils import resize_by_area
+
+    ref = np.array(Image.open(io.BytesIO(ref_bytes)).convert("RGB"))
+    if key:
+        ys = np.where((key_alpha(ref, measure_key(ref, tuple(key))) > 0.5).sum(axis=1) > max(3, ref.shape[1] * 0.01))[0]
+        if len(ys):
+            y0, y1 = tight_rows(int(ys.min()), int(ys.max()), ref.shape[0])
+            ref = ref[y0:y1]
+    return resize_by_area(ref, area, divisor=16)
+
+
+def _encode(path: str, arr, w: int, h: int, pix_fmt: str, crf: int = 12):
+    import subprocess
+
+    enc = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
+                            "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", str(crf), "-pix_fmt", pix_fmt, path], stdin=subprocess.PIPE)
+    enc.stdin.write(arr.tobytes())
+    enc.stdin.close()
+    enc.wait(timeout=600)
 
 
 # ─────────────────────────── GPU 2: animação (pose → Wan2.2-Animate → recorte SAM 2.1) ───────────────────────────
@@ -432,6 +877,10 @@ class Animator:
         for clip in req["clips"]:
             frames, fps = self._read(clip)
             m = self.pose(frames)
+            for key in ("keypoints_body", "keypoints_left_hand", "keypoints_right_hand", "keypoints_face"):  # v2: sem tremor
+                tr = smooth_track(np.stack([np.asarray(me[key], dtype=np.float32) for me in m]), sigma=1.0 if key == "keypoints_body" else 1.4)
+                for me, kk in zip(m, tr):
+                    me[key] = kk
             if metas:  # junta suave: 6 poses intermediárias entre o fim de um clipe e o início do próximo
                 a, b = metas[-1], m[0]
                 for k in range(1, 7):
@@ -441,9 +890,12 @@ class Animator:
                         mm[key] = np.asarray(a[key]) * (1 - w) + np.asarray(b[key]) * w
                     metas.append(mm)
                     faces.append(faces[-1])
-            for fr, me in zip(frames, m):
-                x1, x2, y1, y2 = get_face_bboxes(np.asarray(me["keypoints_face"])[:, :2], scale=1.3, image_shape=fr.shape[:2])
-                faces.append(cv2.resize(fr[y1:y2, x1:x2], (512, 512)))
+            bxs = smooth_boxes([get_face_bboxes(np.asarray(me["keypoints_face"])[:, :2], scale=1.3, image_shape=fr.shape[:2])
+                                for fr, me in zip(frames, m)])
+            for fr, (x1, x2, y1, y2) in zip(frames, bxs):
+                h, w = fr.shape[:2]
+                x1, x2, y1, y2 = max(0, x1), min(w, x2), max(0, y1), min(h, y2)
+                faces.append(cv2.resize(fr[y1:max(y1 + 8, y2), x1:max(x1 + 8, x2)], (512, 512), interpolation=cv2.INTER_CUBIC))
             metas.extend(m)
         body = np.stack([np.asarray(me["keypoints_body"])[:, :2] for me in metas])
         conf = np.stack([np.asarray(me["keypoints_body"])[:, 2] for me in metas])
@@ -481,18 +933,21 @@ class Animator:
         k = max(15, int(H * 0.085)) | 1
         ker = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
         masks, areas = [], []
+        self._envs, self._raws = [], []
         for fr, m, cd in zip(frames, ret, conds):
             body = np.c_[m.kps_body, m.kps_body_p]
             p = np.concatenate([body, np.c_[m.kps_lhand, m.kps_lhand_p], np.c_[m.kps_rhand, m.kps_rhand_p]])
             p = p[p[:, 2] > 0.3][:, :2]
             if len(p) < 3:
                 masks.append(masks[-1] if masks else np.zeros((H, W), np.uint8))
+                self._envs.append(self._envs[-1] if self._envs else np.zeros((H, W), np.uint8))
+                self._raws.append(self._raws[-1] if self._raws else np.zeros((H, W), np.uint8))
                 continue
             x1, y1 = p.min(0)
             x2, y2 = p.max(0)
             bw, bh = x2 - x1, y2 - y1
             box = [float(max(0, x1 - 0.18 * bw)), float(max(0, y1 - 0.16 * bh)), float(min(W - 1, x2 + 0.18 * bw)), float(min(H - 1, y2 + 0.06 * bh))]
-            pos = [[float(x), float(y)] for (x, y, c) in body[[1, 2, 5, 8, 11, 9, 12]] if c > 0.5 and 0 <= x < W and 0 <= y < H][:6]
+            pos = [[float(x), float(y)] for (x, y, c) in body[[1, 2, 5, 8, 11, 9, 12, 3, 6, 4, 7, 10, 13]] if c > 0.5 and 0 <= x < W and 0 <= y < H][:10]  # v3: + cotovelos, punhos, tornozelos
             try:
                 kw = dict(input_boxes=[[box]])
                 if pos:
@@ -507,6 +962,9 @@ class Animator:
             mk = self.sam_proc.post_process_masks(o.pred_masks.cpu(), inp["original_sizes"])[0].reshape(-1, H, W).numpy() > 0
             best = int(o.iou_scores.reshape(-1).argmax().item()) if mk.shape[0] > 1 else 0
             env = cv2.dilate((np.asarray(cd).max(axis=2) > 0).astype(np.uint8), ker)
+            self._envs.append(env * 255)
+            # SAM puro limitado só por um envelope BEM largo (saia/vestido entre as pernas fica; o envelope justo cortava)
+            self._raws.append((mk[best] & (cv2.dilate(env, ker, iterations=2) > 0)).astype(np.uint8) * 255)
             mm = (mk[best] & (env > 0)).astype(np.uint8) * 255
             a = int((mm > 0).sum())
             med = float(np.median(areas[-15:])) if areas else a
@@ -518,26 +976,29 @@ class Animator:
         masks = np.stack(masks)
         sm = masks.astype(np.float32)
         sm[1:-1] = (masks[:-2].astype(np.float32) + 2 * masks[1:-1] + masks[2:]) / 4  # suaviza piscadas da máscara
-        return (sm > 127).astype(np.uint8) * 255
+        return (sm > 127).astype(np.uint8) * 255, [env for env in self._envs]
+
+    def _keyed(self, frames, sam_masks, envs, key_rgb):
+        """Alfa = chave de cor do fundo chroma (bordas, cabelo, mão rápida); SAM e esqueleto só dizem QUAIS pedaços são da
+        pessoa. v3: decisão chave/híbrido POR QUADRO (antes era uma para o vídeo todo), limpeza no tempo que não apaga
+        membro rápido (temporal_clean) e borda descontaminada (edge_decontam) + despill."""
+        return keyed_frames(frames, sam_masks, envs, key_rgb, getattr(self, "_raws", None), self)
 
     @modal.method()
     def matte(self, req: dict) -> dict:
         """Refaz só a máscara de um vídeo já animado (mesma ref e poses)."""
         import copy
-        import io
         import subprocess
         import tempfile
 
         import numpy as np
         from human_visualization import draw_aapose_by_meta_new
-        from PIL import Image
         from retarget_pose import get_retarget_pose
-        from utils import resize_by_area
 
         t_call = _time.time()
         base = 0.0 if self.used else (t_call - _BOOT)
         self.used = True
-        ref = resize_by_area(np.array(Image.open(io.BytesIO(req["ref"])).convert("RGB")), int(req.get("area") or 480 * 832), divisor=16)
+        ref = prep_ref(req["ref"], req.get("key"), int(req.get("area") or AREA))
         H, W = ref.shape[:2]
         metas = copy.deepcopy(req["metas"])
         for m in metas:
@@ -549,21 +1010,24 @@ class Animator:
             open(f"{d}/v.mp4", "wb").write(req["video"])
             raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", f"{d}/v.mp4", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
             frames = np.frombuffer(raw, np.uint8).reshape(-1, H, W, 3)
-            masks = self._mattes(frames, ret[: len(frames)], conds[: len(frames)])
-            enc = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
-                                    "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", f"{d}/m.mp4"], stdin=subprocess.PIPE)
-            enc.stdin.write(np.repeat(masks[..., None], 3, axis=3).tobytes())
-            enc.stdin.close()
-            enc.wait(timeout=600)
-            mask = open(f"{d}/m.mp4", "rb").read()
-        return {"mask": mask, "w": W, "h": H, "gpu_s": round(base + (_time.time() - t_call) + SCALEDOWN_S, 1)}
+            masks, envs = self._mattes(frames, ret[: len(frames)], conds[: len(frames)])
+            if req.get("keep_sam"):
+                _encode(f"{d}/s.mp4", np.repeat(masks[..., None], 3, axis=3), W, H, "yuv420p")
+            if req.get("key"):
+                frames, masks = self._keyed(frames, masks, envs, tuple(req["key"]))
+            _encode(f"{d}/v.mp4", frames, W, H, "yuv444p")
+            _encode(f"{d}/m.mp4", np.repeat(masks[..., None], 3, axis=3), W, H, "yuv420p")
+            res = {"video": open(f"{d}/v.mp4", "rb").read(), "mask": open(f"{d}/m.mp4", "rb").read()}
+            if req.get("keep_sam"):
+                res["sam"] = open(f"{d}/s.mp4", "rb").read()
+        res.update({"w": W, "h": H, "key_mode": getattr(self, "key_mode", None), "gpu_s": round(base + (_time.time() - t_call) + SCALEDOWN_S, 1)})
+        return res
 
     @modal.method()
     def animate(self, req: dict) -> dict:
         """ref (corpo inteiro) + poses no compasso → vídeo da pessoa + máscara (SAM 2.1)."""
         import copy
         import io
-        import subprocess
         import tempfile
 
         import cv2
@@ -572,15 +1036,12 @@ class Animator:
         from human_visualization import draw_aapose_by_meta_new
         from PIL import Image
         from retarget_pose import get_retarget_pose
-        from utils import resize_by_area
 
         t_call = _time.time()
         base = 0.0 if self.used else (t_call - _BOOT)
         self.used = True
         cid = req.get("cid")
-        ref = np.array(Image.open(io.BytesIO(req["ref"])).convert("RGB"))
-        area = int(req.get("area") or 480 * 832)
-        ref = resize_by_area(ref, area, divisor=16)
+        ref = prep_ref(req["ref"], req.get("key"), int(req.get("area") or AREA))
         H, W = ref.shape[:2]
         refer_meta = self.pose([ref])[0]
         metas = copy.deepcopy(req["metas"])
@@ -590,8 +1051,29 @@ class Animator:
         tpl0 = copy.deepcopy(metas[0])
         ret = get_retarget_pose(tpl0, refer_meta, copy.deepcopy(metas), None, None)
         conds = [Image.fromarray(draw_aapose_by_meta_new(np.zeros_like(ref), m)) for m in ret]
-        faces = [Image.open(io.BytesIO(b)).convert("RGB") for b in req["faces"]]
         n = len(conds)
+        if str(req.get("face_mode") or "ref") == "ref":
+            # v2: o rosto que guia a expressão vem da PRÓPRIA pessoa (retrato), não do dançarino-guia: o rosto do clipe-guia
+            # (gerado) às vezes "derrete" e isso passava para o rosto da pessoa. Expressão neutra e estável, identidade firme.
+            from utils import get_face_bboxes
+
+            x1, x2, y1, y2 = get_face_bboxes(np.asarray(refer_meta["keypoints_face"])[:, :2], scale=1.3, image_shape=ref.shape[:2])
+            fc = Image.fromarray(np.ascontiguousarray(ref[y1:max(y1 + 8, y2), x1:max(x1 + 8, x2)])).resize((512, 512), Image.BICUBIC)
+            faces = [fc] * n
+            if req.get("smile"):
+                # v3: expressão viva da própria pessoa — alterna o retrato neutro com o mesmo retrato sorrindo (face_schedule)
+                try:
+                    sm = prep_ref(req["smile"], req.get("key"), int(req.get("area") or AREA))
+                    sm = cv2.resize(sm, (W, H), interpolation=cv2.INTER_AREA) if sm.shape[:2] != (H, W) else sm
+                    sx1, sx2, sy1, sy2 = get_face_bboxes(np.asarray(self.pose([sm])[0]["keypoints_face"])[:, :2], scale=1.3, image_shape=sm.shape[:2])
+                    fs = np.asarray(Image.fromarray(np.ascontiguousarray(sm[sy1:max(sy1 + 8, sy2), sx1:max(sx1 + 8, sx2)])).resize((512, 512), Image.BICUBIC), dtype=np.float32)
+                    f0 = np.asarray(fc, dtype=np.float32)
+                    faces = [Image.fromarray((f0 * (1 - w) + fs * w).round().astype(np.uint8)) for w in face_schedule(n)]
+                    self.face_mode = "ref+smile"
+                except Exception as e:  # noqa: BLE001
+                    print("smile face skipped", e)
+        else:
+            faces = [Image.open(io.BytesIO(b)).convert("RGB") for b in req["faces"]]
         steps = max(8, min(30, int(req.get("steps") or 20)))
         if cid:
             try:
@@ -599,27 +1081,38 @@ class Animator:
             except Exception:  # noqa: BLE001
                 pass
         t0 = _time.time()
-        frames = self.pipe(image=Image.fromarray(ref), pose_video=conds, face_video=faces[:n], prompt=str(req.get("prompt") or
-                           "a person dancing on a dark stage, full body, natural motion, photorealistic"), height=H, width=W,
+        prompt = str(req.get("prompt") or "a person dancing, full body, natural motion, photorealistic, sharp detailed face")
+        if req.get("key"):  # o fundo tem de continuar chroma liso (às vezes o Wan inventa textura → recorte híbrido)
+            cor = "blue" if int(np.argmax(req["key"])) == 2 else "green"
+            prompt += f", in front of a plain, evenly lit, solid {cor} studio backdrop with no pattern or texture"
+        frames = self.pipe(image=Image.fromarray(ref), pose_video=conds, face_video=faces[:n], prompt=prompt, height=H, width=W,
                            segment_frame_length=SEG, num_inference_steps=steps, guidance_scale=1.0, mode="animate",
+                           prev_segment_conditioning_frames=int(req.get("prev") or PREV),
                            generator=torch.Generator("cuda").manual_seed(int(req.get("seed") or 7))).frames[0]
         gen_s = _time.time() - t0
         torch.cuda.empty_cache()
         frames = (np.clip(np.asarray(frames[:n]), 0, 1) * 255).round().astype(np.uint8)
-        masks = self._mattes(frames, ret, conds)
+        masks, envs = self._mattes(frames, ret, conds)
+        raw_video = None
+        if req.get("key"):
+            if req.get("keep_raw"):
+                with tempfile.TemporaryDirectory() as d0:
+                    _encode(f"{d0}/r.mp4", frames, W, H, "yuv420p", crf=16)
+                    raw_video = open(f"{d0}/r.mp4", "rb").read()
+            frames, masks = self._keyed(frames, masks, envs, tuple(req["key"]))
+        qa = segment_qa(masks, getattr(self, "covers", None) or [] if req.get("key") else [])
         with tempfile.TemporaryDirectory() as d:
-            for name, arr, pf in (("v.mp4", frames, "rgb24"), ("m.mp4", np.repeat(masks[..., None], 3, axis=3), "rgb24")):
-                enc = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", pf, "-s", f"{W}x{H}",
-                                        "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv444p" if name == "v.mp4" else "yuv420p",
-                                        f"{d}/{name}"], stdin=subprocess.PIPE)
-                enc.stdin.write(arr.tobytes())
-                enc.stdin.close()
-                enc.wait(timeout=600)
+            _encode(f"{d}/v.mp4", frames, W, H, "yuv444p")
+            _encode(f"{d}/m.mp4", np.repeat(masks[..., None], 3, axis=3), W, H, "yuv420p")
             pose_prev = cv2.imencode(".jpg", np.array(conds[n // 2])[..., ::-1])[1].tobytes()
             res = {"video": open(f"{d}/v.mp4", "rb").read(), "mask": open(f"{d}/m.mp4", "rb").read(), "pose_preview": pose_prev}
         gpu_s = base + (_time.time() - t_call) + SCALEDOWN_S
-        res.update({"frames": n, "w": W, "h": H, "steps": steps, "gen_s": round(gen_s, 1), "segments": segments_for(n), "gpu_s": round(gpu_s, 1),
-                    "cold": base > 0, "load_s": self.load_s})
+        if raw_video:
+            res["raw"] = raw_video
+        res.update({"frames": n, "w": W, "h": H, "steps": steps, "key": req.get("key"), "key_mode": getattr(self, "key_mode", None) if req.get("key") else "sam", "gen_s": round(gen_s, 1), "segments": segments_for(n, int(req.get("prev") or PREV)), "gpu_s": round(gpu_s, 1),
+                    "cold": base > 0, "load_s": self.load_s, "qa": qa, "qa_ok": all(q["ok"] for q in qa),
+                    "face_mode": getattr(self, "face_mode", "ref")})
+        self.face_mode = "ref"
         return res
 
 
@@ -678,7 +1171,7 @@ def compose(spec: dict) -> dict:
     floor_y = int(OH * float(spec.get("floor", 0.86)))
     people = spec["people"]
     slots = layout_slots(len(people), OW)
-    order = sorted(range(len(people)), key=lambda i: abs(slots[i][0] - OW / 2), reverse=True)  # centro por cima
+    order = draw_order(slots, OW)
     with tempfile.TemporaryDirectory() as d:
         seqs = []
         for i, p in enumerate(people):
@@ -686,8 +1179,13 @@ def compose(spec: dict) -> dict:
             open(f"{d}/m{i}.mp4", "wb").write(p["mask"])
             v = _read_rgb(f"{d}/v{i}.mp4", p["w"], p["h"])
             m = _read_rgb(f"{d}/m{i}.mp4", p["w"], p["h"])[..., 0]
-            ys = np.where(m[len(m) // 2].max(axis=1) > 127)[0]
-            top, bot = (ys.min(), ys.max()) if len(ys) else (0, p["h"] - 1)
+            tops, bots = [], []  # v2: altura/pé pela mediana de vários quadros (não só o do meio, que podia ter braço pra cima)
+            for fm in m[:: max(1, len(m) // 24)]:
+                ys = np.where(fm.max(axis=1) > 127)[0]
+                if len(ys):
+                    tops.append(ys.min())
+                    bots.append(ys.max())
+            top, bot = (int(np.percentile(tops, 75)), int(np.median(bots))) if tops else (0, p["h"] - 1)
             seqs.append((v, m, top, bot))
         n = min(len(s[0]) for s in seqs)
         # logo oficial (marca + "Vertal Company") semitransparente no topo + rótulo "Gerado por IA"
@@ -719,23 +1217,24 @@ def compose(spec: dict) -> dict:
             fr = bg.copy()
             for i in order:
                 v, m, top, bot = seqs[i]
-                cx, s = slots[i]
+                cx, s, dy = slots[i]
+                fy = floor_y - int(dy * OH)
                 scl = max(0.2, s * floor_y * 0.97 / max(1, bot - top))  # altura da pessoa = s × altura até o piso
                 pw, ph = int(v.shape[2] * scl), int(v.shape[1] * scl)
                 img = cv2.resize(v[k], (pw, ph), interpolation=cv2.INTER_CUBIC).astype(np.float32)
                 al = cv2.resize(m[k], (pw, ph), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
-                al = cv2.GaussianBlur(cv2.erode(al, np.ones((3, 3), np.uint8)), (5, 5), 0)[..., None]
+                al = cv2.GaussianBlur(al, (3, 3), 0)[..., None]  # v2: alfa já suave (chave de cor); sem erosão
                 x0 = int(cx - pw / 2)
-                y0 = int(floor_y - bot * scl)
+                y0 = int(fy - bot * scl)
                 # sombra suave no piso
                 sh = np.zeros((OH, OW), np.float32)
-                cv2.ellipse(sh, (int(cx), floor_y), (int(pw * 0.22), int(OH * 0.012) + 4), 0, 0, 360, 0.55, -1)
+                cv2.ellipse(sh, (int(cx), fy), (int(pw * 0.22), int(OH * 0.012) + 4), 0, 0, 360, 0.55, -1)
                 sh = cv2.GaussianBlur(sh, (0, 0), 9)[..., None]
                 fr = fr * (1 - sh)
                 # reflexo (espelhado, esmaecido, desfocado)
                 refl = img[::-1]
                 ra = al[::-1] * np.linspace(0.32, 0.0, ph, dtype=np.float32)[:, None, None]
-                ry0 = floor_y - (ph - int(bot * scl)) + 2  # pé no piso → o reflexo começa no piso
+                ry0 = fy - (ph - int(bot * scl)) + 2  # pé no piso → o reflexo começa no piso
                 for (src, a, yy) in ((cv2.GaussianBlur(refl, (0, 0), 2.2), ra, ry0), (img, al, y0)):
                     ys0, ys1 = max(0, yy), min(OH, yy + ph)
                     xs0, xs1 = max(0, x0), min(OW, x0 + pw)
@@ -835,6 +1334,7 @@ def make_dance(spec: dict) -> dict:
         raise ValueError(pr["error"] + (":" + ",".join(pr.get("reasons") or []) if pr.get("reasons") else ""))
     gpu["refs"] = pr["gpu_s"]
     refs = pr["refs"]
+    keys = pr.get("keys") or [None] * len(refs)
     est = cost_usd(gpu["refs"]) + est_gpu_s(len(refs), seconds, warm=False) * RATES["H100"]
     if est > budget:
         raise ValueError(f"cost_guard: estimativa US${est:.2f} > teto US${budget:.2f}")
@@ -845,16 +1345,32 @@ def make_dance(spec: dict) -> dict:
     ch = A.choreo.remote({"clips": clips, "beats": bts, "seconds": seconds})
     gpu["choreo"] = ch["gpu_s"]
     # 4) animação por pessoa (para antes de passar do teto)
-    outs = []
+    outs, retries, qa_all = [], [], []
+    smiles = pr.get("smiles") or []
     for i, ref in enumerate(refs):
         spent = cost_usd(sum(gpu.values()))
         nxt = (spent / max(1, i)) if i else est_gpu_s(1, seconds) * RATES["H100"]
         if spent + nxt > budget:
             raise ValueError(f"cost_guard: US${spent:.2f} + US${nxt:.2f} > US${budget:.2f}")
         _stage(cid, f"pessoa {i + 1}/{len(refs)}")
-        r = A.animate.remote({"ref": ref, "metas": ch["metas"], "faces": ch["faces"], "steps": int(spec.get("steps") or 20), "seed": 7 + i,
-                              "who": f"{i + 1}/{len(refs)}", "cid": cid})
+        job = {"ref": ref, "metas": ch["metas"], "faces": ch["faces"], "steps": int(spec.get("steps") or 20), "seed": 7 + i,
+               "key": list(KEYS[keys[i]]) if keys[i] in KEYS else None, "smile": smiles[i] if i < len(smiles) else None,
+               "who": f"{i + 1}/{len(refs)}", "cid": cid}
+        r = A.animate.remote(job)
         gpu[f"anim{i}"] = r["gpu_s"]
+        # v3: nota automática por segmento; se algum trecho saiu ruim (fundo não chroma, membro sumindo, pedaços soltos)
+        # e ainda cabe no teto, refaz a pessoa uma vez com outra semente e fica com a de melhor nota
+        if not r.get("qa_ok", True) and spec.get("retry", True):
+            spent = cost_usd(sum(gpu.values()))
+            if spent + cost_usd(r["gpu_s"]) * 1.05 <= budget:
+                _stage(cid, f"pessoa {i + 1}/{len(refs)} (refazendo trecho ruim)")
+                r2 = A.animate.remote({**job, "seed": 1007 + i})
+                gpu[f"anim{i}_retry"] = r2["gpu_s"]
+                good = lambda x: sum(1 for q in (x.get("qa") or []) if q["ok"])
+                if good(r2) > good(r):
+                    r = r2
+                retries.append({"person": i, "kept": "retry" if r is r2 else "first"})
+        qa_all.append(r.get("qa"))
         outs.append(r)
     # 5) montagem
     _stage(cid, "montagem")
@@ -867,7 +1383,7 @@ def make_dance(spec: dict) -> dict:
     return {"mp4": c["video"], "poster": c["poster"], "seconds": c["seconds"], "people": len(refs), "bpm": round(bpm, 1), "beats": len(bts),
             "aligned_beats": ch["aligned_beats"], "gpu_parts": gpu, "cost_usd": cost, "cost_per_min_usd": round(cost / max(c["seconds"], 1) * 60, 3),
             "suggested_retail_price_usd": price_usd(cost), "lufs": c["lufs"], "aspect": aspect, "size": f"{c['w']}x{c['h']}", "fps": 30,
-            "total_s": round(_time.time() - t0, 1)}
+            "total_s": round(_time.time() - t0, 1), "qa": qa_all, "retries": retries}
 
 
 @app.function(image=web_image, secrets=[modal.Secret.from_name("vertal-gpu-auth")], scaledown_window=60, max_containers=1)
@@ -933,7 +1449,7 @@ def web():
             out["error"] = next((k for k in ("cost_guard", "consent_required", "blocked", "no_person", "too_many_people") if k in res), "engine_error")
         elif isinstance(res, dict):
             out.update({k: res.get(k) for k in ("seconds", "people", "bpm", "aligned_beats", "gpu_parts", "cost_usd", "cost_per_min_usd",
-                                                  "suggested_retail_price_usd", "lufs", "aspect", "size", "fps", "total_s")})
+                                                  "suggested_retail_price_usd", "lufs", "aspect", "size", "fps", "total_s", "retries")})
             out["bytes"] = len(res["mp4"])
         return out
 
