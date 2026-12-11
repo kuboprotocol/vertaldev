@@ -29,6 +29,15 @@ def test_segments():
     assert vd.frame_count(13) == 208
 
 
+def test_frame_count_snaps_small_tail():
+    assert vd.frame_count(5) == 77  # 80 → 77: 1 segmento em vez de 2
+    assert vd.segments_for(vd.frame_count(5)) == 1
+    assert vd.frame_count(10) == 149  # 160 → 149: 2 segmentos em vez de 3
+    assert vd.segments_for(vd.frame_count(10)) == 2
+    assert vd.frame_count(4) == 77
+    assert vd.frame_count(12) == 192  # sobra grande fica
+
+
 def test_clamp_seconds():
     assert vd.clamp_seconds(None) == 12.0
     assert vd.clamp_seconds(100) == 30.0

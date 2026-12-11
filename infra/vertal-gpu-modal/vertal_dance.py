@@ -104,8 +104,19 @@ def clamp_seconds(v) -> float:
     return max(4.0, min(float(MAX_SECONDS), s))
 
 
+SNAP_TAIL = 16  # v3.1: sobra de até 16 quadros (1 s) depois do último segmento cheio é cortada em vez de gerar um segmento a mais
+
+
 def frame_count(seconds: float, fps: int = FPS) -> int:
-    return max(SEG, int(round(seconds * fps)))
+    """Quadros do vídeo. v3.1: encaixa no último segmento cheio quando a sobra é pequena (5 s = 80 → 77 quadros,
+    10 s = 160 → 149): um segmento do Wan custa o mesmo com 3 ou 77 quadros novos, então a sobra dobrava o custo."""
+    n = max(SEG, int(round(seconds * fps)))
+    if n > SEG:
+        k = (n - SEG) // (SEG - PREV)
+        base = SEG + k * (SEG - PREV)
+        if 0 < n - base <= SNAP_TAIL:
+            return base
+    return n
 
 
 def segments_for(n_frames: int, prev: int = PREV) -> int:
