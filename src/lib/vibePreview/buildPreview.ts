@@ -196,6 +196,15 @@ export function planPreview(files: PreviewFile[], generatedCode?: string | null)
   return { kind: "empty" };
 }
 
+/** Tailwind v4 no Preview (fase 8, 10/12): CSS-first (@import "tailwindcss", @theme, @utility, @custom-variant, @plugin) sem @tailwind v3. */
+export const TAILWIND4_BROWSER = "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4";
+export function isTailwind4Css(css: string): boolean {
+  return /@import\s+(url\()?["']tailwindcss["']|@theme\b|@utility\s|@custom-variant\s|@plugin\s/.test(css) && !/@tailwind\s+(base|components|utilities)\b/.test(css);
+}
+export function stripTailwindImport(css: string): string {
+  return css.replace(/@import\s+(url\()?["']tailwindcss["']\)?[^;\n]*;?/g, "");
+}
+
 /** Troca os <script src> empacotados pelo bundle e acrescenta CSS (e Tailwind via CDN, se o projeto usa). */
 export function applyBundle(plan: Extract<PreviewPlan, { kind: "bundle" }>, bundle: { js: string; css: string; tailwind: boolean }): string {
   let html = plan.html;
@@ -208,9 +217,17 @@ export function applyBundle(plan: Extract<PreviewPlan, { kind: "bundle" }>, bund
     return `<script type="module" data-vibe-bundle>\n${escapeScript(bundle.js)}\n</script>`;
   });
   if (!placed) html = html.replace(/<\/body>/i, `<script type="module" data-vibe-bundle>\n${escapeScript(bundle.js)}\n</script></body>`);
+  // Tailwind v4 (@import "tailwindcss" / @theme): o Play CDN v3 não entende → app sem cores/fontes do tema (e o QA visual via
+  // texto "invisível"). v4 usa o @tailwindcss/browser e tira o @import (o navegador buscaria /tailwindcss → 404).
+  const tw4 = bundle.tailwind && isTailwind4Css(bundle.css);
+  if (tw4) html = html.replace(/<script\b[^>]*\bsrc\s*=\s*["']https:\/\/cdn\.tailwindcss\.com[^"']*["'][^>]*>\s*<\/script>\s*/gi, "");
+  const css = tw4 ? stripTailwindImport(bundle.css) : bundle.css;
+  const twScript = !bundle.tailwind ? "" : tw4
+    ? (/@tailwindcss\/browser/.test(html) ? "" : `<script src="${TAILWIND4_BROWSER}"></script>\n`)
+    : (/cdn\.tailwindcss\.com/.test(html) ? "" : `<script src="https://cdn.tailwindcss.com"></script>\n`);
   const head =
-    (bundle.tailwind && !/cdn\.tailwindcss\.com/.test(html) ? `<script src="https://cdn.tailwindcss.com"></script>\n` : "") +
-    (bundle.css.trim() ? `<style${bundle.tailwind ? ' type="text/tailwindcss"' : ""} data-vibe-bundle>\n${escapeStyle(bundle.css)}\n</style>` : "");
+    twScript +
+    (css.trim() ? `<style${bundle.tailwind ? ' type="text/tailwindcss"' : ""} data-vibe-bundle>\n${escapeStyle(css)}\n</style>` : "");
   if (head) html = /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `${head}</head>`) : `${head}${html}`;
   return injectRuntime(html);
 }
