@@ -193,7 +193,7 @@ export class Rope {
     this.low = low - ground;
     const down = Math.cos(this.angle) < -0.85; if (down && !this.wasDown) this.sweeps++; this.wasDown = down;
     // same vertex count every frame: copy the new shape into the existing buffers (no new GPU buffers per frame)
-    this.curve.needsUpdate = true; // the curve caches its arc lengths: without this the tube keeps the first (empty) shape
+    this.curve.updateArcLengths(); // the curve caches its arc lengths: without this the tube keeps the first (empty) shape
     const fresh = new THREE.TubeGeometry(this.curve, n, 0.02, 5, false), g = this.mesh.geometry;
     for (const k of ["position", "normal"] as const) { const dst = g.getAttribute(k) as THREE.BufferAttribute; dst.copyArray(fresh.getAttribute(k).array as Float32Array); dst.needsUpdate = true; }
     g.computeBoundingSphere(); fresh.dispose();
