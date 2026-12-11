@@ -218,7 +218,8 @@ export interface WorldDef {
   dressing?: boolean;
   /** v3.6: soft map edge (hedge line + haze into the fog) and light shafts. false = the old hard edge. */
   edge?: boolean;
-  /** v3.9: tree LOD (light trees past ~35–80 m by quality). Default on; false keeps full trees everywhere. */
+  /** v3.9: tree LOD (light trees past ~35–80 m by quality). Off by default (the light trees read flatter and paler than
+   * the full ones at 1080p); true turns it on for a game that needs the draw-call savings. */
   lod?: boolean;
   characters: CharacterDef[];
   /** Named spawn points: player start per chapter / NPC positions. */

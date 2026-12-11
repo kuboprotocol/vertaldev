@@ -450,7 +450,7 @@ export class World {
     if (p.kind === "house" && p.litWindows !== false) { const d = (p.size ?? [7, 4, 6])[2], rot = ((p.rotation ?? 0) * Math.PI) / 180, f = d / 2 + 1.1; this.doors.push(new THREE.Vector3(x + Math.sin(rot) * f, this.height(x, z) + 2.3, z + Math.cos(rot) * f)); }
     // v3.9: a prop with an id that the story never shows/hides/moves draws like scenery (merged per cell); its group stays for lookups
     const isStatic = !!this.staticGroup && !p.hidden && (!p.id || (!!this.dynamicIds && !this.dynamicIds.has(p.id)));
-    if ((p.kind === "tree" || p.kind === "bigTree") && isStatic && this.def.lod !== false) o.userData.lodTree = { x, z, k: p.kind === "bigTree" ? 2.1 : 1, col: p.color ?? (p.kind === "bigTree" ? "#3f6a33" : "#4c7a3a"), y: this.height(x, z), seed: Math.floor(x * 13 + z * 7) + 5 }; // v3.9 LOD
+    if ((p.kind === "tree" || p.kind === "bigTree") && isStatic && this.def.lod === true) o.userData.lodTree = { x, z, k: p.kind === "bigTree" ? 2.1 : 1, col: p.color ?? (p.kind === "bigTree" ? "#3f6a33" : "#4c7a3a"), y: this.height(x, z), seed: Math.floor(x * 13 + z * 7) + 5 }; // v3.9 LOD
     if (isStatic) this.staticGroup!.add(o); else { compactRig(o); this.group.add(o); } // v3.7: props the story moves/shows keep one group but few meshes
     if (p.id) { this.props.set(p.id, o); this.propDefs.set(p.id, p); }
     if (p.hidden) o.visible = false;

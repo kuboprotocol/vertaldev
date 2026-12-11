@@ -147,7 +147,7 @@ export function gameKitPromptBlock(opts: { existing: boolean; prompt?: string })
     "  `recap` em cada capítulo (1 frase, o que a criança fez). `config.hints` / `markerStyle` / `photoMode` / `recap` SÓ se o pedido pedir.",
     comfortLine(opts.prompt ?? ""),
     "- v3.9 (VIBE_GAME_KIT fase 8, o motor faz sozinho): quem fala de longe (30–80 m, ex.: depois de um `place`) entra na cena andando; o capítulo abre",
-    "  virado para o primeiro objetivo; barba se abre na boca (lip-sync visível no close); árvores com LOD (versão leve longe; `world.lod: false` desliga);",
+    "  virado para o primeiro objetivo; barba se abre na boca (lip-sync visível no close); árvores com LOD opcional (`world.lod: true` liga a versão leve longe; padrão desligado);",
     "  fonte OpenDyslexic embutida (offline) em Ajustes → Fonte de leitura; trocar teclas e botões do controle (salvo por jogador); \"Sua sacola\" (tecla I /",
     "  botão X / pausa) mostra as coisinhas pegas (`pickup: true` + label curto e gentil, ex.: \"Pedrinha lisa do rio\"); 4 filtros no modo foto.",
     "  Auto-QA acusa boca escondida no close, quem fala sem nunca aparecer (\"speaker-missing\") e cena pesada demais para o aparelho (\"perf-budget\").",

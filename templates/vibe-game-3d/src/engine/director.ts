@@ -110,7 +110,7 @@ const HINT: Record<QaKind, string> = {
   clipping: "move that spot (world.spots / npcs at) 1–2 m into the open, away from the prop; or give a prop people should walk through `solid: false`",
   "mouth-hidden": "keep the speaker's mouth clear: no prop/hat brim/hand in front of it; for a beard the engine parts it at the lips (reopen the game in Vibe Code to get engine 3.9)",
   "speaker-missing": "place this character near where the player is for this conversation (a `place` step to a spot within ~10 m, or a talk step), or give them free ground and a path to walk in",
-  "perf-budget": "fewer props in one place (merge decorative clutter, fewer lamps/flowers/fences in view), or let the engine's LOD handle trees (`world.lod` on, default)",
+  "perf-budget": "fewer props in one place (merge decorative clutter, fewer lamps/flowers/fences in view), or turn on the engine's tree LOD (`world.lod: true`)",
 };
 /** v3.9: the speaker's mouth is covered in a frame facing them (lip-sync not visible). */
 export function mouthIssue(chapter: string, who: string, at: string): QaIssue {

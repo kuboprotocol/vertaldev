@@ -222,7 +222,7 @@ next Vibe Code run (template hash).
 | --- | --- |
 | Dialogue staging | A standing speaker 30–80 m away (e.g. after a `place` step) is brought into the scene walking; a chapter opens with the player turned toward the first objective (0.6–40 m); a `place` newcomer is moved to the nearest point around the spot the player can see (nobody right in front of them) and checked again when their talk starts; two speakers standing inside each other (< 0.75 m) are spread; two-shots of people 3+ m apart are wider and keep both faces in frame; close / two / over-the-shoulder shots also need the **lips** clear (not only the eyes). |
 | Faces | The beard parts at the lips (front of the beard pressed behind the mouth), moustache a touch higher: lip-sync visible in close-ups. |
-| Performance | Tree LOD: full trees within 34 / 46 / 60 / 80 m (low / medium / high / cinematic) in 16 m cells, a light version further out (trunk + 3–5 leaf balls, ~8× fewer triangles, one draw call per cell); leaf shades snap to 4 tones per tree colour (each shade was a material); props with an id the story never shows / hides / moves are merged like scenery. `world.lod: false` turns the LOD off. |
+| Performance | Tree LOD: full trees within 34 / 46 / 60 / 80 m (low / medium / high / cinematic) in 16 m cells, a light version further out (trunk + 3–5 leaf balls, ~8× fewer triangles, one draw call per cell); leaf shades snap to 4 tones per tree colour (each shade was a material); props with an id the story never shows / hides / moves are merged like scenery. Tree LOD is opt-in (`world.lod: true`): at 1080p the light trees looked flatter and paler than the full ones, so it is off by default; the leaf-tone snap and scenery merging stay on. |
 | Language | Dubs (`src/game/dubs.ts`) may carry `ui: { "<original>": "<translation>" }` for every story text outside the spoken lines (chapter titles/intros, objectives, verbs, choices, endings, prop labels, achievements); Settings → Language switches menus + story. Text only, no recording, no credits. |
 | Accessibility | OpenDyslexic embedded (offline, SIL OFL 1.1, unmodified) in Settings → Reading font; remap keys and gamepad buttons (saved per player). |
 | Bag & photo | "Your bag" (I / gamepad X / pause) lists the little things picked up (`pickup: true` + a short kind label); photo mode has 4 gentle filters. |
@@ -231,7 +231,7 @@ next Vibe Code run (template hash).
 Measured on The Old Man with the Big Sack (SwiftShader, 960×540, ch3 / ch8 / ch10, median of 5 samples, 7b → 3.9): see
 work/game/final/phase8/perf9-*.jsonl in the project workspace (numbers in the phase 8 report).
 
-Rollback: `world.lod: false` per game; engine: revert the template and run `node scripts/game-kit/build-template.mjs`.
+Rollback: tree LOD is already off unless a game sets `world.lod: true`; engine: revert the template and run `node scripts/game-kit/build-template.mjs`.
 
 ## Rollout para todos (2026-12-10)
 
