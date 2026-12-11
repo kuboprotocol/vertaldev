@@ -470,12 +470,12 @@ async function hmac(secret: string, msg: string): Promise<string> {
   return b64url(new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(msg)))).slice(0, 32);
 }
 
-export async function signMediaJob(secret: string, prefix: "cin" | "mus", c: MediaJobClaims): Promise<string> {
+export async function signMediaJob(secret: string, prefix: "cin" | "mus" | "dnc", c: MediaJobClaims): Promise<string> {
   const body = b64url(new TextEncoder().encode(JSON.stringify(c)));
   return `${prefix}_${body}.${await hmac(secret, `${prefix}:${body}`)}`;
 }
 
-export async function verifyMediaJob(secret: string, prefix: "cin" | "mus", token: string, keyId: string): Promise<MediaJobClaims | null> {
+export async function verifyMediaJob(secret: string, prefix: "cin" | "mus" | "dnc", token: string, keyId: string): Promise<MediaJobClaims | null> {
   if (typeof token !== "string" || !token.startsWith(`${prefix}_`) || token.length > 500) return null;
   const i = token.lastIndexOf(".");
   if (i <= 4) return null;
