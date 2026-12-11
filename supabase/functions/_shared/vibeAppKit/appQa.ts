@@ -250,3 +250,19 @@ function gpuKey(env: Env, key: string): string {
 }
 /** VERTAL_VIBE_APP_QA_ENABLED: vazio/all = todos (pedido do Laércio 2026-12-10, "integrar ao Vertal Dev"); "false" = ninguém. */
 export function appQaEnabled(env: Env): boolean { return !OFF.test(gpuKey(env, "VERTAL_VIBE_APP_QA_ENABLED")); }
+
+/** Fase 8 (10/12): "Corrigir erros um a um" com erro sem arquivo (ex.: React #130 minificado) lia os 8 primeiros arquivos
+ *  da conversa na ordem em que foram criados — package.json, index.html, vite/tailwind/postcss config — e nunca o App.tsx.
+ *  Aqui o código vem primeiro: src/App|main, páginas, componentes, resto de src em ts/tsx/js/jsx, depois css/html e por
+ *  último json/config. Ordem estável dentro de cada grupo. */
+export function fixErrorsCodeFirst(paths: string[]): string[] {
+  const score = (p: string) =>
+    /^src\/(App|main|index)\.[jt]sx?$/.test(p) ? 0
+    : /^(src\/)?(pages|app)\//.test(p) && /\.[jt]sx?$/.test(p) ? 1
+    : /^src\/components\//.test(p) && /\.[jt]sx?$/.test(p) ? 2
+    : /^src\//.test(p) && /\.(?:[jt]sx?|vue|svelte)$/.test(p) && !/\.d\.ts$/.test(p) ? 3
+    : /\.(?:[jt]sx?|vue|svelte)$/.test(p) && !/(^|\/)[\w.-]+\.config\.[cm]?[jt]s$/.test(p) ? 4
+    : /\.(?:css|html)$/.test(p) ? 5
+    : 8;
+  return paths.map((p, i) => ({ p, i, s: score(p) })).sort((a, b) => a.s - b.s || a.i - b.i).map((x) => x.p);
+}

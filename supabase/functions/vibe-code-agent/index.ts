@@ -115,6 +115,7 @@ import { completenessNudge, missingPromisedFiles } from "../_shared/vibeGameKit/
 import { narrationEnabled, narrationPromptBlock, wantsNarration } from "../_shared/vibeAppKit/narration.ts"; // VIBE_GAME_KIT fase 7 (absorção): narração com as vozes do Vertal em qualquer app
 import { NARRATION_MANAGED_PATHS } from "../_shared/vibeAppKit/narration.ts"; // VIBE_GAME_KIT fase 7: plano rápido usa o runtime da narração
 import { appNarrationStep } from "../_shared/vibeAppKit/narrationStep.ts"; // VIBE_GAME_KIT fase 7
+import { fixErrorsCodeFirst } from "../_shared/vibeAppKit/appQa.ts"; // VIBE_GAME_KIT fase 8: Corrigir erros lê o código primeiro
 import { applyCollision3d, collisionPromptBlock, wantsCollision3d } from "../_shared/vibeAppKit/collision3d.ts"; // VIBE_GAME_KIT fase 7b: colisão 3D em qualquer app
 import { gameAssetsStep } from "../_shared/vibeGameKit/assetsStep.ts"; // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): retratos/capa que faltam, gerados pelo Vertal
 import { gameRealismBlock } from "../_shared/vibeGameKit/index.ts"; // VIBE_GAME_KIT v3: realismo escolhido pelo pedido
@@ -1146,6 +1147,7 @@ Deno.serve(async (req) => {
         if (body.review !== undefined) {
           const reviewReq = parseReviewRequest(body.review);
           if (!reviewReq) throw new Error("review_invalid_command");
+          if (reviewReq.command === "fix_errors" && Array.isArray(reviewReq.paths)) reviewReq.paths = fixErrorsCodeFirst(reviewReq.paths); // VIBE_GAME_KIT fase 8: Corrigir erros lê o código antes de package.json/configs
           const label = (body.prompt ?? "").trim().slice(0, MAX_PROMPT_CHARS) || `/${reviewReq.command}`;
           userPrompt = label;
           const conv = await resolveConversation(true, label);
