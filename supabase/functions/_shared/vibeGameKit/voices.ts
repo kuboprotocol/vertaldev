@@ -167,6 +167,10 @@ export interface VoiceDeps {
   now?: () => number;
   /** Stop starting new work after this time (ms epoch); lines not finished are left for the next run. */
   deadline?: number;
+  /** v3.9: wait between status rounds (default 2 s; app narration uses 0.8 s). */
+  pollMs?: number;
+  /** v3.9: chunks after chunk 0 of a reply are submitted this many at a time (default 1 = in order). */
+  submitConcurrency?: number;
 }
 
 /**
@@ -179,32 +183,49 @@ export async function generateVoices(replies: VoiceReply[], deps: VoiceDeps): Pr
   const uuid = deps.uuid ?? (() => crypto.randomUUID());
   const voices: Record<string, string> = {}; const made: string[] = []; const failed: string[] = [];
   let stopped: string | undefined;
+  const pollMs = Math.max(250, deps.pollMs ?? 2_000);
+  const maxRounds = Math.ceil(180_000 / pollMs);
+  const conc = Math.max(1, Math.min(8, deps.submitConcurrency ?? 1));
   for (const reply of replies) {
     if (stopped || (deps.deadline && now() > deps.deadline)) break;
     const replyKey = uuid();
     const jobs: Array<{ line: VoiceJob; job: string }> = [];
-    for (let i = 0; i < reply.lines.length; i++) {
-      if (deps.deadline && now() > deps.deadline) break;
+    const speakOne = (i: number) => {
       const line = reply.lines[i];
-      const r = await deps.speak({ action: "voice_chat_speak", text: line.text, reply_key: replyKey, chunk_index: i, total_chars: reply.totalChars, voice: `preset:${line.voice}` }).catch(() => ({ status: 0 } as { status: number; job_id?: string; code?: string }));
-      if (r.status === 402 || r.status === 403 || r.status === 429 || r.status === 503) { stopped = r.code ?? String(r.status); break; }
-      if (r.status !== 200 || !r.job_id) { failed.push(line.key); if (i === 0) break; continue; }
-      jobs.push({ line, job: r.job_id });
+      return deps.speak({ action: "voice_chat_speak", text: line.text, reply_key: replyKey, chunk_index: i, total_chars: reply.totalChars, voice: `preset:${line.voice}` })
+        .catch(() => ({ status: 0 } as { status: number; job_id?: string; code?: string }));
+    };
+    const take = (i: number, r: { status: number; job_id?: string; code?: string }): "stop" | "fail" | "ok" => {
+      const line = reply.lines[i];
+      if (r.status === 402 || r.status === 403 || r.status === 429 || r.status === 503) { stopped = r.code ?? String(r.status); return "stop"; }
+      if (r.status !== 200 || !r.job_id) { failed.push(line.key); return "fail"; }
+      jobs.push({ line, job: r.job_id }); return "ok";
+    };
+    // chunk 0 pays the whole reply; it must exist before the others ride on it
+    if (reply.lines.length && take(0, await speakOne(0)) === "ok") {
+      for (let i = 1; i < reply.lines.length && !stopped; i += conc) {
+        if (deps.deadline && now() > deps.deadline) break;
+        const idx = Array.from({ length: Math.min(conc, reply.lines.length - i) }, (_, k) => i + k);
+        const rs = await Promise.all(idx.map(speakOne));
+        rs.forEach((r, k) => { if (!stopped) take(idx[k], r); });
+      }
     }
-    // poll this reply's jobs (the engine renders them in order)
+    // poll this reply's jobs (the engine renders them in order); v3.9: one round asks every open job at once
     const open = [...jobs];
-    for (let round = 0; open.length && round < 90; round++) {
-      for (let k = open.length - 1; k >= 0; k--) {
-        const { line, job } = open[k];
-        const s = await deps.status(job).catch(() => ({} as { audio_url?: string | null; failed?: boolean }));
-        if (s.failed) { failed.push(line.key); open.splice(k, 1); continue; }
+    for (let round = 0; open.length && round < maxRounds; round++) {
+      const ss = await Promise.all(open.map((o) => deps.status(o.job).catch(() => ({} as { audio_url?: string | null; failed?: boolean }))));
+      const done = new Set<number>();
+      await Promise.all(ss.map(async (s, k) => {
+        const { line } = open[k];
+        if (s.failed) { failed.push(line.key); done.add(k); return; }
         if (s.audio_url) {
           const url = await deps.host(s.audio_url, line.key).catch(() => null);
           if (url) { voices[line.key] = url; made.push(line.key); } else failed.push(line.key);
-          open.splice(k, 1);
+          done.add(k);
         }
-      }
-      if (open.length) await sleep(2_000);
+      }));
+      for (let k = open.length - 1; k >= 0; k--) if (done.has(k)) open.splice(k, 1);
+      if (open.length) await sleep(pollMs);
       if (deps.deadline && now() > deps.deadline + 120_000) break;
     }
     for (const o of open) failed.push(o.line.key);
@@ -214,7 +235,7 @@ export async function generateVoices(replies: VoiceReply[], deps: VoiceDeps): Pr
 
 // ---------- v3.6 dubbed voice tracks (src/game/dubs.ts) ----------
 export const GAME_DUBS_PATH = "src/game/dubs.ts";
-export interface DubSpec { lang: string; label?: string; lines: Record<string, string> }
+export interface DubSpec { lang: string; label?: string; lines: Record<string, string>; /** v3.9: the story's other words (titles, objectives, choices, labels…) keyed by the original text */ ui?: Record<string, string> }
 const PAIR_RE = /(["'`])((?:\\.|(?!\1)[^\\])*)\1\s*:\s*(["'`])((?:\\.|(?!\3)[^\\])*)\3/g;
 function balanced(src: string, i: number): string {
   let d = 0;
@@ -234,7 +255,11 @@ export function readDubs(src: string | null | undefined): DubSpec[] {
       if (a && b && a.trim() && b.trim()) lines[norm(a)] = norm(b);
     }
     const label = /label\s*:\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1/.exec(blk.slice(0, li.index));
-    if (Object.keys(lines).length) out.push({ lang: m[1], label: label ? literal(label[1], label[2]) ?? undefined : undefined, lines });
+    // v3.9: optional `ui: { "<original>": "<translation>" }` (story text outside the spoken lines)
+    const ui: Record<string, string> = {};
+    const ub = /\bui\s*:\s*\{/.exec(blk);
+    if (ub) for (const p of balanced(blk, ub.index + ub[0].length - 1).matchAll(PAIR_RE)) { const a = literal(p[1], p[2]), b = literal(p[3], p[4]); if (a && b && a.trim() && b.trim()) ui[norm(a)] = norm(b); }
+    if (Object.keys(lines).length) out.push({ lang: m[1], label: label ? literal(label[1], label[2]) ?? undefined : undefined, lines, ...(Object.keys(ui).length ? { ui } : {}) });
   }
   return out;
 }

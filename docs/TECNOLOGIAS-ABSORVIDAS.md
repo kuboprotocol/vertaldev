@@ -18,6 +18,18 @@ com as cotas e os preços que já existem (nenhum preço novo), atrás de interr
 
 Sem migration: as cotas novas usam a tabela/função `vgk_daily_usage` / `vgk_quota_take` que já existem (a coluna `feature` é texto).
 
+## Fase 8 (motor v3.9, 2026-12-10)
+
+| Tecnologia do kit | Origem no kit | Onde vive agora (apps) | Cota / preço | Desligar sem deploy |
+| --- | --- | --- | --- | --- |
+| **Acessibilidade** (tamanho do texto, OpenDyslexic embutida, alto contraste, menos movimento, daltônicos, trocar teclas/botões do controle salvo por usuário, painel pronto) | v3.8 conforto + v3.9 fonte e controles (`engine/fonts.ts`, `input.ts`) | `src/lib/vertalAccess.ts` (`templates/vertal-app-kit/vertalAccess.ts` → `runtimes.generated.ts`; `_shared/vibeAppKit/appKit39.ts`) | sem cota, sem crédito (no aparelho) | `VERTAL_VGK_KILL` += `access`; `VERTAL_VIBE_APP_ACCESS_ENABLED=false` |
+| **Filtros de foto + cartão para compartilhar** | v3.9 modo foto (4 filtros) | `src/lib/vertalPhoto.ts` (`filterCss`, `filteredCanvas`, `shareCard`, `sharePhoto`) | — | `photo`; `VERTAL_VIBE_APP_PHOTO_ENABLED=false` |
+| **3D rápido** (LOD + impostor, KTX2/Basis com reserva, `mergeStatic`, orçamento por aparelho) | v3.9 LOD de árvores + orçamento do Auto-QA | `src/lib/vertal3dPerf.ts` (só app 3D que fala de lentidão/texturas/LOD, ou que já importa) | — | `perf3d`; `VERTAL_VIBE_APP_PERF3D_ENABLED=false` |
+| **Narração mais rápida** (sem GPU nova) | — | `narrationStep.ts`: liga o motor de voz (`voice_chat_warm`, não cobra) assim que o pedido pede narração, todas as línguas ao mesmo tempo, envio em lotes de 4 depois do trecho 0, sondagem a cada 0,8 s (todas as falas abertas por rodada), cache por conteúdo (`kubo-music/app-voices/<usuário>/_lines/<língua>/<voz>/<chave>.mp3`: a mesma fala do mesmo usuário não é gravada nem cobrada de novo). Jogos seguem com o passo antigo (2 s, em ordem). | mesma cota `voice_lines` e mesmo preço | `VERTAL_VIBE_NARRATION_FAST=false` volta ao passo antigo |
+| **Vertal Chat** | — | `APP_KIT_CHAT_RULES` cita os três ajudantes; entra quando a conversa fala de acessibilidade, dislexia, daltônicos, controles, filtros de foto, cartão, 3D lento | — | — |
+
+Não feito na fase 8: Kokoro "via rápida" num servidor próprio sempre ligado — exigiria infraestrutura nova paga; o motor de voz continua o mesmo app Modal, sem subir `max_containers`.
+
 ## Checklist para promover uma tecnologia nova do Game Kit
 
 Quando uma fase do kit criar algo que não depende de 3D/história, antes de fechar a fase:

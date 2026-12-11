@@ -31,6 +31,29 @@ export interface NarrationStepCtx {
 
 const has = (tree: string[], p: string) => tree.some((t) => t.replace(/^\.?\//, "") === p);
 
+/**
+ * v3.9 (fase 8): liga o motor de voz enquanto o agente ainda escreve o app (creative-music voice_chat_warm: não cobra,
+ * não espera a GPU, 1×/min por usuário no servidor). Não sobe capacidade nova: só acorda o contêiner que já existe.
+ * Nunca lança; false = não deu (o passo de narração segue igual).
+ */
+export async function warmNarrationVoices(opts: { token: string; env?: Record<string, string | undefined>; fetchImpl?: typeof fetch }): Promise<boolean> {
+  try {
+    const env = opts.env ?? Deno.env.toObject();
+    if (!narrationEnabled(env) || vgkKilled(env, "narration") || vgkKilled(env, "voices") || !env.SUPABASE_URL) return false;
+    if (/^(0|false|off|no)$/i.test(String(env.VERTAL_VIBE_NARRATION_FAST ?? "").trim())) return false;
+    const r = await (opts.fetchImpl ?? fetch)(`${env.SUPABASE_URL}/functions/v1/creative-music`, {
+      method: "POST", headers: { Authorization: `Bearer ${opts.token}`, apikey: env.SUPABASE_ANON_KEY ?? "", "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "voice_chat_warm" }), signal: AbortSignal.timeout(8_000),
+    });
+    const b = (await r.json().catch(() => ({}))) as { warming?: boolean };
+    return r.ok && b.warming !== false;
+  } catch { return false; }
+}
+
+/** v3.9: kill switch VERTAL_VIBE_NARRATION_FAST=false volta ao passo antigo (uma língua por vez, sondagem de 2 s, sem cache). */
+export function narrationFastOn(env: Record<string, string | undefined>): boolean { return !/^(0|false|off|no)$/i.test(String(env.VERTAL_VIBE_NARRATION_FAST ?? "").trim()); }
+const safeSeg = (v: string) => v.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").slice(0, 60) || "x";
+
 /** Arquivos do Vertal que o agente não escreve (descartados da proposta antes do passo). */
 export function dropManagedNarration(proposed: Map<string, unknown>): string[] {
   const out: string[] = [];
@@ -80,32 +103,59 @@ export async function appNarrationStep(ctx: NarrationStepCtx): Promise<{ made: n
     const proj = String(ctx.projectId ?? "app").toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 40) || "app";
     let budget = q.granted, made = 0, failed = 0, stopped: string | undefined;
     const deadline = Date.now() + (ctx.budgetMs ?? 150_000);
-    for (const p of pending) {
-      if (budget <= 0 || stopped || Date.now() > deadline) break;
+    const fast = narrationFastOn(env);
+    if (fast) void warmNarrationVoices({ token: ctx.token, env, fetchImpl: f }); // já foi pedido no começo da rodada; aqui cobre o passo chamado sozinho
+    // v3.9: cache por conteúdo — a mesma fala (língua + voz + texto) já gravada por este usuário não é gravada (nem cobrada) de novo
+    const cachePath = (lang: string, preset: string, key: string) => `app-voices/${ctx.userId}/_lines/${safeSeg(lang)}/${safeSeg(preset)}/${safeSeg(key)}.mp3`;
+    const cached = async (path: string): Promise<string | null> => {
+      if (!bucket) return null;
+      const url = bucket.getPublicUrl(path).data.publicUrl; if (!url) return null;
+      const r = await f(url, { method: "HEAD", signal: AbortSignal.timeout(5_000) }).catch(() => null);
+      return r && r.ok && /audio|octet/.test(r.headers.get("content-type") ?? "audio") ? url : null;
+    };
+    const plans = pending.map((p) => {
       const preset = narrationPreset(p.lang);
-      const replies = planVoiceReplies(p.lines, undefined, { narrator: preset }, preset, budget);
-      const n = replies.reduce((k, r) => k + r.lines.length, 0); budget -= n;
-      ctx.send({ kind: "app_narration", status: "running", title: `Vertal gravando a narração ${p.lang.label ?? p.lang.lang}: ${n} fala(s)`, detail: `vozes prontas do Vertal, ~${voicePlanCost(replies)} crédito(s)` });
+      const replies = planVoiceReplies(p.lines, undefined, { narrator: preset }, preset, Math.max(0, budget));
+      budget -= replies.reduce((k, r) => k + r.lines.length, 0);
+      return { p, preset, replies };
+    });
+    const runLang = async ({ p, preset, replies }: typeof plans[number]) => {
+      const rec: Record<string, { url: string; k: string }> = {};
+      let hit = 0;
+      if (fast && bucket) {
+        const urls = await Promise.all(p.lines.map((l) => cached(cachePath(p.lang.lang, preset, l.key))));
+        p.lines.forEach((l, i) => { const u = urls[i]; if (u) { rec[l.id] = { url: u, k: l.key }; hit++; } });
+        if (hit) replies = planVoiceReplies(p.lines.filter((l) => !rec[l.id]), undefined, { narrator: preset }, preset, replies.reduce((k, r) => k + r.lines.length, 0));
+      }
+      const n = replies.reduce((k, r) => k + r.lines.length, 0);
+      if (n) ctx.send({ kind: "app_narration", status: "running", title: `Vertal gravando a narração ${p.lang.label ?? p.lang.lang}: ${n} fala(s)`, detail: `vozes prontas do Vertal, ~${voicePlanCost(replies)} crédito(s)${hit ? ` · ${hit} já gravada(s)` : ""}` });
       const folder = `app-voices/${ctx.userId}/${proj}/${p.lang.lang.toLowerCase()}`;
-      const res = await generateVoices(replies, {
+      const res = n ? await generateVoices(replies, {
         speak: async (b) => { const r = await call(b, 60_000); return { status: r.status, job_id: typeof r.body.job_id === "string" ? r.body.job_id : undefined, code: typeof r.body.code === "string" ? r.body.code : undefined }; },
         status: async (job) => { const r = await call({ action: "voice_chat_status", job_id: job }, 95_000); return { audio_url: typeof r.body.audio_url === "string" ? r.body.audio_url : null, failed: r.body.status === "failed" }; },
         host: async (url, key) => {
           if (!bucket) return null;
           const r = await f(url); if (!r.ok) return null;
-          const path = `${folder}/${key}.mp3`;
+          const path = fast ? cachePath(p.lang.lang, preset, key) : `${folder}/${key}.mp3`;
           const up = await bucket.upload(path, new Uint8Array(await r.arrayBuffer()), { contentType: "audio/mpeg", upsert: true });
           return up.error ? null : bucket.getPublicUrl(path).data.publicUrl || null;
         },
         deadline,
-      });
-      const rec: Record<string, { url: string; k: string }> = { ...(audio[p.lang.lang] ?? {}) };
+        ...(fast ? { pollMs: 800, submitConcurrency: 4 } : {}),
+      }) : { voices: {} as Record<string, string>, made: [] as string[], failed: [] as string[], stopped: undefined as string | undefined };
       for (const l of p.lines) { const url = res.voices[l.key]; if (url) rec[l.id] = { url, k: l.key }; }
-      audio = { ...audio, [p.lang.lang]: rec };
-      made += res.made.length; failed += res.failed.length; stopped = res.stopped;
+      return { lang: p.lang.lang, rec, made: res.made.length, failed: res.failed.length, stopped: res.stopped, hit };
+    };
+    // v3.9: todas as línguas ao mesmo tempo (antes: uma depois da outra)
+    const results = fast ? await Promise.all(plans.map(runLang)) : await (async () => { const out: Array<Awaited<ReturnType<typeof runLang>>> = []; for (const pl of plans) { if (Date.now() > deadline || out.some((o) => o.stopped)) break; out.push(await runLang(pl)); } return out; })();
+    let hits = 0;
+    for (const r of results) {
+      audio = { ...audio, [r.lang]: { ...(audio[r.lang] ?? {}), ...r.rec } };
+      made += r.made; failed += r.failed; hits += r.hit; stopped = stopped ?? r.stopped;
     }
     await vgkQuotaRefund(admin, ctx.userId, "voice_lines", q.granted - made);
     writeAudio();
+    made += hits; // cache hits count as recorded lines for the app (they were not charged again)
     const left = Math.max(0, want - made);
     ctx.send({ kind: "app_narration", status: made ? "success" : "error", title: made ? `Narração gravada: ${made} fala(s)` : "Narração não gravada agora",
       detail: [stopped === "insufficient_credits" ? "créditos acabaram" : stopped ? `parou: ${stopped}` : "", left ? `${left} fala(s) ficam para a próxima rodada (o app usa a voz do aparelho)` : ""].filter(Boolean).join(" · ") || undefined });

@@ -49,6 +49,22 @@ export function playtest(d: GameData, world: World): string[] {
       }
     }
   };
+  // v3.9: an interact/show prop far (> 20 m) from where the chapter happens while a hidden prop with the same label sits
+  // close by is almost always the wrong id (the player would walk across the map to look at a copy) — the staging then
+  // breaks too (far speakers, empty shots)
+  const words = (x: string) => x.toLowerCase().replace(/[^a-z0-9à-ú ]/g, " ").split(/\s+/).filter((q) => q.length > 2).slice(0, 3).join(" ");
+  const lookalikes = (ch: string, steps: Step[], start: Vec2 | null) => {
+    if (!start) return;
+    for (const st of steps) {
+      const ids = st.type === "interact" ? [st.prop] : st.type === "show" ? st.props ?? [] : [];
+      for (const id of ids) {
+        const pd = props.get(id); if (!pd?.label || pd.hidden) continue;
+        if (Math.hypot(pd.at[0] - start[0], pd.at[1] - start[1]) <= 20) continue;
+        const twin = w.props.find((q) => q.id && q.id !== id && q.hidden && q.label && words(q.label) === words(pd.label!) && Math.hypot(q.at[0] - start[0], q.at[1] - start[1]) < 10);
+        if (twin) report(`chapter "${ch}" uses prop "${id}" ${fmt(pd.at)}, ${Math.round(Math.hypot(pd.at[0] - start[0], pd.at[1] - start[1]))} m from where the chapter starts, while the hidden "${twin.id}" (${twin.label}) is right there. Use "${twin.id}" in this chapter's steps.`);
+      }
+    }
+  };
   for (const ch of s.chapters) {
     const p = where(ch.playerAt);
     if (p && inside(p, 0.3)) report(`note: chapter "${ch.id}" starts the player at "${ch.playerAt}" ${fmt(p)}, inside a house/wall/stall (the engine starts them on the nearest free ground). Move the spot into the open.`);
@@ -58,6 +74,7 @@ export function playtest(d: GameData, world: World): string[] {
       if (Math.abs(v[0]) > S || Math.abs(v[1]) > S) report(`chapter "${ch.id}" puts "${c.who}" outside the map at ${fmt(v)}.`);
     }
     walk(ch.id, ch.steps ?? []);
+    lookalikes(ch.id, ch.steps ?? [], p);
   }
   return out.slice(0, 12);
 }

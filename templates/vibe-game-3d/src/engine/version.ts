@@ -1,4 +1,4 @@
 // Vertal Game Kit 3D · engine version (engine file, do not edit).
-export const VGK_VERSION = "3.8.0";
-/** v3.8.1 (2026-12-10): solid colliders for every prop, capsule slide, NPC paths around obstacles, clipping check. */
-export const VGK_PATCH = "3.8.1";
+export const VGK_VERSION = "3.9.0";
+/** v3.9.0 (2026-12-10): dialogue staging (far speakers brought in, chapter opens facing the goal, beard parted at the lips), tree LOD + fewer materials, story text in the player's language, OpenDyslexic, control remapping, bag, photo filters, Auto-QA for hidden mouths / missing speakers / perf budget. */
+export const VGK_PATCH = "3.9.0";

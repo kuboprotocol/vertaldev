@@ -7,6 +7,10 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { cullChunks } from "./quality";
 import { compactRig } from "./characters";
 const CHUNK = 40;
+/** v3.9: LOD cell for trees (full and light versions swap per cell). */
+const TREE_CELL = 16;
+/** v3.9: small seeded random for the light trees (independent of the full trees' draws). */
+function lodRng(seed: number) { let s = (seed * 2654435761) >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return (s % 100000) / 100000; }; }
 import { mat } from "./characters";
 import { pbr, setTextureQuality, tex } from "./textures";
 import { dressWorld, swayDecor } from "./environment";
@@ -79,7 +83,10 @@ export class World {
   amp: number;
   time: TimeOfDay = "dusk";
 
-  constructor(private scene: THREE.Scene, public def: WorldDef, private quality: string) {
+  /** v3.9: ids the story shows, hides or moves (they keep their own meshes); every other prop with an id is merged like scenery. */
+  private dynamicIds: Set<string> | null = null;
+  constructor(private scene: THREE.Scene, public def: WorldDef, private quality: string, dynamicIds?: Set<string>) {
+    this.dynamicIds = dynamicIds ?? null;
     setTextureQuality(quality);
     this.amp = (def.hilliness ?? 0.4) * 1.2;
     scene.add(this.group);
@@ -142,7 +149,53 @@ export class World {
   cull(cam: THREE.Vector3) {
     const fog = this.scene.fog as THREE.Fog | null;
     const far = Math.max(60, (fog?.far ?? 200) + 30);
-    cullChunks(this.chunks, cam, far, this.quality === "high" || this.quality === "cinematic" ? 70 : 45);
+    const shadowD = this.quality === "high" || this.quality === "cinematic" ? 70 : 45;
+    cullChunks(this.chunks, cam, far, shadowD);
+    // v3.9 tree LOD: full trees near the camera, the light version (same silhouette, ~8× fewer triangles, one draw call per
+    // 16 m cell) further out; swapped per cell by the distance to the cell's nearest trees
+    if (this.treeHi.length || this.treeLo.length) {
+      const lodD = this.lodDistance();
+      const dC = (m: THREE.Mesh) => { const s = m.geometry.boundingSphere!; return Math.max(0, Math.hypot(s.center.x - cam.x, s.center.z - cam.z) - s.radius * 0.7); }; // ~nearest tree of the cell
+      for (const m of this.treeHi) { const d = dC(m); m.visible = d < lodD && d < far; m.castShadow = d < shadowD; }
+      for (const m of this.treeLo) { const d = dC(m); m.visible = d >= lodD && d < far; m.castShadow = false; }
+    }
+  }
+  /** v3.9: full-detail trees in cells whose centre is within this distance of the camera (by quality). */
+  lodDistance() { return this.quality === "low" ? 34 : this.quality === "medium" ? 46 : this.quality === "high" ? 60 : 80; }
+  /** v3.9 tree LOD meshes: full (merged, per material per cell) and light (one per cell). */
+  treeHi: THREE.Mesh[] = [];
+  treeLo: THREE.Mesh[] = [];
+  private lodTrees = 0;
+  /** v3.9: LOD facts for the self-test / tests. */
+  lodStats() { return { trees: this.lodTrees, hiMeshes: this.treeHi.length, loMeshes: this.treeLo.length, hiVisible: this.treeHi.filter((m) => m.visible).length, loVisible: this.treeLo.filter((m) => m.visible).length, distance: this.lodDistance() }; }
+  /** Builds the light trees: trunk (6 sides) + 3–5 lumpy leaf balls (80 triangles each) in the tree's tones, vertex-coloured. */
+  private buildTreeLod(trees: Array<{ x: number; z: number; k: number; col: string; y: number; seed: number }>) {
+    this.lodTrees = trees.length; if (!trees.length) return;
+    const cells = new Map<string, THREE.BufferGeometry[]>();
+    const ball = (() => { const g = new THREE.IcosahedronGeometry(1, 1); const p = g.attributes.position as THREE.BufferAttribute; const v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 1 + Math.sin(v.x * 4.1) * Math.cos(v.y * 3.7) * Math.sin(v.z * 4.6) * 0.12; v.multiplyScalar(k); p.setXYZ(i, v.x, v.y, v.z); } g.computeVertexNormals(); return g; })();
+    const paint = (g: THREE.BufferGeometry, c: THREE.Color) => { const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute("color", new THREE.BufferAttribute(a, 3)); return g; };
+    const barkC = new THREE.Color("#5a3e2a");
+    for (const tr of trees) {
+      const r = lodRng(tr.seed), k = tr.k, base = new THREE.Color(tr.col).multiplyScalar(0.92);
+      const list: THREE.BufferGeometry[] = [];
+      const trunk = new THREE.CylinderGeometry(0.16 * k, 0.3 * k, 2.8 * k, 6, 1).toNonIndexed(); trunk.translate(tr.x, tr.y + 1.4 * k, tr.z); list.push(paint(trunk, barkC));
+      const n = k > 1.5 ? 5 : 3;
+      for (let i = 0; i < n; i++) {
+        const b = ball.clone().toNonIndexed(), s = (0.95 + r() * 0.35) * k * (k > 1.5 ? 1.05 : 1.15);
+        b.scale(s * 1.25, s, s * 1.25); b.translate(tr.x + (r() - 0.5) * 1.6 * k, tr.y + 3.0 * k + r() * 1.1 * k, tr.z + (r() - 0.5) * 1.6 * k);
+        list.push(paint(b, base.clone().offsetHSL(0, 0, (r() - 0.5) * 0.06)));
+      }
+      const key = `${Math.floor(tr.x / TREE_CELL)}|${Math.floor(tr.z / TREE_CELL)}`;
+      if (!cells.has(key)) cells.set(key, []); cells.get(key)!.push(...list);
+    }
+    const mt = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
+    for (const list of cells.values()) {
+      for (const g of list) { if (!g.attributes.uv) g.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); }
+      const merged = mergeGeometries(list, false); if (!merged) continue;
+      merged.computeBoundingSphere();
+      const m = new THREE.Mesh(merged, mt); m.castShadow = false; m.receiveShadow = true; m.visible = false;
+      this.group.add(m); this.treeLo.push(m);
+    }
   }
   /** v3.5: how many decorations the environment kit added. */
   decor = 0;
@@ -153,6 +206,8 @@ export class World {
     g.updateMatrixWorld(true);
     const byMat = new Map<string, { mt: THREE.Material; list: THREE.BufferGeometry[] }>();
     const keep: THREE.Object3D[] = [];
+    const trees: Array<{ x: number; z: number; k: number; col: string; y: number; seed: number }> = [];
+    let treePart = false;
     const push = (mt: THREE.Material, geo: THREE.BufferGeometry, mw: THREE.Matrix4) => {
       for (const k of Object.keys(geo.attributes)) if (k !== "position" && k !== "normal" && k !== "uv") geo.deleteAttribute(k);
       if (!geo.attributes.uv) geo.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
@@ -160,13 +215,16 @@ export class World {
       // v3.7: one mesh per material per 40 m cell (was one per material for the whole map) → the GPU skips what is off
       // screen (frustum culling) and far cells can be hidden / stop casting shadows (cull())
       geo.computeBoundingBox(); const c = geo.boundingBox!.getCenter(new THREE.Vector3());
-      const key = `${mt.uuid}|${Math.floor(c.x / CHUNK)}|${Math.floor(c.z / CHUNK)}`;
+      const cs = treePart ? TREE_CELL : CHUNK; // v3.9: trees in smaller cells so the full/light swap follows the camera closely
+      const key = `${mt.uuid}|${Math.floor(c.x / cs)}|${Math.floor(c.z / cs)}${treePart ? "|t" : ""}`;
       if (!byMat.has(key)) byMat.set(key, { mt, list: [] });
       byMat.get(key)!.list.push(geo);
     };
     g.traverse((o) => {
+      if (o.userData.lodTree) trees.push(o.userData.lodTree);
       const m = o as THREE.Mesh;
       if (!m.isMesh) { if ((o as THREE.Sprite).isSprite || (o as THREE.Light).isLight) keep.push(o); return; }
+      treePart = !!m.parent?.userData.lodTree;
       const base = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
       if (Array.isArray(m.material)) {
         for (const gr of base.groups) {
@@ -176,13 +234,15 @@ export class World {
         }
       } else push(m.material as THREE.Material, base, m.matrixWorld);
     });
-    for (const { mt, list } of byMat.values()) {
+    for (const [key, { mt, list }] of byMat) {
       const merged = mergeGeometries(list, false);
       if (!merged) continue;
       merged.computeBoundingSphere();
       const mesh = new THREE.Mesh(merged, mt); mesh.castShadow = true; mesh.receiveShadow = true;
-      this.group.add(mesh); this.chunks.push(mesh);
+      this.group.add(mesh);
+      if (key.endsWith("|t")) this.treeHi.push(mesh); else this.chunks.push(mesh);
     }
+    this.buildTreeLod(trees);
     for (const o of keep) { const w = new THREE.Vector3(); o.getWorldPosition(w); this.group.add(o); o.position.copy(w); }
   }
 
@@ -388,7 +448,10 @@ export class World {
       glow.scale.set(2.4, 2.4, 1); glow.position.set(0, 3.42, 0.62); o.add(glow); this.lampGlows.push(glow);
     }
     if (p.kind === "house" && p.litWindows !== false) { const d = (p.size ?? [7, 4, 6])[2], rot = ((p.rotation ?? 0) * Math.PI) / 180, f = d / 2 + 1.1; this.doors.push(new THREE.Vector3(x + Math.sin(rot) * f, this.height(x, z) + 2.3, z + Math.cos(rot) * f)); }
-    if (this.staticGroup && !p.id && !p.hidden) this.staticGroup.add(o); else { compactRig(o); this.group.add(o); } // v3.7: props the story moves/shows keep one group but few meshes
+    // v3.9: a prop with an id that the story never shows/hides/moves draws like scenery (merged per cell); its group stays for lookups
+    const isStatic = !!this.staticGroup && !p.hidden && (!p.id || (!!this.dynamicIds && !this.dynamicIds.has(p.id)));
+    if ((p.kind === "tree" || p.kind === "bigTree") && isStatic && this.def.lod === true) o.userData.lodTree = { x, z, k: p.kind === "bigTree" ? 2.1 : 1, col: p.color ?? (p.kind === "bigTree" ? "#3f6a33" : "#4c7a3a"), y: this.height(x, z), seed: Math.floor(x * 13 + z * 7) + 5 }; // v3.9 LOD
+    if (isStatic) this.staticGroup!.add(o); else { compactRig(o); this.group.add(o); } // v3.7: props the story moves/shows keep one group but few meshes
     if (p.id) { this.props.set(p.id, o); this.propDefs.set(p.id, p); }
     if (p.hidden) o.visible = false;
     // v3.8.1: border trees (collide = false) now block walking too, as edge colliders the camera ignores
@@ -687,7 +750,10 @@ function buildProp(p: PropDef, windowMats: THREE.MeshStandardMaterial[]): THREE.
       for (let i = 0; i < (big ? 4 : 2); i++) { const a = r() * 6.28; g.add(part(C, bark, [0.07 * k, 1.4 * k, 0.07 * k], [Math.cos(a) * 0.45 * k, 2.4 * k, Math.sin(a) * 0.45 * k], [Math.sin(a) * 0.7, 0, -Math.cos(a) * 0.7])); }
       const baseC = new THREE.Color(col ?? (big ? "#3f6a33" : "#4c7a3a"));
       for (let i = 0; i < (big ? 12 : 6); i++) {
-        const lc = "#" + baseC.clone().offsetHSL((r() - 0.5) * 0.04, 0, (r() - 0.5) * 0.1).getHexString();
+        // v3.9: leaf shades snap to 4 tones per tree colour (same spread, same random draws) — every distinct shade was its own
+        // material, so a village of trees cost hundreds of draw calls; 4 tones read the same at any distance
+        const hueJ = r(), lum = (Math.min(3, Math.floor(r() * 4)) - 1.5) / 3; void hueJ;
+        const lc = "#" + baseC.clone().offsetHSL(0, 0, lum * 0.1).getHexString();
         const leaf = pbr("leaves", lc, { rough: 0.75, repeat: 1, normal: 1.6 });
         g.add(part(Lumpy, leaf, [1.25 * k * (0.7 + r() * 0.5), 1.0 * k * (0.7 + r() * 0.4), 1.25 * k * (0.7 + r() * 0.5)], [(r() - 0.5) * 2 * k, 2.9 * k + r() * 1.4 * k, (r() - 0.5) * 2 * k], [r(), r(), r()]));
       }

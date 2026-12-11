@@ -289,9 +289,18 @@ export function buildCharacter(def: CharacterDef): Rig {
     const beard = new THREE.SphereGeometry(1, 24, 18, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48);
     const p = beard.attributes.position as THREE.BufferAttribute;
     for (let i = 0; i < p.count; i++) { const y = p.getY(i); const k = 1 + Math.sin(p.getX(i) * 20) * 0.04 + Math.cos(p.getZ(i) * 17) * 0.03; p.setXYZ(i, p.getX(i) * k, y * (y < -0.6 ? 1.35 : 1), p.getZ(i) * k); }
+    // v3.9: the beard parts around the lips: the front of the beard is pressed back behind the mouth (head space: mouth at
+    // y -0.45, z 0.86), so lip-sync stays visible in close-ups instead of opening behind the wool
+    for (let i = 0; i < p.count; i++) {
+      const hx = p.getX(i) * 0.86, hy = -0.16 + p.getY(i) * 0.95, hz = 0.14 + p.getZ(i) * 0.86;
+      if (hz < 0.55) continue;
+      const e = Math.hypot(hx / 0.3, (hy + 0.45) / 0.15); if (e >= 1) continue;
+      const f = 1 - e * e * (3 - 2 * e), want = 0.79; // smoothstep falloff to the edge of the opening
+      if (hz > want) p.setZ(i, (hz - (hz - want) * f - 0.14) / 0.86);
+    }
     beard.computeVertexNormals();
     head.add(mesh(beard, bM, [hs * 0.86, hs * 0.95, hs * 0.86], [0, -hs * 0.16, hs * 0.14]));
-    for (const x of [-1, 1]) head.add(mesh(G.capsule, bM, [hs * 0.07, hs * 0.16, hs * 0.07], [x * hs * 0.16, -hs * 0.3, hs * 0.92], [0, 0, Math.PI / 2 + x * 0.5])); // moustache
+    for (const x of [-1, 1]) head.add(mesh(G.capsule, bM, [hs * 0.07, hs * 0.16, hs * 0.07], [x * hs * 0.16, -hs * 0.28, hs * 0.92], [0, 0, Math.PI / 2 + x * 0.5])); // moustache (v3.9: a touch higher, clear of the lips)
   }
   if (L.glasses) {
     const fr = mat("#1f1f22", { rough: 0.35, metal: 0.4 });

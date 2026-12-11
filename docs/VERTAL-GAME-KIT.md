@@ -213,6 +213,26 @@ Absorbed for every 3D Vibe Code app: `src/lib/vertalCollision.ts` (same geometry
 
 Rollback: `solid: false` per prop; engine: revert the template and run `node scripts/game-kit/build-template.mjs`.
 
+## Engine v3.9 · staging, tree LOD, story in the player's language, bag, photo filters (2026-12-10, phase 8)
+
+Generic for every kit game; no new prices or quotas; open to all (kit open since #578). Existing games get it on their
+next Vibe Code run (template hash).
+
+| Area | What changed |
+| --- | --- |
+| Dialogue staging | A standing speaker 30–80 m away (e.g. after a `place` step) is brought into the scene walking; a chapter opens with the player turned toward the first objective (0.6–40 m); a `place` newcomer is moved to the nearest point around the spot the player can see (nobody right in front of them) and checked again when their talk starts; two speakers standing inside each other (< 0.75 m) are spread; two-shots of people 3+ m apart are wider and keep both faces in frame; close / two / over-the-shoulder shots also need the **lips** clear (not only the eyes). |
+| Faces | The beard parts at the lips (front of the beard pressed behind the mouth), moustache a touch higher: lip-sync visible in close-ups. |
+| Performance | Tree LOD: full trees within 34 / 46 / 60 / 80 m (low / medium / high / cinematic) in 16 m cells, a light version further out (trunk + 3–5 leaf balls, ~8× fewer triangles, one draw call per cell); leaf shades snap to 4 tones per tree colour (each shade was a material); props with an id the story never shows / hides / moves are merged like scenery. Tree LOD is opt-in (`world.lod: true`): at 1080p the light trees looked flatter and paler than the full ones, so it is off by default; the leaf-tone snap and scenery merging stay on. |
+| Language | Dubs (`src/game/dubs.ts`) may carry `ui: { "<original>": "<translation>" }` for every story text outside the spoken lines (chapter titles/intros, objectives, verbs, choices, endings, prop labels, achievements); Settings → Language switches menus + story. Text only, no recording, no credits. |
+| Accessibility | OpenDyslexic embedded (offline, SIL OFL 1.1, unmodified) in Settings → Reading font; remap keys and gamepad buttons (saved per player). |
+| Bag & photo | "Your bag" (I / gamepad X / pause) lists the little things picked up (`pickup: true` + a short kind label); photo mode has 4 gentle filters. |
+| Auto-QA | `mouth-hidden` (shot facing the speaker within ~45°, centre and both lip corners blocked; 3/4 views that only graze the cheek are not judged), `speaker-missing` (a standing speaker > 30 m the engine could not bring in), `perf-budget` per tier: low 400 calls / 450k tris, medium 600 / 900k, high 900 / 1.8M, cinematic 1200 / 3M. Over budget without a baseline = low note (high beyond 1.5×); with the last self-test of this game on this tier (kept in the browser, `vgk-perf:<game>:<tier>`) only growth > 15 % is reported (high). Frames with a high mouth / face-cut finding are always kept as shots for game_qa. Self-test result adds `perf.baseline` and `mouth` (what covered each flagged mouth). |
+
+Measured on The Old Man with the Big Sack (SwiftShader, 960×540, ch3 / ch8 / ch10, median of 5 samples, 7b → 3.9): see
+work/game/final/phase8/perf9-*.jsonl in the project workspace (numbers in the phase 8 report).
+
+Rollback: tree LOD is already off unless a game sets `world.lod: true`; engine: revert the template and run `node scripts/game-kit/build-template.mjs`.
+
 ## Rollout para todos (2026-12-10)
 
 Pedido do Laércio (2026-12-10 07:12): "espalhe essa tecnologia para a base do Vertal Dev". Todos os usuários recebem o kit

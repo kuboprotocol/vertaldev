@@ -8,7 +8,7 @@
 
 export interface AssetCharacter { id: string; name: string; look: string; role?: string; voice?: "female" | "male"; voicePreset?: string }
 export interface AssetJob { kind: "portrait" | "cover" | "texture"; id: string; prompt: string; size: string }
-export interface GameAssetsData { cover?: string; music?: string; portraits?: Record<string, string>; chapters?: Record<string, string>; textures?: Record<string, string>; voices?: Record<string, string>; dubs?: Record<string, { label?: string; voices: Record<string, string>; text?: Record<string, string> }>; notes?: string[]; online?: { project: string; leaderboard?: { title: string; score: "time" | "choices" } } }
+export interface GameAssetsData { cover?: string; music?: string; portraits?: Record<string, string>; chapters?: Record<string, string>; textures?: Record<string, string>; voices?: Record<string, string>; dubs?: Record<string, { label?: string; voices: Record<string, string>; text?: Record<string, string>; strings?: Record<string, string> }>; notes?: string[]; online?: { project: string; leaderboard?: { title: string; score: "time" | "choices" } } }
 
 export const GAME_ASSETS_PATH = "src/game/assets.ts";
 const DEFAULT_STYLE = "hand-inked storybook illustration with painterly colour, warm cozy lighting, soft textures, expressive faces, family friendly";

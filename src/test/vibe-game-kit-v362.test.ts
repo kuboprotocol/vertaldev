@@ -59,7 +59,7 @@ describe('v3.6.2 engine director', () => {
     const g = file('src/engine/game.ts');
     expect(g).toMatch(/frameContext\(\{ camera: this\.camera, player: view\(this\.actors\.get\(this\.playerId\)\)/);
     expect(g).toMatch(/qa\.snap\(this\.renderer, this\.scene, this\.camera, ch, at, context\)/);
-    expect(g).toMatch(/playerId: this\.playerId \}\)\)/);
+    expect(g).toMatch(/checkFrame\(\{ camera: this\.camera[^\n]*playerId: this\.playerId \}\)/); // v3.9: result kept to snap flagged frames
     expect(g).toMatch(/this\.state === "play" && a\.def\.id !== this\.playerId && pl && !this\.cam\.first/);
     expect(g).toMatch(/private pickFarShot\(\)/);
     expect(g).toMatch(/this\.state === "dialogue" && !this\.cam\.first && this\.farShot\(\)/);
