@@ -163,6 +163,7 @@ export function fastPlanInstruction(excludedAll: string[]): string {
     "- Siga o guia de design e as regras de código que vieram antes. Nada de código aqui: só o plano.",
     isGameKitPlan(excludedPaths) ? FAST_GAME_KIT_PLAN_RULE : "", // VIBE_GAME_KIT
     excludedPaths.includes(FAST_NARRATION_RUNTIME) ? FAST_NARRATION_PLAN_RULE : "", // VIBE_GAME_KIT fase 7: narração com as vozes do Vertal
+    fastHelpersPlanRule(excludedPaths), // VIBE_GAME_KIT fase 8: acessibilidade/fotos/3D do Vertal (vazio sem ajudantes)
     '- Só se for impossível construir sem uma resposta do usuário: devolva "question" com UMA pergunta e "files": [].',
   ].filter(Boolean).join("\n");
 }
@@ -187,6 +188,41 @@ export function fastNarrationGroupRule(): string {
     `- Componentes: \`import { ${NARRATION_RUNTIME_EXPORTS.join(", ")} } from "<caminho relativo>/lib/vertalNarration";\` (importe só o que usar).`,
     "  narrate(id, lang?) toca a fala gravada pelo ID (ex.: narrate(\"step-1\")); readAloud(texto, lang?) lê um texto qualquer; ambos devolvem Promise (use .then para saber quando acabou, sem callback);",
     "  stopNarration() pausa; narrationLangs() dá [{code,label}] para o seletor; setNarrationLang(code) troca a língua; onNarration(fn) avisa tocando/parado.",
+  ].join("\n");
+}
+// VIBE_GAME_KIT fase 8 (10/12, teste ao vivo "Estante da Gabi"): com os ajudantes na lista de excluídos o plano rápido
+// escreveu src/lib/photo.ts e A11yBar.tsx próprios — a instrução dos grupos manda importar "SÓ arquivos da lista" e os
+// ajudantes do Vertal não estão nela. Plano e grupos agora sabem que esses arquivos existem e devem ser importados.
+// Exports iguais a APP_HELPERS (vibeAppKit/appKit39.ts; teste vibe-fast-app-helpers confere).
+export const FAST_APP_HELPERS: Record<string, { module: string; what: string; exports: string[]; use: string }> = {
+  "src/lib/vertalAccess.ts": {
+    module: "lib/vertalAccess", what: "acessibilidade (tamanho do texto, fonte OpenDyslexic, alto contraste, menos movimento, daltônicos, teclas)",
+    exports: ["applyAccess", "openAccessibilityPanel", "loadAccess", "saveAccess", "onAccessChange", "defineActions", "onAction", "isAction", "bindingOf", "keyLabel", "padLabel", "OPEN_DYSLEXIC_LICENSE"],
+    use: "applyAccess() uma vez no início (ex.: useEffect do App); um botão visível \"Acessibilidade\" (ícone + texto, aria-label) chama openAccessibilityPanel({ lang }). Não crie painel próprio de fonte/contraste. Textos em rem.",
+  },
+  "src/lib/vertalPhoto.ts": {
+    module: "lib/vertalPhoto", what: "filtros de foto e cartão para compartilhar",
+    exports: ["PHOTO_FILTERS", "filterCss", "filteredCanvas", "shareCard", "sharePhoto"],
+    use: "prévia: style.filter = filterCss(id); rótulos em PHOTO_FILTERS[i].label.pt/en/es; salvar: filteredCanvas(img, id).toBlob(...); cartão: await shareCard({ image, title, subtitle, filter, brand, size: \"post\"|\"story\" }) e sharePhoto(blob, \"nome.png\"). Não crie filtros/canvas próprios.",
+  },
+  "src/lib/vertal3dPerf.ts": {
+    module: "lib/vertal3dPerf", what: "3D rápido (LOD, texturas KTX2, menos chamadas de desenho)",
+    exports: ["deviceTier", "withLod", "simplified", "makeImpostor", "loadTexture", "mergeStatic", "perfReport", "lodDistances", "PERF_BUDGET"],
+    use: "tier = deviceTier(renderer); scene.add(mergeStatic(grupoParado)); scene.add(withLod(obj, { tier, renderer })); await loadTexture(renderer, url, { tier }).",
+  },
+};
+const fastHelpersIn = (excluded: string[]) => Object.keys(FAST_APP_HELPERS).filter((p) => excluded.includes(p));
+export function fastHelpersPlanRule(excluded: string[]): string {
+  const list = fastHelpersIn(excluded);
+  if (!list.length) return "";
+  return `- AJUDANTES DO VERTAL (obrigatório neste pedido; arquivos já prontos, não entram no plano): ${list.map((p) => `${FAST_APP_HELPERS[p].what} → importe de ${p}`).join("; ")}. Não planeje arquivo próprio para isso; cite no contract os imports que cada componente usa.`;
+}
+export function fastHelpersGroupRule(excluded: string[]): string {
+  const list = fastHelpersIn(excluded);
+  if (!list.length) return "";
+  return [
+    "AJUDANTES DO VERTAL (já existem no projeto; importe-os mesmo não estando na lista acima; NUNCA escreva esses arquivos):",
+    ...list.map((p) => `- ${FAST_APP_HELPERS[p].what}: \`import { … } from "<caminho relativo>/${FAST_APP_HELPERS[p].module}"\` — exports: ${FAST_APP_HELPERS[p].exports.join(", ")}. ${FAST_APP_HELPERS[p].use}`),
   ].join("\n");
 }
 /** Problemas de narração num arquivo do plano rápido (vazio = ok). */
@@ -317,7 +353,7 @@ export function fastPlanAsAssistant(plan: FastPlan): string {
   });
 }
 
-export function fastGroupInstruction(plan: FastPlan, group: FastFile[]): string {
+export function fastGroupInstruction(plan: FastPlan, group: FastFile[], excluded: string[] = []): string {
   const all = plan.files.map((f) => f.path).join(", ");
   return [
     `${VIBE_FAST_MARKER} Agora gere SÓ estes arquivos (os outros estão sendo gerados em paralelo, seguindo o mesmo contrato):`,
@@ -326,6 +362,7 @@ export function fastGroupInstruction(plan: FastPlan, group: FastFile[]): string 
     plan.contract ? `Contrato compartilhado (siga à risca nomes, tipos, exports e props):\n${plan.contract}` : "",
     isGameKitFiles(plan.files) ? fastGameKitGroupRule() : "", // VIBE_GAME_KIT
     plan.files.some((f) => f.path === NARRATION_PATH) ? fastNarrationGroupRule() : "", // VIBE_GAME_KIT fase 7: formato exato da narração
+    fastHelpersGroupRule(excluded), // VIBE_GAME_KIT fase 8: ajudantes do Vertal (podem ser importados mesmo fora da lista)
     'Responda APENAS o JSON {"thought":"...","actions":[{"type":"edit_file","path":"...","reason":"...","content":"ARQUIVO COMPLETO"}],"final":true}',
     "com um edit_file para CADA arquivo acima, conteúdo final completo (sem \"...\", sem TODO), e nada além deles. Código enxuto: sem comentários longos.",
     "Importe SÓ arquivos da lista acima (ou pacotes do package.json): nunca invente um componente ou módulo novo fora dela.",
@@ -878,7 +915,7 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
       deps.send({ kind: "thinking", status: "running", title: `Gerando ${label}` });
       const g0 = now();
       try {
-        const r = await call([...base, { role: "user", content: fastGroupInstruction(plan, group) }], FAST_GROUP_MAX_TOKENS);
+        const r = await call([...base, { role: "user", content: fastGroupInstruction(plan, group, deps.excluded) }], FAST_GROUP_MAX_TOKENS);
         const got = collectGroupFiles(parseAgentTurn(r.content).actions, group.map((f) => f.path));
         deps.send({
           kind: "thinking",
