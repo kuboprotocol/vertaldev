@@ -1,6 +1,6 @@
 // Vertal Game Kit 3D · game loop, camera, player, NPCs and the story runner (engine file, do not edit).
 import * as THREE from "three";
-import { checkFrame, clipIssue, Director, frameContext, missingSpeakerIssue, mouthIssue, perfIssue, PERF_BUDGET, type QaActor } from "./director";
+import { frozenIssue, friendMissingIssue, overlapIssue, checkFrame, clipIssue, Director, frameContext, missingSpeakerIssue, mouthIssue, perfIssue, PERF_BUDGET, type QaActor, type QaIssue } from "./director";
 import { Atmosphere } from "./atmosphere";
 import { Audio, type Bed, type Surface } from "./audio";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -15,7 +15,7 @@ import { animateSkinned, dressRig, loadHumanoidLibrary } from "./humanoid";
 import { LIBRARY_LICENSES } from "./library";
 import { applyGeneratedTextures, pbr } from "./textures";
 import { animate, buildCharacter, mat, portraitOf, setExpression, type Rig } from "./characters";
-import { gesture, lifeOf, live, reaction, readLine } from "./life";
+import { arguePhase, ballArc, gesture, lifeOf, live, reaction, readLine } from "./life";
 import { playtest } from "./playtest";
 import { BINDABLE, DEFAULT_KEYS, DEFAULT_PAD, Input, keyName, padName, type Bindable } from "./input";
 import { OPEN_DYSLEXIC_LICENSE, useDyslexicFont } from "./fonts";
@@ -24,7 +24,7 @@ import { setLang, t as tr } from "./i18n";
 import { Online, type BoardRow } from "./online";
 import { DEFAULT_SETTINGS, Save, type SaveData, type Settings } from "./save";
 import { CSS } from "./styles";
-import type { ChapterDef, CharacterDef, DialogueDef, GameAssets, GameConfig, Line, NpcBehavior, Step, StoryDef, Vec2, WorldDef } from "./types";
+import type { ChapterDef, CharacterDef, DialogueDef, Emotion, Gesture, GameAssets, GameConfig, Line, NpcBehavior, Step, StoryDef, Vec2, WorldDef } from "./types";
 import { UI } from "./ui";
 import { angleLerp, clamp, damp, el, lineKey } from "./util";
 import { glowTex, World } from "./world";
@@ -37,7 +37,9 @@ export { VGK_VERSION } from "./version";
 
 type State = "title" | "card" | "play" | "dialogue" | "mini" | "modal" | "ending" | "fade" | "photo";
 
-interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean; /** v3.8: a listener stepping out of a doorway (no camera change on arrival) */ side?: boolean; /** v3.9: brought in from far away (> 30 m): where they really stand, restored out of sight afterwards */ farHome?: THREE.Vector3 }; /** v3.8.1 walking around solids: the path being followed, where it leads, and the stuck watch */ nav?: { to: THREE.Vector3; pts: [number, number][]; t: number; stuck: number; last: THREE.Vector3 }; /** v3.9 face LOD */ faceFar?: boolean; faceParts?: THREE.Object3D[]; /** v3.9: brought in by a `place` step; checked once more when their talk starts */ joined?: boolean }
+interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean; /** v3.8: a listener stepping out of a doorway (no camera change on arrival) */ side?: boolean; /** v3.9: brought in from far away (> 30 m): where they really stand, restored out of sight afterwards */ farHome?: THREE.Vector3 }; /** v3.8.1 walking around solids: the path being followed, where it leads, and the stuck watch */ nav?: { to: THREE.Vector3; pts: [number, number][]; t: number; stuck: number; last: THREE.Vector3 }; /** v3.9 face LOD */ faceFar?: boolean; faceParts?: THREE.Object3D[]; /** v3.9: brought in by a `place` step; checked once more when their talk starts */ joined?: boolean; /** v4.0 social: where the group wants them, how fast, whom they face, seconds of silent chat left, their group */ goal?: THREE.Vector3 | null; goalSp?: number; faceTo?: THREE.Vector3 | null; chat?: number; group?: Group }
+/** v4.0: people doing something together (play / chat / friendly argument). */
+interface Group { kind: "ball" | "tag" | "jumprope" | "hideseek" | "clap" | "chat" | "argue"; members: Actor[]; anchor: THREE.Vector3; t: number; next: number; turn: number; dir: number; ball?: THREE.Mesh; fly?: { from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; apex: number; to_i: number } | null; holder: number; seeker: number; found: number; hide: THREE.Vector3[]; makeUp: "highfive" | "hug"; phase: string; beat: number }
 
 export interface GameData { config: GameConfig; world: WorldDef; story: StoryDef }
 
@@ -91,7 +93,10 @@ export class Game {
   private fadeFn: (() => void) | null = null;
   private shot: { focus: THREE.Vector3; pos: THREE.Vector3; aim: THREE.Vector3; t: number; key: string } | null = null;
   /** v3.5 shot director: two-shot / speaker close-up / over-the-shoulder, the faces it frames, and the lens it wants. */
-  private shotKind: "two" | "close" | "ots" = "two";
+  private shotKind: "two" | "close" | "ots" | "three" = "two";
+  /** v4.0 shot director: kid-eye-level (low, looking up at a grown-up) or looking down at a kid (high); the group a three-shot frames. */
+  private shotTilt: "" | "low" | "high" = "";
+  private shotGroup: Actor[] = [];
   private shotSp: string | null = null;
   private shotLs: string | null = null;
   private lastTalker: string | null = null;
@@ -631,6 +636,7 @@ export class Game {
     for (const c of ch.cast) { const a = this.actors.get(c.who); if (!a || c.who === this.playerId) continue; this.place(a, this.spot(c.at), c.behavior?.type === "sit" || c.behavior?.type === "sleep"); this.setBehavior(a, c.behavior ?? { type: "idle" }); }
     this.companions = (ch.companions ?? []).filter((c) => this.actors.has(c) && c !== this.playerId);
     for (const [k, c] of this.companions.entries()) { const a = this.actors.get(c)!; if (!a.rig.root.visible) this.place(a, [pl.pos.x - 1.2 - k, pl.pos.z - 1.2]); this.setBehavior(a, { type: "follow", target: this.playerId, distance: 1.6 + k * 0.9 }); }
+    this.formGroups(); // v4.0: kids playing, chatting, arguing and making up
     this.setTime(ch.time, ch.weather);
     this.audio.setAmbience(ch.time); this.audio.setMood(ch.mood ?? "calm");
     this.cam.yaw = pl.yaw + Math.PI; this.cam.focus = null;
@@ -667,7 +673,7 @@ export class Game {
   /** Steps that complete instantly. Returns true when handled. */
   private applyInstant(s: Step, silent = false): boolean {
     if (s.type === "show") { for (const p of s.props ?? []) this.world.setVisible(p, true); for (const p of s.hide ?? []) this.world.setVisible(p, false); return true; }
-    if (s.type === "place") { const a = this.actors.get(s.who); if (a) { this.place(a, this.spot(s.at), s.behavior?.type === "sit" || s.behavior?.type === "sleep", true); if (s.behavior) this.setBehavior(a, s.behavior); } return true; }
+    if (s.type === "place") { const a = this.actors.get(s.who); if (a) { this.place(a, this.spot(s.at), s.behavior?.type === "sit" || s.behavior?.type === "sleep", true); if (s.behavior) this.setBehavior(a, s.behavior); if (a.group || ["play", "chat", "argue"].includes(s.behavior?.type ?? "")) this.formGroups(); } return true; }
     if (s.type === "if") {
       const branch = this.flags[s.flag] ? s.then : s.else ?? [];
       this.steps.splice(this.stepI, 1, ...branch); this.stepI--; return true;
@@ -897,6 +903,7 @@ export class Game {
     if (this.state !== "play") this.marker.visible = false; // the objective marker never shows during talks, cards or menus
     this.cardClick = false; this.dlgClick = false;
     if (this.state === "play" || this.state === "dialogue" || this.state === "mini") this.played += dt;
+    this.updateGroups(dt); // v4.0 social groups
     this.updateActors(dt);
     this.updateCamera(dt);
     this.world.tick(t);
@@ -1225,7 +1232,33 @@ export class Game {
     if (!a.faceParts) { const r = a.rig; a.faceParts = [...r.eyes, ...r.brows, r.mouth, r.smile, ...(r.head?.children ?? []).filter((c) => c.userData.keep && !(c as THREE.Mesh).castShadow)].filter((o): o is THREE.Object3D => !!o); }
     for (const o of a.faceParts) o.traverse((c) => c.layers.set(far ? 3 : 0));
   }
+  /**
+   * v4.0.1: two standing people never stand inside each other (two cast on one spot after a walk, a walk-in onto a friend,
+   * a group slot next to a bystander): they ease apart to ~0.55 m, only onto free ground. Seated/sleeping people stay put.
+   */
+  private separate(dt: number) {
+    const L = [...this.actors.values()].filter((a) => a.rig.root.visible && a.pose !== "sit" && a.pose !== "sleep");
+    const k = Math.min(1, dt * 8);
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+      const a = L[i], b = L[j]; let dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z; const d = Math.hypot(dx, dz), min = 0.55;
+      if (d >= min) continue;
+      if (d < 1e-3) { dx = Math.sin(i + j); dz = Math.cos(i + j); } else { dx /= d; dz /= d; }
+      const push = (min - d) * 0.5 * k, aMove = a.def.id !== this.playerId || this.selfTesting, bMove = b.def.id !== this.playerId || this.selfTesting;
+      const sa = aMove && bMove ? push : push * 2;
+      if (aMove && this.world.free(a.pos.x - dx * sa, a.pos.z - dz * sa, 0.3)) { a.pos.x -= dx * sa; a.pos.z -= dz * sa; }
+      if (bMove && this.world.free(b.pos.x + dx * sa, b.pos.z + dz * sa, 0.3)) { b.pos.x += dx * sa; b.pos.z += dz * sa; }
+    }
+  }
+  /** v4.0.1: would the speaker's lips be clear from this lens position (the same test Auto-QA runs on the final frame)? */
+  private mouthClearFrom(pos: THREE.Vector3, aim: THREE.Vector3, sp: Actor): boolean {
+    const p0 = this.camera.position.clone(), q0 = this.camera.quaternion.clone();
+    this.camera.position.copy(pos); this.camera.lookAt(aim); this.camera.updateMatrixWorld();
+    let ok = true; try { ok = !this.mouthCovered(sp); } catch { ok = true; }
+    this.camera.position.copy(p0); this.camera.quaternion.copy(q0); this.camera.updateMatrixWorld();
+    return ok;
+  }
   private updateActors(dt: number) {
+    if (dt > 0) this.separate(dt);
     const view = this.camTarget.clone().sub(this.camPos).normalize();
     const pl = this.actors.get(this.playerId);
     const faceD = this.settings.quality === "low" ? 13 : this.settings.quality === "medium" ? 17 : 22;
@@ -1239,7 +1272,7 @@ export class Game {
       a.rig.root.rotation.y = a.yaw;
       a.rig.gaze = this.gazeOf(a, pl ?? null); // v3.7 eyes + head on the speaker / listener / the player nearby
       const voiced = this.state === "dialogue" && this.dlgSpeaker === a.def.id ? this.audio.lip() : null; // v3.6 lip-sync from the recording
-      const talking = this.state === "dialogue" && this.dlgSpeaker === a.def.id && (!this.ui.typing.done || !!voiced);
+      const talking = (this.state === "dialogue" && this.dlgSpeaker === a.def.id && (!this.ui.typing.done || !!voiced)) || (a.chat ?? 0) > 0; // v4.0: + silent chat in a group
       a.rig.talking = talking; a.rig.lip = voiced;
       animate(a.rig, dt, a.speed, a.pose);
       if (a.rig.skinned) animateSkinned(a.rig, dt, a.speed, a.pose);
@@ -1292,7 +1325,7 @@ export class Game {
     if (this.state === "dialogue") {
       if (ap && !ap.done && !ap.back) { this.walkTo(a, ap.to, a.rig.hunch > 0.25 ? 1.3 : 2.4, dt); ap.t += dt; if (a.pos.distanceTo(ap.to) < 0.35 || ap.t > 6) this.arrived(a); return; }
       // v4.0: people who are not in this conversation and are away from it keep living (walking their route, wandering)
-      const ambient = !ap && !this.dlgWho.has(a.def.id) && a.def.id !== this.shotSp && a.def.id !== this.shotLs && (b.type === "patrol" || b.type === "wander") && !!pl && a.pos.distanceTo(pl.pos) > 6;
+      const ambient = !ap && !this.dlgWho.has(a.def.id) && a.def.id !== this.shotSp && a.def.id !== this.shotLs && (b.type === "patrol" || b.type === "wander" || !!a.group) && !!pl && a.pos.distanceTo(pl.pos) > 6 && !(a.group && this.groupPaused(a.group));
       if (!ambient) { a.speed = damp(a.speed, 0, 8, dt); return; }
     }
     // v4.0: someone standing or sitting around notices the player walking up: a wave (an elder nods) and they turn to face them
@@ -1324,6 +1357,10 @@ export class Game {
       const pt = b.path[a.patrolI % b.path.length];
       if (Math.hypot(a.pos.x - pt[0], a.pos.z - pt[1]) < 0.5) { a.t = -(b.pauseAt ?? 2); a.patrolI++; gesture(a.rig, a.rig.sack && a.patrolI % 2 ? "hoist" : "lookaround", 0.3); } // v4.0: a pause on the route is a small moment, not a freeze
       else if (a.t > 0) { tx = pt[0]; tz = pt[1]; sp = b.speed ?? 1.1; }
+    } else if (a.group) {
+      // v4.0 social: the group decides where each one goes and whom they face (updateGroups)
+      if (a.goal && Math.hypot(a.goal.x - a.pos.x, a.goal.z - a.pos.z) > 0.25) { tx = a.goal.x; tz = a.goal.z; sp = a.goalSp ?? 1.6; }
+      else if (a.faceTo) { let dy = Math.atan2(a.faceTo.x - a.pos.x, a.faceTo.z - a.pos.z) - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.yaw += dy * (1 - Math.exp(-5 * dt)); }
     } else if (b.type === "wander") {
       if (!a.target || a.pos.distanceTo(a.target) < 0.4 || a.t > 8) { const ang = Math.random() * 6.28; const f = this.world.freeSpot(a.pos.x + Math.cos(ang) * b.radius * 0.5, a.pos.z + Math.sin(ang) * b.radius * 0.5, 0.35, 2); a.target = f ? new THREE.Vector3(f[0], 0, f[1]) : a.pos.clone(); a.t = 0; }
       if (a.t > 2) { tx = a.target.x; tz = a.target.z; sp = 0.9; }
@@ -1332,6 +1369,130 @@ export class Game {
     else { a.speed = damp(a.speed, 0, 6, dt); a.nav = undefined; }
   }
 
+  // ---------------- v4.0 social groups: play, chat, friendly arguments ----------------
+  private groups: Group[] = [];
+  /** Builds the groups from everyone whose behaviour is play / chat / argue (chapter start and after a `place` step). */
+  private formGroups() {
+    for (const g of this.groups) if (g.ball) { this.scene.remove(g.ball); g.ball.geometry.dispose(); }
+    this.groups = [];
+    for (const a of this.actors.values()) { a.group = undefined; a.goal = null; a.faceTo = null; a.chat = 0; }
+    const here = (a: Actor | undefined): a is Actor => !!a && a.def.id !== this.playerId && a.rig.root.visible && a.pose === "stand";
+    for (const a of this.actors.values()) {
+      const b = a.behavior; if (a.group || !here(a) || (b.type !== "play" && b.type !== "chat" && b.type !== "argue")) continue;
+      const others = (b.type === "argue" ? [b.with] : b.with ?? []).map((id) => this.actors.get(id)).filter((o): o is Actor => here(o) && !o.group && o !== a);
+      const members = [a, ...others];
+      const kind: Group["kind"] = b.type === "play" ? b.game ?? "ball" : b.type;
+      if (members.length < 2 && kind !== "jumprope") continue; // alone: they just live (idle life + fidgets)
+      const anchor = members.reduce((v, m) => v.add(m.pos), new THREE.Vector3()).multiplyScalar(1 / members.length);
+      const g: Group = { kind, members, anchor, t: 0, next: 0.6, turn: 0, dir: 1, holder: 0, seeker: 0, found: 0, hide: [], makeUp: b.type === "argue" ? b.makeUp ?? "highfive" : "highfive", phase: "", beat: 0, fly: null };
+      // stand in a natural ring around the middle, facing it (free ground only)
+      const r = kind === "chat" ? 0.85 : kind === "argue" ? 0.75 : kind === "clap" ? 0.5 : kind === "tag" ? 2.2 : kind === "ball" ? 1.9 : 1.3;
+      members.forEach((m, i) => {
+        const ang = (i / members.length) * Math.PI * 2 + 0.4, x = anchor.x + Math.cos(ang) * r, z = anchor.z + Math.sin(ang) * r;
+        let f = this.world.freeSpot(x, z, 0.33, 3) ?? [m.pos.x, m.pos.z];
+        // v4.0.1: never a slot on top of someone else standing there (a bystander at the same fair spot)
+        for (let k = 0; k < 10 && [...this.actors.values()].some((o) => o !== m && !members.includes(o) && o.rig.root.visible && Math.hypot(o.pos.x - f[0], o.pos.z - f[1]) < 0.9); k++) { const a2 = ang + 0.5 * (k + 1), r2 = r + 0.6 * Math.ceil((k + 1) / 4); f = this.world.freeSpot(anchor.x + Math.cos(a2) * r2, anchor.z + Math.sin(a2) * r2, 0.33, 3) ?? f; }
+        m.pos.set(f[0], this.world.height(f[0], f[1]), f[1]); m.yaw = Math.atan2(anchor.x - m.pos.x, anchor.z - m.pos.z); m.group = g; m.nav = undefined;
+      });
+      if (kind === "ball") { const ball = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), mat("#e4483b", { rough: 0.55 })); ball.castShadow = true; this.scene.add(ball); g.ball = ball; }
+      this.groups.push(g);
+    }
+  }
+  /** A group stops (everyone just lives in place) while one of them is in the conversation on screen or the player stands among them. */
+  private groupPaused(g: Group): boolean {
+    if (this.state !== "play" && this.state !== "dialogue") return true;
+    const pl = this.actors.get(this.playerId);
+    return g.members.some((m) => this.dlgWho.has(m.def.id) && this.state === "dialogue") || (!!pl && this.state === "dialogue" && g.members.some((m) => m.pos.distanceTo(pl.pos) < 6)) || this.selfTesting && this.state === "dialogue";
+  }
+  private hand(a: Actor) { return new THREE.Vector3(a.pos.x + Math.sin(a.yaw) * 0.32, a.pos.y + a.rig.height * 0.62, a.pos.z + Math.cos(a.yaw) * 0.32); }
+  private updateGroups(dt: number) {
+    for (const g of this.groups) {
+      const M = g.members, n = M.length;
+      for (const m of M) if (m.chat) m.chat = Math.max(0, m.chat - dt);
+      if (g.ball) g.ball.visible = M[g.holder]?.rig.root.visible ?? false;
+      if (this.groupPaused(g) || M.some((m) => (!m.rig.root.visible && !m.lens) || m.group !== g)) { for (const m of M) { m.goal = null; } if (g.ball && !g.fly) g.ball.position.copy(this.hand(M[g.holder])); continue; }
+      g.t += dt;
+      const tick = g.t >= g.next;
+      const say = (m: Actor, secs: number, ge?: Gesture, em?: Emotion) => { m.chat = secs; if (ge) gesture(m.rig, ge, 0.1); if (em) setExpression(m.rig, em); };
+      const pick = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
+      if (g.kind === "chat") {
+        if (tick) {
+          g.next = g.t + 2.4 + Math.random() * 1.8; g.beat++;
+          const prev = g.turn; g.turn = n > 2 ? (prev + 1 + Math.floor(Math.random() * (n - 1))) % n : (prev + 1) % n;
+          const sp = M[g.turn];
+          if (g.beat % 4 === 0) for (const m of M) { gesture(m.rig, "laugh", Math.random() * 0.3); setExpression(m.rig, "laugh"); }
+          else { say(sp, 2.2, pick<Gesture>(["beat", "point", "shrug", "nod", "beat", "hips"]), pick<Emotion>(["warm", "joy", "curious", "calm"])); for (const m of M) if (m !== sp) { setExpression(m.rig, "warm"); if (Math.random() < 0.5) gesture(m.rig, "nod", 0.6 + Math.random() * 0.8); } }
+        }
+        const sp = M[g.turn]; for (const m of M) m.faceTo = m === sp ? (M[(g.turn + 1) % n].pos) : sp.pos;
+      } else if (g.kind === "argue") {
+        const [A, B] = M; const ph = arguePhase(g.t);
+        if (ph !== g.phase) {
+          g.phase = ph;
+          if (ph === "sulk") { gesture(A.rig, "turnaway", 0); gesture(B.rig, "turnaway", 0.4); setExpression(A.rig, "sulky"); setExpression(B.rig, "sulky"); A.chat = B.chat = 0; }
+          if (ph === "sorry") { setExpression(A.rig, "shy"); gesture(A.rig, "bow", 0.6); gesture(A.rig, "scratch", 0.2); A.chat = 2.2; gesture(B.rig, "pushaway", 1.2); }
+          if (ph === "makeup") { setExpression(A.rig, "warm"); setExpression(B.rig, "joy"); gesture(A.rig, g.makeUp, 0.3, true); gesture(B.rig, g.makeUp, 0.3, true); }
+          if (ph === "friends") { g.kind = "chat"; g.next = g.t + 1.5; g.beat = 3; for (const m of M) { m.goal = null; setExpression(m.rig, "joy"); gesture(m.rig, "laugh", 0.2); } continue; }
+        }
+        if (ph === "argue" && tick) { g.next = g.t + 1.8; g.turn = 1 - g.turn; const s = M[g.turn], l = M[1 - g.turn]; say(s, 1.6, pick<Gesture>(["hips", "point", "shake", "shrug"]), "cross"); setExpression(l.rig, "sulky"); if (Math.random() < 0.4) gesture(l.rig, Math.random() < 0.5 ? "crossed" : "shake", 0.5); }
+        const away = (m: Actor, o: Actor) => new THREE.Vector3(m.pos.x * 2 - o.pos.x, m.pos.y, m.pos.z * 2 - o.pos.z);
+        if (ph === "argue") { A.faceTo = B.pos; B.faceTo = A.pos; }
+        else if (ph === "sulk") { A.faceTo = away(A, B); B.faceTo = away(B, A); }
+        else if (ph === "sorry") { const d = A.pos.distanceTo(B.pos); A.faceTo = B.pos; B.faceTo = g.t > 15.6 ? A.pos : away(B, A); A.goal = d > 1.15 ? B.pos.clone().add(A.pos.clone().sub(B.pos).setY(0).normalize().multiplyScalar(1.05)) : null; A.goalSp = 0.8; } // never closer than an arm's length while B still says "leave me be"
+        else if (ph === "makeup") { const want = g.makeUp === "hug" ? 0.62 : 0.85, d = A.pos.distanceTo(B.pos); A.faceTo = B.pos; B.faceTo = A.pos; A.goal = d > want + 0.08 ? B.pos.clone().add(A.pos.clone().sub(B.pos).setY(0).normalize().multiplyScalar(want)) : null; A.goalSp = 0.9; }
+      } else if (g.kind === "ball") {
+        const ball = g.ball!;
+        if (g.fly) {
+          g.fly.t += dt; const k = Math.min(1, g.fly.t / g.fly.dur);
+          ball.position.copy(ballArc(g.fly.from, M[g.fly.to_i] ? this.hand(M[g.fly.to_i]) : g.fly.to, k, g.fly.apex)); ball.rotation.x += dt * 9;
+          if (k >= 1) { g.holder = g.fly.to_i; g.fly = null; g.next = g.t + 0.9 + Math.random() * 0.8; if (Math.random() < 0.25) { const c = M[Math.floor(Math.random() * n)]; gesture(c.rig, "cheer", 0.1); setExpression(c.rig, "joy"); } }
+        } else {
+          const h = M[g.holder]; ball.position.copy(this.hand(h));
+          if (tick) {
+            let to = (g.holder + 1 + Math.floor(Math.random() * (n - 1))) % n; if (to === g.holder) to = (to + 1) % n;
+            const kick = Math.random() < 0.35;
+            gesture(h.rig, kick ? "kick" : "throw", 0, true); gesture(M[to].rig, "catch", kick ? 0.35 : 0.5, true);
+            setExpression(h.rig, "joy"); setExpression(M[to].rig, "curious");
+            const from = kick ? new THREE.Vector3(h.pos.x + Math.sin(h.yaw) * 0.35, h.pos.y + 0.12, h.pos.z + Math.cos(h.yaw) * 0.35) : this.hand(h);
+            g.fly = { from, to: this.hand(M[to]), t: 0, dur: kick ? 0.75 : 0.9, apex: kick ? 0.35 : 0.9, to_i: to };
+          }
+        }
+        const tgt = g.fly ? M[g.fly.to_i] : M[g.holder];
+        for (const m of M) m.faceTo = m === tgt ? M[(M.indexOf(m) + 1) % n].pos : tgt.pos;
+      } else if (g.kind === "jumprope" || g.kind === "clap") {
+        if (tick) {
+          g.next = g.t + (g.kind === "clap" ? 1.7 : 6); g.turn = (g.turn + 1) % n;
+          for (const [i, m] of M.entries()) {
+            if (g.kind === "jumprope" && i === g.turn) { gesture(m.rig, "jumprope", 0, true); setExpression(m.rig, "laugh"); }
+            else { gesture(m.rig, g.kind === "clap" ? "clap" : Math.random() < 0.3 ? "cheer" : "clap", Math.random() * 0.2, true); setExpression(m.rig, "joy"); }
+          }
+        }
+        for (const m of M) m.faceTo = n > 1 ? g.anchor : null;
+      } else if (g.kind === "tag") {
+        // running round in a ring and laughing (no chasing anyone down): every few seconds they stop, laugh, and turn round
+        const cyc = g.t % 9, running = cyc < 6.5;
+        if (tick) { g.next = g.t + 9; g.dir = -g.dir; }
+        if (!running && g.phase !== "rest") { g.phase = "rest"; for (const m of M) { gesture(m.rig, Math.random() < 0.5 ? "laugh" : "cheer", Math.random() * 0.3); setExpression(m.rig, "laugh"); } }
+        if (running) g.phase = "run";
+        const base = g.t * 0.85 * g.dir;
+        M.forEach((m, i) => { if (!running) { m.goal = null; m.faceTo = g.anchor; return; } const a = base + (i / n) * Math.PI * 2; const x = g.anchor.x + Math.cos(a) * 2.2, z = g.anchor.z + Math.sin(a) * 2.2; m.goal = this.world.free(x, z, 0.33) ? new THREE.Vector3(x, 0, z) : null; m.goalSp = 2.3; m.faceTo = null; });
+      } else if (g.kind === "hideseek") {
+        const S = M[g.seeker], hiders = M.filter((m) => m !== S);
+        if (g.phase === "") {
+          g.phase = "count"; g.t = 0; g.found = 0; gesture(S.rig, "cover", 0, true); gesture(S.rig, "cover", 0); setExpression(S.rig, "calm");
+          g.hide = hiders.map((_, i) => { const a = Math.random() * 6.28 + i * 2; const f = this.world.freeSpot(g.anchor.x + Math.cos(a) * 4.2, g.anchor.z + Math.sin(a) * 4.2, 0.33, 3); return f ? new THREE.Vector3(f[0], 0, f[1]) : g.anchor.clone(); });
+          hiders.forEach((m, i) => { m.goal = g.hide[i]; m.goalSp = 2.2; setExpression(m.rig, "joy"); });
+        }
+        if (g.phase === "count") { S.faceTo = new THREE.Vector3(S.pos.x * 2 - g.anchor.x, 0, S.pos.z * 2 - g.anchor.z); hiders.forEach((m, i) => { if (m.pos.distanceTo(g.hide[i]) < 0.4) { m.goal = null; m.pose = "crouch"; } }); if (g.t > 6) { g.phase = "look"; gesture(S.rig, "lookaround", 0, true); setExpression(S.rig, "curious"); } }
+        else if (g.phase === "look") { if (g.t > 9) g.phase = "seek"; }
+        else if (g.phase === "seek") {
+          const h = hiders[g.found];
+          if (!h) { g.phase = "home"; g.t = 0; M.forEach((m, i) => { m.pose = "stand"; const a = (i / n) * 6.28; m.goal = new THREE.Vector3(g.anchor.x + Math.cos(a) * 1.3, 0, g.anchor.z + Math.sin(a) * 1.3); m.goalSp = 1.4; }); }
+          else { const d = S.pos.distanceTo(h.pos); S.goal = d > 1.2 ? h.pos.clone().add(S.pos.clone().sub(h.pos).setY(0).normalize().multiplyScalar(1.1)) : null; S.goalSp = 1.6; S.faceTo = h.pos;
+            if (d <= 1.25) { h.pose = "stand"; gesture(S.rig, "point", 0, true); gesture(S.rig, "laugh", 0.2); gesture(h.rig, "laugh", 0.3, true); setExpression(S.rig, "laugh"); setExpression(h.rig, "laugh"); h.faceTo = S.pos; g.found++; } }
+        } else if (g.phase === "home" && g.t > 4) { g.seeker = (g.seeker + 1) % n; g.phase = ""; for (const m of M) { m.goal = null; m.faceTo = g.anchor; } }
+      }
+    }
+  }
   private walkTo(a: Actor, to: THREE.Vector3, sp: number, dt: number) { this.steer(a, to.x, to.z, sp, dt); }
   /** v3.7: the far speaker reached the player: face each other and frame them in a two-shot. */
   private arrived(a: Actor) {
@@ -1562,7 +1723,8 @@ export class Game {
         const o = ls && (ls.rig.root.visible || ls.lens) ? ls : p;
         f = o !== sp && o.pos.distanceTo(sp.pos) < 7 ? sp.pos.clone().add(o.pos).multiplyScalar(0.5) : sp.pos.clone();
       }
-      const key = `${this.shotKind}|${this.shotSp}|${this.shotLs}`;
+      if (this.shotKind === "three" && this.shotGroup.length >= 3) f = this.shotGroup.reduce((v, a) => v.add(a.pos), new THREE.Vector3()).multiplyScalar(1 / this.shotGroup.length); // v4.0 three-shot
+      const key = `${this.shotKind}|${this.shotSp}|${this.shotLs}|${this.shotTilt}`;
       if (!this.shot || this.shot.focus.distanceToSquared(f) > 0.01 || this.shot.key !== key || (this.shot.t -= dt) < 0) {
         // v3.5 shot director: close-up / over-the-shoulder on the speaker when there is room, else the two-shot
         let pick: { pos: THREE.Vector3; aim: THREE.Vector3 } | null = null;
@@ -1640,7 +1802,8 @@ export class Game {
   /** v3.5: who is listening and which shot this line gets (two-shot first, then shot/reverse-shot, close-ups for runs and feelings). */
   private directShot(sp: Actor, pl: Actor, line: Line) {
     // v3.6.1: a voice from someone not on screen (inside a house, off stage) keeps the scene's two-shot, never a close-up of nobody
-    if (!sp.rig.root.visible) { ++this.dlgLineI; this.shotKind = "two"; this.shotSp = null; this.shotLs = null; this.lastTalker = sp.def.id; return; }
+    // v4.0.1: someone only hidden because they stood near the lens (stepped out of the previous shot) is there: frame them
+    if (!sp.rig.root.visible && !sp.lens) { ++this.dlgLineI; this.shotKind = "two"; this.shotSp = null; this.shotLs = null; this.lastTalker = sp.def.id; return; }
     let ls: Actor | null = null;
     const near = (a: Actor | null | undefined) => !!a && a !== sp && a.rig.root.visible && a.pos.distanceTo(sp.pos) < 6;
     if (sp !== pl) ls = near(pl) ? pl : null;
@@ -1650,8 +1813,15 @@ export class Game {
       else { let best = 4; for (const a of this.actors.values()) if (a !== sp && a.rig.root.visible) { const d = a.pos.distanceTo(sp.pos); if (d < best) { best = d; ls = a; } } }
     }
     const n = ++this.dlgLineI, changed = this.lastTalker !== sp.def.id;
-    let kind: "two" | "close" | "ots" = "two";
-    if (ls && n > 1 && n % 5 !== 0) kind = line.mood === "sad" || line.mood === "warm" || line.mood === "tense" || !changed ? "close" : "ots";
+    // v4.0 more angles: three people or more around the speaker → a three-shot that keeps every face in; otherwise close-up /
+    // over-the-shoulder (alternating shoulders) / two-shot; close-ups between a grown-up and a kid sit at the kid's eye level
+    const grp = [...this.actors.values()].filter((a) => (a.rig.root.visible || a.lens) && a.pose !== "sleep" && a.pos.distanceTo(sp.pos) < 3.2).sort((a, b) => a.pos.distanceTo(sp.pos) - b.pos.distanceTo(sp.pos)).slice(0, 4);
+    if (ls && !grp.includes(ls)) grp.push(ls);
+    let kind: "two" | "close" | "ots" | "three" = grp.length >= 3 && (n === 1 || n % 4 === 0) ? "three" : "two";
+    if (ls && n > 1 && kind !== "three" && n % 5 !== 0) kind = line.mood === "sad" || line.mood === "warm" || line.mood === "tense" || !changed ? "close" : "ots";
+    if (!ls && grp.length >= 3 && n > 1 && n % 3 === 0) kind = "three";
+    this.shotGroup = kind === "three" ? grp : [];
+    this.shotTilt = kind === "close" && ls && Math.abs(sp.rig.height - ls.rig.height) > 0.3 ? (sp.rig.height > ls.rig.height ? "low" : "high") : "";
     this.shotKind = kind; this.shotSp = sp.def.id; this.shotLs = ls?.def.id ?? null; this.lastTalker = sp.def.id;
   }
   /** v3.6: how intense the music should be right now (chapter mood/intensity, conversations, sneaking, minigames). */
@@ -1795,6 +1965,8 @@ export class Game {
     for (const da of [0.55, 0.35, 0.8, 0.2, 1.05, -0.35, -0.6, 0]) {
       const a = sp.yaw + side * da; const dir = new THREE.Vector3(Math.sin(a), 0.06, Math.cos(a)).normalize();
       const pos = face.clone().addScaledVector(dir, dist);
+      if (this.shotTilt === "low" && ls) pos.y = Math.min(pos.y, this.faceOf(ls).y + 0.05); // v4.0: from the kid's eye level, looking up
+      if (this.shotTilt === "high" && ls) pos.y = Math.max(pos.y, Math.min(this.faceOf(ls).y, face.y + 0.45)); // looking down at the kid
       if (pos.y < this.world.height(pos.x, pos.z) + 0.35 || this.world.insideAny(pos, 0.25)) continue;
       if (ls && ls !== sp && Math.hypot(ls.pos.x - pos.x, ls.pos.z - pos.z) < 0.55) continue; // not inside the listener
       if (!this.faceClear(pos, face, sp)) continue;
@@ -1815,9 +1987,11 @@ export class Game {
       if (!this.faceClear(pos, face, sp, ls)) continue;
       // the listener's head must not sit in the middle of the frame
       const to = face.clone().sub(pos).normalize(), toL = lh.clone().sub(pos).normalize();
-      const score = -to.dot(toL) * 0.5 - back * 0.4;
+      const score = -to.dot(toL) * 0.5 - back * 0.4 + (Math.sign(sideW) === (this.dlgLineI % 2 ? 1 : -1) ? 0.25 : 0); // v4.0: shot / reverse shot alternate shoulders
       if (to.dot(toL) > 0.985) continue;
-      if (!best || score > best.score) best = { pos, aim: face.clone().addScaledVector(r, -sideW * 0.12).add(new THREE.Vector3(0, -0.05, 0)), score };
+      const aim = face.clone().addScaledVector(r, -sideW * 0.12).add(new THREE.Vector3(0, -0.05, 0));
+      if (!this.mouthClearFrom(pos, aim, sp)) continue; // v4.0.1: the shoulder we look over must not cover the lips
+      if (!best || score > best.score) best = { pos, aim, score };
     }
     return best ? { pos: best.pos, aim: best.aim } : null;
   }
@@ -1848,12 +2022,16 @@ export class Game {
     // v3.9: a speaker standing 3+ m from the one they talk to (someone who just joined the group) needs a wider two-shot,
     // and both faces must land inside the frame (a 3.4 m shot from between them left the speaker beside the lens)
     const other = this.shotLs ? this.actors.get(this.shotLs) ?? p : p;
-    const spread = sp && other && sp !== other ? Math.hypot(sp.pos.x - other.pos.x, sp.pos.z - other.pos.z) : 0;
+    let spread = sp && other && sp !== other ? Math.hypot(sp.pos.x - other.pos.x, sp.pos.z - other.pos.z) : 0;
+    const grp = this.shotKind === "three" ? this.shotGroup : []; // v4.0 three-shot: the widest pair sets the distance, every face must be in
+    for (const a of grp) for (const b of grp) spread = Math.max(spread, Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z));
     const halfH = Math.atan(Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2) * (this.camera.aspect || 16 / 9));
     const outOfFrame = (pos: THREE.Vector3, q: THREE.Vector3) => { const a = Math.atan2(aim.x - pos.x, aim.z - pos.z), b = Math.atan2(q.x - pos.x, q.z - pos.z); let d = Math.abs(b - a); if (d > Math.PI) d = Math.PI * 2 - d; return d > halfH * 0.8; };
-    const want = spread > 3 ? Math.min(7, 1.4 + spread * 0.85) : 3.4; let best: { pos: THREE.Vector3; score: number } | null = null;
+    const want = spread > 3 || grp.length ? Math.min(7, Math.max(3.4, 1.4 + spread * 0.85)) : 3.4; let best: { pos: THREE.Vector3; score: number; hidden: boolean } | null = null;
+    // v4.0: when every angle has the speaker's mouth behind someone (a hat brim in a group), look again from higher up
+    for (const el of [0.2, 0.42]) { if (best && !best.hidden) break;
     for (const da of [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1, 1.6, -1.6, Math.PI, Math.PI - 0.6, Math.PI + 0.6]) {
-      const a = base + da; const dir = new THREE.Vector3(Math.sin(a), 0.2, Math.cos(a)).normalize();
+      const a = base + da; const dir = new THREE.Vector3(Math.sin(a), el, Math.cos(a)).normalize();
       const hit = this.world.rayHit(from, dir, want + 0.6);
       let room = Math.min(want, hit - 0.55); if (room < 1.3) continue;
       for (let k = 0.6; k < room; k += 0.5) if (this.world.insideAny(from.clone().addScaledVector(dir, k), 0.1)) { room = k - 0.5; break; }
@@ -1888,10 +2066,10 @@ export class Game {
       }
       // best around 3/4 front (front ≈ 0.82), still fine straight on; profiles and backs lose
       const frontScore = front > 0 ? 2.2 - Math.abs(front - 0.82) * 1.6 : front * 2.5;
-      const framed = spread > 3 && sp && face ? (outOfFrame(pos, face) ? -4 : 0) + (other && other !== sp && outOfFrame(pos, other.pos) ? -2 : 0) : 0; // v3.9
-      const score = room * 0.5 - Math.abs(da) * 0.25 + (clear ? 0 : -3) + frontScore + (hidden ? -5 : 0) + framed;
-      if (!best || score > best.score) best = { pos, score };
-    }
+      const framed = (spread > 3 || grp.length) && sp && face ? (outOfFrame(pos, face) ? -4 : 0) + (other && other !== sp && outOfFrame(pos, other.pos) ? -2 : 0) + grp.reduce((v, g) => v + (g !== sp && g !== other && outOfFrame(pos, g.pos) ? -1.5 : 0), 0) : 0; // v3.9 + v4.0 group
+      const score = room * 0.5 - Math.abs(da) * 0.25 + (clear ? 0 : -3) + frontScore + (hidden ? -5 : 0) + framed - (el > 0.3 ? 0.4 : 0);
+      if (!best || score > best.score) best = { pos, score, hidden };
+    } }
     if (best) return best.pos;
     // nowhere roomy (tight alley): high over-the-shoulder shot behind the player
     const back = new THREE.Vector3(-Math.sin(p.yaw), 0, -Math.cos(p.yaw));
@@ -1929,7 +2107,7 @@ export class Game {
       onlineCheck: (achievement?: string) => g.online.selfCheck(achievement),
       get onlinePlayer() { return { id: g.online.player, name: g.online.name, enabled: g.online.enabled }; },
       /** v3.5: the current dialogue shot ("two" | "close" | "ots"), who it frames, decorations, queued online calls. */
-      get shotInfo() { return { kind: g.shotKind, speaker: g.shotSp, listener: g.shotLs, fov: +g.camera.fov.toFixed(1) }; },
+      get shotInfo() { return { kind: g.shotKind, speaker: g.shotSp, listener: g.shotLs, fov: +g.camera.fov.toFixed(1), tilt: g.shotTilt, group: g.shotGroup.map((a) => a.def.id) }; },
       get decor() { return g.world.decor; },
       /** v3.7: device tier, dynamic resolution scale, current preset, merged world cells. */
       get device() { return { ...g.device, quality: g.settings.quality, scale: g.dynres.scale, chunks: g.world.chunks.length + g.world.treeHi.length + g.world.treeLo.length, lod: g.world.lodStats(), grading: g.grading }; },
@@ -2046,6 +2224,34 @@ export class Game {
         const e = clips.get(k) ?? { chapter: ch, who: c.name, prop: c.prop, depth: 0, frames: 0, at }; e.frames++; e.depth = Math.max(e.depth, c.depth); clips.set(k, e);
       }
     };
+    // v4.0 living-characters watch: nobody on screen frozen for 4+ s, everyone who speaks in a chapter seen in it, no two people inside each other
+    const frozen = new Map<string, { chapter: string; who: string; secs: number }>(), overl = new Map<string, { chapter: string; a: string; b: string; at: string; m: number }>();
+    let seenCh = -1; const seen = new Set<string>(); const ovF = new Map<string, number>();
+    const lifeWatch = (at: string) => {
+      const ch = this.chapter?.id ?? String(this.chapterI);
+      if (seenCh !== this.chapterI) { if (seenCh >= 0) missingCheck(seenCh); seenCh = this.chapterI; seen.clear(); }
+      const vis = [...this.actors.values()].filter((a) => a.rig.root.visible);
+      for (const a of vis) {
+        seen.add(a.def.id);
+        const st = a.rig.life?.still ?? 0;
+        if (a.def.id !== this.playerId && a.pose !== "sleep" && st > 4 && this.inView(a.pos, 0)) { const k = `${ch}|${a.def.id}`; const e = frozen.get(k); if (!e || e.secs < st) frozen.set(k, { chapter: ch, who: a.def.name ?? a.def.id, secs: st }); }
+      }
+      for (let i = 0; i < vis.length; i++) for (let j = i + 1; j < vis.length; j++) {
+        const a = vis[i], b = vis[j]; if (a.pose === "sleep" || b.pose === "sleep" || a.pose === "sit" || b.pose === "sit" || a.def.id === this.playerId || b.def.id === this.playerId) continue; // the self-test teleports the player
+        const m = Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z); if (m >= 0.4) continue;
+        // v4.0.1: only people who STAY inside each other (≥ 0.5 s of game time), not two passing on a walk-in
+        const k = `${ch}|${[a.def.id, b.def.id].sort().join("+")}`; const nF = (ovF.get(k) ?? 0) + 1; ovF.set(k, nF);
+        if (nF >= 10 && !overl.has(k)) overl.set(k, { chapter: ch, a: a.def.name ?? a.def.id, b: b.def.name ?? b.def.id, at, m });
+      }
+    };
+    const missing: QaIssue[] = [];
+    const missingCheck = (ci: number) => {
+      const c = this.data.story.chapters[ci]; if (!c) return;
+      const ids = new Set<string>(); const walk = (st: Step[]) => { for (const x of st) { if (x.type === "if") { walk(x.then); walk(x.else ?? []); continue; } const d = "dialogue" in x && x.dialogue ? this.data.story.dialogues[x.dialogue] : null; for (const l of d?.lines ?? []) if (l.who !== "narrator" && l.who !== "player" && l.who !== this.playerId) ids.add(l.who); } };
+      walk(c.steps);
+      const cast = new Set([...c.cast.map((x) => x.who), ...c.steps.filter((x) => x.type === "place").map((x) => (x as { who: string }).who), ...(c.companions ?? [])]);
+      for (const id of ids) if (!seen.has(id) && this.actors.has(id)) missing.push(friendMissingIssue(c.id, this.actors.get(id)!.def.name ?? id, cast.has(id)));
+    };
     while (guard++ < 6000 && performance.now() - t0 < 120000) {
       if (this.state === "ending" || this.state === "title") break;
       if (this.state === "play" && !swept.has(this.chapterI)) {
@@ -2059,6 +2265,7 @@ export class Game {
       this.update(0.05, 0); this.input.endFrame();
       try { clipWatch(this.state === "dialogue" ? "during a conversation" : this.state === "play" ? `step ${this.stepI + 1}` : this.state); } catch { /* never breaks the self-test */ }
       try { qaLook(); } catch { /* QA never breaks the self-test */ }
+      try { lifeWatch(this.state === "dialogue" ? "during a conversation" : `step ${this.stepI + 1}`); } catch { /* never breaks the self-test */ }
       const key = `${this.chapterI}:${this.stepI}:${this.state}:${this.lineQueue.length}:${this.carried ?? ""}`; // carry = two actions on one step
       if (key === last) { stuck++; if (performance.now() - lastT > 8000) break; } else { stuck = 0; last = key; lastT = performance.now(); }
       if (guard % 20 === 0 || stuck > 3) await new Promise((r) => setTimeout(r, stuck > 3 ? 60 : 0));
@@ -2068,10 +2275,12 @@ export class Game {
     const step = this.steps[this.stepI];
     if (!ok) console.error(`[selftest] the story stops at chapter "${this.chapter?.id}" step ${this.stepI + 1} (${step?.type ?? this.state}): ${step ? JSON.stringify(step).slice(0, 160) : ""}. Make sure this objective can be completed (ids exist, spot reachable, dialogue exists).`);
     for (const c of clips.values()) qa.add([clipIssue(c.chapter, c.who, c.prop, c.at)]);
+    if (seenCh >= 0) missingCheck(seenCh);
+    qa.add([...missing, ...[...frozen.values()].map((f) => frozenIssue(f.chapter, f.who, f.secs)), ...[...overl.values()].map((o) => overlapIssue(o.chapter, o.a, o.b, o.at, o.m))]);
     const qaOut = qa.report();
     for (const i of qaOut.issues) console.warn(i.text);
     try { if (perf.length) localStorage.setItem(perfKey, JSON.stringify(Object.fromEntries(perf.map((p) => [p.chapter, { calls: p.calls, tris: p.tris }])))); } catch { /* private mode */ }
-    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots, notes: qaOut.notes, skipped: qaOut.skipped }, collision: { colliders: this.world.colliders.length, checks, sweepWalks, sweepStuck, clips: [...clips.values()].slice(0, 20) }, perf: { tier: this.settings.quality, budget: PERF_BUDGET[this.settings.quality] ?? PERF_BUDGET.medium, maxCalls: Math.max(0, ...perf.map((p) => p.calls)), maxTris: Math.max(0, ...perf.map((p) => p.tris)), chapters: perf, baseline: Object.keys(perfBase).length ? perfBase : null, lod: this.world.lodStats?.() ?? null }, mouth: mouthSeen.slice(0, 20) };
+    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots, notes: qaOut.notes, skipped: qaOut.skipped }, collision: { colliders: this.world.colliders.length, checks, sweepWalks, sweepStuck, clips: [...clips.values()].slice(0, 20) }, perf: { tier: this.settings.quality, budget: PERF_BUDGET[this.settings.quality] ?? PERF_BUDGET.medium, maxCalls: Math.max(0, ...perf.map((p) => p.calls)), maxTris: Math.max(0, ...perf.map((p) => p.tris)), chapters: perf, baseline: Object.keys(perfBase).length ? perfBase : null, lod: this.world.lodStats?.() ?? null }, mouth: mouthSeen.slice(0, 20), life: { frozen: frozen.size, overlaps: overl.size, missing: missing.length, groups: this.groups.length } };
     (window as unknown as Record<string, unknown>).__vgkSelfTest = result;
     try { parent.postMessage(result, "*"); } catch { /* not framed */ }
     console.error = orig;

@@ -28,7 +28,7 @@
 // a far speaker framed with a long lens (readable face) is judged like any other speaker instead of "offscreen".
 import * as THREE from "three";
 
-export type QaKind = "camera-in-wall" | "hidden" | "face-cut" | "floating" | "tiny" | "empty" | "offscreen" | "clipping" | "mouth-hidden" | "speaker-missing" | "perf-budget";
+export type QaKind = "camera-in-wall" | "hidden" | "face-cut" | "floating" | "tiny" | "empty" | "offscreen" | "clipping" | "mouth-hidden" | "speaker-missing" | "perf-budget" | "frozen" | "friend-missing" | "overlap";
 export type QaSeverity = "high" | "low";
 export interface QaIssue { kind: QaKind; chapter: string; who?: string; at: string; hint: string; severity?: QaSeverity; chapters?: string[] }
 export interface QaShot { chapter: string; label: string; image: string; context?: QaContext }
@@ -110,11 +110,26 @@ const HINT: Record<QaKind, string> = {
   clipping: "move that spot (world.spots / npcs at) 1–2 m into the open, away from the prop; or give a prop people should walk through `solid: false`",
   "mouth-hidden": "keep the speaker's mouth clear: no prop/hat brim/hand in front of it; for a beard the engine parts it at the lips (reopen the game in Vibe Code to get engine 3.9)",
   "speaker-missing": "place this character near where the player is for this conversation (a `place` step to a spot within ~10 m, or a talk step), or give them free ground and a path to walk in",
+  frozen: "this character stands like a statue on screen: give them a behaviour (play / chat / patrol / wander) or reopen the game in Vibe Code to get engine 4.0 (idle life)",
+  "friend-missing": "this character talks in the chapter but never appears: add them to the chapter cast (or a `place` step) near where they speak",
+  overlap: "two people stand inside each other: put their spots 1–2 m apart, or let the engine form a group (behaviour play / chat with `with`)",
   "perf-budget": "fewer props in one place (merge decorative clutter, fewer lamps/flowers/fences in view), or turn on the engine's tree LOD (`world.lod: true`)",
 };
 /** v3.9: the speaker's mouth is covered in a frame facing them (lip-sync not visible). */
 export function mouthIssue(chapter: string, who: string, at: string): QaIssue {
   return { kind: "mouth-hidden", chapter, who, at, hint: HINT["mouth-hidden"], severity: "high" };
+}
+/** v4.0: someone on screen did not move at all for `secs` seconds (no breathing, no gesture, no step). */
+export function frozenIssue(chapter: string, who: string, secs: number): QaIssue {
+  return { kind: "frozen", chapter, who, at: `on screen and still for ${Math.round(secs)} s`, hint: HINT.frozen, severity: "high" };
+}
+/** v4.0: a character who speaks in the chapter but was never seen (in the cast → high; a voice only → low note). */
+export function friendMissingIssue(chapter: string, who: string, inCast: boolean): QaIssue {
+  return { kind: "friend-missing", chapter, who, at: inCast ? "in the cast, never visible" : "speaks but is not in the chapter cast", hint: HINT["friend-missing"], severity: inCast ? "high" : "low" };
+}
+/** v4.0: two people standing inside each other (bodies overlapping). */
+export function overlapIssue(chapter: string, a: string, b: string, at: string, m: number): QaIssue {
+  return { kind: "overlap", chapter, who: `${a} + ${b}`, at: `${at}, ${m.toFixed(2)} m apart`, hint: HINT.overlap, severity: "high" };
 }
 /** v3.9: a standing speaker the engine could not bring into the shot. */
 export function missingSpeakerIssue(chapter: string, who: string, at: string, m: number): QaIssue {
@@ -207,6 +222,9 @@ export function issueText(i: QaIssue): string {
     "face-cut": `${i.who ?? "the speaker"}'s face is cut off / out of the frame`,
     floating: `${i.who ?? "a character"} is floating above the ground`,
     tiny: `${i.who ?? "the speaker"} is too far away to read`,
+    frozen: `${i.who ?? "a character"} stands frozen on screen (no idle life)`,
+    "friend-missing": `${i.who ?? "a character"} speaks in this chapter but never appears`,
+    overlap: `${i.who ?? "two people"} stand inside each other`,
     empty: "the conversation frame shows nobody",
     offscreen: `${i.who ?? "the speaker"} talks from far away, off screen`,
     clipping: `${i.who ?? "someone"} passes through a solid prop (${i.at})`,

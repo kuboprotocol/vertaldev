@@ -190,3 +190,18 @@ export function live(r: Rig, dt: number, o: { idle: boolean; sitting: boolean; s
   }
   L.prev = cur;
 }
+
+/**
+ * v4.0 friendly argument timeline (seconds from the start): words → sulking back to back → one says sorry (the other holds
+ * up a palm: "leave me be", no contact) → making up (high-five or hug) → friends again. Kid-safe by construction.
+ */
+export const ARGUE_BEATS: Array<{ from: number; phase: "argue" | "sulk" | "sorry" | "makeup" | "friends" }> = [
+  { from: 0, phase: "argue" }, { from: 9, phase: "sulk" }, { from: 14, phase: "sorry" }, { from: 17.5, phase: "makeup" }, { from: 21, phase: "friends" },
+];
+export function arguePhase(t: number) { let p = ARGUE_BEATS[0].phase; for (const b of ARGUE_BEATS) if (t >= b.from) p = b.phase; return p; }
+/** Gestures a social beat may use (never rough): what the self-test and the docs promise. */
+export const KIND_GESTURES: Gesture[] = ["hips", "point", "shake", "shrug", "crossed", "turnaway", "pushaway", "bow", "scratch", "highfive", "hug", "laugh", "nod", "beat", "throw", "catch", "kick", "cheer", "clap", "jumprope", "cover", "lookaround", "wave"];
+/** Ball flight between two hands: a soft arc (apex above the higher hand). k = 0..1. */
+export function ballArc(from: THREE.Vector3, to: THREE.Vector3, k: number, apex = 0.9): THREE.Vector3 {
+  const p = from.clone().lerp(to, k); p.y += Math.sin(Math.PI * k) * apex; return p;
+}
