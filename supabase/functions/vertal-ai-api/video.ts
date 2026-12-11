@@ -18,6 +18,11 @@
 //   câmera → motor Modal "vertal-cinema" (FLUX + Wan2.2 + Real-ESRGAN 1080p + trilha/voz/boca próprias). Trava de custo
 //   própria (VERTAL_VIDEO_API_CINEMA_MAX_COST_USD_PER_MIN, padrão US$3/min); liga por chave (features.cinema).
 //   GET /v1/videos/cin_… acompanha; pronto → video_url + poster_url (7 dias). Regras em _shared/vertalCodeAi/cinemaApi.ts.
+//
+// MODO DANÇA (dez/2026): POST /v1/videos/generations {mode:"dance", image_url|image_b64, consent:true, duration_seconds?,
+//   aspect?, choreo?, audio_url?|music?, motion_url?+motion_rights:true} → motor Modal "vertal-dance" (moderação, corpo
+//   inteiro fiel, coreografia no compasso, Wan2.2-Animate por pessoa, palco + logo + "Gerado por IA"). Liga por chave
+//   (features.dance). Cobrança DESLIGADA até o preço ser aprovado (VERTAL_VIDEO_API_DANCE_CHARGE). Regras em danceApi.ts.
 import { checkSpend, MICRO } from "../_shared/vertalCodeAi/pricing.ts";
 import { expandBillingEnv, loadBilling, pickBillingLocale, priceRequest, wholesaleBalanceGate, type BillingConfig } from "../_shared/vertalCodeAi/billing.ts";
 import { cleanEndUser, safeFetchUrl } from "../_shared/vertalCodeAi/voiceApi.ts";
@@ -29,6 +34,9 @@ import {
   cinemaCostCapUsd, cinemaEnabledFor, cinemaEngineUrl, cinemaEnginePayload, cinemaRetailPriceUsd, loadCinemaConfig, mediaEnvFrom,
   normRegion, parseCinemaRequest, parseScreenplay, screenplayMessages, signMediaJob, verifyMediaJob, withSeeds, type MediaJobClaims,
 } from "../_shared/vertalCodeAi/cinemaApi.ts";
+import {
+  danceEnabledFor, danceEngineUrl, danceEnvFrom, danceEstCostUsd, danceRetailPriceUsd, loadDanceConfig, parseDanceRequest,
+} from "../_shared/vertalCodeAi/danceApi.ts";
 import { authKey, balanceOf, fail, json, type KeyRow } from "./voice.ts";
 
 /** LLM da Vertal (a mesma cadeia do /v1/chat/completions), injetada pelo index.ts; null = sem roteiro (o motor decupa). */
@@ -41,7 +49,7 @@ const RESULT_TTL_S = 7 * 24 * 3600;
 const BUCKET = "uploads";
 
 function env(): Env {
-  return expandBillingEnv(mediaEnvFrom(videoEnvFrom(Deno.env.toObject())));
+  return expandBillingEnv(danceEnvFrom(mediaEnvFrom(videoEnvFrom(Deno.env.toObject()))));
 }
 const secret = () => Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
@@ -65,6 +73,16 @@ export async function handleVideoApi(req: Request, admin: any, path: string, dep
   const { data: feat } = await admin.from("vertal_ai_api_keys").select("features").eq("id", k.row.id).maybeSingle().then((r: any) => r, () => ({ data: null }));
   const billing = loadBilling(e.VERTAL_BILLING_CONFIG).config;
   const body = route.r === "create" ? ((await req.json().catch(() => ({}))) as Record<string, unknown>) : {};
+  const isDance = route.r === "create" ? body.mode === "dance" : route.id.startsWith("dnc_");
+  if (isDance) {
+    if (!danceEnabledFor(e, { id: k.row.id, features: feat?.features })) return fail(404, "dance_disabled", "Dance video is not enabled for this key yet.");
+    try {
+      return route.r === "create" ? await createDance(req, body, admin, k, billing, e) : await statusDance(admin, k.row, billing, e, route.id);
+    } catch (err) {
+      console.error("[vertal-ai-api/dance]", err instanceof Error ? err.message : err);
+      return fail(500, "internal_error", "Internal error.");
+    }
+  }
   const isCinema = route.r === "create" ? body.mode === "cinema" : route.id.startsWith("cin_");
   if (isCinema) {
     if (!cinemaEnabledFor(e, { id: k.row.id, features: feat?.features })) return fail(404, "cinema_disabled", "Cinema video is not enabled for this key yet.");
@@ -152,7 +170,7 @@ function view(c: VideoJobClaims, id: string, extra: Record<string, unknown>) {
 async function chargeVideo(admin: any, row: KeyRow, c: Pick<VideoJobClaims, "p" | "s"> & { m: string }, billing: BillingConfig, costUsd: number) {
   const price = priceRequest(billing, { channel: "wholesale", kind: "video", costUsd });
   if (!price.ok) return null;
-  const model = c.m === "cover" ? "vertal-video-cover" : c.m === "cinema" ? "vertal-video-cinema" : "vertal-video-ai";
+  const model = c.m === "cover" ? "vertal-video-cover" : c.m === "cinema" ? "vertal-video-cinema" : c.m === "dance" ? "vertal-video-dance" : "vertal-video-ai";
   const { data: rec, error } = await admin.rpc("vertal_ai_record_usage", {
     _key_id: row.id, _owner_id: row.owner_id, _request_id: `video-job:${c.p}`, _model: model, _cost_class: "video",
     _prompt_tokens: 0, _completion_tokens: 0, _cost_micro: price.micro, _response: { kind: "video", mode: c.m, seconds: c.s, cost_usd: costUsd },
@@ -371,5 +389,139 @@ async function statusCinema(admin: any, row: KeyRow, billing: BillingConfig, e: 
     billing: billed ? { credits: billed.credits, price_usd: billed.priceUsd } : null,
     cost_usd: cost,
     suggested_retail_price_usd: cinemaRetailPriceUsd(ccfg, cost),
+  }));
+}
+
+// ───────────────────────────── MODO DANÇA ─────────────────────────────
+
+function danceEngine(e: Env) {
+  const url = danceEngineUrl(e);
+  const token = (e.VERTAL_OWN_VIDEO_TOKEN ?? "").trim();
+  return url && token ? { url, auth: { Authorization: `Bearer ${token}` } } : null;
+}
+const dancePath = (owner: string, c: MediaJobClaims, ext: "mp4" | "jpg") => `${owner}/videos/api/dance/${c.p}.${ext}`;
+
+function toB64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+async function fetchMedia(raw: string, maxBytes: number): Promise<string | null> {
+  const u = safeFetchUrl(raw);
+  if (!u) return null;
+  try {
+    const r = await fetch(u, { signal: AbortSignal.timeout(30_000), redirect: "follow" });
+    if (!r.ok) return null;
+    const b = new Uint8Array(await r.arrayBuffer());
+    return b.length > 0 && b.length <= maxBytes ? toB64(b) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function createDance(req: Request, body: Record<string, unknown>, admin: any, k: { row: KeyRow; spentMicro: number }, billing: BillingConfig, e: Env): Promise<Response> {
+  const eng = danceEngine(e);
+  if (!eng) return fail(503, "video_engine_unavailable", "The dance engine is unavailable. Nothing was charged.");
+  const cfg = loadDanceConfig(e);
+  const parsed = parseDanceRequest(cfg, body);
+  if (parsed.ok === false) return fail(parsed.status, parsed.code, parsed.message);
+  const r = parsed.req;
+  const endUser = body.end_user == null ? null : cleanEndUser(body.end_user);
+  if (body.end_user != null && !endUser) return fail(400, "invalid_end_user", "end_user must be 1-128 chars [A-Za-z0-9._:@-].");
+  if (cfg.charge) {
+    const balance = await balanceOf(admin, k.row.owner_id);
+    const g = wholesaleBalanceGate(balance, pickBillingLocale([req.headers.get("Accept-Language")]));
+    if (g.ok === false) return fail(g.status, g.code, g.message);
+  }
+  const photo = r.imageB64 ?? (r.imageUrl ? await fetchMedia(r.imageUrl, 10_000_000) : null);
+  if (!photo) return fail(400, "invalid_image", "Could not read the photo (https, JPEG/PNG under 10 MB).");
+  const music = r.audioUrl ? await fetchMedia(r.audioUrl, 20_000_000) : null;
+  if (r.audioUrl && !music) return fail(400, "invalid_audio", "Could not read audio_url (https, under 20 MB).");
+  const motion = r.motionUrl ? await fetchMedia(r.motionUrl, 40_000_000) : null;
+  if (r.motionUrl && !motion) return fail(400, "invalid_motion", "Could not read motion_url (https, under 40 MB).");
+  const payload = {
+    photo_b64: photo, consent: true, seconds: r.seconds, aspect: r.aspect, choreo: r.choreo, steps: cfg.steps, budget_usd: cfg.maxCostUsd,
+    ...(music ? { music_b64: music } : { music: r.music }), ...(motion ? { motion_b64: motion } : {}),
+  };
+  let providerId = "";
+  try {
+    const res = await fetch(`${eng.url}/dance`, { method: "POST", headers: { ...eng.auth, "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(60_000) });
+    const d = await res.json().catch(() => ({}));
+    if (res.ok && typeof d?.id === "string" && /^fc-[A-Za-z0-9]+$/.test(d.id)) providerId = d.id;
+  } catch { /* abaixo */ }
+  if (!providerId) return fail(503, "video_engine_unavailable", "The dance engine is busy. Try again shortly. Nothing was charged.");
+  const claims: MediaJobClaims = { p: providerId, k: k.row.id, m: "dance", s: r.seconds, c: cfg.maxCostUsd, t: Math.floor(Date.now() / 1000), ...(endUser ? { u: endUser } : {}) };
+  const id = await signMediaJob(secret(), "dnc", claims);
+  const est2 = danceEstCostUsd(2, r.seconds);
+  return json(202, {
+    id, object: "video.job", mode: "dance", status: "processing", aspect: r.aspect, choreo: r.choreo, duration_seconds: r.seconds, end_user: endUser,
+    eta_seconds: 240 + Math.ceil(r.seconds / 5) * 90,
+    estimate: { cost_usd_two_people: est2, suggested_retail_price_usd_two_people: danceRetailPriceUsd(cfg, est2), max_cost_usd: cfg.maxCostUsd, charged: cfg.charge },
+    labels: { ai_generated: true, watermark: "Vertal Company + Gerado por IA" },
+    poll: `/v1/videos/${id}`,
+  });
+}
+
+function danceView(c: MediaJobClaims, id: string, extra: Record<string, unknown>) {
+  return { id, object: "video.job", mode: "dance", duration_seconds: c.s, end_user: c.u ?? null, created_at: new Date(c.t * 1000).toISOString(), ...extra };
+}
+
+const DANCE_FAIL_MSG: Record<string, string> = {
+  blocked: "The photo was blocked by safety review (minors, public figures or nudity are not allowed). Nothing was charged.",
+  consent_required: "Consent is required. Nothing was charged.",
+  no_person: "No person was found in the photo. Nothing was charged.",
+  too_many_people: "The photo has more than 5 people. Nothing was charged.",
+  cost_guard: "The video would exceed the cost limit. Nothing was charged.",
+};
+
+async function statusDance(admin: any, row: KeyRow, billing: BillingConfig, e: Env, id: string): Promise<Response> {
+  const c = await verifyMediaJob(secret(), "dnc", id, row.id);
+  if (!c) return fail(404, "not_found", "Video job not found.");
+  const vpath = dancePath(row.owner_id, c, "mp4");
+  const ppath = dancePath(row.owner_id, c, "jpg");
+  const eng = danceEngine(e);
+  const existing = await admin.storage.from(BUCKET).createSignedUrl(vpath, RESULT_TTL_S);
+  let st: any = null;
+  if (eng) {
+    try {
+      const r = await fetch(`${eng.url}/status?id=${encodeURIComponent(c.p)}`, { headers: eng.auth, signal: AbortSignal.timeout(15_000) });
+      st = await r.json().catch(() => null);
+      if (!existing.data?.signedUrl && (r.status === 404 || st?.status === "failed" || st?.status === "expired")) {
+        const err = String(st?.error ?? st?.status ?? "job_not_found");
+        return json(200, danceView(c, id, { status: "failed", error: err, message: DANCE_FAIL_MSG[err] ?? "Generation failed. Nothing was charged." }));
+      }
+    } catch { /* abaixo */ }
+  }
+  if (!existing.data?.signedUrl) {
+    if (!eng || st?.status !== "completed") {
+      if (Date.now() / 1000 - c.t > 4 * 3600) return json(200, danceView(c, id, { status: "failed", error: "timeout", message: "Generation failed. Nothing was charged." }));
+      return json(200, danceView(c, id, { status: "processing", stage: st?.stage ?? null }));
+    }
+    try {
+      const [v, p] = await Promise.all([
+        fetch(`${eng.url}/result?id=${encodeURIComponent(c.p)}`, { headers: eng.auth, signal: AbortSignal.timeout(120_000) }),
+        fetch(`${eng.url}/result?id=${encodeURIComponent(c.p)}&part=poster`, { headers: eng.auth, signal: AbortSignal.timeout(60_000) }),
+      ]);
+      if (!v.ok) return json(200, danceView(c, id, { status: "processing", stage: "upload" }));
+      const up = await admin.storage.from(BUCKET).upload(vpath, new Uint8Array(await v.arrayBuffer()), { contentType: "video/mp4", upsert: true });
+      if (up.error) return json(200, danceView(c, id, { status: "processing", stage: "upload" }));
+      if (p.ok) await admin.storage.from(BUCKET).upload(ppath, new Uint8Array(await p.arrayBuffer()), { contentType: "image/jpeg", upsert: true });
+    } catch {
+      return json(200, danceView(c, id, { status: "processing", stage: "upload" }));
+    }
+  }
+  const signed = existing.data?.signedUrl ? existing : await admin.storage.from(BUCKET).createSignedUrl(vpath, RESULT_TTL_S);
+  if (!signed.data?.signedUrl) return json(200, danceView(c, id, { status: "processing", stage: "upload" }));
+  const poster = await admin.storage.from(BUCKET).createSignedUrl(ppath, RESULT_TTL_S);
+  const cfg = loadDanceConfig(e);
+  const measured = st && typeof st.cost_usd === "number" ? st.cost_usd : c.c;
+  const cost = Math.round(Math.min(measured, c.c) * 1e6) / 1e6;
+  const billed = cfg.charge ? await chargeVideo(admin, row, { p: c.p, s: c.s, m: "dance" }, billing, cost) : null;
+  return json(200, danceView(c, id, {
+    status: "completed", video_url: signed.data.signedUrl, poster_url: poster.data?.signedUrl ?? null, expires_in: RESULT_TTL_S,
+    ...(st ? { people: st.people ?? null, bpm: st.bpm ?? null, aligned_beats: st.aligned_beats ?? null, size: st.size ?? null, fps: st.fps ?? null, aspect: st.aspect ?? null, render_seconds: st.total_s ?? null } : {}),
+    labels: { ai_generated: true }, billing: billed ? { credits: billed.credits, price_usd: billed.priceUsd } : null, charged: !!billed,
+    cost_usd: cost, suggested_retail_price_usd: danceRetailPriceUsd(cfg, cost),
   }));
 }
