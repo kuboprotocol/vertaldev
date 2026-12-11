@@ -9,8 +9,7 @@ import {
   videoFreeDay,
   videoFreeResetAt,
   videoFreeTestAccount,
-  videoPriceCredits,
-  videoPriceOverride,
+  videoPriceFor,
   videoRechargeUrl,
 } from "./videoFree.ts";
 
@@ -63,7 +62,7 @@ export function buildQuote(env: Env, acc: VideoAccount, p: VideoPriceInput, now:
   return quoteVideoFree({
     requestedSeconds: p.requestedSeconds,
     modelSeconds: p.modelSeconds,
-    cost: videoPriceOverride(env) ?? videoPriceCredits(p.retailCredits),
+    cost: videoPriceFor(env, Math.max(1, Math.round(p.modelSeconds || 4)), p.retailCredits), // VIDEO_PER_SECOND
     balance: acc.balance,
     paidUser: acc.paidUser,
     freeUsedToday: acc.freeUsedToday,

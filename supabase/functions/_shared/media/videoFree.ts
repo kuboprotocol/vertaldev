@@ -61,6 +61,32 @@ export function videoPriceOverride(env: Env): number | null {
   return Number.isFinite(n) && n >= 1 && n <= 1000 ? Math.ceil(n) : null;
 }
 
+/**
+ * VIDEO_PER_SECOND (Laércio 10/12 22:22: "15 créditos por cada vídeo de 10 segundos descontados"): créditos por segundo
+ * (VERTAL_VIDEO_PRICE_CREDITS_PER_SECOND, ex. "1.5") ou null. Com ele, o preço = ⌈por segundo × segundos⌉ (4 s = 6, 10 s = 15)
+ * e vence o preço fixo VERTAL_VIDEO_PRICE_CREDITS.
+ */
+export function videoPricePerSecond(env: Env): number | null {
+  const n = Number(readFlag(env, "VERTAL_VIDEO_PRICE_CREDITS_PER_SECOND").replace(",", "."));
+  return Number.isFinite(n) && n > 0 && n <= 100 ? n : null;
+}
+
+/** Duração que o Vertal gera: pedido arredondado, entre 2 e 10 s (padrão 4 s). */
+export const VIDEO_MIN_SECONDS = 2;
+export const VIDEO_MAX_SECONDS = 10;
+export function videoSeconds(requested: unknown, fallback = 4): number {
+  const n = Math.round(Number(requested));
+  const v = Number.isFinite(n) && n > 0 ? n : fallback;
+  return Math.max(VIDEO_MIN_SECONDS, Math.min(VIDEO_MAX_SECONDS, v));
+}
+
+/** Preço final em créditos para `seconds`: por segundo → fixo → estimativa de sempre. */
+export function videoPriceFor(env: Env, seconds: number, retailCreditsEstimate: number): number {
+  const ps = videoPricePerSecond(env);
+  if (ps !== null) return Math.max(1, Math.ceil(ps * Math.max(1, seconds) - 1e-9));
+  return videoPriceOverride(env) ?? videoPriceCredits(retailCreditsEstimate);
+}
+
 export function videoRechargeUrl(env: Env): string {
   const u = readFlag(env, "VERTAL_VIDEO_FREE_DAILY_RECHARGE_URL");
   return /^https:\/\//i.test(u) ? u : VIDEO_RECHARGE_URL;

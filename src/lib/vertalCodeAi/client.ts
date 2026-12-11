@@ -198,7 +198,9 @@ export const ERROR_TEXT: Record<string, string> = {
   vca_media_failed: 'Não consegui gerar agora. Tente de novo em alguns minutos.',
   job_not_found: 'Esse vídeo não foi encontrado.',
   vertal_code_ai_team_disabled: 'A Equipe Vertal ainda não foi liberada na sua conta.',
-  insufficient_credits: 'Créditos insuficientes para este pedido.',
+  insufficient_credits: 'Créditos insuficientes para este pedido. Recarregue em vertal.dev/pricing.',
+  credits_exhausted: 'Seus créditos acabaram. Recarregue em vertal.dev/pricing para continuar.', // VCA_OPEN
+  charge_failed: 'Não consegui cobrar agora. Nada foi feito; tente em instantes.', // VCA_OPEN
   daily_video_used: 'Você já fez seu vídeo do dia. Recarregue para fazer mais ou volte amanhã.',
   daily_video_too_long: 'No plano grátis o vídeo do dia vai até 10 s.',
   video_timeout: 'O vídeo passou do tempo e não ficou pronto. Os créditos voltaram para a sua conta (e o vídeo do dia fica liberado de novo).', // VIDEO_FREE_DAILY
