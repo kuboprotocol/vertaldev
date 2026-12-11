@@ -91,6 +91,7 @@ export function helpersPromptBlock(list: AppHelper[]): string {
     "  Amigos que seguem: stepFollowers(dt, { pos, yaw, speed }, seguidores, solids) — solids = new VertalColliders() de \"<rel>/lib/vertalCollision\" (desliza nos sólidos, ninguém atravessa árvore/parede). companionsReact(seguidores, \"goal\"|\"done\"|\"worry\").",
     "  Bola: const b = new Ball(); b.throwTo(mão, alvo) / b.kickTo(pé, alvo); b.step(dt, chao, solidFrom(solids)); mesh.position.set(b.pos.x, b.pos.y, b.pos.z). Corda: rope.update(dt, mãoA, mãoB) → rope.points() numa TubeGeometry; rope.hop().",
     "  Mini-jogos curtos (sem tela de derrota): new CatchGame(amigo, { assist }), new JumpRopeGame({ assist }), new ClapGame(amigo) → update(dt…), press()/jump()/clap(), result(). Em dev: checkInteractions({ followers, leader, ball, solid, interactions: ui }).",
+    "  OBRIGATÓRIO: não escreva seguir, desvio de árvores, física de bola, ações ou placar próprios — use stepFollowers, VertalColliders, Ball, CatchGame/JumpRopeGame/ClapGame e actionsFor+react (ou Interactions).",
     "  Seguro para crianças: só acenar, toca aqui, abraço (família/amigos), bola, corda, palmas, sentar junto, esconde-esconde — nunca empurrar, agarrar, perseguir ou capturar alguém.");
   if (list.includes("perf3d")) L.push(
     `- 3D rápido: \`import { deviceTier, withLod, loadTexture, mergeStatic, perfReport } from "<rel>/lib/vertal3dPerf"\`. tier = deviceTier(renderer);`,
