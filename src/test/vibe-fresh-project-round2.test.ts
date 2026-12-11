@@ -72,9 +72,27 @@ describe("VIBE_FRESH_PROJECT · detecção", () => {
     expect(shouldStartFreshProject(base)).toBe(true);
     expect(shouldStartFreshProject({ ...base, enabled: false })).toBe(false);
     expect(shouldStartFreshProject({ ...base, isNewConversation: false })).toBe(false);
-    expect(shouldStartFreshProject({ ...base, projectHasApp: false })).toBe(false); // projeto vazio: usa ele mesmo
+    expect(shouldStartFreshProject({ ...base, projectHasApp: false })).toBe(false); // projeto vazio e livre: usa ele mesmo
+    expect(shouldStartFreshProject({ ...base, projectHasApp: false, projectHasOtherConversation: false })).toBe(false);
     expect(shouldStartFreshProject({ ...base, prompt: "adicione um botão de limpar comprados" })).toBe(false);
     expect(shouldStartFreshProject({ ...base, prompt: "App web de lista de compras em português do Brasil" })).toBe(false);
+  });
+
+  it("caso real 11/12 (MABUX): conversa nova + app novo + projeto ativo VAZIO de outra conversa ('Fabi Diário') → projeto novo", () => {
+    const base = {
+      enabled: true,
+      isNewConversation: true,
+      prompt: "Crie a landing page oficial do MABUX AI (Vertal Company), em português do Brasil. MABU é um cachorrinho robô…",
+      projectId: OLD,
+      projectTitle: "Fabi Diário",
+      projectHasApp: false,
+      projectHasOtherConversation: true,
+    };
+    expect(shouldStartFreshProject(base)).toBe(true);
+    expect(shouldStartFreshProject({ ...base, projectHasOtherConversation: false })).toBe(false); // recém-criado e livre
+    expect(shouldStartFreshProject({ ...base, prompt: "Continue o Fabi Diário com a lista de anotações" })).toBe(false); // cita o app
+    expect(shouldStartFreshProject({ ...base, isNewConversation: false })).toBe(false);
+    expect(shouldStartFreshProject({ ...base, enabled: false })).toBe(false);
   });
 
   it("kill switch ligado por padrão; 'false'/'off' (secret ou VERTAL_GPU_CONFIG) desliga", () => {
