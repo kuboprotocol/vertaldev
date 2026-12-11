@@ -116,6 +116,9 @@ describe("VIBE_FRESH_PROJECT · detecção", () => {
     expect(freshProjectTitle("Telas do app\nNome: Vertal Notas\n- lista")).toBe("Vertal Notas");
     expect(freshProjectTitle("x".repeat(100)).length).toBe(60);
     expect(freshProjectTitle("")).toBe("Novo app");
+    // VIBE_TITLE_CALLED: caso real 11/12 (teste do MABUX)
+    expect(freshProjectTitle('Crie um app de contador simples chamado "Teste Projeto Novo MABUX" com um botão +1.')).toBe("Teste Projeto Novo MABUX");
+    expect(freshProjectTitle("Make a small game called 'Rocket Pup' with levels")).toBe("Rocket Pup");
   });
 });
 

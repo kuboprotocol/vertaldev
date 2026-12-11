@@ -155,6 +155,8 @@ export function shouldAttachChatProject(input: {
  * do pedido sem o verbo ("crie um app de tarefas" → "App de tarefas"). Desligar: VERTAL_VIBE_SMART_TITLE=false (volta ao cru).
  */
 const NAMED_RE = /\b(?:app|aplicativo|site|website|jogo|game|sistema|projeto|plataforma|p[áa]gina|landing(?:\s+page)?|loja|application|aplicaci[óo]n|juego|tienda)\s+(?:chamad[oa]\s+|com o nome\s+|named\s+|called\s+|llamad[oa]\s+)?["“'«]([^"”'»\n]{2,60})["”'»]/i;
+/** VIBE_TITLE_CALLED (11/12/2026): "app de contador simples chamado \"X\"" — palavras entre o tipo e "chamado". */
+const CALLED_RE = /\b(?:chamad[oa]|com o nome(?: de)?|de nome|named|called|llamad[oa])\s+["“'«]([^"”'»\n]{2,60})["”'»]/i;
 const NAME_LINE_RE = /^\s*(?:[-*]\s*)?(?:Nome(?: do app)?|Name|Nombre)\s*:\s*(.{2,60}?)\s*$/im;
 const LEAD_RE = /^(?:(?:por favor|please|pfv|oi|ol[áa]|hey)[,!]?\s+)?(?:(?:me\s+)?(?:crie|cria|criar|fa[çc]a|faz|fazer|monte|monta|montar|construa|construir|gere|gerar|desenvolva|desenvolver|programe|quero|queria|preciso(?:\s+de)?|build|create|make|generate|develop|i\s+want|i\s+need|crea|haz|construye|genera|quiero|necesito)\s+)(?:pra mim\s+|para mim\s+|me\s+)?(?:(?:umas|uns|uma|um|an|a|o|the|una|un|el|la)\s+)?/i;
 function smartTitleOff(): boolean {
@@ -171,7 +173,7 @@ export function freshProjectTitle(prompt: string): string {
   const clean = raw.replace(/\s+/g, " ").trim();
   if (!clean) return "Novo app";
   if (smartTitleOff()) return cut60(clean);
-  const named = NAMED_RE.exec(raw)?.[1]?.trim() || NAME_LINE_RE.exec(raw)?.[1]?.trim();
+  const named = NAMED_RE.exec(raw)?.[1]?.trim() || CALLED_RE.exec(raw.split(/\n/)[0] ?? "")?.[1]?.trim() || NAME_LINE_RE.exec(raw)?.[1]?.trim();
   if (named) return cut60(named);
   const first = (raw.split(/\n/).find((l) => l.trim()) ?? clean).replace(/\s+/g, " ").trim();
   let t = first.replace(LEAD_RE, "").split(/(?<=[.!?])\s|[:;]\s/)[0].replace(/[.!?:;,\s]+$/, "").trim();
