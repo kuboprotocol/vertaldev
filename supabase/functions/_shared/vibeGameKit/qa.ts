@@ -138,6 +138,7 @@ const BEAM_WORDS = /\b(bubble|beam|pillar|column|cylinder|halo|aura|ghost|ghostl
 const BEHIND_WORDS = /\b(hidden|obscured|from behind|back (is )?(turned|to the camera|facing)|facing away|turned away|face (is )?(not visible|hidden|cut|obscured|not shown)|can(no|')?t see (his|her|their|the) face|only (the )?back)\b/i;
 const PROP_WORDS = /\b(tree|trees|trunk|bush|bushes|hedge|wall|walls|house|building|fence|stall|rock|post|pole|lamp|bench|table)\b/i;
 const CLIP_WORDS = /\b(inside|through|intersect(s|ing)?|clip(s|ping)?|merg(ed|ing) (with|into)|embedded|stuck in|half in|passing through|walks? through|overlap(s|ping)?)\b/i;
+const MISSING_WORDS = /\b(missing|absent|not (visible|shown|present|in (the )?(frame|shot|view|scene|picture))|out of (the )?(frame|shot)|cannot be seen|can't be seen|nowhere to be seen)\b/i;
 const BEHIND_PROP = /\b(hidden|obscured|blocked|covered|occluded|partially behind|partly behind|behind (a|the) )/i;
 const sameName = (a?: string | null, b?: string | null) => { const x = (a ?? "").toLowerCase().trim(), y = (b ?? "").toLowerCase().trim(); if (!x || !y) return false; return x === y || x.includes(y) || y.includes(x) || x.split(/\s+/)[0] === y.split(/\s+/)[0]; };
 /**
@@ -154,6 +155,15 @@ export function knownFalsePositive(p: QaProblem, ctx?: QaContextIn): "keep" | "d
     const person = (ctx.people ?? []).find((x) => sameName(x.name, p.who));
     if (CLIP_WORDS.test(p.what) && !BEHIND_PROP.test(p.what) && ctx.clipping !== undefined) return "drop"; // measured: nobody inside a prop
     if (BEHIND_PROP.test(p.what) && ctx.sight && person && !person.view) return "drop"; // measured: clear line of sight to face + chest
+  }
+  // v4.1 (VIBE_GAME_KIT fase 10): "X is missing from / not in the frame" against the engine's own list of who is in this
+  // frame. In frame with a clear or partial view → the model missed them (drop). Not in frame and neither the speaker nor
+  // the player → a bystander off screen is not a bug (low). The speaker really missing stays a problem.
+  if (ctx?.people && p.who && MISSING_WORDS.test(p.what)) {
+    const person = ctx.people.find((x) => sameName(x.name, p.who));
+    if (person && person.view !== "blocked") return "drop";
+    const key = sameName(ctx.speaker?.name, p.who) || sameName(ctx.player?.name, p.who);
+    if (!person && !key) return "low";
   }
   if (BEAM_WORDS.test(text)) {
     if (ctx?.objective?.inFrame) return "drop";

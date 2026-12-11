@@ -267,6 +267,14 @@ Laércio's ask (2026-12-11 16:58): "Próxima fase e implantação no Vertal Dev 
 | Auto-QA | Self-test `play` block once per chapter (everyone put back afterwards): every wave/high-five/hug next to up to three people must get gesture + face + bubble (`play-silent`, high), ball caught + inside solids (`prop-clip`), rope sweeps / clips / jumper in the air, companions' gap during a 6.5 s walk+run (`companion-lag`, low > 6 m, high > 9 m) and overlaps. Test API: `act(act, who?, now?)`, `actionsNear()`, `playFacts`, `standBy(who, dist)`, `playCheck()`. |
 | Fix | The phase-9 "life missing 1" was ch3 of the Old Man: Dad speaks at dinner but was never placed (now a `place` step in the game's data). |
 
+### Patch 4.1.1 (phase 10 B)
+| Area | What changed |
+| --- | --- |
+| Gestures on library bodies | `humanoid.ts retargetGesture()`: while a gesture plays (life.ts `g`), each upper/lower arm bone of the rigged library body is turned in world space to point where the storybook arm points, blended by the gesture weight; one-handed gestures move one arm; nod/bow/shake go to the head and spine bones. The clip (idle/talk/walk) stays underneath; weight 0 = clip only. |
+| Eye contact | `gazeOf` in play: someone answering the player looks at the player; in a ball game everyone but the holder follows the ball; in other games they look at the friend they face; the player looks at whoever they are about to play with. |
+| Camera blockers | `world.sight` + `sightFor()`: a signpost's board (1.75–2.45 m up, 1.48 m wide) is a sight-only box — `rayHit` (camera spots, `faceClear`) sees it, walking/colliders do not (collider count unchanged). Fixes the ch1 old man behind the signpost. |
+| game_qa | `knownFalsePositive`: "X is missing / not in the frame" is dropped when the engine measured X in the frame with a clear or partial view; an off-screen bystander (not speaker, not player) becomes low; a missing speaker stays a problem. |
+
 Rollback: revert `templates/vibe-game-3d` (engine 4.0.1) and `node scripts/game-kit/build-template.mjs`; games pick it up on their next Vibe Code run.
 
 ### Absorção 4.0 (phase 9 C)
