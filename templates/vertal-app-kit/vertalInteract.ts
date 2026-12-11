@@ -1,0 +1,395 @@
+// Vertal Dev · vertalInteract (absorvido do Vertal Game Kit 4.1 "brincar com os personagens") — arquivo do Vertal, não edite.
+// Para qualquer app 3D (three.js / React Three Fiber / Babylon / canvas): o jogador brinca COM os personagens.
+//   - ações de contexto perto de alguém (acenar, toca aqui, abraço, bola, corda, palmas, sentar junto, esconde-esconde):
+//     chips na tela, tecla E (faz a primeira), 1–4 (escolhe), toque no chip
+//   - quem recebe responde com rosto + gesto (use os personagens de vertalCharacters) e um balão curto (pt/en/es)
+//   - vínculo família / amigo / outro (abraço só família e amigos; toca aqui com amigos crianças)
+//   - amigos que seguem o jogador (atrás e ao lado, no passo de criança) desviando de sólidos (VertalColliders de vertalCollision)
+//   - bola com física (gravidade, quicar, rolar, desviar de sólidos, pegar com a mão), corda de pular de verdade
+//   - mini-jogos curtos: pega-pega de bola (catch), pular corda, jogo de palmas
+// Seguro para crianças por construção: não existe ação de empurrar, agarrar, perseguir ou capturar ninguém.
+// Sem dependências: funciona com objetos { x, y, z } (Vector3 do three serve). Tudo roda no aparelho: sem servidor, sem crédito.
+
+export type InteractAct = "wave" | "highfive" | "hug" | "ball" | "pass" | "kick" | "rope" | "clap" | "sit" | "stand" | "hide";
+export const INTERACT_ACTS: InteractAct[] = ["wave", "highfive", "hug", "ball", "pass", "kick", "rope", "clap", "sit", "stand", "hide"];
+/** Never offered, never accepted (kid-safe): any request for one of these is turned into a wave. */
+export const UNSAFE_ACTS = ["push", "shove", "grab", "pull", "hit", "punch", "slap", "kick_person", "chase", "catch_person", "tackle", "trip"] as const;
+export type Bond = "family" | "friend" | "other";
+export type Lang = "en" | "pt" | "es";
+export interface P3 { x: number; y?: number; z: number }
+
+/** The part of a vertalCharacters Character this file uses (or anything with the same methods). */
+export interface CharacterLike { gesture(g: string): void; emotion(e: string): void }
+
+/** Someone the player can play with. `pos` is read every frame (a three.js Vector3 works). */
+export interface Mate {
+  id: string; name?: string; role?: string; pos: P3; yaw?: number;
+  bond?: Bond; kid?: boolean; pose?: "stand" | "sit" | "sleep";
+  /** the group game they are in now ("ball", "jumprope", "clap"…) and whether the player already plays in it */
+  game?: string; joined?: boolean;
+  /** their vertalCharacters character (createCharacter) — gets the gesture + face of the reaction */
+  character?: CharacterLike;
+}
+export interface PlayCtx { hasBall?: boolean; sitting?: boolean; calm?: boolean; sneaking?: boolean; playerKid?: boolean }
+
+const FAMILY = /\b(mom|mum|mother|mama|dad|daddy|father|papa|grand(ma|pa|mother|father)|granny|aunt|uncle|sister|brother|m[ãa]e|pai|av[óô]|tia|tio|irm[ãa]o?|abuel[oa]|madre|padre|hermano|hermana)\b/i;
+/** Who someone is to the player: family and friends may get a hug, everyone gets a wave. */
+export function bondOf(m: Pick<Mate, "id" | "name" | "role" | "bond" | "kid">, playerKid = true, companion = false): Bond {
+  if (m.bond) return m.bond;
+  if (FAMILY.test(`${m.id} ${m.name ?? ""} ${m.role ?? ""}`)) return "family";
+  if (companion || (m.kid && playerKid)) return "friend";
+  return "other";
+}
+
+/** Actions on offer next to someone, best first (the first is what E / a tap on the prompt does). */
+export function actionsFor(m: Mate, c: PlayCtx = {}, companion = false): InteractAct[] {
+  if (m.pose === "sleep" || c.sneaking) return [];
+  if (c.sitting) return ["stand", "wave"];
+  const bond = bondOf(m, c.playerKid ?? true, companion), kid = m.kid ?? false, out: InteractAct[] = [];
+  if (c.hasBall) out.push("pass", "kick");
+  if (m.game === "ball" && !m.joined && !c.hasBall) out.push("ball");
+  if (m.game === "jumprope" && !m.joined) out.push("rope");
+  if (m.pose === "sit") out.push("sit");
+  if (bond !== "other" && kid) out.push("highfive");
+  if (bond !== "other") out.push("hug");
+  out.push("wave");
+  if ((c.calm ?? true) && kid && bond !== "other" && (m.pose ?? "stand") === "stand" && !m.game) out.push("clap", "hide");
+  return [...new Set(out)];
+}
+
+export interface Reaction { gesture: string; emotion: string; player?: string; text: Record<Lang, string[]> }
+/** What the other person does back: face, body, a short bubble (interjections only — nothing that changes a story). */
+export const REACTIONS: Record<InteractAct, Reaction> = {
+  wave: { gesture: "wave", player: "wave", emotion: "warm", text: { en: ["Hi!", "Hello!", "Hey there!"], pt: ["Oi!", "Olá!", "E aí!"], es: ["¡Hola!", "¡Ey!", "¡Qué tal!"] } },
+  highfive: { gesture: "highfive", player: "highfive", emotion: "joy", text: { en: ["Up top!", "Yes!", "Nice one!"], pt: ["Toca aqui!", "Isso!", "Boa!"], es: ["¡Choca!", "¡Sí!", "¡Bien!"] } },
+  hug: { gesture: "hug", player: "hug", emotion: "warm", text: { en: ["Aww.", "Good to see you.", "Hehe."], pt: ["Own.", "Que bom te ver.", "Hehe."], es: ["Aww.", "Qué bueno verte.", "Jeje."] } },
+  ball: { gesture: "cheer", emotion: "joy", text: { en: ["Catch!", "Over here!", "Your turn!"], pt: ["Pega!", "Aqui!", "Sua vez!"], es: ["¡Atrapa!", "¡Aquí!", "¡Te toca!"] } },
+  pass: { gesture: "cheer", player: "point", emotion: "joy", text: { en: ["Got it!", "Nice pass!", "Mine!"], pt: ["Peguei!", "Belo passe!", "Minha!"], es: ["¡La tengo!", "¡Buen pase!", "¡Mía!"] } },
+  kick: { gesture: "cheer", player: "nod", emotion: "joy", text: { en: ["Good kick!", "Wow!", "Goal!"], pt: ["Belo chute!", "Uau!", "Gol!"], es: ["¡Buen tiro!", "¡Guau!", "¡Gol!"] } },
+  rope: { gesture: "cheer", emotion: "laugh", text: { en: ["Jump in!", "One, two, three!", "Go go go!"], pt: ["Entra!", "Um, dois, três!", "Vai, vai!"], es: ["¡Entra!", "¡Uno, dos, tres!", "¡Vamos!"] } },
+  clap: { gesture: "clap", player: "clap", emotion: "laugh", text: { en: ["Clap, clap!", "Faster!", "Hehe!"], pt: ["Bate, bate!", "Mais rápido!", "Hehe!"], es: ["¡Palmas!", "¡Más rápido!", "¡Jeje!"] } },
+  sit: { gesture: "nod", emotion: "warm", text: { en: ["Sit with me.", "Nice spot, huh?", "Mm."], pt: ["Senta aqui.", "Lugar bom, né?", "Hum."], es: ["Siéntate.", "Buen sitio, ¿eh?", "Mm."] } },
+  stand: { gesture: "wave", emotion: "warm", text: { en: ["See you!", "Bye!", "Later!"], pt: ["Até mais!", "Tchau!", "Até já!"], es: ["¡Hasta luego!", "¡Adiós!", "¡Nos vemos!"] } },
+  hide: { gesture: "think", emotion: "joy", text: { en: ["I'll count to ten!", "Ready or not…", "Go hide!"], pt: ["Vou contar até dez!", "Lá vou eu…", "Vai esconder!"], es: ["¡Cuento hasta diez!", "Allá voy…", "¡Escóndete!"] } },
+};
+const langOf = (lang: string): Lang => (lang.startsWith("pt") ? "pt" : lang.startsWith("es") ? "es" : "en");
+export function reactionText(act: InteractAct, lang = "pt", seed = 0): string { const xs = REACTIONS[act].text[langOf(lang)]; return xs[Math.abs(Math.floor(seed)) % xs.length]; }
+const LABELS: Record<InteractAct, [string, string, string]> = {
+  wave: ["Wave to {n}", "Acenar para {n}", "Saludar a {n}"], highfive: ["High-five {n}", "Toca aqui com {n}", "Chocar los cinco con {n}"],
+  hug: ["Hug {n}", "Abraçar {n}", "Abrazar a {n}"], ball: ["Play ball with {n}", "Jogar bola com {n}", "Jugar a la pelota con {n}"],
+  pass: ["Pass the ball to {n}", "Passar a bola para {n}", "Pasar la pelota a {n}"], kick: ["Kick the ball to {n}", "Chutar a bola para {n}", "Patear la pelota a {n}"],
+  rope: ["Join the jump rope", "Entrar na corda", "Saltar a la cuerda"], clap: ["Clapping game with {n}", "Jogo de palmas com {n}", "Juego de palmas con {n}"],
+  sit: ["Sit with {n}", "Sentar com {n}", "Sentarse con {n}"], stand: ["Stand up", "Levantar", "Levantarse"],
+  hide: ["Hide-and-seek with {n}", "Esconde-esconde com {n}", "Escondite con {n}"],
+};
+export function actLabel(act: InteractAct, name: string, lang = "pt"): string { const L = langOf(lang); return LABELS[act][L === "pt" ? 1 : L === "es" ? 2 : 0].replace("{n}", name); }
+export const ACT_ICON: Record<InteractAct, string> = { wave: "👋", highfive: "✋", hug: "🤗", ball: "⚽", pass: "🏐", kick: "⚽", rope: "🪢", clap: "👏", sit: "🪑", stand: "🧍", hide: "🙈" };
+/** How close the player stands for each action (m): the app walks the player there before both play their part. */
+export const ACT_DIST: Record<InteractAct, number> = { wave: 2.2, highfive: 0.85, hug: 0.62, ball: 2.6, pass: 3.5, kick: 4, rope: 1.6, clap: 0.8, sit: 0.9, stand: 0, hide: 1.4 };
+export function isKidSafe(act: string): act is InteractAct { return (INTERACT_ACTS as string[]).includes(act); }
+
+/**
+ * Play an action: the mate turns face + gesture (their vertalCharacters character), the player's character answers, and
+ * the bubble text comes back. An unknown / unsafe act becomes a wave.
+ */
+export function react(act: string, m: Mate, opts: { lang?: string; seed?: number; player?: CharacterLike } = {}): { act: InteractAct; text: string; gesture: string; emotion: string } {
+  const a: InteractAct = isKidSafe(act) ? act : "wave"; const r = REACTIONS[a];
+  m.character?.emotion(r.emotion); m.character?.gesture(r.gesture);
+  if (r.player) opts.player?.gesture(r.player);
+  return { act: a, text: reactionText(a, opts.lang ?? "pt", opts.seed ?? Math.random() * 3), gesture: r.gesture, emotion: r.emotion };
+}
+
+const flat = (a: P3, b: P3) => Math.hypot(a.x - b.x, a.z - b.z);
+/** The closest mate within `maxDist` metres (and not asleep). */
+export function nearestMate(player: P3, mates: Mate[], maxDist = 2.3): Mate | null {
+  let best: Mate | null = null, d = maxDist;
+  for (const m of mates) { if (m.pose === "sleep") continue; const k = flat(player, m.pos); if (k <= d) { d = k; best = m; } }
+  return best;
+}
+
+// ---------------------------------------------------------------- chips + bubble (DOM)
+export const INTERACT_CSS = `
+.vi-acts{position:absolute;left:50%;bottom:96px;transform:translateX(-50%);display:none;gap:6px;z-index:20;flex-wrap:wrap;justify-content:center;max-width:92vw}
+.vi-acts.on{display:flex}
+.vi-acts button{all:unset;cursor:pointer;min-height:40px;display:inline-flex;align-items:center;padding:6px 12px;border-radius:999px;background:rgba(20,16,12,.66);color:#fff7e8;font:600 15px/1.2 inherit;backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.18)}
+.vi-acts button.sel,.vi-acts button:focus-visible{background:rgba(255,236,200,.96);color:#2b2118;outline:2px solid #fff3d6}
+.vi-acts button b{opacity:.65;margin-right:6px;font-weight:700}
+.vi-bubble{position:absolute;left:0;top:0;pointer-events:none;z-index:21;max-width:220px;padding:6px 12px;border-radius:14px;background:rgba(255,252,244,.97);color:#2b2118;font:600 15px/1.25 inherit;box-shadow:0 4px 14px rgba(0,0,0,.22);opacity:0;transition:opacity .18s;white-space:nowrap}
+.vi-bubble.on{opacity:1}
+.vi-bubble::after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-top-color:rgba(255,252,244,.97);border-bottom:0}
+`;
+/** World → screen (px inside `root`); return null when behind the camera. three.js: v.clone().project(camera) → ((x+1)/2·w, (1−y)/2·h). */
+export type ToScreen = (p: P3) => { x: number; y: number } | null;
+
+export interface InteractOptions {
+  root: HTMLElement; lang?: string; maxDist?: number; keys?: boolean;
+  /** called after a chip / key picks an action (walk the player to ACT_DIST, start a mini-game, …) */
+  onAct?: (act: InteractAct, mate: Mate, reaction: ReturnType<typeof react>) => void;
+  player?: CharacterLike; toScreen?: ToScreen;
+}
+/**
+ * The context-action layer: call update() every frame with the player position and the mates. Shows chips for the
+ * nearest one (E / Enter = first action, 1–4 = pick, tap = pick), plays the reaction and shows the bubble above the head.
+ */
+export class Interactions {
+  readonly el: HTMLDivElement; readonly bubble: HTMLDivElement;
+  current: Mate | null = null; acts: InteractAct[] = []; bubbleT = 0; bubbleWho: Mate | null = null;
+  facts = { tried: 0, answered: 0, last: "" as string };
+  private sig = ""; private off: () => void = () => {};
+  constructor(private o: InteractOptions) {
+    const doc = o.root.ownerDocument;
+    if (!doc.getElementById("vi-style")) { const s = doc.createElement("style"); s.id = "vi-style"; s.textContent = INTERACT_CSS; doc.head.appendChild(s); }
+    if (getComputedStyle(o.root).position === "static") o.root.style.position = "relative";
+    this.el = doc.createElement("div"); this.el.className = "vi-acts"; this.el.setAttribute("role", "toolbar"); this.el.setAttribute("aria-label", langOf(o.lang ?? "pt") === "pt" ? "Brincar" : "Play");
+    this.bubble = doc.createElement("div"); this.bubble.className = "vi-bubble"; this.bubble.setAttribute("aria-live", "polite");
+    o.root.append(this.el, this.bubble);
+    if (o.keys !== false) {
+      const onKey = (e: KeyboardEvent) => {
+        if (!this.current || !this.acts.length || (e.target as HTMLElement | null)?.closest?.("input,textarea,[contenteditable]")) return;
+        if (e.code === "KeyE" || e.code === "Enter") { e.preventDefault(); this.do(this.acts[0]); }
+        const n = /^Digit([1-4])$/.exec(e.code); if (n && this.acts[+n[1] - 1]) { e.preventDefault(); this.do(this.acts[+n[1] - 1]); }
+      };
+      doc.addEventListener("keydown", onKey); this.off = () => doc.removeEventListener("keydown", onKey);
+    }
+  }
+  /** Run an action on the current mate (also what a chip tap does). */
+  do(act: InteractAct, mate: Mate | null = this.current): ReturnType<typeof react> | null {
+    if (!mate) return null; this.facts.tried++;
+    const r = react(act, mate, { lang: this.o.lang, player: this.o.player });
+    this.say(mate, r.text); if (r.text && mate.character) this.facts.answered++; this.facts.last = r.act;
+    this.o.onAct?.(r.act, mate, r); return r;
+  }
+  say(m: Mate, text: string, secs = 2.2) { this.bubbleWho = m; this.bubbleT = secs; this.bubble.textContent = text; this.bubble.classList.add("on"); }
+  /** Every frame. `headY` = how high above `pos` the bubble sits (m). */
+  update(dt: number, player: P3, mates: Mate[], ctx: PlayCtx = {}, companions: string[] = [], headY = 1.9) {
+    const m = nearestMate(player, mates, this.o.maxDist ?? 2.3);
+    const acts = m ? actionsFor(m, ctx, companions.includes(m.id)).slice(0, 4) : [];
+    const sig = m ? `${m.id}|${acts.join(",")}` : "";
+    this.current = m; this.acts = acts;
+    if (sig !== this.sig) {
+      this.sig = sig; this.el.textContent = ""; this.el.classList.toggle("on", acts.length > 0);
+      acts.forEach((a, i) => {
+        const b = this.el.ownerDocument.createElement("button"); b.type = "button"; if (i === 0) b.className = "sel";
+        const k = this.el.ownerDocument.createElement("b"); k.textContent = i === 0 ? "E" : String(i + 1);
+        b.append(k, `${ACT_ICON[a]} ${actLabel(a, m!.name ?? m!.id, this.o.lang ?? "pt")}`);
+        b.setAttribute("aria-label", actLabel(a, m!.name ?? m!.id, this.o.lang ?? "pt"));
+        b.addEventListener("click", (e) => { e.stopPropagation(); this.do(a); }); this.el.appendChild(b);
+      });
+    }
+    if (this.bubbleT > 0) {
+      this.bubbleT -= dt; const w = this.bubbleWho;
+      const s = w && this.o.toScreen ? this.o.toScreen({ x: w.pos.x, y: (w.pos.y ?? 0) + headY, z: w.pos.z }) : null;
+      if (this.bubbleT <= 0) this.bubble.classList.remove("on");
+      else if (s) { this.bubble.style.opacity = ""; this.bubble.style.transform = `translate(${s.x}px, ${s.y}px) translate(-50%, -100%)`; }
+      else if (this.o.toScreen) this.bubble.style.opacity = "0";
+      else { const rr = this.o.root.getBoundingClientRect(); this.bubble.style.transform = `translate(${rr.width / 2}px, ${rr.height * 0.3}px) translate(-50%, -100%)`; }
+    }
+  }
+  dispose() { this.off(); this.el.remove(); this.bubble.remove(); }
+}
+
+// ---------------------------------------------------------------- companions (follow + point + cheer)
+/** Moves a point and slides along solids — a vertalCollision VertalColliders fits (move(p, dx, dz, r)). */
+export interface MoverLike { move(p: { x: number; z: number }, dx: number, dz: number, r?: number): void; free?(x: number, z: number, r?: number): boolean }
+/** Where companion k walks: behind the leader and a little to one side (two friends never in one line). */
+export function followSlot(leader: P3, yaw: number, k: number, dist = 1.6): { x: number; z: number } {
+  const side = k % 2 === 0 ? 1 : -1, row = Math.floor(k / 2), back = dist + row * 0.8, lat = 0.75 * side;
+  return { x: leader.x - Math.sin(yaw) * back + Math.cos(yaw) * lat, z: leader.z - Math.cos(yaw) * back - Math.sin(yaw) * lat };
+}
+/** A child's pace: the leader's speed plus a catch-up that grows with the gap, capped by age. */
+export function followSpeed(gap: number, want: number, kid = true, elder = false, leader = 0): number {
+  const over = gap - want; if (over <= 0) return 0;
+  const run = elder ? 2.6 : kid ? 5.4 : 4.8, walk = elder ? 1.1 : 1.6;
+  return Math.min(run, Math.max(walk, leader + 1.4 * over));
+}
+export interface Follower { mate: Mate; speed: number; yaw: number; stuck: number }
+/**
+ * Steps every companion toward their slot (simple seek + arrive, separation from each other, sliding along solids).
+ * Returns the gap of each one (m). Turns them to face the leader when they stop.
+ */
+export function stepFollowers(dt: number, leader: { pos: P3; yaw: number; speed?: number }, list: Follower[], solids?: MoverLike, want = 1.6): number[] {
+  return list.map((f, k) => {
+    const slot = followSlot(leader.pos, leader.yaw, k, want), p = f.mate.pos;
+    const gap = flat(p, leader.pos), toSlot = Math.hypot(slot.x - p.x, slot.z - p.z);
+    const v = Math.max(followSpeed(gap, want, f.mate.kid ?? true, false, leader.speed ?? 0), toSlot > 0.25 ? Math.min(1.6, toSlot * 1.5) : 0);
+    f.speed += (v - f.speed) * Math.min(1, dt * 6);
+    let dx = 0, dz = 0;
+    if (toSlot > 0.05 && f.speed > 0.01) { dx = ((slot.x - p.x) / toSlot) * f.speed * dt; dz = ((slot.z - p.z) / toSlot) * f.speed * dt; }
+    for (const o of list) { if (o === f) continue; const d = flat(p, o.mate.pos); if (d < 0.7 && d > 1e-4) { dx += ((p.x - o.mate.pos.x) / d) * (0.7 - d) * dt * 3; dz += ((p.z - o.mate.pos.z) / d) * (0.7 - d) * dt * 3; } }
+    const bx = p.x, bz = p.z;
+    if (solids) solids.move(p, dx, dz, 0.3); else { p.x += dx; p.z += dz; }
+    const moved = Math.hypot(p.x - bx, p.z - bz);
+    f.stuck = f.speed > 0.4 && moved < f.speed * dt * 0.2 ? f.stuck + dt : 0;
+    if (moved > 1e-3) f.yaw = Math.atan2(p.x - bx, p.z - bz); else f.yaw = Math.atan2(leader.pos.x - p.x, leader.pos.z - p.z);
+    f.mate.yaw = f.yaw; return gap;
+  });
+}
+/** Companions react together: point at a new goal, cheer when a step is done, worry (eyes covered) when it gets loud. */
+export function companionsReact(list: Follower[], kind: "goal" | "done" | "worry", lang = "pt"): string {
+  const g = kind === "goal" ? "point" : kind === "done" ? "cheer" : "think", e = kind === "worry" ? "scared" : "joy";
+  for (const f of list) { f.mate.character?.emotion(e); f.mate.character?.gesture(g); }
+  const L = langOf(lang);
+  return kind === "goal" ? { en: "That way!", pt: "Por ali!", es: "¡Por allí!" }[L] : kind === "done" ? { en: "We did it!", pt: "Conseguimos!", es: "¡Lo logramos!" }[L] : { en: "Shh…", pt: "Psiu…", es: "Shh…" }[L];
+}
+
+// ---------------------------------------------------------------- ball (physics)
+type Ground = (x: number, z: number) => number;
+type Solid = (x: number, z: number, r: number) => boolean;
+/** solid(x, z, r) from a VertalColliders (free(x, z, r) = not solid). */
+export const solidFrom = (c?: MoverLike): Solid => (x, z, r) => !!c?.free && !c.free(x, z, r);
+export interface BallFacts { bounces: number; catches: number; misses: number; clips: number; maxSpeed: number }
+/** A real ball: gravity, bounces that lose energy, rolling friction, slides off solids, caught by a near hand. */
+export class Ball {
+  pos = { x: 0, y: 0, z: 0 }; vel = { x: 0, y: 0, z: 0 }; held = true; airT = 0; rest = 0; spin = 0;
+  facts: BallFacts = { bounces: 0, catches: 0, misses: 0, clips: 0, maxSpeed: 0 };
+  constructor(public r = 0.11) {}
+  /** Soft throw that lands on `to` after T seconds. */
+  throwTo(from: P3, to: P3, T = 0.9, g = 9.8) {
+    const fy = from.y ?? 1, ty = to.y ?? 1; this.pos = { x: from.x, y: fy, z: from.z }; this.held = false; this.airT = 0; this.rest = 0;
+    this.vel = { x: (to.x - from.x) / T, y: (ty - fy + 0.5 * g * T * T) / T, z: (to.z - from.z) / T };
+  }
+  /** Kick along the ground toward `to` (one hop, then it rolls). */
+  kickTo(from: P3, to: P3, speed = 5.2) {
+    this.pos = { x: from.x, y: (from.y ?? 0) + this.r, z: from.z }; this.held = false; this.airT = 0; this.rest = 0;
+    const dx = to.x - from.x, dz = to.z - from.z, L = Math.max(0.01, Math.hypot(dx, dz)), v = Math.min(speed, Math.sqrt(2 * 1.1 * L + 1.2));
+    this.vel = { x: (dx / L) * v, y: 1.6, z: (dz / L) * v };
+  }
+  /** One step; returns true while the ball still moves. */
+  step(dt: number, ground: Ground = () => 0, solid: Solid = () => false): boolean {
+    if (this.held) return false;
+    const sub = Math.max(1, Math.ceil(dt / 0.016)), h = dt / sub, p = this.pos, v = this.vel;
+    for (let i = 0; i < sub; i++) {
+      this.airT += h; v.y -= 9.8 * h;
+      const nx = p.x + v.x * h, nz = p.z + v.z * h;
+      if (solid(nx, nz, this.r)) { if (solid(nx, p.z, this.r)) v.x *= -0.5; else p.x = nx; if (solid(p.x, nz, this.r)) v.z *= -0.5; else p.z = nz; }
+      else { p.x = nx; p.z = nz; }
+      p.y += v.y * h;
+      const gy = ground(p.x, p.z) + this.r;
+      if (p.y < gy) {
+        p.y = gy;
+        if (v.y < -1.2) { v.y = -v.y * 0.55; v.x *= 0.86; v.z *= 0.86; this.facts.bounces++; }
+        else { v.y = 0; const hs = Math.hypot(v.x, v.z), k = Math.max(0, 1 - (1.1 * h) / Math.max(0.05, hs)); v.x *= k; v.z *= k; }
+      }
+    }
+    if (solid(p.x, p.z, this.r * 0.5)) this.facts.clips++;
+    const sp = Math.hypot(v.x, v.y, v.z); this.facts.maxSpeed = Math.max(this.facts.maxSpeed, sp);
+    this.spin += (Math.hypot(v.x, v.z) / this.r) * dt; // rolling angle (rad) for the mesh
+    this.rest = sp < 0.08 && p.y <= ground(p.x, p.z) + this.r + 0.01 ? this.rest + dt : 0;
+    return this.rest < 0.4;
+  }
+  /** Caught when it comes within reach of a hand (or the feet, for a rolling ball). */
+  catchable(hand: P3, feet: P3): boolean {
+    if (this.held) return false; const p = this.pos;
+    return Math.hypot(p.x - hand.x, p.y - (hand.y ?? 1), p.z - hand.z) < 0.42 || (p.y < (feet.y ?? 0) + 0.35 && Math.hypot(p.x - feet.x, p.z - feet.z) < 0.5 && this.airT > 0.25);
+  }
+  hold(at: P3) { this.held = true; this.vel = { x: 0, y: 0, z: 0 }; this.pos = { x: at.x, y: at.y ?? 1, z: at.z }; }
+}
+
+// ---------------------------------------------------------------- jump rope
+/**
+ * A real rope between two hands turning round the line between them: the middle travels a circle (up → front → down →
+ * back), the ends stay in the hands, it never goes under the ground. `points()` gives 21 points for a three.js
+ * TubeGeometry / Line (CatmullRomCurve3); hop(h) is how high the jumper is for the rope's phase.
+ */
+export class Rope {
+  angle = 0; speed = 5.2; low = 1; sweeps = 0; pts: { x: number; y: number; z: number }[] = []; private wasDown = false;
+  constructor(public segs = 20) { for (let i = 0; i <= segs; i++) this.pts.push({ x: 0, y: 0, z: 0 }); }
+  update(dt: number, A: P3, B: P3, reach = 0.9, ground = 0) {
+    this.angle = (this.angle + dt * this.speed) % (Math.PI * 2);
+    const ay = A.y ?? 1, by = B.y ?? 1, ax = B.x - A.x, az = B.z - A.z, L = Math.max(0.05, Math.hypot(ax, az));
+    const sx = -az / L, sz = ax / L; let low = 1e9; // side = axis × up, on the ground plane
+    for (let i = 0; i <= this.segs; i++) {
+      const s = i / this.segs, bulge = Math.sin(Math.PI * s), p = this.pts[i];
+      p.x = A.x + ax * s; p.y = ay + (by - ay) * s; p.z = A.z + az * s;
+      const dy = Math.cos(this.angle) * reach * bulge, ds = Math.sin(this.angle) * reach * bulge;
+      p.y += dy; p.x += sx * ds; p.z += sz * ds;
+      if (p.y < ground + 0.015) p.y = ground + 0.015;
+      if (p.y < low) low = p.y;
+    }
+    this.low = low - ground;
+    const down = Math.cos(this.angle) < -0.85; if (down && !this.wasDown) this.sweeps++; this.wasDown = down;
+    return this.angle / (Math.PI * 2);
+  }
+  points() { return this.pts; }
+  /** Jumper height (m) for this phase: up while the rope passes under the feet. */
+  hop(height = 0.32): number { const c = Math.cos(this.angle); return c < -0.2 ? ((-c - 0.2) / 0.8) * height : 0; }
+}
+
+// ---------------------------------------------------------------- mini-games (short, kind, no losing screen)
+export interface MiniResult { score: number; best: number; misses: number; done: boolean }
+/**
+ * Catch: player and a friend throw a ball back and forth. The friend catches by themselves; the player catches with
+ * E / tap (press()) while the ball is close (or automatically with `assist`). A miss is fetched — no penalty, the streak restarts.
+ */
+export class CatchGame {
+  ball = new Ball(); score = 0; best = 0; misses = 0; turn: "player" | "friend" = "player"; wait = 0.6; private armed = false;
+  constructor(public friend: Mate, public opts: { assist?: boolean; rounds?: number } = {}) {}
+  /** hands/feet of both, every frame. Returns events: "throw" | "caught" | "friend_caught" | "miss" | null. */
+  update(dt: number, player: { hand: P3; feet: P3 }, friend: { hand: P3; feet: P3 }, ground: Ground = () => 0, solid: Solid = () => false): string | null {
+    if (this.ball.held) {
+      this.wait -= dt; if (this.wait > 0) return null;
+      const from = this.turn === "player" ? player.hand : friend.hand, to = this.turn === "player" ? friend.hand : player.hand;
+      this.ball.throwTo(from, to, 0.95); this.armed = this.turn === "friend"; this.turn = this.turn === "player" ? "friend" : "player"; return "throw";
+    }
+    this.ball.step(dt, ground, solid);
+    if (this.turn === "friend" && this.ball.catchable(friend.hand, friend.feet)) { this.ball.hold(friend.hand); this.ball.facts.catches++; this.score++; this.wait = 0.8; this.friend.character?.gesture("cheer"); this.friend.character?.emotion("joy"); return "friend_caught"; }
+    if (this.turn === "player" && this.armed && this.opts.assist && this.ball.catchable(player.hand, player.feet)) return this.press(player.hand) ? "caught" : null;
+    if (this.ball.rest > 0.3) { this.misses++; this.best = Math.max(this.best, this.score); this.score = 0; this.ball.hold(friend.hand); this.turn = "friend"; this.wait = 1; this.friend.character?.gesture("nod"); return "miss"; }
+    return null;
+  }
+  /** Player's catch (E / tap). True when the ball was in reach. */
+  press(hand: P3): boolean {
+    if (this.turn !== "player" || this.ball.held) return false;
+    const p = this.ball.pos; if (Math.hypot(p.x - hand.x, p.y - (hand.y ?? 1), p.z - hand.z) > 0.9) return false;
+    this.ball.hold(hand); this.ball.facts.catches++; this.score++; this.best = Math.max(this.best, this.score); this.wait = 0.5; return true;
+  }
+  result(): MiniResult { return { score: this.score, best: Math.max(this.best, this.score), misses: this.misses, done: !!this.opts.rounds && this.score >= this.opts.rounds }; }
+}
+/** Jump rope: two holders turn a Rope; the player jumps with E / tap (or auto with `assist`). Counts clean jumps. */
+export class JumpRopeGame {
+  rope = new Rope(); count = 0; best = 0; misses = 0; jumpT = 0; private lastSweeps = 0;
+  constructor(public opts: { assist?: boolean; speed?: number } = {}) { if (opts.speed) this.rope.speed = opts.speed; }
+  jump() { if (this.jumpT <= 0) this.jumpT = 0.42; }
+  /** Player height above the ground (m) this frame. */
+  height() { return this.jumpT > 0 ? Math.sin((1 - this.jumpT / 0.42) * Math.PI) * 0.34 : 0; }
+  update(dt: number, holderA: P3, holderB: P3, ground = 0): string | null {
+    this.rope.update(dt, holderA, holderB, 0.9, ground);
+    if (this.opts.assist && Math.cos(this.rope.angle) < -0.3 && Math.cos(this.rope.angle) > -0.5) this.jump();
+    if (this.jumpT > 0) this.jumpT = Math.max(0, this.jumpT - dt);
+    if (this.rope.sweeps !== this.lastSweeps) {
+      this.lastSweeps = this.rope.sweeps;
+      if (this.height() > 0.08 || this.opts.assist) { this.count++; this.best = Math.max(this.best, this.count); return "jump"; }
+      this.misses++; this.count = 0; return "miss";
+    }
+    return null;
+  }
+  result(): MiniResult { return { score: this.count, best: this.best, misses: this.misses, done: false }; }
+}
+/** Clapping game: a beat every `beat` s; clap() inside the window scores, the friend claps along. */
+export class ClapGame {
+  t = 0; score = 0; best = 0; misses = 0; private hit = false; private n = 0;
+  constructor(public friend?: Mate, public beat = 0.6, public window = 0.16) {}
+  update(dt: number): string | null {
+    this.t += dt; const n = Math.floor(this.t / this.beat);
+    if (n !== this.n) { const missed = this.n > 0 && !this.hit; this.n = n; this.hit = false; this.friend?.character?.gesture("clap"); if (missed) { this.misses++; this.best = Math.max(this.best, this.score); this.score = 0; return "miss"; } return "beat"; }
+    return null;
+  }
+  /** How far (s) from the nearest beat. */
+  offBeat() { const k = this.t % this.beat; return Math.min(k, this.beat - k); }
+  clap(): boolean { if (this.hit || this.offBeat() > this.window) return false; this.hit = true; this.score++; this.best = Math.max(this.best, this.score); this.friend?.character?.emotion("laugh"); return true; }
+  result(): MiniResult { return { score: this.score, best: this.best, misses: this.misses, done: false }; }
+}
+
+// ---------------------------------------------------------------- self-check
+/**
+ * Dev / test check: friends left far behind, a ball inside a solid, an action without an answer. Each problem goes to
+ * console.error("[interact] …") so the Vertal Preview's "Fix errors" sees it. Returns the list.
+ */
+export function checkInteractions(o: { followers?: Follower[]; leader?: P3; ball?: Ball; solid?: Solid; interactions?: Interactions }): string[] {
+  const out: string[] = [];
+  if (o.leader) for (const f of o.followers ?? []) { const g = flat(f.mate.pos, o.leader); if (g > 9) out.push(`companion "${f.mate.id}" is ${g.toFixed(1)} m behind the player`); }
+  if (o.ball && o.solid && !o.ball.held && o.solid(o.ball.pos.x, o.ball.pos.z, o.ball.r * 0.5)) out.push("the ball is inside a solid");
+  const i = o.interactions; if (i && i.facts.tried > i.facts.answered) out.push(`${i.facts.tried - i.facts.answered} action(s) got no answer (give the mate a character)`);
+  for (const m of out) console.error(`[interact] ${m}`);
+  return out;
+}

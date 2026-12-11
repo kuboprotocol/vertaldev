@@ -76,8 +76,9 @@ export const GAME_KIT_CHAT_RULES =
   "   v3.6: na mesma linha de extras, ofereça também dublagem em português (pt-BR) quando o jogo for em outra língua (padrão: não; sim se o usuário for brasileiro e quiser) — mesmo preço de vozes, cota diária.\n" +
   "   v3.7: na mesma linha de extras, confirme também o visual com o padrão marcado: gráficos (padrão: automático pelo aparelho — celular fraco começa leve e fluido, computador em alto) e cor por clima do capítulo (padrão: storybook suave; opções vivid, soft, film). Isso não conta como pergunta extra.\n" +
   "   v3.8: na mesma linha de extras, diga que o jogo já vem com acessibilidade para crianças (padrão: tudo ligado — legenda grande/extra grande, fonte fácil de ler, marcador do objetivo para daltônicos, menos movimento, controle com uma mão no celular, dica gentil depois de 45 s parado), objetos para olhar/pegar, resumo do capítulo e modo foto. Não pergunte nada sobre isso; só mude se o usuário pedir.\n" +
+  "   v4.1 (fase 10): se a conversa não disser como o jogador brinca com os personagens, inclua na entrevista a pergunta \"Como o jogador deve interagir com os personagens?\" já com o padrão marcado: acenar para todos, toca aqui com amigos, abraço com família e amigos, jogar bola, pular corda, jogo de palmas, sentar junto e esconde-esconde (o motor 4.1 oferece perto de cada um; a pessoa responde com rosto, gesto e balão) e amigos que seguem o jogador. Nunca empurrar, agarrar ou perseguir. Conta como uma das 3 perguntas só quando faltar; a resposta vai na ficha (Play).\n" +
   "2) FICHA (story-to-game): transforme a história em uma ficha e mande no prompt do vibe_code start, neste formato exato:\n" +
-  "GAME SPEC\nTitle / Language / Audience (age) / Genre / Realism (stylized = livro/infantil, cinematic = pessoas reais e luz de cinema) / Tone / Art style (para as imagens geradas) / Voiced dialogue (yes/no) / Dub (none | pt-BR) / Achievements (yes/no) / Mobile Android (yes/no) / Graphics (auto | low | medium | high | cinematic) / Color grading (storybook | film | vivid | soft | none) / Hints (45 s | 30 s | 90 s | off) / Marker (gold | contrast) / Photo mode (yes/no) / Recap (yes/no)\n" +
+  "GAME SPEC\nTitle / Language / Audience (age) / Genre / Realism (stylized = livro/infantil, cinematic = pessoas reais e luz de cinema) / Tone / Art style (para as imagens geradas) / Voiced dialogue (yes/no) / Dub (none | pt-BR) / Achievements (yes/no) / Mobile Android (yes/no) / Graphics (auto | low | medium | high | cinematic) / Color grading (storybook | film | vivid | soft | none) / Hints (45 s | 30 s | 90 s | off) / Marker (gold | contrast) / Photo mode (yes/no) / Recap (yes/no) / Play (ações com os personagens: wave, highfive, hug, ball, rope, clap, sit, hide; companions que seguem; padrão: todas)\n" +
   "Cast: id · name · role · age (criança/adulto/idoso) · look (altura, pele, cabelo, roupa, chapéu felt/straw/cap, barba, casaco, bengala, saco…) · voice (menino, menina, idoso, idosa, narrador, mulher, homem — sem repetir entre amigos)\n" +
   "Places: id · name · what is there (casas, praça, feira, oficina…) · ambience (rua, praça/parque, feira, silêncio) · indoor (sim/não) · things to look at (2–4 objetos com um pensamento curto da criança)\n" +
   "Chapters: N · title · time of day · weather (limpo/chuva/neblina) · mood (calm/curious/tense/warm/sad/joy: também dá a cor do capítulo) · goal of the player (2–5 passos: ir a, falar com, pegar, esgueirar, carregar, minijogo) · choice (se houver) · recap (1 frase do que aconteceu) · reflection\n" +
@@ -91,6 +92,8 @@ export const GAME_KIT_CHAT_RULES =
   "Nunca faça jogo 3D como app de um arquivo só. Depois de pronto, ofereça abrir o Preview, testar e publicar (game_publish: web, itch.io, Steam, versão para PC e Android — store android). " +
   "Jogos do kit já saem com save na nuvem, conquistas e placar (nomes gerados, seguro para crianças); depois de publicar, ofereça o game_publish online_check para testar ao vivo.";
 
+/** v4.1 (fase 10): a pergunta da entrevista sobre como o jogador brinca com os personagens. */
+export const INTERACTION_QUESTION = "Como o jogador deve interagir com os personagens?";
 export interface GameBrief { have: Record<string, string>; missing: string[] }
 const BRIEF_ITEMS: Array<[key: string, label: string, re: RegExp, essential: boolean]> = [
   ["story", "história/enredo (texto, livro ou resumo dos capítulos)", /(cap[ií]tulo|chapter|hist[oó]ria|story|livro|book|enredo|plot|era uma vez|once upon)/i, true],
@@ -106,6 +109,7 @@ const BRIEF_ITEMS: Array<[key: string, label: string, re: RegExp, essential: boo
   ["environment", "ambiente (hora do dia e clima: chuva/neblina; padrão: segue a história)", /(chuva|rain|neblina|nevoeiro|fog|mist|noite|night|manh[ãa]|morning|entardecer|dusk|p[ôo]r do sol|sunset|clima|weather|tempo nublado)/i, false],
   ["graphics", "gráficos e cor (padrão: automático pelo aparelho; cor storybook suave)", /(gr[aá]fico|graphics|qualidade|quality|fps|fluido|smooth|lightweight|cores |colou?r grading|grada[çc][aã]o|paleta|vivid|vibrante|past[eé]l)/i, false],
   ["accessibility", "acessibilidade e conforto (padrão: tudo ligado — legenda grande, fonte fácil, marcador para daltônicos, menos movimento, uma mão no celular, dicas após 45 s, modo foto)", /(acessib|accessib|dislex|dyslex|dalt[oô]n|colou?r[- ]?blind|legenda|subtitle|uma m[aã]o|one[- ]hand|reduzir movimento|reduce motion|dica|hint|modo foto|photo mode)/i, false],
+  ["interaction", "como o jogador interage com os personagens (padrão: acenar, toca aqui, abraço com família/amigos, bola, corda, palmas, sentar junto, esconde-esconde; amigos seguem)", /(interag|intera[çc][ãa]o|interact|brincar com|play with|toca aqui|high[- ]?five|abra[çc]|\bhug|acenar|wave|jogar bola|pular corda|jump ?rope|palmas|clapping|esconde[- ]esconde|hide[- ]and[- ]seek|companions?|amigos? que seguem|Play\s*:)/i, false],
   ["mobile", "versão para celular Android (padrão: sim)", /(android|celular|mobile|apk|aab|play store|google play|smartphone|tablet)/i, false],
 ];
 /** O que a conversa já diz sobre o jogo e o que falta (só heurística de texto; quem decide é o modelo). */
@@ -119,7 +123,8 @@ export function gameBriefBlock(userTexts: string[]): string {
   const b = gameBrief(userTexts);
   const ok = Object.keys(b.have);
   return `Brief do jogo (lido da conversa): já tem ${ok.length ? ok.join(", ") : "nada"}; falta ${b.missing.length ? b.missing.join("; ") : "nada essencial"}.` +
-    (b.missing.length >= 2 ? " Faça a entrevista curta (passo 1) antes de criar." : " Pode montar a ficha (passo 2) e criar.");
+    (b.missing.length >= 2 ? " Faça a entrevista curta (passo 1) antes de criar." : " Pode montar a ficha (passo 2) e criar.") +
+    (b.have.interaction ? "" : ` Interação com os personagens ainda não dita: na entrevista pergunte "${INTERACTION_QUESTION}" com o padrão marcado; se for criar direto, use o padrão (Play: todas).`); // v4.1 (fase 10)
 }
 
 export function wantsGameKitChat(userTexts: string[]): boolean {
