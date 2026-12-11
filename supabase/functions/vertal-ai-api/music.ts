@@ -24,7 +24,8 @@ import {
   signMediaJob, verifyMediaJob, type MediaJobClaims,
 } from "../_shared/vertalCodeAi/cinemaApi.ts";
 import type { MediaDeps } from "./video.ts";
-import { authKey, balanceOf, fail, json, type KeyRow } from "./voice.ts";
+import { authKey, balanceOf, fail, json, pausedFail, type KeyRow } from "./voice.ts";
+import { readEngineResponse } from "../_shared/vertalCodeAi/enginePaused.ts";
 
 type Env = Record<string, string | undefined>;
 const RESULT_TTL_S = 7 * 24 * 3600;
@@ -116,13 +117,16 @@ async function create(req: Request, admin: any, k: { row: KeyRow; spentMicro: nu
     ...(r.bpm ? { bpm: r.bpm } : {}), ...(r.key ? { key: r.key } : {}), ...(r.seed != null ? { seed: r.seed } : {}),
   };
   let providerId = "";
+  let paused = false;
   try {
     const res = await fetch(`${eng.url}/${r.quality === "studio" ? "studio" : "submit"}`, {
       method: "POST", headers: { ...eng.auth, "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(30_000),
     });
-    const d = await res.json().catch(() => ({}));
+    const { data: d, paused: p } = await readEngineResponse(res);
+    paused = p;
     if (res.ok && typeof d?.id === "string" && /^fc-[A-Za-z0-9]+$/.test(d.id)) providerId = d.id;
   } catch { /* abaixo */ }
+  if (!providerId && paused) return pausedFail("music", req);
   if (!providerId) return fail(503, "music_engine_unavailable", "The music engine is busy. Try again shortly. Nothing was charged.");
 
   const claims: MediaJobClaims = {

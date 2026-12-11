@@ -37,7 +37,8 @@ import {
 import {
   danceEnabledFor, danceEngineUrl, danceEnvFrom, danceEstCostUsd, danceRetailPriceUsd, loadDanceConfig, parseDanceRequest,
 } from "../_shared/vertalCodeAi/danceApi.ts";
-import { authKey, balanceOf, fail, json, type KeyRow } from "./voice.ts";
+import { authKey, balanceOf, fail, json, pausedFail, type KeyRow } from "./voice.ts";
+import { readEngineResponse } from "../_shared/vertalCodeAi/enginePaused.ts";
 
 /** LLM da Vertal (a mesma cadeia do /v1/chat/completions), injetada pelo index.ts; null = sem roteiro (o motor decupa). */
 export interface MediaDeps {
@@ -145,11 +146,14 @@ async function create(req: Request, body: Record<string, unknown>, admin: any, k
   else Object.assign(payload, { prompt, budget_gpu_s: plan.budgetGpuS, max_clips: plan.clips, steps: plan.steps, clip_seconds: plan.clipSeconds });
 
   let providerId = "";
+  let paused = false;
   try {
     const r = await fetch(`${eng.url}/video`, { method: "POST", headers: { ...eng.auth, "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(30_000) });
-    const d = await r.json().catch(() => ({}));
+    const { data: d, paused: p } = await readEngineResponse(r);
+    paused = p;
     if (r.ok && typeof d?.id === "string" && /^fc-[A-Za-z0-9]+$/.test(d.id)) providerId = d.id;
   } catch { /* abaixo */ }
+  if (!providerId && paused) return pausedFail("video", req);
   if (!providerId) return fail(503, "video_engine_unavailable", "The video engine is busy. Try again shortly. Nothing was charged.");
 
   const claims: VideoJobClaims = { p: providerId, k: k.row.id, m: mode, s: plan.seconds, c: plan.priceCapUsd, t: Math.floor(Date.now() / 1000), ...(endUser ? { u: endUser } : {}) };
@@ -300,11 +304,14 @@ async function createCinema(
   }
   const payload = cinemaEnginePayload(ccfg, r, sp, costCap);
   let providerId = "";
+  let paused = false;
   try {
     const res = await fetch(`${eng.url}/cinema`, { method: "POST", headers: { ...eng.auth, "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(30_000) });
-    const d = await res.json().catch(() => ({}));
+    const { data: d, paused: p } = await readEngineResponse(res);
+    paused = p;
     if (res.ok && typeof d?.id === "string" && /^fc-[A-Za-z0-9]+$/.test(d.id)) providerId = d.id;
   } catch { /* abaixo */ }
+  if (!providerId && paused) return pausedFail("cinema", req);
   if (!providerId) return fail(503, "video_engine_unavailable", "The cinema engine is busy. Try again shortly. Nothing was charged.");
 
   const claims: MediaJobClaims = { p: providerId, k: k.row.id, m: "cinema", s: r.seconds, c: costCap, t: Math.floor(Date.now() / 1000), ...(endUser ? { u: endUser } : {}) };
@@ -334,7 +341,7 @@ function cinemaView(c: MediaJobClaims, id: string, extra: Record<string, unknown
   return { id, object: "video.job", mode: "cinema", duration_seconds: c.s, end_user: c.u ?? null, created_at: new Date(c.t * 1000).toISOString(), ...extra };
 }
 
-async function statusCinema(admin: any, row: KeyRow, billing: BillingConfig, e: Env, id: string): Promise<Response> {
+async function statusCinema(admin: any, row: KeyRow, billing: BillingConfig, e: Env, id: string, charge = true): Promise<Response> {
   const c = await verifyMediaJob(secret(), "cin", id, row.id);
   if (!c) return fail(404, "not_found", "Video job not found.");
   const vpath = cinemaPath(row.owner_id, c, "mp4");
@@ -378,7 +385,7 @@ async function statusCinema(admin: any, row: KeyRow, billing: BillingConfig, e: 
   // Custo real medido pelo motor (GPU por tipo + CPU), nunca acima do teto do pedido.
   const measured = st && typeof st.cost_usd === "number" ? st.cost_usd : c.c;
   const cost = Math.round(Math.min(measured, c.c) * 1e6) / 1e6;
-  const billed = await chargeVideo(admin, row, { p: c.p, s: c.s, m: "cinema" }, billing, cost);
+  const billed = charge ? await chargeVideo(admin, row, { p: c.p, s: c.s, m: "cinema" }, billing, cost) : null;
   const ccfg = loadCinemaConfig(e, billing.wholesaleMarkup);
   return json(200, cinemaView(c, id, {
     status: "completed",
@@ -445,11 +452,14 @@ async function createDance(req: Request, body: Record<string, unknown>, admin: a
     ...(music ? { music_b64: music } : { music: r.music }), ...(motion ? { motion_b64: motion } : {}),
   };
   let providerId = "";
+  let paused = false;
   try {
     const res = await fetch(`${eng.url}/dance`, { method: "POST", headers: { ...eng.auth, "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(60_000) });
-    const d = await res.json().catch(() => ({}));
+    const { data: d, paused: p } = await readEngineResponse(res);
+    paused = p;
     if (res.ok && typeof d?.id === "string" && /^fc-[A-Za-z0-9]+$/.test(d.id)) providerId = d.id;
   } catch { /* abaixo */ }
+  if (!providerId && paused) return pausedFail("dance", req);
   if (!providerId) return fail(503, "video_engine_unavailable", "The dance engine is busy. Try again shortly. Nothing was charged.");
   const claims: MediaJobClaims = { p: providerId, k: k.row.id, m: "dance", s: r.seconds, c: cfg.maxCostUsd, t: Math.floor(Date.now() / 1000), ...(endUser ? { u: endUser } : {}) };
   const id = await signMediaJob(secret(), "dnc", claims);
@@ -524,4 +534,33 @@ async function statusDance(admin: any, row: KeyRow, billing: BillingConfig, e: E
     labels: { ai_generated: true }, billing: billed ? { credits: billed.credits, price_usd: billed.priceUsd } : null, charged: !!billed,
     cost_usd: cost, suggested_retail_price_usd: danceRetailPriceUsd(cfg, cost),
   }));
+}
+
+// ───────────────────────── AGENTES DA VERTAL (Vertal Chat) ─────────────────────────
+// O agente do Vertal Chat chama os MESMOS modos da API (dança e cinema) em nome do usuário logado, sem chave de API:
+// uma "chave virtual" por usuário (id = id do usuário) assina os jobs, então só ele acompanha os próprios vídeos.
+// Quem pode usar decide o chamador (creative-video: VERTAL_DANCE_CHAT_* — padrão só a conta do Laércio).
+// COBRANÇA: nenhuma por este caminho (dança sem preço aprovado; cinema só para a lista de teste). Os vídeos levam
+// a logo Vertal Company + "Gerado por IA" (o motor grava no quadro).
+export type AgentVideoKind = "dance" | "cinema";
+
+export async function handleAgentVideo(
+  req: Request, admin: any, userId: string, kind: AgentVideoKind, body: Record<string, unknown>, deps: MediaDeps = {},
+): Promise<Response> {
+  const e = env();
+  const billing = loadBilling(e.VERTAL_BILLING_CONFIG).config;
+  const row: KeyRow = { id: userId, owner_id: userId, rpm: 10, monthly_cap_credits: null };
+  const k = { row, spentMicro: 0 };
+  const statusId = body.action === "status" ? String(body.id ?? "") : "";
+  try {
+    if (kind === "dance") {
+      if (statusId) return await statusDance(admin, row, billing, { ...e, VERTAL_VIDEO_API_DANCE_CHARGE: "false" }, statusId);
+      return await createDance(req, { ...body, mode: "dance" }, admin, k, billing, { ...e, VERTAL_VIDEO_API_DANCE_CHARGE: "false" });
+    }
+    if (statusId) return await statusCinema(admin, row, billing, e, statusId, false);
+    return await createCinema(req, { ...body, mode: "cinema" }, admin, k, billing, e, deps);
+  } catch (err) {
+    console.error("[vertal-ai-api/agent-video]", err instanceof Error ? err.message : err);
+    return fail(500, "internal_error", "Internal error.");
+  }
 }

@@ -1,3 +1,4 @@
+import { readEngineResponse } from "../vertalCodeAi/enginePaused.ts";
 // Vertal Cantar (VERTAL_SING) — cliente do motor (app Modal "vertal-avatar" com `song`). Sem Deno: testável no Vitest.
 // Mesmo endereço e token do Avatar IA (avatarOwnEngine): VERTAL_OWN_AVATAR_URL/_TOKEN ou o token do Clonador.
 export interface SingEngine { url: string; token: string }
@@ -23,7 +24,9 @@ export async function submitVertalSing(engine: SingEngine, s: SingSubmit, fetchI
       }),
       signal: AbortSignal.timeout(30_000),
     });
-    const d = await r.json().catch(() => ({})) as { id?: unknown; detail?: unknown };
+    const { data, paused } = await readEngineResponse(r);
+    const d = data as { id?: unknown; detail?: unknown };
+    if (paused) return { error: "engine_paused", status: 503 };
     if (r.ok && typeof d.id === "string" && /^fc-[A-Za-z0-9]+$/.test(d.id)) return { id: d.id };
     return { error: typeof d.detail === "string" ? d.detail.slice(0, 60) : "engine_busy", status: r.status };
   } catch {

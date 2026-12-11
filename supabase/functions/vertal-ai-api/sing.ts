@@ -25,7 +25,7 @@ import {
   vertalSingLanguage, vertalSingMaxPerHour, vertalSingStageMessage, vertalSingStyle, vertalSingWorstCostUsd, type SingJobClaims,
 } from "../_shared/singing/singCore.ts";
 import { fetchVertalSingVideo, submitVertalSing, vertalSingStatus } from "../_shared/singing/singEngine.ts";
-import { authKey, balanceOf, fail, json, type KeyRow } from "./voice.ts";
+import { authKey, balanceOf, fail, json, pausedFail, type KeyRow } from "./voice.ts";
 
 type Env = Record<string, string | undefined>;
 const RESULT_TTL_S = 7 * 24 * 3600;
@@ -125,6 +125,7 @@ async function create(req: Request, admin: any, k: { row: KeyRow; spentMicro: nu
 
   const language = vertalSingLanguage(body.language, detectSpeechLanguage(lyrics));
   const sub = await submitVertalSing(eng, { imageUrl, lyrics, style: vertalSingStyle(body.style), language, seconds });
+  if ("error" in sub && sub.error === "engine_paused") return pausedFail("sing", req);
   if ("error" in sub) return fail(sub.status === 400 ? 400 : 503, sub.status === 400 ? sub.error : "sing_engine_unavailable", sub.status === 400 ? "Invalid request for the singing engine." : "The singing engine is busy. Try again shortly. Nothing was charged.");
 
   const claims: SingJobClaims = { p: sub.id, k: k.row.id, s: seconds, c: worst.priceUsd, g: generate ? 1 : 0, t: Math.floor(Date.now() / 1000), ...(endUser ? { u: endUser } : {}) };

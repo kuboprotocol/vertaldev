@@ -108,6 +108,7 @@ import { schedulerAllowed, wantsScheduler } from "../_shared/chatScheduler.ts";
 // Clonador de voz: só com VERTAL_OWN_VOICE_ENABLED + conta na lista (padrão: só o Laércio); senão nada muda.
 import { voiceCloneAllowed, voiceCloneCosts, voiceEnvFrom, wantsVoiceClone } from "../_shared/voiceClone.ts";
 import { vertalSingChatAllowed, vertalSingEnvFrom, wantsVertalSing } from "../_shared/singing/singCore.ts"; // VERTAL_SING
+import { guardVertalDanceActions, vertalDanceChatAllowed, vertalDanceChatEnvFrom, wantsVertalCinema, wantsVertalDance } from "../_shared/vertalDance/danceChat.ts"; // VERTAL_DANCE_CHAT
 import { ensureVertalSingAction, isAppRequest as isVertalSingAppRequest } from "../_shared/singing/singChat.ts"; // VERTAL_SING
 import { marketingSquadEdge } from "../_shared/marketingSquad/edge.ts"; // MARKETING_SQUAD: Esquadrão de Marketing (15 agentes)
 import { ensureMarketingSquadAction, marketingSquadAllowed, marketingSquadEnvFrom, wantsMarketingSquad } from "../_shared/marketingSquad/core.ts"; // MARKETING_SQUAD
@@ -924,6 +925,10 @@ async function handleAgentChat(
   const voiceCloneOn = voiceCloneOk && wantsVoiceClone([...all.slice(-6), ...results.slice(-4).map((r) => JSON.stringify(r))]);
   const vertalSingOk = !delegated && vertalSingChatAllowed(vertalSingEnvFrom(Deno.env.toObject()), user.id); // VERTAL_SING: desenho/foto cantando (flag + allowlist)
   const vertalSingText = [...all].reverse().find((m) => m.role === "user")?.content ?? ""; // VERTAL_SING
+  const vertalDanceOk = !delegated && vertalDanceChatAllowed(vertalDanceChatEnvFrom(Deno.env.toObject()), user.id); // VERTAL_DANCE_CHAT: dança/cinema (flag + allowlist; padrão só a conta do Laércio)
+  const vertalDanceUserTexts = all.filter((m) => m.role === "user").slice(-6).map((m) => String(m.content ?? "")); // VERTAL_DANCE_CHAT
+  const vertalDanceOn = vertalDanceOk && vertalDanceUserTexts.some(wantsVertalDance); // VERTAL_DANCE_CHAT
+  const vertalCinemaOn = vertalDanceOk && vertalDanceUserTexts.some(wantsVertalCinema); // VERTAL_DANCE_CHAT
   const vertalSingOn = vertalSingOk && wantsVertalSing(vertalSingText) && !isVertalSingAppRequest(vertalSingText); // VERTAL_SING: app que canta segue para o Vibe Code (helper sing)
   const marketingSquadOk = !delegated && marketingSquadAllowed(marketingSquadEnvFrom(Deno.env.toObject()), user.id); // MARKETING_SQUAD (fora da allowlist nada muda)
   const marketingSquadOn = marketingSquadOk && wantsMarketingSquad(all.filter((m) => m.role === "user").map((m) => m.content)); // MARKETING_SQUAD: senão o prompt é o mesmo
@@ -992,6 +997,8 @@ async function handleAgentChat(
       : {}),
     ...(voiceCloneOn ? { voiceClone: voiceCloneCosts(voiceEnv) } : {}),
     ...(vertalSingOn ? { vertalSing: true } : {}), // VERTAL_SING
+    ...(vertalDanceOn ? { vertalDance: true } : {}), // VERTAL_DANCE_CHAT
+    ...(vertalCinemaOn ? { vertalCinema: true } : {}), // VERTAL_DANCE_CHAT
     ...(chatFilesOn ? { chatFiles: true } : {}), // CHAT_FILES
     ...(marketingSquadOn ? { marketingSquad: true } : {}), // MARKETING_SQUAD
     ...(webGrowthOn ? { webGrowth: true } : {}), // WEB_GROWTH
@@ -1196,6 +1203,8 @@ async function handleAgentChat(
     // Clonador de voz: conta fora da lista nunca recebe a ação (o creative-music também recusa).
     if (!voiceCloneOk) actions = actions.filter((a) => a.tool !== "voice_clone");
     if (!vertalSingOk) actions = actions.filter((a) => a.tool !== "sing"); // VERTAL_SING: conta fora da lista nunca recebe a ação
+    if (!vertalDanceOk) actions = actions.filter((a) => a.tool !== "dance" && a.tool !== "cinema"); // VERTAL_DANCE_CHAT: conta fora da lista nunca recebe a ação
+    { const g = guardVertalDanceActions({ actions: actions as never, userTexts: vertalDanceUserTexts }); if (g.reply) { actions = g.actions as typeof actions; turn = { ...turn, reply: g.reply }; console.warn("[creative-router] VERTAL_DANCE_CHAT: ação segurada (consentimento/segurança)"); } else actions = g.actions as typeof actions; } // VERTAL_DANCE_CHAT: consentimento escrito + sem menores/celebridades/sexual
     { const vertalSingFix = ensureVertalSingAction({ enabled: vertalSingOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (vertalSingFix.forced) { actions = vertalSingFix.actions as typeof actions; console.warn("[creative-router] VERTAL_SING: pedido de cantar virou a ação sing"); } } // VERTAL_SING
     if (!chatFilesOk) actions = actions.filter((a) => a.tool !== "files"); // CHAT_FILES
     if (!marketingSquadOk) actions = actions.filter((a) => a.tool !== "squad"); // MARKETING_SQUAD: conta fora da lista nunca recebe a ação
