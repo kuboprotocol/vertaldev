@@ -210,6 +210,11 @@ export const FAST_APP_HELPERS: Record<string, { module: string; what: string; ex
     exports: ["deviceTier", "withLod", "simplified", "makeImpostor", "loadTexture", "mergeStatic", "perfReport", "lodDistances", "PERF_BUDGET"],
     use: "tier = deviceTier(renderer); scene.add(mergeStatic(grupoParado)); scene.add(withLod(obj, { tier, renderer })); await loadTexture(renderer, url, { tier }).",
   },
+  "src/lib/vertalCharacters.ts": {
+    module: "lib/vertalCharacters", what: "personagens vivos (vida parada, gestos, 14 emoções, talking head 2D)",
+    exports: ["EMOTIONS", "GESTURES", "readLine", "findBones", "createCharacter", "startTalkingHead"],
+    use: "3D: const c = createCharacter(findBones(modelo)); c.update(dt, { talking }) a cada quadro; c.say(texto) ou c.gesture(\"wave\"). 2D: const h = startTalkingHead(el); h.talking(true/false); CSS com --vc-mouth-open, --vc-eye, --vc-brow, --vc-smile, --vc-head-tilt.",
+  },
 };
 const fastHelpersIn = (excluded: string[]) => Object.keys(FAST_APP_HELPERS).filter((p) => excluded.includes(p));
 export function fastHelpersPlanRule(excluded: string[]): string {

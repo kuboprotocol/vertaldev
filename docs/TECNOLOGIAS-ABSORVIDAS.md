@@ -30,6 +30,19 @@ Sem migration: as cotas novas usam a tabela/função `vgk_daily_usage` / `vgk_qu
 
 Não feito na fase 8: Kokoro "via rápida" num servidor próprio sempre ligado — exigiria infraestrutura nova paga; o motor de voz continua o mesmo app Modal, sem subir `max_containers`.
 
+## Fase 9 (motor 4.0 "personagens vivos", 2026-12-11)
+
+Origem: pedido do Laércio "O velho não se mexe… espalhe a tecnologia: face, gestos, emoções" (2026-12-10 23:49).
+
+- **`src/lib/vertalCharacters.ts`** (template `templates/vertal-app-kit/vertalCharacters.ts`), para qualquer app do Vibe Code e do Vertal Chat:
+  - 3D (three.js / React Three Fiber, qualquer esqueleto): `findBones(modelo)` acha os ossos (Mixamo, Ready Player Me, Unreal…), `createCharacter(ossos)` dá vida parada (respiração, troca de peso, olhar, manias), 21 gestos em volta da pose do próprio modelo, 14 emoções; `c.say(texto)` lê emoção + gesto da fala (pt/en/es); `c.face()` dá valores para blend shapes; `c.energy()` mede movimento.
+  - Avatar 2D / talking head (DOM/SVG): `startTalkingHead(el)` escreve variáveis CSS a cada quadro (`--vc-brow`, `--vc-brow-tilt`, `--vc-eye`, `--vc-mouth-open`, `--vc-mouth-wide`, `--vc-smile`, `--vc-head-tilt`, `--vc-head-nod`); `h.talking(true)` enquanto o áudio toca.
+  - Seguro para crianças: não existe gesto de bater/empurrar/agarrar; discussão = braços cruzados, virar de costas, mão levantada sem contato.
+- Ligação: `APP_HELPERS.characters` (appKit39.ts) — entra quando o pedido fala de personagem vivo/animado, NPC, avatar que fala, talking head, expressões faciais; o agente só importa (nunca escreve) e o Vertal grava o runtime (`applyHelpers`). Plano rápido: `FAST_APP_HELPERS["src/lib/vertalCharacters.ts"]`. Vertal Chat: regra curta "personagens vivos do Vertal" (só quando a conversa fala do assunto).
+- Custo: roda no aparelho, sem crédito, sem cota, sem preço novo. Interruptores: `VERTAL_VGK_KILL` += `characters` ou `VERTAL_VIBE_APP_CHARACTERS_ENABLED=false`.
+- Jogos do Game Kit recebem o motor 4.0/4.0.1 completo (vida parada, gestos, 14 emoções, grupos brincando/conversando/brigando e fazendo as pazes, mais ângulos, Auto-QA de parado/sumido/sobreposto) na próxima rodada do Vibe Code (hash do template).
+- Teste: `src/test/vibe-app-characters.test.ts`.
+
 ## Checklist para promover uma tecnologia nova do Game Kit
 
 Quando uma fase do kit criar algo que não depende de 3D/história, antes de fechar a fase:

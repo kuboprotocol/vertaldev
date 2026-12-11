@@ -24,7 +24,7 @@ type Env = Record<string, string | undefined>;
 export type VgkQuotaFeature =
   | "voice_lines" | "images" | "music" | "build_desktop" | "build_android" | "build_steam" | "push_itch"
   | "web_publish" | "online_check" | "online_writes" | "qa_vision" | "qa_vision_paid" | "app_qa_vision";
-export type VgkKillFeature = "voices" | "images" | "music" | "desktop" | "android" | "steam" | "itch" | "web" | "online" | "qa" | "app_qa" | "narration" | "access" | "photo" | "perf3d"; // fase 8: ajudantes de app (no aparelho)
+export type VgkKillFeature = "voices" | "images" | "music" | "desktop" | "android" | "steam" | "itch" | "web" | "online" | "qa" | "app_qa" | "narration" | "access" | "photo" | "perf3d" | "characters"; // fase 8: ajudantes de app (no aparelho); fase 9: personagens vivos
 
 export const VGK_QUOTA_DEFAULTS: Record<VgkQuotaFeature, number> = {
   voice_lines: 300, images: 24, music: 3, build_desktop: 3, build_android: 3, build_steam: 5, push_itch: 10,
