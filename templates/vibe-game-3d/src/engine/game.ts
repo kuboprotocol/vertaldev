@@ -1,6 +1,6 @@
 // Vertal Game Kit 3D · game loop, camera, player, NPCs and the story runner (engine file, do not edit).
 import * as THREE from "three";
-import { frozenIssue, friendMissingIssue, overlapIssue, checkFrame, clipIssue, Director, frameContext, missingSpeakerIssue, mouthIssue, perfIssue, PERF_BUDGET, type QaActor, type QaIssue } from "./director";
+import { companionLagIssue, playSilentIssue, propClipIssue, frozenIssue, friendMissingIssue, overlapIssue, checkFrame, clipIssue, Director, frameContext, missingSpeakerIssue, mouthIssue, perfIssue, PERF_BUDGET, type QaActor, type QaIssue } from "./director";
 import { Atmosphere } from "./atmosphere";
 import { Audio, type Bed, type Surface } from "./audio";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -15,8 +15,10 @@ import { animateSkinned, dressRig, loadHumanoidLibrary } from "./humanoid";
 import { LIBRARY_LICENSES } from "./library";
 import { applyGeneratedTextures, pbr } from "./textures";
 import { animate, buildCharacter, mat, portraitOf, setExpression, type Rig } from "./characters";
-import { arguePhase, ballArc, gesture, lifeOf, live, reaction, readLine, settle } from "./life";
+import { arguePhase, busy, gesture, lifeOf, live, reaction, readLine, settle } from "./life";
 import { playtest } from "./playtest";
+import { lang as uiLang } from "./i18n";
+import { actionsFor, actLabel, ACT_ICON, BallBody, bondOf, Bubble, followSlot, followSpeed, handOf, PLAY_CSS, reactionText, REACTIONS, Rope, type PlayAct } from "./play";
 import { BINDABLE, DEFAULT_KEYS, DEFAULT_PAD, Input, keyName, padName, type Bindable } from "./input";
 import { OPEN_DYSLEXIC_LICENSE, useDyslexicFont } from "./fonts";
 import { Minigame } from "./minigames";
@@ -37,9 +39,9 @@ export { VGK_VERSION } from "./version";
 
 type State = "title" | "card" | "play" | "dialogue" | "mini" | "modal" | "ending" | "fade" | "photo";
 
-interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean; /** v3.8: a listener stepping out of a doorway (no camera change on arrival) */ side?: boolean; /** v3.9: brought in from far away (> 30 m): where they really stand, restored out of sight afterwards */ farHome?: THREE.Vector3 }; /** v3.8.1 walking around solids: the path being followed, where it leads, and the stuck watch */ nav?: { to: THREE.Vector3; pts: [number, number][]; t: number; stuck: number; last: THREE.Vector3 }; /** v3.9 face LOD */ faceFar?: boolean; faceParts?: THREE.Object3D[]; /** v3.9: brought in by a `place` step; checked once more when their talk starts */ joined?: boolean; /** v4.0 social: where the group wants them, how fast, whom they face, seconds of silent chat left, their group */ goal?: THREE.Vector3 | null; goalSp?: number; faceTo?: THREE.Vector3 | null; chat?: number; group?: Group }
+interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean; /** v3.8: a listener stepping out of a doorway (no camera change on arrival) */ side?: boolean; /** v3.9: brought in from far away (> 30 m): where they really stand, restored out of sight afterwards */ farHome?: THREE.Vector3 }; /** v3.8.1 walking around solids: the path being followed, where it leads, and the stuck watch */ nav?: { to: THREE.Vector3; pts: [number, number][]; t: number; stuck: number; last: THREE.Vector3 }; /** v3.9 face LOD */ faceFar?: boolean; faceParts?: THREE.Object3D[]; /** v3.9: brought in by a `place` step; checked once more when their talk starts */ joined?: boolean; /** v4.0 social: where the group wants them, how fast, whom they face, seconds of silent chat left, their group */ goal?: THREE.Vector3 | null; goalSp?: number; faceTo?: THREE.Vector3 | null; chat?: number; group?: Group; /** v4.1: lift from a jump (rope) this frame; seconds left answering the player (their game waits) */ hop?: number; reactT?: number }
 /** v4.0: people doing something together (play / chat / friendly argument). */
-interface Group { kind: "ball" | "tag" | "jumprope" | "hideseek" | "clap" | "chat" | "argue"; members: Actor[]; anchor: THREE.Vector3; t: number; next: number; turn: number; dir: number; ball?: THREE.Mesh; fly?: { from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; apex: number; to_i: number } | null; holder: number; seeker: number; found: number; hide: THREE.Vector3[]; makeUp: "highfive" | "hug"; phase: string; beat: number }
+interface Group { kind: "ball" | "tag" | "jumprope" | "hideseek" | "clap" | "chat" | "argue"; members: Actor[]; anchor: THREE.Vector3; t: number; next: number; turn: number; dir: number; ball?: THREE.Mesh; fly?: { from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; apex: number; to_i: number } | null; holder: number; seeker: number; found: number; hide: THREE.Vector3[]; makeUp: "highfive" | "hug"; phase: string; beat: number; /** v4.1 real props + play with the player */ body?: BallBody; rope?: Rope; temp?: number; rounds?: number; toPlayer?: boolean; jumper?: number; ropeMode?: string }
 
 export interface GameData { config: GameConfig; world: WorldDef; story: StoryDef }
 
@@ -219,6 +221,7 @@ export class Game {
       void loadHumanoidLibrary().then((ok) => { finish(); if (ok) for (const a of this.actors.values()) if (wantLib(a.def)) dressRig(a.rig, a.def, { stylized }); });
     }
     this.marker = this.buildMarker(); this.scene.add(this.marker);
+    { const st = document.createElement("style"); st.textContent = PLAY_CSS; document.head.appendChild(st); this.bubble = new Bubble(this.ui.root); this.actsEl = document.createElement("div"); this.actsEl.className = "vgk-acts"; this.ui.root.appendChild(this.actsEl); } // v4.1
     // v3.8 look-around: props with the game's own `look` line, plus neutral defaults for benches, swings, signs… (config.lookAround)
     this.applyLanguage(false); // v3.9: menus + story text in the player's language (Settings → Language / the dub)
     this.buildLooks();
@@ -674,6 +677,12 @@ export class Game {
   private applyInstant(s: Step, silent = false): boolean {
     if (s.type === "show") { for (const p of s.props ?? []) this.world.setVisible(p, true); for (const p of s.hide ?? []) this.world.setVisible(p, false); return true; }
     if (s.type === "place") { const a = this.actors.get(s.who); if (a) { this.place(a, this.spot(s.at), s.behavior?.type === "sit" || s.behavior?.type === "sleep", true); if (s.behavior) this.setBehavior(a, s.behavior); if (a.group || ["play", "chat", "argue"].includes(s.behavior?.type ?? "")) this.formGroups(); } return true; }
+    if (s.type === "team") { // v4.1: friends join / leave the player
+      const pl = this.actors.get(this.playerId)!;
+      for (const id of s.leave ?? []) { const a = this.actors.get(id); if (!a) continue; this.companions = this.companions.filter((c) => c !== id); if (a.behavior.type === "follow") this.setBehavior(a, { type: "idle" }); }
+      for (const id of s.join ?? []) { const a = this.actors.get(id); if (!a || id === this.playerId) continue; if (!this.companions.includes(id)) this.companions.push(id); if (!a.rig.root.visible) { const f = this.world.freeSpot(pl.pos.x - 1.2, pl.pos.z - 1.2, 0.33, 4); this.place(a, f ?? [pl.pos.x - 1.2, pl.pos.z - 1.2]); } if (a.group && a.group.temp === undefined) { a.group.members = a.group.members.filter((m) => m !== a); a.group = undefined; } this.setBehavior(a, { type: "follow", target: this.playerId, distance: 1.6 + this.companions.indexOf(id) * 0.9 }); }
+      return true;
+    }
     if (s.type === "if") {
       const branch = this.flags[s.flag] ? s.then : s.else ?? [];
       this.steps.splice(this.stepI, 1, ...branch); this.stepI--; return true;
@@ -702,6 +711,7 @@ export class Game {
     }
     if (s.type === "minigame") { this.state = "mini"; this.input.setTouchVisible(false); this.ui.showHud(false); this.mini = new Minigame(s.game, this.ui.root, this.input, this.audio); }
     if (s.type === "sneak") { this.noise = 0; this.ui.setMeter(0, tr("Noise")); this.audio.setMood("tense"); }
+    if (s.type !== "minigame" && this.companions.length) this.pointT = 1.6; // v4.1: a friend points the way
     this.audio.blip();
   }
   private completeStep() {
@@ -714,6 +724,7 @@ export class Game {
     }
     this.stepI++;
     this.audio.chime();
+    if (s && s.type !== "scene") this.companionsReact("done"); // v4.1
     this.activateStep();
   }
   private endChapter() {
@@ -926,6 +937,8 @@ export class Game {
     if (this.hintPulse > 0) { this.hintPulse -= dt; const k = 1 + (this.settings.reduceMotion ? 0.5 : 0.5 + 0.5 * Math.sin(t * 7)) * 0.6 * Math.min(1, this.hintPulse); (this.marker.children[2] as THREE.Sprite).scale.set(1.4 * k, 1.4 * k, 1); }
     this.fadeMarker();
     this.ui.tick(dt);
+    if (this.bubble) { const ba = this.bubble.t > 0 ? this.actors.get(this.bubble.who) : null; this.bubble.tick(dt, this.camera, ba && ba.rig.root.visible ? ba.pos.clone().setY(ba.pos.y + ba.rig.height * (ba.pose === "sit" ? 0.8 : 1.08)) : null, this.renderer.domElement.clientWidth, this.renderer.domElement.clientHeight); } // v4.1
+    if (this.state !== "play") this.showActs(null, false);
     this.ui.setFps(this.settings.showFps ? this.fpsAvg : null);
   }
   /** Steps the preset down once if the machine can't keep up (never in test mode). */
@@ -966,7 +979,10 @@ export class Game {
       this.stepT += dt * p.speed;
       if (this.stepT > 1.1) { this.stepT = 0; this.audio.step_(sneak, (this.stepFoot ^= 1) === 1, this.surfaceAt(p.pos)); }
     }
-    p.pose = this.carried ? "carry" : sneak ? "crouch" : "stand";
+    if (moving) { this.pend = null; if (this.playSit) { this.playSit = null; } }
+    if (this.pend) this.pendTick(p, dt);
+    p.pose = this.carried ? "carry" : sneak ? "crouch" : this.playSit ? "sit" : "stand";
+    if (this.pointT > 0 && (this.pointT -= dt) <= 0) this.companionsReact("goal");
     this.tickHint(dt, p);
     this.updateZone(p);
     this.updateStep(dt, p, moving, sprint, sneak);
@@ -1139,7 +1155,7 @@ export class Game {
         const closeness = sleeper ? clamp(1 - p.pos.distanceTo(sleeper.pos) / 10, 0, 1) : 0.5;
         this.noise = clamp(this.noise + gain * dt * (0.5 + closeness), 0, limit);
         if (this.noise >= limit * 0.98 && this.stirT <= 0) {
-          this.stirT = 2.2; this.audio.heartbeat();
+          this.stirT = 2.2; this.audio.heartbeat(); this.companionsReact("worry"); // v4.1
           this.ui.toast(sleeper ? tr("{name} stirs in his sleep… stand still.", { name: sleeper.def.name }) : tr("Too loud… stand still."), 2200);
           if (sleeper) sleeper.yaw += 0.6;
         }
@@ -1171,6 +1187,21 @@ export class Game {
         if (idle && this.near(p, a.pos, 2)) { prompt = tr("Talk to {name}", { name: a.def.name }); if (act) { this.faceEachOther(p, a); this.playDialogue(`idle:${a.def.id}`, () => {}); } break; }
       }
     }
+    // v4.1 play with the characters: chips for every action next to someone; E / A / a tap does the highlighted one
+    const story = !!prompt;
+    const pt = s.type === "sneak" || this.pend ? null : this.playTarget(p);
+    if (pt && (!this.actNear || this.actNear.a !== pt.a || this.actNear.acts.join() !== pt.acts.join())) this.actSel = 0;
+    this.actNear = pt;
+    if (pt) {
+      const keys = ["c1", "c2", "c3", "c4"] as const;
+      for (const [i, k] of keys.entries()) if (i < pt.acts.length && this.input.hit(k)) { this.doPlay(pt.a, pt.acts[i]); this.actSel = i + 1; }
+      if (!prompt) {
+        const act = pt.acts[this.actSel % pt.acts.length];
+        prompt = actLabel(act, pt.a.def.name, this.lang());
+        if (this.input.hit("interact")) { this.doPlay(pt.a, act); this.actSel = (this.actSel + 1) % pt.acts.length; }
+      }
+    }
+    this.showActs(pt, story);
     // v3.8 look-around: a gentle "Look" / "Pick up" next to benches, signs, flowers… (the game's own `look` lines first)
     if (!prompt && s.type !== "sneak") {
       if ((this.lookT -= dt) <= 0) { this.lookT = 0.2; this.lookNear = this.nearestLook(p); }
@@ -1279,6 +1310,7 @@ export class Game {
       // v4.0 living characters: gestures, idle fidgets, talking hands, emotion eyes, motion meter
       // v4.0.1: no fidgets inside a conversation
       live(a.rig, dt, { idle: a.speed < 0.05 && a.pose === "stand" && !(this.state === "dialogue" && this.dlgWho.has(a.def.id)), sitting: a.pose === "sit", sleeping: a.pose === "sleep", talking, reduce: !!this.settings.reduceMotion });
+      if (a.hop) a.rig.body.position.y += a.hop; // v4.1: jumping the rope
       if (talking) a.rig.head.rotation.y += Math.sin(a.t * 2) * 0.06;
       let vis = !(this.cam.first && a.def.id === this.playerId && this.state === "play");
       if (this.cam.first && a.def.id === this.playerId && this.state !== "play") vis = true;
@@ -1348,18 +1380,22 @@ export class Game {
       if (!ap.farHome && (a.pos.distanceTo(ap.home) < 0.4 || ap.t > 12)) { a.approach = undefined; a.speed = 0; }
       return;
     }
-    if (b.type === "follow") {
+    if (b.type === "follow" && !a.group) {
       const t = this.actors.get(b.target); if (!t) return;
       const d = a.pos.distanceTo(t.pos), want = b.distance ?? 1.8;
-      if (d > want) { tx = t.pos.x; tz = t.pos.z; sp = d > want + 4 ? 5 : d > want + 1 ? 3.4 : 2; }
-      if (d > 25) { const f = this.world.freeSpot(t.pos.x - 1, t.pos.z - 1, 0.32, 6); a.pos.set(f ? f[0] : t.pos.x - 1, 0, f ? f[1] : t.pos.z - 1); a.pos.y = this.world.height(a.pos.x, a.pos.z); a.nav = undefined; }
+      // v4.1: a child's pace, to a slot behind and beside the player (two friends never walk in one line or inside each other)
+      const k = Math.max(0, this.companions.indexOf(a.def.id)); const slot = followSlot(t.pos, t.yaw, k, Math.min(want, 1.6));
+      const v = followSpeed(d, want, a.rig.kid, a.rig.hunch > 0.25, t.speed);
+      if (v > 0 || (t.speed < 0.1 && Math.hypot(slot.x - a.pos.x, slot.z - a.pos.z) > 0.7 && this.world.free(slot.x, slot.z, 0.33))) { const free = this.world.free(slot.x, slot.z, 0.33); tx = free ? slot.x : t.pos.x; tz = free ? slot.z : t.pos.z; sp = Math.max(v, 1.3); }
+      else if (t.speed < 0.1) { let dy = Math.atan2(t.pos.x - a.pos.x, t.pos.z - a.pos.z) - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); if (Math.abs(dy) > 0.5 && !busy(a.rig)) a.yaw += dy * (1 - Math.exp(-3 * dt)); }
+      if (d > 25 && (!this.inView(a.pos, 0) || d > 40)) { const f = this.world.freeSpot(t.pos.x - 1, t.pos.z - 1, 0.32, 6); a.pos.set(f ? f[0] : t.pos.x - 1, 0, f ? f[1] : t.pos.z - 1); a.pos.y = this.world.height(a.pos.x, a.pos.z); a.nav = undefined; }
       a.pose = this.input.sneak && t.def.id === this.playerId ? "crouch" : "stand";
     } else if (b.type === "patrol" && b.path.length) {
       const pt = b.path[a.patrolI % b.path.length];
       if (Math.hypot(a.pos.x - pt[0], a.pos.z - pt[1]) < 0.5) { a.t = -(b.pauseAt ?? 2); a.patrolI++; gesture(a.rig, a.rig.sack && a.patrolI % 2 ? "hoist" : "lookaround", 0.3); } // v4.0: a pause on the route is a small moment, not a freeze
       else if (a.t > 0) { tx = pt[0]; tz = pt[1]; sp = b.speed ?? 1.1; }
     } else if (a.group) {
-      // v4.0 social: the group decides where each one goes and whom they face (updateGroups)
+      // v4.0 social (v4.1: also a friend who follows the player and stops to play with them): the group decides where each one goes and whom they face (updateGroups)
       if (a.goal && Math.hypot(a.goal.x - a.pos.x, a.goal.z - a.pos.z) > 0.25) { tx = a.goal.x; tz = a.goal.z; sp = a.goalSp ?? 1.6; }
       else if (a.faceTo) { let dy = Math.atan2(a.faceTo.x - a.pos.x, a.faceTo.z - a.pos.z) - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.yaw += dy * (1 - Math.exp(-5 * dt)); }
     } else if (b.type === "wander") {
@@ -1374,7 +1410,8 @@ export class Game {
   private groups: Group[] = [];
   /** Builds the groups from everyone whose behaviour is play / chat / argue (chapter start and after a `place` step). */
   private formGroups() {
-    for (const g of this.groups) if (g.ball) { this.scene.remove(g.ball); g.ball.geometry.dispose(); }
+    for (const g of this.groups) { if (g.ball) { this.scene.remove(g.ball); g.ball.geometry.dispose(); } g.rope?.dispose(); }
+    this.pend = null; this.playSit = null;
     this.groups = [];
     for (const a of this.actors.values()) { a.group = undefined; a.goal = null; a.faceTo = null; a.chat = 0; }
     const here = (a: Actor | undefined): a is Actor => !!a && a.def.id !== this.playerId && a.rig.root.visible && a.pose === "stand";
@@ -1395,7 +1432,8 @@ export class Game {
         for (let k = 0; k < 10 && [...this.actors.values()].some((o) => o !== m && !members.includes(o) && o.rig.root.visible && Math.hypot(o.pos.x - f[0], o.pos.z - f[1]) < 0.9); k++) { const a2 = ang + 0.5 * (k + 1), r2 = r + 0.6 * Math.ceil((k + 1) / 4); f = this.world.freeSpot(anchor.x + Math.cos(a2) * r2, anchor.z + Math.sin(a2) * r2, 0.33, 3) ?? f; }
         m.pos.set(f[0], this.world.height(f[0], f[1]), f[1]); m.yaw = Math.atan2(anchor.x - m.pos.x, anchor.z - m.pos.z); m.group = g; m.nav = undefined;
       });
-      if (kind === "ball") { const ball = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), mat("#e4483b", { rough: 0.55 })); ball.castShadow = true; this.scene.add(ball); g.ball = ball; }
+      if (kind === "ball") { const ball = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), mat("#e4483b", { rough: 0.55 })); ball.castShadow = true; this.scene.add(ball); g.ball = ball; g.body = new BallBody(ball); }
+      if (kind === "jumprope") this.ropeFor(g);
       this.groups.push(g);
     }
   }
@@ -1405,13 +1443,18 @@ export class Game {
     const pl = this.actors.get(this.playerId);
     return g.members.some((m) => this.dlgWho.has(m.def.id) && this.state === "dialogue") || (!!pl && this.state === "dialogue" && g.members.some((m) => m.pos.distanceTo(pl.pos) < 6)) || this.selfTesting && this.state === "dialogue";
   }
+  private isPl(a: Actor | undefined) { return !!a && a.def.id === this.playerId;
+  }
   private hand(a: Actor) { return new THREE.Vector3(a.pos.x + Math.sin(a.yaw) * 0.32, a.pos.y + a.rig.height * 0.62, a.pos.z + Math.cos(a.yaw) * 0.32); }
   private updateGroups(dt: number) {
     for (const g of this.groups) {
       const M = g.members, n = M.length;
       for (const m of M) if (m.chat) m.chat = Math.max(0, m.chat - dt);
-      if (g.ball) g.ball.visible = M[g.holder]?.rig.root.visible ?? false;
-      if (this.groupPaused(g) || M.some((m) => (!m.rig.root.visible && !m.lens) || m.group !== g)) { for (const m of M) { m.goal = null; } if (g.ball && !g.fly) g.ball.position.copy(this.hand(M[g.holder])); continue; }
+      if (g.ball) g.ball.visible = M.some((m) => m.rig.root.visible || this.isPl(m));
+      for (const m of M) if (m.reactT) m.reactT = Math.max(0, m.reactT - dt);
+      if (M.some((m) => (m.reactT ?? 0) > 0 && !this.isPl(m))) { for (const m of M) if (!this.isPl(m)) m.goal = null; if (g.body?.held && M[g.holder]) g.body.hold(this.hand(M[g.holder])); continue; } // v4.1: a friend answering the player — their game waits a moment
+      if ((g.temp !== undefined || M.some((m) => this.isPl(m))) && this.endTempPlay(g, dt)) continue;
+      if (this.groupPaused(g) || M.some((m) => !this.isPl(m) && ((!m.rig.root.visible && !m.lens) || m.group !== g))) { for (const m of M) { m.goal = null; } if (g.ball && g.body?.held && M[g.holder]) g.body.hold(this.hand(M[g.holder])); continue; }
       g.t += dt;
       const tick = g.t >= g.next;
       const say = (m: Actor, secs: number, ge?: Gesture, em?: Emotion) => { m.chat = secs; if (ge) gesture(m.rig, ge, 0.1); if (em) setExpression(m.rig, em); };
@@ -1441,33 +1484,12 @@ export class Game {
         else if (ph === "sorry") { const d = A.pos.distanceTo(B.pos); A.faceTo = B.pos; B.faceTo = g.t > 15.6 ? A.pos : away(B, A); A.goal = d > 1.15 ? B.pos.clone().add(A.pos.clone().sub(B.pos).setY(0).normalize().multiplyScalar(1.05)) : null; A.goalSp = 0.8; } // never closer than an arm's length while B still says "leave me be"
         else if (ph === "makeup") { const want = g.makeUp === "hug" ? 0.62 : 0.85, d = A.pos.distanceTo(B.pos); A.faceTo = B.pos; B.faceTo = A.pos; A.goal = d > want + 0.08 ? B.pos.clone().add(A.pos.clone().sub(B.pos).setY(0).normalize().multiplyScalar(want)) : null; A.goalSp = 0.9; }
       } else if (g.kind === "ball") {
-        const ball = g.ball!;
-        if (g.fly) {
-          g.fly.t += dt; const k = Math.min(1, g.fly.t / g.fly.dur);
-          ball.position.copy(ballArc(g.fly.from, M[g.fly.to_i] ? this.hand(M[g.fly.to_i]) : g.fly.to, k, g.fly.apex)); ball.rotation.x += dt * 9;
-          if (k >= 1) { g.holder = g.fly.to_i; g.fly = null; g.next = g.t + 0.9 + Math.random() * 0.8; if (Math.random() < 0.25) { const c = M[Math.floor(Math.random() * n)]; gesture(c.rig, "cheer", 0.1); setExpression(c.rig, "joy"); } }
-        } else {
-          const h = M[g.holder]; ball.position.copy(this.hand(h));
-          if (tick) {
-            let to = (g.holder + 1 + Math.floor(Math.random() * (n - 1))) % n; if (to === g.holder) to = (to + 1) % n;
-            const kick = Math.random() < 0.35;
-            gesture(h.rig, kick ? "kick" : "throw", 0, true); gesture(M[to].rig, "catch", kick ? 0.35 : 0.5, true);
-            setExpression(h.rig, "joy"); setExpression(M[to].rig, "curious");
-            const from = kick ? new THREE.Vector3(h.pos.x + Math.sin(h.yaw) * 0.35, h.pos.y + 0.12, h.pos.z + Math.cos(h.yaw) * 0.35) : this.hand(h);
-            g.fly = { from, to: this.hand(M[to]), t: 0, dur: kick ? 0.75 : 0.9, apex: kick ? 0.35 : 0.9, to_i: to };
-          }
-        }
-        const tgt = g.fly ? M[g.fly.to_i] : M[g.holder];
-        for (const m of M) m.faceTo = m === tgt ? M[(M.indexOf(m) + 1) % n].pos : tgt.pos;
-      } else if (g.kind === "jumprope" || g.kind === "clap") {
-        if (tick) {
-          g.next = g.t + (g.kind === "clap" ? 1.7 : 6); g.turn = (g.turn + 1) % n;
-          for (const [i, m] of M.entries()) {
-            if (g.kind === "jumprope" && i === g.turn) { gesture(m.rig, "jumprope", 0, true); setExpression(m.rig, "laugh"); }
-            else { gesture(m.rig, g.kind === "clap" ? "clap" : Math.random() < 0.3 ? "cheer" : "clap", Math.random() * 0.2, true); setExpression(m.rig, "joy"); }
-          }
-        }
-        for (const m of M) m.faceTo = n > 1 ? g.anchor : null;
+        this.ballTick(g, dt, tick);
+      } else if (g.kind === "jumprope") {
+        this.ropeTick(g, dt, tick);
+      } else if (g.kind === "clap") {
+        if (tick) { g.next = g.t + 1.7; for (const m of M) { gesture(m.rig, n === 2 ? "pat" : "clap", Math.random() * 0.2, true); setExpression(m.rig, "joy"); } if (Math.random() < 0.3) { const c = M[Math.floor(Math.random() * n)]; if (c.def.id !== this.playerId) setExpression(c.rig, "laugh"); } }
+        for (const m of M) m.faceTo = n === 2 ? M[1 - M.indexOf(m)].pos : g.anchor;
       } else if (g.kind === "tag") {
         // running round in a ring and laughing (no chasing anyone down): every few seconds they stop, laugh, and turn round
         const cyc = g.t % 9, running = cyc < 6.5;
@@ -1495,6 +1517,334 @@ export class Game {
     }
   }
   private walkTo(a: Actor, to: THREE.Vector3, sp: number, dt: number) { this.steer(a, to.x, to.z, sp, dt); }
+
+  // ---------------- v4.1 the player plays with the characters ----------------
+  private bubble: Bubble | null = null;
+  private actsEl: HTMLDivElement | null = null;
+  private actsSig = "";
+  private actSel = 0;
+  private actNear: { a: Actor; acts: PlayAct[] } | null = null;
+  /** a context action on its way: the player takes a couple of steps to the right distance first */
+  private pend: { a: Actor; act: PlayAct; want: number; t: number } | null = null;
+  private playSit: Actor | null = null;
+  private pointT = -1;
+  /** v4.1 self-test facts: actions answered, ball, rope, companions */
+  private playLog: { tried: number; ok: number; failed: Array<{ chapter: string; who: string; act: string }>; acts: Record<string, number> } = { tried: 0, ok: 0, failed: [], acts: {} };
+  private ballGround = (x: number, z: number) => this.world.height(x, z);
+  private ballSolid = (x: number, z: number, r: number) => !this.world.free(x, z, r);
+  private ropeFor(g: Group) {
+    if (g.rope) return;
+    const r = new Rope(mat("#d9473b", { rough: 0.6 })); /* a bright kid's rope: reads at any distance */ this.scene.add(r.mesh); g.rope = r; g.jumper = 0;
+  }
+  /** Ball game: real physics; whoever is closest catches it; a missed ball rolls and the nearest one fetches it. */
+  private ballTick(g: Group, dt: number, tick: boolean) {
+    const M = g.members, n = M.length, B = g.body!; const pl = this.actors.get(this.playerId)!;
+    if (!B.held) {
+      B.step(dt, this.ballGround, this.ballSolid);
+      if (B.pos.y < this.world.height(B.pos.x, B.pos.z) + B.r - 0.03 || !this.world.free(B.pos.x, B.pos.z, B.r * 0.6)) B.facts.clips++;
+      const order = [g.fly?.to_i ?? -1, ...M.keys()].filter((i) => i >= 0 && M[i]);
+      for (const i of order) {
+        const m = M[i]; if (!B.catchable(this.hand(m), m.pos)) continue;
+        g.holder = i; B.hold(this.hand(m)); B.facts.catches++; g.fly = null; g.next = g.t + (this.isPl(m) ? 99 : 1.1 + Math.random() * 0.8);
+        gesture(m.rig, "catch", 0, true); setExpression(m.rig, "joy");
+        if (!this.isPl(m) && g.toPlayer) { this.say(m, "pass"); g.toPlayer = false; }
+        if (this.isPl(m)) this.ui.toast(tr("You caught the ball!"), 1400);
+        break;
+      }
+      if (!B.held && (B.rest > 0.4 || B.airT > 5)) {
+        // fetch it: the nearest friend (never the player) walks over and picks it up
+        let best: Actor | null = null, bd = 1e9; for (const m of M) { if (this.isPl(m)) continue; const d = m.pos.distanceTo(B.pos); if (d < bd) { bd = d; best = m; } }
+        if (best) { if (bd < 0.55) { B.facts.misses++; g.holder = M.indexOf(best); B.hold(this.hand(best)); gesture(best.rig, "catch", 0, true); g.next = g.t + 1; for (const m of M) m.goal = null; } else { best.goal = B.pos.clone(); best.goalSp = 2.2; } }
+        else if (pl.pos.distanceTo(B.pos) < 0.8) { g.holder = M.indexOf(pl); B.hold(this.hand(pl)); }
+      }
+    } else {
+      const h = M[g.holder] ?? M[0]; B.hold(this.hand(h));
+      if (!this.isPl(h) && tick && n > 1) {
+        const inGame = M.findIndex((m) => this.isPl(m));
+        let to = inGame >= 0 && inGame !== g.holder && Math.random() < 0.55 ? inGame : (g.holder + 1 + Math.floor(Math.random() * (n - 1))) % n;
+        if (to === g.holder) to = (to + 1) % n;
+        this.passBall(g, h, M[to], Math.random() < 0.35);
+      }
+    }
+    const tgt = g.fly ? M[g.fly.to_i] : M[g.holder];
+    for (const m of M) m.faceTo = !tgt ? null : m === tgt ? (B.held ? M[(M.indexOf(m) + 1) % n].pos : B.pos) : (B.held ? tgt.pos : B.pos);
+  }
+  private passBall(g: Group, from: Actor, to: Actor, kick: boolean) {
+    const B = g.body!; const M = g.members;
+    gesture(from.rig, kick ? "kick" : "throw", 0, true); gesture(to.rig, "catch", kick ? 0.35 : 0.5, true);
+    setExpression(from.rig, "joy"); setExpression(to.rig, "curious");
+    from.yaw = Math.atan2(to.pos.x - from.pos.x, to.pos.z - from.pos.z);
+    const d = from.pos.distanceTo(to.pos);
+    if (kick) B.kickTo(new THREE.Vector3(from.pos.x + Math.sin(from.yaw) * 0.35, from.pos.y + B.r, from.pos.z + Math.cos(from.yaw) * 0.35), to.pos);
+    else B.throwTo(this.hand(from), this.hand(to), clamp(0.55 + d * 0.09, 0.6, 1.3));
+    g.fly = { from: B.pos.clone(), to: to.pos.clone(), t: 0, dur: 1, apex: 0, to_i: M.indexOf(to) };
+  }
+  /**
+   * Jump rope: two holders turn a real rope and the others take turns jumping in the middle; with only two, each turns
+   * their own rope in turn while the other cheers. The player joins in the middle.
+   */
+  private ropeTick(g: Group, dt: number, tick: boolean) {
+    const M = g.members, n = M.length, R = g.rope!; if (!R) return;
+    const pi = M.findIndex((m) => this.isPl(m));
+    const holders = n >= 3 ? M.filter((m, i) => i !== pi && (pi >= 0 || i !== g.jumper)).slice(0, 2) : [];
+    if (tick) { g.next = g.t + 7; if (pi < 0) g.jumper = ((g.jumper ?? 0) + 1) % n; }
+    const J = pi >= 0 ? M[pi] : M[(g.jumper ?? 0) % n];
+    if (holders.length === 2) {
+      // holders 1.4 m either side of the middle, facing each other; the jumper in the middle
+      let [A, B] = holders; if (g.ropeMode !== "two") { g.ropeMode = "two"; this.ropeAxis(g, 1.45, 1.0); if (this.isPl(J)) { const f = this.world.freeSpot(g.anchor.x, g.anchor.z, 0.3, 1.5); if (f) J.pos.set(f[0], this.world.height(f[0], f[1]), f[1]); J.yaw = Math.atan2(-Math.sin(g.dir), Math.cos(g.dir)); } }
+      const ax = new THREE.Vector3(Math.cos(g.dir), 0, Math.sin(g.dir));
+      const mid = g.anchor;
+      const want = (s: number) => { const x = mid.x + ax.x * 1.45 * s, z = mid.z + ax.z * 1.45 * s; const f = this.world.freeSpot(x, z, 0.33, 2); return f ? new THREE.Vector3(f[0], 0, f[1]) : new THREE.Vector3(x, 0, z); };
+      const wa = want(-1), wb = want(1); if (A.pos.distanceTo(wa) + B.pos.distanceTo(wb) > A.pos.distanceTo(wb) + B.pos.distanceTo(wa)) [A, B] = [B, A]; // nobody crosses over
+      A.goal = wa; B.goal = wb; A.goalSp = B.goalSp = 1.7; A.faceTo = B.pos; B.faceTo = A.pos;
+      if (!this.isPl(J)) { J.goal = mid.clone(); J.goalSp = 1.2; J.faceTo = new THREE.Vector3(mid.x + ax.z, 0, mid.z - ax.x); }
+      if (!this.isPl(J) && J.rig.life?.g?.name === "jumprope") settle(J.rig);
+      for (const h of holders) if (h.rig.life?.g?.name !== "turnrope" && !h.rig.life?.q.length) { gesture(h.rig, "turnrope", 0, true); setExpression(h.rig, "joy"); }
+      const ha = handOf(A.rig, "R"), hb = handOf(B.rig, "R");
+      const gy = this.world.height(mid.x, mid.z), hy = (ha.y + hb.y) / 2 - gy;
+      R.update(dt, ha, hb, Math.max(hy, J.rig.height + 0.22 - hy), this.world.height(J.pos.x, J.pos.z), false); // over the jumper's head, brushing the ground
+      J.hop = R.hop(J.rig.kid ? 0.2 : 0.16);
+      for (const m of M) if (m !== J && !holders.includes(m)) { m.faceTo = J.pos; if (tick) { gesture(m.rig, "clap", 0.2); setExpression(m.rig, "joy"); } m.hop = 0; }
+      for (const h of holders) h.hop = 0;
+    } else {
+      // one rope, turned by the jumper (hands by the hips, over the head and under the feet)
+      if (!this.isPl(J) && J.rig.life?.g?.name !== "jumprope" && !J.rig.life?.q.length) { gesture(J.rig, "jumprope", 0, true); setExpression(J.rig, "laugh"); }
+      if (g.ropeMode !== `solo:${J.def.id}`) { g.ropeMode = `solo:${J.def.id}`; const a0 = g.anchor.clone(); g.anchor.copy(J.pos); this.ropeAxis(g, 0.35, 0.95); g.anchor.copy(a0); g.dir += Math.PI / 2; }
+      if (!this.isPl(J) && n > 1) { J.faceTo = new THREE.Vector3(J.pos.x + Math.sin(g.dir), 0, J.pos.z + Math.cos(g.dir)); }
+      const fwd = new THREE.Vector3(Math.sin(J.yaw), 0, Math.cos(J.yaw));
+      R.update(dt, handOf(J.rig, "L"), handOf(J.rig, "R"), J.rig.height * 0.62, this.world.height(J.pos.x, J.pos.z), true, fwd);
+      J.hop = R.hop(J.rig.kid ? 0.2 : 0.15);
+      for (const m of M) if (m !== J) { if (["jumprope", "turnrope"].includes(m.rig.life?.g?.name ?? "")) settle(m.rig); m.hop = 0; m.faceTo = J.pos; if (tick) { gesture(m.rig, Math.random() < 0.3 ? "cheer" : "clap", Math.random() * 0.2, true); setExpression(m.rig, "joy"); } }
+      if (n === 1) J.faceTo = null;
+    }
+    R.mesh.visible = M.some((m) => m.rig.root.visible);
+  }
+  /**
+   * v4.1: the line a rope turns around: the first direction (and a nearby middle) where the whole sweep — `half` m each
+   * way along the line and `reach` m out to both sides — is open ground (no swing post, trunk or wall in the way).
+   */
+  private ropeAxis(g: Group, half: number, reach: number) {
+    let best = { score: 1e9, ang: 0, at: g.anchor.clone() };
+    const centers = [g.anchor.clone(), ...[0, 1, 2, 3, 4, 5].map((k) => { const f = this.world.freeSpot(g.anchor.x + Math.cos(k) * 1.4, g.anchor.z + Math.sin(k) * 1.4, 0.5, 3); return f ? new THREE.Vector3(f[0], g.anchor.y, f[1]) : null; }).filter((v): v is THREE.Vector3 => !!v)];
+    for (const c of centers) for (let k = 0; k < 8; k++) {
+      const ang = (k * Math.PI) / 8, ux = Math.cos(ang), uz = Math.sin(ang); let bad = 0;
+      for (let t = -half - 0.3; t <= half + 0.31; t += 0.3) for (const o of [-reach, -reach / 2, 0, reach / 2, reach]) if (!this.world.free(c.x + ux * t - uz * o, c.z + uz * t + ux * o, 0.06)) bad++;
+      const score = bad * 10 + c.distanceTo(g.anchor);
+      if (score < best.score) best = { score, ang, at: c };
+      if (bad === 0 && c === centers[0]) break;
+    }
+    g.dir = best.ang + 1e-4; g.anchor.copy(best.at);
+  }
+  /** Temporary play with the player (clapping game, hide-and-seek, ball, rope): ends when the player walks away. */
+  private endTempPlay(g: Group, dt: number): boolean {
+    const pl = this.actors.get(this.playerId)!;
+    if (g.temp === undefined) { if (pl.pos.distanceTo(g.anchor) > (g.kind === "ball" ? 16 : 5) || this.state === "dialogue") this.leavePlay(g); return false; }
+    g.temp += dt;
+    const far = g.members.every((m) => this.isPl(m) || m.pos.distanceTo(pl.pos) > (g.kind === "hideseek" ? 16 : 5.5));
+    const done = far || g.temp! > (g.kind === "clap" ? 9 : g.kind === "hideseek" ? 60 : 1e9) || this.state === "dialogue";
+    if (!done) return false;
+    this.leavePlay(g);
+    return true;
+  }
+  private leavePlay(g: Group) {
+    const pl = this.actors.get(this.playerId)!;
+    if (g.temp === undefined) {
+      // the player leaves a game the kids were already playing: they go on without them
+      const i = g.members.indexOf(pl); if (i >= 0) { g.members.splice(i, 1); if (g.holder >= g.members.length || g.holder === i) { g.holder = 0; } if (g.body && !g.body.held && g.fly?.to_i === i) g.fly = null; pl.group = undefined; pl.hop = 0; }
+      if (g.jumper !== undefined) g.jumper = 0;
+      return;
+    }
+    for (const m of g.members) { m.group = undefined; m.goal = null; m.faceTo = null; m.hop = 0; if (m.pose === "crouch" && !this.isPl(m)) m.pose = "stand"; if (!this.isPl(m)) gesture(m.rig, "wave", 0.2); }
+    if (g.ball) { this.scene.remove(g.ball); g.ball.geometry.dispose(); }
+    g.rope?.dispose();
+    this.groups = this.groups.filter((x) => x !== g);
+  }
+  /** A short kind bubble over someone's head for an action (no voice recording needed, never story words). */
+  private say(a: Actor, act: PlayAct) {
+    if (!this.bubble) return;
+    this.bubble.say(a.def.id, reactionText(act, this.lang(), a.def.id.length * 7 + Math.floor(this.played)), 2.2);
+    if (!this.selfTesting) this.audio.voice(a.rig.kid ? 1.3 : a.rig.hunch > 0.25 ? 0.75 : 0.95);
+  }
+  private lang() { return uiLang(); }
+  /** What the player can do next to someone right now. */
+  private playTarget(p: Actor): { a: Actor; acts: PlayAct[] } | null {
+    if (this.carried || this.input.sneak) return null;
+    // holding the ball: pass or kick to whoever you face in that game (any distance up to 14 m)
+    const g0 = this.groups.find((g) => g.kind === "ball" && g.members.includes(p) && g.body?.held && g.members[g.holder] === p);
+    if (g0) {
+      let best: Actor | null = null, bs = -1e9;
+      for (const m of g0.members) { if (m === p) continue; const d = m.pos.distanceTo(p.pos); if (d > 14) continue; const a = Math.atan2(m.pos.x - p.pos.x, m.pos.z - p.pos.z) - p.yaw; const c = Math.cos(a); const sc = c * 2 - d * 0.08; if (sc > bs) { bs = sc; best = m; } }
+      if (best) return { a: best, acts: ["pass", "kick"] };
+    }
+    if (this.playSit) return { a: this.playSit, acts: ["stand", "wave"] };
+    let best: Actor | null = null, bd = 2.3;
+    for (const a of this.actors.values()) {
+      if (a === p || !a.rig.root.visible || a.pose === "sleep" || a.approach) continue;
+      const d = Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z); if (d < bd) { bd = d; best = a; }
+    }
+    if (!best) return null;
+    const calm = !["tense", "sad"].includes(this.chapter?.mood ?? "calm") && this.world.time !== "night";
+    const acts = actionsFor({ bond: bondOf(best.def, best.rig.kid, p.rig.kid, this.companions.includes(best.def.id)), kid: best.rig.kid, pose: best.pose, sleeping: best.pose === "sleep", game: best.group?.kind, joined: !!best.group && best.group.members.includes(p) }, { hasBall: false, sitting: p.pose === "sit", calm, sneaking: this.input.sneak, carrying: !!this.carried });
+    return acts.length ? { a: best, acts } : null;
+  }
+  /** Chips over the prompt: every action next to that person, the highlighted one is what E / A / a tap on the prompt does. */
+  private showActs(t: { a: Actor; acts: PlayAct[] } | null, storyPrompt: boolean) {
+    if (!this.actsEl) return;
+    const sig = t ? `${t.a.def.id}|${t.acts.join(",")}|${this.actSel}|${storyPrompt}|${this.lang()}` : "";
+    if (sig === this.actsSig) return; this.actsSig = sig;
+    this.actsEl.classList.toggle("on", !!t); this.actsEl.innerHTML = "";
+    if (!t) return;
+    t.acts.slice(0, 4).forEach((act, i) => {
+      const b = document.createElement("button"); if (i === this.actSel % t.acts.length && !storyPrompt) b.className = "sel";
+      b.innerHTML = `<b>${i + 1}</b>${ACT_ICON[act]} ${actLabel(act, t.a.def.name, this.lang())}`;
+      b.addEventListener("click", (e) => { e.stopPropagation(); this.doPlay(t.a, act); });
+      this.actsEl!.appendChild(b);
+    });
+  }
+  /** Do a context action: walk to the right distance, then both play their part. */
+  private doPlay(a: Actor, act: PlayAct, now = false) {
+    const p = this.actors.get(this.playerId)!;
+    const want = act === "hug" ? 0.62 : act === "highfive" ? 0.85 : act === "clap" ? 0.7 : act === "wave" || act === "pass" || act === "kick" || act === "ball" || act === "stand" ? 99 : act === "sit" ? 99 : 1.4;
+    this.pend = { a, act, want, t: 0 };
+    if (now) this.pendTick(p, 0, true);
+  }
+  private pendTick(p: Actor, dt: number, force = false) {
+    const pd = this.pend; if (!pd) return;
+    const a = pd.a, d = Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z);
+    pd.t += dt;
+    if (!force && d > pd.want + 0.06 && pd.t < 1.6) {
+      p.yaw = Math.atan2(a.pos.x - p.pos.x, a.pos.z - p.pos.z); p.speed = 1.4; this.stepPlayer(p, dt * Math.min(1, (d - pd.want) / (1.4 * dt + 1e-6))); return;
+    }
+    if (force && d > pd.want && pd.want < 5) {
+      // the self-test: stand at the right distance at once (on free ground)
+      const k = (d - pd.want) / Math.max(d, 1e-3); const x = p.pos.x + (a.pos.x - p.pos.x) * k, z = p.pos.z + (a.pos.z - p.pos.z) * k;
+      if (this.world.free(x, z, 0.3)) { p.pos.set(x, this.world.height(x, z), z); }
+    }
+    this.pend = null; p.speed = 0; this.firePlay(p, a, pd.act);
+  }
+  private firePlay(p: Actor, a: Actor, act: PlayAct) {
+    const re = REACTIONS[act]; this.playLog.acts[act] = (this.playLog.acts[act] ?? 0) + 1;
+    const face = () => { p.yaw = Math.atan2(a.pos.x - p.pos.x, a.pos.z - p.pos.z); if (a.pose === "stand" && !a.group) a.yaw = Math.atan2(p.pos.x - a.pos.x, p.pos.z - a.pos.z); };
+    if (act === "pass" || act === "kick") {
+      const g = this.groups.find((x) => x.kind === "ball" && x.members.includes(p)); if (!g) return;
+      face(); this.passBall(g, p, a, act === "kick"); g.toPlayer = true; this.say(a, act); return;
+    }
+    if (act === "ball") {
+      const g = a.group; if (!g || g.kind !== "ball") return;
+      if (!g.members.includes(p)) g.members.push(p); p.group = g; g.toPlayer = true;
+      const h = g.members[g.holder]; if (h && h !== p && g.body?.held) { g.next = g.t + 0.6; this.passBall(g, h, p, false); }
+      this.say(a, "ball"); face(); this.ui.toast(tr("Catch it! Then press {key} to pass.", { key: this.keyLabel() }), 2600); return;
+    }
+    if (act === "rope") {
+      const g = a.group; if (!g || g.kind !== "jumprope") return;
+      if (!g.members.includes(p)) g.members.push(p); p.group = g; g.next = g.t + 9;
+      // the player stands in the middle; the two friends become the holders
+      const mid = g.anchor; const f = this.world.freeSpot(mid.x, mid.z, 0.3, 2); if (f) p.pos.set(f[0], this.world.height(f[0], f[1]), f[1]);
+      for (const m of g.members) if (m !== p) { setExpression(m.rig, "laugh"); }
+      this.say(a, "rope"); this.ui.toast(tr("Jump! The rope comes round in time."), 2200); return;
+    }
+    if (act === "sit") {
+      const right = new THREE.Vector3(Math.cos(a.yaw), 0, -Math.sin(a.yaw));
+      for (const s of [0.62, -0.62, 0.8, -0.8]) { const x = a.pos.x + right.x * s, z = a.pos.z + right.z * s; if (this.world.free(x, z, 0.22) || this.seatAt(x, z)) { p.pos.set(x, a.pos.y, z); break; } }
+      p.yaw = a.yaw; p.pose = "sit"; p.speed = 0; this.playSit = a; this.seat(p);
+      gesture(a.rig, "nod", 0.4); setExpression(a.rig, "warm"); setExpression(p.rig, "warm"); this.say(a, "sit"); return;
+    }
+    if (act === "stand") { this.playSit = null; p.pose = "stand"; this.say(a, "stand"); gesture(a.rig, "wave", 0.3); return; }
+    if (act === "clap" || act === "hide") {
+      face();
+      const g: Group = { kind: act === "clap" ? "clap" : "hideseek", members: act === "clap" ? [a, p] : [a, p], anchor: a.pos.clone().add(p.pos).multiplyScalar(0.5), t: 0, next: 0.4, turn: 0, dir: 1, holder: 0, seeker: 0, found: 0, hide: [], makeUp: "highfive", phase: "", beat: 0, fly: null, temp: 0 };
+      if (a.group && a.group.temp === undefined) return; // already in a game of their own
+      a.group = g; p.group = g; this.groups.push(g);
+      if (act === "clap") { gesture(p.rig, "pat", 0, true); gesture(a.rig, "pat", 0.1, true); }
+      this.say(a, act); if (act === "hide") this.ui.toast(tr("{name} is counting… go hide!", { name: a.def.name }), 2600); return;
+    }
+    // wave / high-five / hug
+    a.reactT = act === "wave" ? 1.6 : 2.2;
+    face(); settle(a.rig);
+    if (re.player) gesture(p.rig, re.player, 0, true);
+    if (re.gesture) gesture(a.rig, re.gesture, act === "wave" ? 0.35 : 0.12, true);
+    setExpression(a.rig, re.emotion); setExpression(p.rig, re.emotion);
+    this.say(a, act);
+    if (act !== "wave") this.audio.chime();
+  }
+  /**
+   * v4.1 self-test of playing with the characters (once per chapter, then everyone is put back): every action next to up
+   * to three people must get an answer (gesture + face + bubble), the ball must be caught and stay out of solids, the
+   * rope must turn without going through anything while the jumper is in the air, and friends must keep up with a walk.
+   */
+  private playCheck(chapter: string, part: "all" | "team" = "all") {
+    const p = this.actors.get(this.playerId)!;
+    const keep = [...this.actors.values()].map((a) => ({ a, pos: a.pos.clone(), yaw: a.yaw, pose: a.pose, nav: a.nav }));
+    const out = { tried: 0, ok: 0, failed: [] as Array<{ chapter: string; who: string; act: string }>, ball: { catches: 0, clips: 0, passes: 0 }, rope: { sweeps: 0, clips: 0, miss: 0, holders: 0 }, companions: [] as Array<{ who: string; gap: number }>, overlaps: 0 };
+    const sim = (secs: number, each?: () => void) => { for (let t = 0; t < secs; t += 0.05) { this.updateGroups(0.05); this.updateActors(0.05); each?.(); } };
+    try {
+      const people = part === "team" ? [] : [...this.actors.values()].filter((a) => a !== p && a.rig.root.visible && a.pose !== "sleep" && !a.approach).slice(0, 3);
+      for (const a of people) {
+        const acts = actionsFor({ bond: bondOf(a.def, a.rig.kid, p.rig.kid, this.companions.includes(a.def.id)), kid: a.rig.kid, pose: a.pose, sleeping: false }, { hasBall: false, sitting: false, calm: true, sneaking: false, carrying: false }).filter((x) => x === "wave" || x === "highfive" || x === "hug");
+        for (const act of acts) {
+          const f = this.world.freeSpot(a.pos.x + Math.sin(a.yaw) * 1.2, a.pos.z + Math.cos(a.yaw) * 1.2, 0.33, 3); if (!f) continue;
+          p.pos.set(f[0], this.world.height(f[0], f[1]), f[1]);
+          const L = lifeOf(a.rig); L.q.length = 0; L.g = null; this.bubble?.hide(); if (this.bubble) this.bubble.who = "";
+          out.tried++; this.doPlay(a, act, true);
+          let moved = false; sim(1.0, () => { if (L.g || L.q.length) moved = true; });
+          const said = !!this.bubble && this.bubble.who === a.def.id && !!this.bubble.el.textContent;
+          const face = a.rig.mood === REACTIONS[act].emotion;
+          if (moved && said && face) out.ok++; else out.failed.push({ chapter, who: a.def.name ?? a.def.id, act });
+        }
+      }
+      const ropeWatch = (g: Group) => { const R = g.rope!; for (const q of R.pts) if (!this.world.free(q.x, q.z, 0.01) && q.y < this.world.height(q.x, q.z) + 2.2) { out.rope.clips++; break; } const pi = g.members.findIndex((m) => this.isPl(m)); const J = pi >= 0 ? g.members[pi] : g.members[(g.jumper ?? 0) % g.members.length]; if (R.low < 0.03 && Math.cos(R.angle) < -0.95 && (J?.hop ?? 0) < 0.03) out.rope.miss++; };
+      for (const g of part === "team" ? [] : [...this.groups]) {
+        if (g.kind === "ball" && g.body && g.members.length >= 2 && g.members.every((m) => m.rig.root.visible)) {
+          const a = g.members[0]; const f = this.world.freeSpot(g.anchor.x + 1.6, g.anchor.z + 1.6, 0.33, 4); if (f) p.pos.set(f[0], this.world.height(f[0], f[1]), f[1]);
+          const c0 = g.body.facts.catches; this.doPlay(a, "ball", true);
+          let held = false; sim(6, () => { if (!held && g.body!.held && g.members[g.holder] === p) held = true; });
+          if (held) { const to = g.members.find((m) => m !== p)!; this.doPlay(to, "pass", true); out.ball.passes++; sim(4); }
+          out.ball.catches += g.body.facts.catches - c0; out.ball.clips += g.body.facts.clips;
+          this.leavePlay(g);
+        }
+        if (g.kind === "jumprope" && g.rope && g.members.every((m) => m.rig.root.visible)) {
+          const s0 = g.rope.sweeps; sim(3, () => ropeWatch(g));
+          const a = g.members[0]; this.doPlay(a, "rope", true); sim(4, () => ropeWatch(g));
+          out.rope.holders = g.members.filter((m) => m.rig.life?.g?.name === "turnrope").length;
+          out.rope.sweeps += g.rope.sweeps - s0; this.leavePlay(g);
+        }
+      }
+      // friends keep up with a walk (6 s at walking pace, then a run)
+      const comp = this.companions.map((id) => this.actors.get(id)).filter((a): a is Actor => !!a && a.rig.root.visible && a.behavior.type === "follow");
+      if (comp.length) {
+        let dir = -1; for (let k = 0; k < 8 && dir < 0; k++) { const ang = k * Math.PI / 4; let ok = true; for (let d = 1; d <= 14 && ok; d += 1) ok = this.world.free(p.pos.x + Math.sin(ang) * d, p.pos.z + Math.cos(ang) * d, 0.4); if (ok) dir = ang; }
+        if (dir >= 0) {
+          comp.forEach((c, k) => { const sl = followSlot(p.pos, dir, k, 1.6); const f = this.world.freeSpot(sl.x, sl.z, 0.33, 3); if (f) c.pos.set(f[0], this.world.height(f[0], f[1]), f[1]); });
+          const gap = new Map<string, number>(); let t = 0;
+          sim(6.5, () => { t += 0.05; p.yaw = dir; p.speed = t < 4 ? 3.1 : 5.2; this.stepPlayer(p, 0.05); if (t > 1.5) for (const c of comp) gap.set(c.def.id, Math.max(gap.get(c.def.id) ?? 0, Math.hypot(c.pos.x - p.pos.x, c.pos.z - p.pos.z))); for (let i = 0; i < comp.length; i++) { if (Math.hypot(comp[i].pos.x - p.pos.x, comp[i].pos.z - p.pos.z) < 0.4) out.overlaps++; for (let j = i + 1; j < comp.length; j++) if (Math.hypot(comp[i].pos.x - comp[j].pos.x, comp[i].pos.z - comp[j].pos.z) < 0.4) out.overlaps++; } });
+          p.speed = 0;
+          for (const c of comp) out.companions.push({ who: c.def.name ?? c.def.id, gap: +(gap.get(c.def.id) ?? 0).toFixed(2) });
+        }
+      }
+    } catch (e) { console.warn("[selftest] play check", e); }
+    for (const g of [...this.groups]) if (g.temp !== undefined || g.members.includes(p)) this.leavePlay(g);
+    for (const k of keep) { k.a.pos.copy(k.pos); k.a.yaw = k.yaw; k.a.pose = k.pose; k.a.nav = k.nav; k.a.hop = 0; k.a.goal = null; }
+    this.pend = null; this.playSit = null; this.bubble?.hide();
+    return out;
+  }
+  private seatAt(x: number, z: number) { return this.data.world.props.some((q) => /^(bench|wall|swing)$/.test(q.kind) && Math.hypot(q.at[0] - x, q.at[1] - z) < 1.6); }
+  private keyLabel() { return this.input.device === "gamepad" ? "A" : this.input.device === "touch" ? tr("Tap") : keyName(this.input.keys2.interact); }
+  /** v4.1 companions: they point at a new goal, cheer when a step is done, worry when it gets loud. */
+  private companionsReact(kind: "goal" | "done" | "worry" | "surprise") {
+    const pl = this.actors.get(this.playerId)!; let i = 0;
+    for (const id of this.companions) {
+      const a = this.actors.get(id); if (!a || !a.rig.root.visible || a.pose === "sleep" || a.pos.distanceTo(pl.pos) > 12) continue;
+      if (kind === "goal") {
+        const o = this.objectiveAt(); if (!o || i > 0) continue;
+        const d = Math.hypot(o.at.x - a.pos.x, o.at.z - a.pos.z); if (d < 3 || d > 45) continue;
+        a.yaw = Math.atan2(o.at.x - a.pos.x, o.at.z - a.pos.z); gesture(a.rig, "point", 0, true); setExpression(a.rig, "curious");
+        if (this.bubble && !this.selfTesting) this.bubble.say(a.def.id, tr("That way!"), 1.8);
+      } else if (kind === "done") { gesture(a.rig, a.rig.kid ? (i % 2 ? "laugh" : "cheer") : "nod", 0.15 + i * 0.25); setExpression(a.rig, "joy"); }
+      else if (kind === "worry") { gesture(a.rig, "cover", 0.1 + i * 0.2, true); setExpression(a.rig, "scared"); }
+      else { gesture(a.rig, "surprised", 0.2 + i * 0.2); setExpression(a.rig, "surprised"); }
+      i++;
+    }
+  }
   /** v3.7: the far speaker reached the player: face each other and frame them in a two-shot. */
   private arrived(a: Actor) {
     const ap = a.approach; if (!ap) return; ap.done = true; a.speed = 0;
@@ -2132,6 +2482,13 @@ export class Game {
       get camera() { return { yaw: g.cam.yaw, pitch: g.cam.pitch, dist: g.cam.dist, first: g.cam.first, pos: g.camPos.toArray().map((v) => +v.toFixed(2)), focus: g.cam.focus?.toArray().map((v) => +v.toFixed(2)) ?? null, shot: g.shot?.pos.toArray().map((v) => +v.toFixed(2)) ?? null }; },
       perf: () => { const t0 = performance.now(); g.renderer.render(g.scene, g.camera); const t1 = performance.now(); g.updateCamera(0.016); g.updateActors(0.016); const t2 = performance.now(); g.ui.tick(0.016); const t3 = performance.now(); return { render: t1 - t0, sim: t2 - t1, ui: t3 - t2 }; },
       chapters: () => g.data.story.chapters.map((c) => c.id),
+      /** v4.1: do a context action next to `who` (or the nearest person); `now` skips the walk to the right distance. */
+      act: (act: PlayAct, who?: string, now = false) => { const p = g.actors.get(g.playerId)!; const t = who ? g.actors.get(who) : g.playTarget(p)?.a; if (!t) return null; g.doPlay(t, act, now); return t.def.id; },
+      /** v4.1: the player stands `dist` m in front of `who`, facing them (free ground; screenshots and tests). */
+      standBy: (who: string, dist = 1.2, side = 0) => { const a = g.actors.get(who), p = g.actors.get(g.playerId)!; if (!a) return false; const yy = a.yaw + side; const f = g.world.freeSpot(a.pos.x + Math.sin(yy) * dist, a.pos.z + Math.cos(yy) * dist, 0.33, 3); if (!f) return false; p.pos.set(f[0], g.world.height(f[0], f[1]), f[1]); p.yaw = Math.atan2(a.pos.x - p.pos.x, a.pos.z - p.pos.z); p.nav = undefined; return true; },
+      actionsNear: () => { const t = g.playTarget(g.actors.get(g.playerId)!); return t ? { who: t.a.def.id, acts: t.acts } : null; },
+      get playFacts() { return { groups: g.groups.map((x) => ({ kind: x.kind, members: x.members.map((m) => m.def.id), temp: x.temp !== undefined, ball: x.body ? { held: x.body.held, holder: x.members[x.holder]?.def.id ?? null, ...x.body.facts, y: +x.body.pos.y.toFixed(2) } : null, rope: x.rope ? { sweeps: x.rope.sweeps, low: +x.rope.low.toFixed(3), visible: x.rope.mesh.visible, inScene: !!x.rope.mesh.parent, verts: (x.rope.mesh.geometry.getAttribute("position") as THREE.BufferAttribute)?.count ?? 0, radius: +(x.rope.mesh.geometry.boundingSphere?.radius ?? -1).toFixed(2), ndc: x.rope.pts[10]?.clone().project(g.camera).toArray().map((v) => +v.toFixed(2)), parent: x.rope.mesh.parent?.type, pts: [0, 10, 20].map((i) => x.rope!.pts[i]?.toArray().map((v) => +v.toFixed(2))) } : null })), companions: [...g.companions], bubble: g.bubble?.t ? { who: g.bubble.who, text: g.bubble.el.textContent } : null, sitting: !!g.playSit }; },
+      playCheck: () => g.playCheck(g.chapter?.id ?? ""),
       newGame: () => g.newGame(),
       begin: () => { if (g.state === "card") g.beginPlay(); },
       startChapter: (i: number) => { g.ui.clearScreens(); g.ui.closeModal(); g.startChapter(i); },
@@ -2249,6 +2606,9 @@ export class Game {
       }
     };
     const missing: QaIssue[] = [];
+    // v4.1 playing with the characters (playCheck per chapter)
+    let teamSeen = "";
+    const play = { tried: 0, ok: 0, failed: [] as Array<{ chapter: string; who: string; act: string }>, ball: { catches: 0, clips: 0, passes: 0 }, rope: { sweeps: 0, clips: 0, miss: 0, holders: 0 }, companions: [] as Array<{ chapter: string; who: string; gap: number }>, overlaps: 0 };
     const missingCheck = (ci: number) => {
       const c = this.data.story.chapters[ci]; if (!c) return;
       const ids = new Set<string>(); const walk = (st: Step[]) => { for (const x of st) { if (x.type === "if") { walk(x.then); walk(x.else ?? []); continue; } const d = "dialogue" in x && x.dialogue ? this.data.story.dialogues[x.dialogue] : null; for (const l of d?.lines ?? []) if (l.who !== "narrator" && l.who !== "player" && l.who !== this.playerId) ids.add(l.who); } };
@@ -2258,8 +2618,13 @@ export class Game {
     };
     while (guard++ < 6000 && performance.now() - t0 < 120000) {
       if (this.state === "ending" || this.state === "title") break;
+      if (this.state === "play" && this.companions.join() !== teamSeen) { // v4.1: friends who joined mid-chapter keep up too
+        const was = teamSeen; teamSeen = this.companions.join();
+        if (swept.has(this.chapterI) && this.companions.length && teamSeen !== was) try { const ch = this.chapter?.id ?? String(this.chapterI); const pc = this.playCheck(ch, "team"); play.overlaps += pc.overlaps; for (const c of pc.companions) { play.companions.push({ chapter: ch, ...c }); if (c.gap > 6) qa.add([companionLagIssue(ch, c.who, c.gap)]); } } catch { /* never breaks the self-test */ }
+      }
       if (this.state === "play" && !swept.has(this.chapterI)) {
         swept.add(this.chapterI);
+        try { const ch = this.chapter?.id ?? String(this.chapterI); const pc = this.playCheck(ch); play.tried += pc.tried; play.ok += pc.ok; play.failed.push(...pc.failed); play.ball.catches += pc.ball.catches; play.ball.clips += pc.ball.clips; play.ball.passes += pc.ball.passes; play.rope.sweeps += pc.rope.sweeps; play.rope.clips += pc.rope.clips; play.rope.miss += pc.rope.miss; play.rope.holders = Math.max(play.rope.holders, pc.rope.holders); play.overlaps += pc.overlaps; for (const c of pc.companions) play.companions.push({ chapter: ch, ...c }); if (pc.ball.clips) qa.add([propClipIssue(ch, "ball", "ball game")]); if (pc.rope.clips) qa.add([propClipIssue(ch, "jump rope", "jump rope")]); for (const f of pc.failed) qa.add([playSilentIssue(f.chapter, f.who, f.act)]); for (const c of pc.companions) if (c.gap > 6) qa.add([companionLagIssue(ch, c.who, c.gap)]); } catch { /* never breaks the self-test */ }
         try { const sw = this.collisionSweep(6); sweepWalks += sw.walks; sweepStuck += sw.stuck; for (const c of sw.clips) { const ch = this.chapter?.id ?? String(this.chapterI), k = `${ch}|${c.who}|${c.prop}`; if (!clips.has(k)) clips.set(k, { chapter: ch, who: this.actors.get(c.who)?.def.name ?? c.who, prop: c.prop, depth: c.depth, frames: 1, at: "walk-into sweep" }); } } catch { /* never breaks the self-test */ }
       }
       if (this.state === "play") {
@@ -2284,7 +2649,7 @@ export class Game {
     const qaOut = qa.report();
     for (const i of qaOut.issues) console.warn(i.text);
     try { if (perf.length) localStorage.setItem(perfKey, JSON.stringify(Object.fromEntries(perf.map((p) => [p.chapter, { calls: p.calls, tris: p.tris }])))); } catch { /* private mode */ }
-    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots, notes: qaOut.notes, skipped: qaOut.skipped }, collision: { colliders: this.world.colliders.length, checks, sweepWalks, sweepStuck, clips: [...clips.values()].slice(0, 20) }, perf: { tier: this.settings.quality, budget: PERF_BUDGET[this.settings.quality] ?? PERF_BUDGET.medium, maxCalls: Math.max(0, ...perf.map((p) => p.calls)), maxTris: Math.max(0, ...perf.map((p) => p.tris)), chapters: perf, baseline: Object.keys(perfBase).length ? perfBase : null, lod: this.world.lodStats?.() ?? null }, mouth: mouthSeen.slice(0, 20), life: { frozen: frozen.size, overlaps: overl.size, missing: missing.length, groups: this.groups.length } };
+    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots, notes: qaOut.notes, skipped: qaOut.skipped }, collision: { colliders: this.world.colliders.length, checks, sweepWalks, sweepStuck, clips: [...clips.values()].slice(0, 20) }, perf: { tier: this.settings.quality, budget: PERF_BUDGET[this.settings.quality] ?? PERF_BUDGET.medium, maxCalls: Math.max(0, ...perf.map((p) => p.calls)), maxTris: Math.max(0, ...perf.map((p) => p.tris)), chapters: perf, baseline: Object.keys(perfBase).length ? perfBase : null, lod: this.world.lodStats?.() ?? null }, mouth: mouthSeen.slice(0, 20), life: { frozen: frozen.size, overlaps: overl.size, missing: missing.length, groups: this.groups.length }, play: { ...play, failed: play.failed.slice(0, 20), maxGap: Math.max(0, ...play.companions.map((c) => c.gap)) } };
     (window as unknown as Record<string, unknown>).__vgkSelfTest = result;
     try { parent.postMessage(result, "*"); } catch { /* not framed */ }
     console.error = orig;

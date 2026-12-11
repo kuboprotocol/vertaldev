@@ -12,7 +12,7 @@ export type Mood = "calm" | "curious" | "tense" | "warm" | "sad" | "joy";
 /** v4.0: the face a line is said with (a Mood or one of these). Optional per line; read from the words when missing. */
 export type Emotion = Mood | "surprised" | "cross" | "shy" | "laugh" | "proud" | "sulky" | "thinking" | "scared";
 /** v4.0: body gestures (kid-safe: arguing is crossed arms, sulking, turning away, a palm held up — never hitting). */
-export type Gesture = "nod" | "shake" | "tilt" | "point" | "shrug" | "hips" | "crossed" | "laugh" | "slump" | "surprised" | "think" | "clap" | "wave" | "hug" | "highfive" | "pushaway" | "turnaway" | "jump" | "cheer" | "scratch" | "lookaround" | "stretch" | "hoist" | "beat" | "cover" | "kick" | "throw" | "catch" | "jumprope" | "bow";
+export type Gesture = "nod" | "shake" | "tilt" | "point" | "shrug" | "hips" | "crossed" | "laugh" | "slump" | "surprised" | "think" | "clap" | "wave" | "hug" | "highfive" | "pushaway" | "turnaway" | "jump" | "cheer" | "scratch" | "lookaround" | "stretch" | "hoist" | "beat" | "cover" | "kick" | "throw" | "catch" | "jumprope" | "bow" | "turnrope" | "pat";
 
 export interface GameConfig {
   title: string;
@@ -167,6 +167,8 @@ export interface CharacterDef {
   voicePitch?: number;
   /** v3.5: body for this character — "library" (rigged CC0 body) or "storybook" (procedural rig). Overrides config.characterModels. */
   model?: "library" | "storybook";
+  /** v4.1: who this character is to the player ("family" | "friend"): family and friends may get a hug, kid friends a high-five. Guessed from id/name/role when missing. */
+  bond?: "family" | "friend" | "other";
 }
 
 export type PropKind =
@@ -281,6 +283,8 @@ export type Step =
   | { type: "scene"; dialogue: string } // dialogue that plays immediately
   | { type: "show"; props?: string[]; hide?: string[] }
   | { type: "place"; who: string; at: string; behavior?: NpcBehavior }
+  /** v4.1: friends join the player (they follow at a kid's pace, point at the goal, react) or go their own way again. */
+  | { type: "team"; join?: string[]; leave?: string[] }
   | { type: "if"; flag: string; then: Step[]; else?: Step[] };
 
 export interface ChapterDef {
@@ -298,7 +302,7 @@ export interface ChapterDef {
   /** Where the player starts and who is where when the chapter begins. */
   playerAt: string;
   cast: Array<{ who: string; at: string; behavior?: NpcBehavior }>;
-  /** Companions that follow the player during this chapter. */
+  /** Companions that follow the player during this chapter (v4.1: at a kid's pace, beside/behind the player, pointing at the goal and reacting). */
   companions?: string[];
   intro?: string; // one or two sentences on the chapter card
   steps: Step[];

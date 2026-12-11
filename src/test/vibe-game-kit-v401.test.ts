@@ -11,7 +11,7 @@ import { GAME_KIT_FILES } from '../../supabase/functions/_shared/vibeGameKit/tem
 const file = (p: string) => GAME_KIT_FILES.find((f) => f.path === p)?.content ?? '';
 
 describe('v4.0.1 people together', () => {
-  it('patch 4.0.1 in the generated template', () => { expect(VGK_PATCH).toBe('4.0.1'); expect(file('src/engine/version.ts')).toMatch(/4\.0\.1/); });
+  it('patch 4.0.1 in the generated template', () => { expect(VGK_PATCH).toMatch(/^4\.(0\.1|[1-9]\d*\.\d+)$/); /* v4.1 keeps 4.0.1 */ expect(file('src/engine/version.ts')).toMatch(/4\.0\.1/); });
   it('a friendly argument always ends making up, then friends again', () => {
     expect(ARGUE_BEATS.map((b) => b.phase)).toEqual(['argue', 'sulk', 'sorry', 'makeup', 'friends']);
     expect(arguePhase(0)).toBe('argue'); expect(arguePhase(10)).toBe('sulk'); expect(arguePhase(15)).toBe('sorry'); expect(arguePhase(18)).toBe('makeup'); expect(arguePhase(60)).toBe('friends');

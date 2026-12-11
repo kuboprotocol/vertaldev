@@ -28,7 +28,7 @@
 // a far speaker framed with a long lens (readable face) is judged like any other speaker instead of "offscreen".
 import * as THREE from "three";
 
-export type QaKind = "camera-in-wall" | "hidden" | "face-cut" | "floating" | "tiny" | "empty" | "offscreen" | "clipping" | "mouth-hidden" | "speaker-missing" | "perf-budget" | "frozen" | "friend-missing" | "overlap";
+export type QaKind = "camera-in-wall" | "hidden" | "face-cut" | "floating" | "tiny" | "empty" | "offscreen" | "clipping" | "mouth-hidden" | "speaker-missing" | "perf-budget" | "frozen" | "friend-missing" | "overlap" | "play-silent" | "companion-lag" | "prop-clip";
 export type QaSeverity = "high" | "low";
 export interface QaIssue { kind: QaKind; chapter: string; who?: string; at: string; hint: string; severity?: QaSeverity; chapters?: string[] }
 export interface QaShot { chapter: string; label: string; image: string; context?: QaContext }
@@ -113,6 +113,9 @@ const HINT: Record<QaKind, string> = {
   frozen: "this character stands like a statue on screen: give them a behaviour (play / chat / patrol / wander) or reopen the game in Vibe Code to get engine 4.0 (idle life)",
   "friend-missing": "this character talks in the chapter but never appears: add them to the chapter cast (or a `place` step) near where they speak",
   overlap: "two people stand inside each other: put their spots 1–2 m apart, or let the engine form a group (behaviour play / chat with `with`)",
+  "play-silent": "the player did a context action (wave / high-five / hug / ball / rope) and the character did not answer: reopen the game in Vibe Code to get engine 4.1, or give the character free ground (not sleeping) where the player meets them",
+  "companion-lag": "a friend following the player fell far behind or got stuck: give the chapter open paths between the spots (no fence/wall gap narrower than ~1 m), or fewer companions at once",
+  "prop-clip": "a play prop (ball or jump rope) went inside a solid or under the ground: put the group's spot 2–3 m into the open, away from walls, trunks and stalls",
   "perf-budget": "fewer props in one place (merge decorative clutter, fewer lamps/flowers/fences in view), or turn on the engine's tree LOD (`world.lod: true`)",
 };
 /** v3.9: the speaker's mouth is covered in a frame facing them (lip-sync not visible). */
@@ -130,6 +133,18 @@ export function friendMissingIssue(chapter: string, who: string, inCast: boolean
 /** v4.0: two people standing inside each other (bodies overlapping). */
 export function overlapIssue(chapter: string, a: string, b: string, at: string, m: number): QaIssue {
   return { kind: "overlap", chapter, who: `${a} + ${b}`, at: `${at}, ${m.toFixed(2)} m apart`, hint: HINT.overlap, severity: "high" };
+}
+/** v4.1: a context action with no answer (no gesture / face / bubble from the other person). */
+export function playSilentIssue(chapter: string, who: string, act: string): QaIssue {
+  return { kind: "play-silent", chapter, who, at: `player action "${act}" got no reaction`, hint: HINT["play-silent"], severity: "high" };
+}
+/** v4.1: a companion more than a few metres behind the walking player (or stuck). */
+export function companionLagIssue(chapter: string, who: string, gap: number): QaIssue {
+  return { kind: "companion-lag", chapter, who, at: `${gap.toFixed(1)} m behind the walking player`, hint: HINT["companion-lag"], severity: gap > 9 ? "high" : "low" };
+}
+/** v4.1: the ball or the rope inside a solid / under the ground. */
+export function propClipIssue(chapter: string, what: string, at: string): QaIssue {
+  return { kind: "prop-clip", chapter, who: what, at, hint: HINT["prop-clip"], severity: "high" };
 }
 /** v3.9: a standing speaker the engine could not bring into the shot. */
 export function missingSpeakerIssue(chapter: string, who: string, at: string, m: number): QaIssue {
@@ -223,6 +238,9 @@ export function issueText(i: QaIssue): string {
     floating: `${i.who ?? "a character"} is floating above the ground`,
     tiny: `${i.who ?? "the speaker"} is too far away to read`,
     frozen: `${i.who ?? "a character"} stands frozen on screen (no idle life)`,
+    "play-silent": `${i.who ?? "a character"} did not answer the player's action`,
+    "companion-lag": `${i.who ?? "a friend"} fell behind the player`,
+    "prop-clip": `the ${i.who ?? "play prop"} went inside something solid`,
     "friend-missing": `${i.who ?? "a character"} speaks in this chapter but never appears`,
     overlap: `${i.who ?? "two people"} stand inside each other`,
     empty: "the conversation frame shows nobody",

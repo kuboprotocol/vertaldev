@@ -22,12 +22,12 @@ const run = (def: CharacterDef, secs: number, o: Partial<Parameters<typeof live>
 
 describe('v4.0 living characters', () => {
   it('version 4.0 and life.ts in the generated template', () => {
-    expect(VGK_VERSION).toBe('4.0.0');
+    expect(VGK_VERSION).toMatch(/^4\.\d+\.0$/); // v4.1 keeps every 4.0 feature
     expect(file('src/engine/life.ts')).toMatch(/export function live\(/);
     expect(file('src/engine/game.ts')).toMatch(/live\(a\.rig, dt, \{ idle:/);
   });
   it('14 emotions with eyes, 30 gestures; every gesture pose is finite', () => {
-    expect(EMOTION_NAMES.length).toBe(14); expect(GESTURE_NAMES.length).toBe(30);
+    expect(EMOTION_NAMES.length).toBe(14); expect(GESTURE_NAMES.length).toBeGreaterThanOrEqual(30); // v4.1: + turnrope, pat
     for (const e of EMOTION_NAMES) expect(Number.isFinite(EMOTION_FACES[e].eye)).toBe(true);
     for (const g of GESTURE_NAMES) for (const k of [0, 0.5, 1]) { const p = GESTURES[g].f(k * GESTURES[g].dur, k); for (const rec of [p.set, p.add]) for (const v of Object.values(rec ?? {})) for (const n of v!) expect(Number.isFinite(n)).toBe(true); }
   });

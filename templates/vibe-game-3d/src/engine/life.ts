@@ -45,7 +45,12 @@ export const GESTURES: Record<Gesture, GDef> = {
   kick: { dur: 0.8, hands: 0, f: (_t, k) => ({ add: { legR: [-0.9 * bell(k), 0, 0], shinR: [0.3 * bell(k), 0, 0], torso: [-0.05, 0, 0] } }) },
   throw: { dur: 0.9, hands: 1, f: (_t, k) => ({ set: { armR: [-2.2 + k * 1.6, 0, -0.2], foreR: [-0.4, 0, 0] } }) },
   catch: { dur: 0.9, hands: 2, f: () => ({ set: { armL: [-1.2, 0.3, 0.15], armR: [-1.2, -0.3, -0.15], foreL: [-0.6, 0, 0], foreR: [-0.6, 0, 0] } }) },
-  jumprope: { dur: 4, loop: true, hands: 2, f: (t) => ({ set: { armL: [-0.3, 0, 0.5], armR: [-0.3, 0, -0.5], foreL: [-0.9 + S(t * 6.3) * 0.6, 0, 0], foreR: [-0.9 + S(t * 6.3) * 0.6, 0, 0] }, add: { legL: [-0.15 * Math.abs(S(t * 6.3)), 0, 0], legR: [-0.15 * Math.abs(S(t * 6.3)), 0, 0] }, lift: Math.abs(S(t * 6.3)) * 0.06 }) },
+  /** v4.1: turning your own jump rope (wrists circle by the hips); the hop itself comes from the rope (play.ts), in time with it. */
+  jumprope: { dur: 4, loop: true, hands: 2, f: (t) => ({ set: { armL: [-0.25, 0, 0.42], armR: [-0.25, 0, -0.42], foreL: [-0.75 + Math.cos(t * 5.2) * 0.3, 0, 0], foreR: [-0.75 + Math.cos(t * 5.2) * 0.3, 0, 0] } }) },
+  /** v4.1: turning one end of a real jump rope (forearm circles, the hand stays near the hip). */
+  turnrope: { dur: 1.2, loop: true, hands: 1, f: (t) => ({ set: { armR: [-0.55 + S(t * 5.2) * 0.22, 0, -0.32 + Math.cos(t * 5.2) * 0.18], foreR: [-0.7 + Math.cos(t * 5.2) * 0.25, 0, 0] } }) },
+  /** v4.1: clapping game with a partner (own clap, then both palms forward to meet theirs). */
+  pat: { dur: 1.6, loop: true, hands: 2, f: (t) => { const k = (t * 2.5) % 2 < 1; return { set: { armL: [k ? -0.9 : -1.25, 0, k ? 0.12 : 0.28], armR: [k ? -0.9 : -1.25, 0, k ? -0.12 : -0.28], foreL: [k ? -1.1 : -0.55, 0, 0], foreR: [k ? -1.1 : -0.55, 0, 0] } }; } },
   bow: { dur: 1.6, hands: 0, f: (_t, k) => ({ add: { torso: [0.3 * bell(k), 0, 0], head: [0.2 * bell(k), 0, 0] } }) },
 };
 export const GESTURE_NAMES = Object.keys(GESTURES) as Gesture[];
@@ -206,7 +211,7 @@ export const ARGUE_BEATS: Array<{ from: number; phase: "argue" | "sulk" | "sorry
 ];
 export function arguePhase(t: number) { let p = ARGUE_BEATS[0].phase; for (const b of ARGUE_BEATS) if (t >= b.from) p = b.phase; return p; }
 /** Gestures a social beat may use (never rough): what the self-test and the docs promise. */
-export const KIND_GESTURES: Gesture[] = ["hips", "point", "shake", "shrug", "crossed", "turnaway", "pushaway", "bow", "scratch", "highfive", "hug", "laugh", "nod", "beat", "throw", "catch", "kick", "cheer", "clap", "jumprope", "cover", "lookaround", "wave"];
+export const KIND_GESTURES: Gesture[] = ["hips", "point", "shake", "shrug", "crossed", "turnaway", "pushaway", "bow", "scratch", "highfive", "hug", "laugh", "nod", "beat", "throw", "catch", "kick", "cheer", "clap", "jumprope", "cover", "lookaround", "wave", "turnrope", "pat"];
 /** Ball flight between two hands: a soft arc (apex above the higher hand). k = 0..1. */
 export function ballArc(from: THREE.Vector3, to: THREE.Vector3, k: number, apex = 0.9): THREE.Vector3 {
   const p = from.clone().lerp(to, k); p.y += Math.sin(Math.PI * k) * apex; return p;
