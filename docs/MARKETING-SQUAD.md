@@ -138,3 +138,9 @@ cartão. Esses agentes podem sugerir o handoff `web_growth` (só ler/rascunhar).
 
 Sem deploy: no `VERTAL_GPU_CONFIG`, `VERTAL_MARKETING_SQUAD_CREDITS="0"` e `VERTAL_MARKETING_SQUAD_CREDITS_HEAVY="0"`
 (e sem `_CREDITS_MAP`) = grátis de novo. Desligar o esquadrão: `VERTAL_MARKETING_SQUAD_ENABLED="false"`.
+
+## Anúncio jogável (GAME_AGENTS, 2026-12-11)
+
+Copy de anúncios, designer e editor de vídeo podem sugerir `{"tool":"game_agent","args":{"op":"create","size":"tiny","brief":…}}`
+(anúncio jogável de 1 cena com a chamada final da marca). Só aparece com o agente de jogos liberado para a conta (agente `squad`),
+só `create`, e o chat oferece — nada roda sozinho. Construir usa os créditos do Vibe Code de sempre. Ver docs/GAME-AGENTS.md.

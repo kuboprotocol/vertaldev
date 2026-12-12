@@ -148,3 +148,11 @@ os minutos de sempre do Navigator.
   Navigator pela ponte deles (`/api/navegador/*` → service binding para o Worker `vertaldev`, com a sessão Vertal do
   usuário). Ver `app/docs/NAVEGADOR.md` no repo GitMoon `louca` e `docs/NAVEGADOR.md` no repo GitMoon `picucho`.
 - Desligar: `VERTAL_LOUCA_NAVIGATOR_ENABLED` = `"false"` (ou remover a chave).
+
+## Agente de jogos (GAME_AGENTS, 2026-12-11)
+
+Um pedido de construir que é um jogo ("faz um jogo de aventura com uma tartaruga"; não jogo da velha/quiz/2D) volta com
+`handoff.game` quando o agente de jogos está liberado para a LOUCA (`VERTAL_GAME_AGENT_*` + a allowlist da LOUCA, só as contas
+do Laércio). A tela chama o agente de jogos (`src/lib/louca/game.ts`, agente `louca`): Vibe Code de sempre com o Vertal Game
+Kit, espera o build, roda o self-test do servidor e mostra o mesmo cartão do Vibe Code com a linha do self-test. Créditos: os do
+Vibe Code de sempre (as contas admin dele não pagam, como hoje). Fora da lista → a passagem de sempre. Ver docs/GAME-AGENTS.md.
