@@ -149,6 +149,8 @@ function hairMaterial(src: THREE.MeshStandardMaterial, color: string) {
 
 // ---------- the dressed character ----------
 export interface Skinned {
+  /** v4.2: the Head bone's upright turn relative to the character (bind pose), for the upright-head clamp. */
+  headRest?: THREE.Quaternion;
   root: THREE.Group; // added to rig.root
   mixer: THREE.AnimationMixer;
   actions: Map<string, THREE.AnimationAction>;
@@ -355,6 +357,7 @@ export function dressRig(rig: Rig, def: CharacterDef, opts: { stylized?: boolean
   rig.sack = undefined; rig.cane = undefined; // now on the bones
   show(s, true);
   s.current = "Idle_Loop";
+  { const hb = bones.get("Head"); if (hb) { rig.root.updateMatrixWorld(true); s.headRest = rig.root.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(hb.getWorldQuaternion(new THREE.Quaternion())); } } // v4.2 (bind pose: upright)
   mixer.update(Math.random() * 2);
   return s;
 }
@@ -377,7 +380,7 @@ function play(s: Skinned, name: string, fade = 0.3, timeScale = 1) {
 /** Per frame: picks the clip for the pose/speed, keeps feet in step with the ground speed, adds the elder's hunch. */
 export function animateSkinned(r: Rig, dt: number, speed: number, pose: Pose) {
   const s = r.skinned; if (!s) return;
-  if (pose === "sleep") { show(s, false); return; } // lying down: the storybook rig has that pose
+  if (pose === "sleep" || pose === "swing") { show(s, false); return; } // lying down / on a swing: the storybook rig has that pose
   show(s, true);
   if (s.skirt) s.skirt.visible = pose !== "sit";
   const k = s.scale; const old = s.hunch > 0.25;

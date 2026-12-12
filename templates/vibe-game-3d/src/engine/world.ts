@@ -3,6 +3,7 @@
 // with framed windows and shutters, a cloud sky with sun/moon glow that also lights the scene (PMREM environment),
 // wind in the grass, and colliders with heights so the camera can ray-test walls, stalls and trees.
 import * as THREE from "three";
+import { SWING, SwingBody } from "./swing";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { cullChunks } from "./quality";
 import { compactRig } from "./characters";
@@ -60,6 +61,8 @@ export class World {
   colliders: Collider[] = [];
   /** v4.1: sight-only solids (a signpost's board, up off the ground): the camera and face checks see them, walking does not. */
   sight: Collider[] = [];
+  /** v4.2: every swing on the map (a real pendulum with a seat to ride). */
+  swings: SwingBody[] = [];
   props = new Map<string, THREE.Object3D>();
   propDefs = new Map<string, PropDef>();
   private sun: THREE.DirectionalLight;
@@ -453,7 +456,8 @@ export class World {
     // v3.9: a prop with an id that the story never shows/hides/moves draws like scenery (merged per cell); its group stays for lookups
     const isStatic = !!this.staticGroup && !p.hidden && (!p.id || (!!this.dynamicIds && !this.dynamicIds.has(p.id)));
     if ((p.kind === "tree" || p.kind === "bigTree") && isStatic && this.def.lod === true) o.userData.lodTree = { x, z, k: p.kind === "bigTree" ? 2.1 : 1, col: p.color ?? (p.kind === "bigTree" ? "#3f6a33" : "#4c7a3a"), y: this.height(x, z), seed: Math.floor(x * 13 + z * 7) + 5 }; // v3.9 LOD
-    if (isStatic) this.staticGroup!.add(o); else { compactRig(o); this.group.add(o); } // v3.7: props the story moves/shows keep one group but few meshes
+    if (p.kind === "swing") { this.group.add(o); const pv = o.getObjectByName("swingPivot"); if (pv) this.swings.push(new SwingBody(p.id ?? `swing${this.swings.length}`, pv, x, z, o.rotation.y, this.height(x, z))); } // v4.2: moves, never merged
+    else if (isStatic) this.staticGroup!.add(o); else { compactRig(o); this.group.add(o); } // v3.7: props the story moves/shows keep one group but few meshes
     if (p.id) { this.props.set(p.id, o); this.propDefs.set(p.id, p); }
     if (p.hidden) o.visible = false;
     // v3.8.1: border trees (collide = false) now block walking too, as edge colliders the camera ignores
@@ -660,7 +664,7 @@ function colliderFor(p: PropDef): Collider | null {
     case "window": return { x: 0, z: 0, hw: (w || 1) / 2 + 0.1, hd: 0.12, h: (h || 1) + 1.2 };
     case "bed": return { x: 0, z: 0, hw: 0.5, hd: 1, h: 0.6 };
     case "stool": return { x: 0, z: 0, r: 0.25, h: 0.5 };
-    case "swing": return { x: 0, z: 0, hw: 1.2, hd: 0.35, h: 2.4 };
+    case "swing": return { x: 0, z: 0, hw: 1.2, hd: 0.95, h: 2.4 }; // v4.2: the seat's whole path (nobody stands where it swings)
     case "goal": return null;
     case "pond": return { x: 0, z: 0, r: Math.min(w || 6, d || w || 6) * 0.45, h: 0.3 };
     default: return null;
@@ -786,12 +790,16 @@ function buildProp(p: PropDef, windowMats: THREE.MeshStandardMaterial[]): THREE.
       lantern.add(part(C, metal, [0.17, 0.04, 0.17], [0, -0.16, 0]));
       break;
     }
-    case "swing":
+    case "swing": {
       for (const x of [-1.2, 1.2]) { g.add(part(C, metal, [0.05, 2.6, 0.05], [x, 1.25, -0.5], [0.2, 0, 0])); g.add(part(C, metal, [0.05, 2.6, 0.05], [x, 1.25, 0.5], [-0.2, 0, 0])); }
       g.add(part(C, metal, [0.05, 2.5, 0.05], [0, 2.45, 0], [0, 0, Math.PI / 2]));
-      for (const x of [-0.25, 0.25]) g.add(part(C, mat("#9a9a9a", { metal: 0.7, rough: 0.4 }), [0.012, 1.6, 0.012], [x, 1.65, 0]));
-      g.add(part(B, wood, [0.7, 0.06, 0.3], [0, 0.85, 0]));
+      // v4.2: seat + chains hang from the top bar on a pivot (a real pendulum, swing.ts); the seat is at a child's height
+      const pv = new THREE.Group(); pv.name = "swingPivot"; pv.position.set(0, SWING.top, 0); g.add(pv);
+      const L = SWING.top - SWING.seat, chain = mat("#9a9a9a", { metal: 0.7, rough: 0.4 });
+      for (const x of [-SWING.chainX, SWING.chainX]) { pv.add(part(C, chain, [0.012, L, 0.012], [x, -L / 2, 0])); pv.add(part(C, metal, [0.03, 0.05, 0.03], [x, -0.02, 0])); }
+      pv.add(part(B, wood, [SWING.seatW, 0.06, SWING.seatD], [0, -L, 0]));
       break;
+    }
     case "goal": {
       const wM = pbr("wood", "#e8e2d4", { rough: 0.7 });
       g.add(part(C, wM, [0.06, 2, 0.06], [-1.8, 1, 0], [0, 0, 0.08]));

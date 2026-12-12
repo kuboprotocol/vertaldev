@@ -30,7 +30,7 @@ function rig() {
 const dir = (b: THREE.Bone, c: THREE.Bone) => c.getWorldPosition(new THREE.Vector3()).sub(b.getWorldPosition(new THREE.Vector3())).normalize();
 
 describe('v4.1.1', () => {
-  it('patch 4.1.1 in the generated template', () => { expect(VGK_PATCH).toBe('4.1.1'); expect(file('src/engine/version.ts')).toMatch(/4\.1\.1/); });
+  it('patch 4.1.1 in the generated template', () => { expect(VGK_PATCH).toMatch(/^4\.(1\.1|[2-9]\d*\.\d+)$/); /* v4.2 keeps 4.1.1 */ expect(file('src/engine/version.ts')).toMatch(/4\.1\.1/); });
   it('a raised storybook arm (wave) raises the library arm; weight 0 leaves the clip alone; one-handed gestures move one arm', () => {
     const r = rig(); r.armR.rotation.z = Math.PI; r.root.updateMatrixWorld(true); // storybook arm straight up
     const b = r.skinned.bones;

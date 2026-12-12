@@ -51,6 +51,8 @@ export const GESTURES: Record<Gesture, GDef> = {
   turnrope: { dur: 1.2, loop: true, hands: 1, f: (t) => ({ set: { armR: [-0.55 + S(t * 5.2) * 0.22, 0, -0.32 + Math.cos(t * 5.2) * 0.18], foreR: [-0.7 + Math.cos(t * 5.2) * 0.25, 0, 0] } }) },
   /** v4.1: clapping game with a partner (own clap, then both palms forward to meet theirs). */
   pat: { dur: 1.6, loop: true, hands: 2, f: (t) => { const k = (t * 2.5) % 2 < 1; return { set: { armL: [k ? -0.9 : -1.25, 0, k ? 0.12 : 0.28], armR: [k ? -0.9 : -1.25, 0, k ? -0.12 : -0.28], foreL: [k ? -1.1 : -0.55, 0, 0], foreR: [k ? -1.1 : -0.55, 0, 0] } }; } },
+  // v4.2: a gentle two-hand push of a swing seat (arms reach forward at waist height and come back; never at a person)
+  push: { dur: 1.1, hands: 2, f: (_t, k) => ({ set: { armL: [-1.25 - bell(k) * 0.25, 0.2, 0.12], armR: [-1.25 - bell(k) * 0.25, -0.2, -0.12], foreL: [-0.35 + bell(k) * 0.25, 0, 0], foreR: [-0.35 + bell(k) * 0.25, 0, 0] }, add: { torso: [0.12 * bell(k), 0, 0] } }) },
   bow: { dur: 1.6, hands: 0, f: (_t, k) => ({ add: { torso: [0.3 * bell(k), 0, 0], head: [0.2 * bell(k), 0, 0] } }) },
 };
 export const GESTURE_NAMES = Object.keys(GESTURES) as Gesture[];
@@ -144,7 +146,7 @@ const swapJ = (j: J): J => (j.endsWith("L") ? (j.slice(0, -1) + "R") : j.endsWit
  * Runs after animate(): plays the queued gesture with a smooth blend in/out, idle fidgets when nothing else happens, and
  * the motion meter. Hands that hold something (sack rope, cane) are left alone; one-hand gestures use the free hand.
  */
-export function live(r: Rig, dt: number, o: { idle: boolean; sitting: boolean; sleeping: boolean; talking: boolean; reduce?: boolean }) {
+export function live(r: Rig, dt: number, o: { idle: boolean; sitting: boolean; sleeping: boolean; talking: boolean; reduce?: boolean; /** v4.2: on a swing: hands stay on the chains, legs keep pumping (face, head and chest still react) */ riding?: boolean }) {
   const L = lifeOf(r);
   // queue → current
   for (const q of L.q) q.at -= dt;
@@ -172,6 +174,7 @@ export function live(r: Rig, dt: number, o: { idle: boolean; sitting: boolean; s
         let j = j0, v = rec[j0]!;
         if (g.left) { j = swapJ(j0); v = mirror(v); }
         if (o.sitting && (j.startsWith("leg") || j.startsWith("shin"))) continue;
+        if (o.riding && (j.startsWith("leg") || j.startsWith("shin") || j.startsWith("arm") || j.startsWith("fore") || j === "hips")) continue;
         const side = j === "armR" || j === "foreR" ? "R" : j === "armL" || j === "foreL" ? "L" : "";
         if (side === "R" && r.sack) continue; // never let go of the sack rope (the cane hand may gesture: the cane goes along)
         const obj = r[j] as THREE.Object3D;
@@ -184,8 +187,8 @@ export function live(r: Rig, dt: number, o: { idle: boolean; sitting: boolean; s
       }
     };
     apply(true, p.set); apply(false, p.add);
-    if (p.lift) r.body.position.y += p.lift * r.height * w;
-    if (p.turn) r.body.rotation.y += (g.left ? -p.turn : p.turn) * w;
+    if (p.lift && !o.riding) r.body.position.y += p.lift * r.height * w;
+    if (p.turn && !o.riding) r.body.rotation.y += (g.left ? -p.turn : p.turn) * w;
     if (p.eye) for (const e of r.eyes) e.scale.y *= 1 + (p.eye - 1) * w;
     if (k >= 1 && (!d.loop || L.q.length) && g.w < 0.04) L.g = null;
     else if (d.loop && k >= 1 && !L.q.length) g.t = g.t % g.dur + 0.0001;
@@ -211,7 +214,7 @@ export const ARGUE_BEATS: Array<{ from: number; phase: "argue" | "sulk" | "sorry
 ];
 export function arguePhase(t: number) { let p = ARGUE_BEATS[0].phase; for (const b of ARGUE_BEATS) if (t >= b.from) p = b.phase; return p; }
 /** Gestures a social beat may use (never rough): what the self-test and the docs promise. */
-export const KIND_GESTURES: Gesture[] = ["hips", "point", "shake", "shrug", "crossed", "turnaway", "pushaway", "bow", "scratch", "highfive", "hug", "laugh", "nod", "beat", "throw", "catch", "kick", "cheer", "clap", "jumprope", "cover", "lookaround", "wave", "turnrope", "pat"];
+export const KIND_GESTURES: Gesture[] = ["hips", "point", "shake", "shrug", "crossed", "turnaway", "pushaway", "bow", "scratch", "highfive", "hug", "laugh", "nod", "beat", "throw", "catch", "kick", "cheer", "clap", "jumprope", "cover", "lookaround", "wave", "turnrope", "pat", "push"];
 /** Ball flight between two hands: a soft arc (apex above the higher hand). k = 0..1. */
 export function ballArc(from: THREE.Vector3, to: THREE.Vector3, k: number, apex = 0.9): THREE.Vector3 {
   const p = from.clone().lerp(to, k); p.y += Math.sin(Math.PI * k) * apex; return p;

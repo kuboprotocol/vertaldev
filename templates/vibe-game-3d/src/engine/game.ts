@@ -1,6 +1,6 @@
 // Vertal Game Kit 3D · game loop, camera, player, NPCs and the story runner (engine file, do not edit).
 import * as THREE from "three";
-import { companionLagIssue, playSilentIssue, propClipIssue, frozenIssue, friendMissingIssue, overlapIssue, checkFrame, clipIssue, Director, frameContext, missingSpeakerIssue, mouthIssue, perfIssue, PERF_BUDGET, type QaActor, type QaIssue } from "./director";
+import { companionLagIssue, headTiltIssue, HEAD_TILT_LIMIT, swingIssue, playSilentIssue, propClipIssue, frozenIssue, friendMissingIssue, overlapIssue, checkFrame, clipIssue, Director, frameContext, missingSpeakerIssue, mouthIssue, perfIssue, PERF_BUDGET, type QaActor, type QaIssue } from "./director";
 import { Atmosphere } from "./atmosphere";
 import { Audio, type Bed, type Surface } from "./audio";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -14,7 +14,8 @@ import { buildWater, GRADES, gradePass, HDRI_INTENSITY, hdriEnvironment, tickGra
 import { animateSkinned, dressRig, loadHumanoidLibrary, retargetGesture } from "./humanoid";
 import { LIBRARY_LICENSES } from "./library";
 import { applyGeneratedTextures, pbr } from "./textures";
-import { animate, buildCharacter, mat, portraitOf, setExpression, type Rig } from "./characters";
+import { animate, buildCharacter, mat, portraitOf, setExpression, uprightHead, type Rig } from "./characters";
+import { seatRider, SWING, swingQa, type SwingBody } from "./swing";
 import { arguePhase, busy, gesture, GESTURES, lifeOf, live, reaction, readLine, settle } from "./life";
 import { playtest } from "./playtest";
 import { lang as uiLang } from "./i18n";
@@ -39,9 +40,9 @@ export { VGK_VERSION } from "./version";
 
 type State = "title" | "card" | "play" | "dialogue" | "mini" | "modal" | "ending" | "fade" | "photo";
 
-interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean; /** v3.8: a listener stepping out of a doorway (no camera change on arrival) */ side?: boolean; /** v3.9: brought in from far away (> 30 m): where they really stand, restored out of sight afterwards */ farHome?: THREE.Vector3 }; /** v3.8.1 walking around solids: the path being followed, where it leads, and the stuck watch */ nav?: { to: THREE.Vector3; pts: [number, number][]; t: number; stuck: number; last: THREE.Vector3 }; /** v3.9 face LOD */ faceFar?: boolean; faceParts?: THREE.Object3D[]; /** v3.9: brought in by a `place` step; checked once more when their talk starts */ joined?: boolean; /** v4.0 social: where the group wants them, how fast, whom they face, seconds of silent chat left, their group */ goal?: THREE.Vector3 | null; goalSp?: number; faceTo?: THREE.Vector3 | null; chat?: number; group?: Group; /** v4.1: lift from a jump (rope) this frame; seconds left answering the player (their game waits) */ hop?: number; reactT?: number }
+interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave" | "swing"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean; /** v3.8: a listener stepping out of a doorway (no camera change on arrival) */ side?: boolean; /** v3.9: brought in from far away (> 30 m): where they really stand, restored out of sight afterwards */ farHome?: THREE.Vector3 }; /** v3.8.1 walking around solids: the path being followed, where it leads, and the stuck watch */ nav?: { to: THREE.Vector3; pts: [number, number][]; t: number; stuck: number; last: THREE.Vector3 }; /** v3.9 face LOD */ faceFar?: boolean; faceParts?: THREE.Object3D[]; /** v3.9: brought in by a `place` step; checked once more when their talk starts */ joined?: boolean; /** v4.0 social: where the group wants them, how fast, whom they face, seconds of silent chat left, their group */ goal?: THREE.Vector3 | null; goalSp?: number; faceTo?: THREE.Vector3 | null; chat?: number; group?: Group; /** v4.1: lift from a jump (rope) this frame; seconds left answering the player (their game waits) */ hop?: number; reactT?: number; /** v4.2: the swing they ride; head roll this frame (rad, before / after the upright clamp) */ ride?: SwingBody; headRaw?: number; headRoll?: number }
 /** v4.0: people doing something together (play / chat / friendly argument). */
-interface Group { kind: "ball" | "tag" | "jumprope" | "hideseek" | "clap" | "chat" | "argue"; members: Actor[]; anchor: THREE.Vector3; t: number; next: number; turn: number; dir: number; ball?: THREE.Mesh; fly?: { from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; apex: number; to_i: number } | null; holder: number; seeker: number; found: number; hide: THREE.Vector3[]; makeUp: "highfive" | "hug"; phase: string; beat: number; /** v4.1 real props + play with the player */ body?: BallBody; rope?: Rope; temp?: number; rounds?: number; toPlayer?: boolean; jumper?: number; ropeMode?: string }
+interface Group { kind: "ball" | "tag" | "jumprope" | "hideseek" | "clap" | "chat" | "argue" | "swing"; /** v4.2 the swing they take turns on */ sw?: SwingBody; offer?: number; members: Actor[]; anchor: THREE.Vector3; t: number; next: number; turn: number; dir: number; ball?: THREE.Mesh; fly?: { from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; apex: number; to_i: number } | null; holder: number; seeker: number; found: number; hide: THREE.Vector3[]; makeUp: "highfive" | "hug"; phase: string; beat: number; /** v4.1 real props + play with the player */ body?: BallBody; rope?: Rope; temp?: number; rounds?: number; toPlayer?: boolean; jumper?: number; ropeMode?: string }
 
 export interface GameData { config: GameConfig; world: WorldDef; story: StoryDef }
 
@@ -628,7 +629,8 @@ export class Game {
     this.chapterI = i; this.stepI = 0; this.steps = [...ch.steps]; this.stepState = {};
     this.chChoices = []; this.noticedCh = 0; this.chPlayed = this.played; this.hintT = 0; this.ui.hideCaption(); // v3.8 recap + hints
     this.audio.theme(false);
-    for (const a of this.actors.values()) { a.rig.root.visible = false; a.lens = false; a.pose = "stand"; a.behavior = { type: "idle" }; }
+    for (const a of this.actors.values()) { a.rig.root.visible = false; a.lens = false; a.pose = "stand"; a.behavior = { type: "idle" }; a.ride = undefined; a.rig.ride = null; a.rig.root.rotation.order = "XYZ"; a.rig.root.rotation.x = 0; }
+    for (const s of this.world.swings) { s.rider = null; s.pusher = null; s.angle = 0; s.vel = 0; s.brake = false; s.pivot.rotation.x = 0; } this.playRide = null;
     for (const [id, o] of this.items) { this.scene.remove(o); this.items.delete(id); }
     for (const s of this.stools) this.scene.remove(s); this.stools = [];
     this.carried = null;
@@ -970,7 +972,8 @@ export class Game {
     const fwd = new THREE.Vector3(-Math.sin(this.cam.yaw), 0, -Math.cos(this.cam.yaw));
     const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
     const dir = fwd.multiplyScalar(my).add(right.multiplyScalar(mx));
-    const moving = dir.lengthSq() > 0.01;
+    let moving = dir.lengthSq() > 0.01;
+    if (this.playRide) { if (moving && !this.playRide.brake) this.getOff(p); moving = false; dir.set(0, 0, 0); } // v4.2: on the swing: the stick asks to get off (the seat slows first)
     const target = moving ? speed * Math.min(1, dir.length()) : 0;
     p.speed = damp(p.speed, target, 10, dt);
     if (moving) { dir.normalize(); p.yaw = angleLerp(p.yaw, Math.atan2(dir.x, dir.z), 1 - Math.exp(-12 * dt)); }
@@ -981,7 +984,7 @@ export class Game {
     }
     if (moving) { this.pend = null; if (this.playSit) { this.playSit = null; } }
     if (this.pend) this.pendTick(p, dt);
-    p.pose = this.carried ? "carry" : sneak ? "crouch" : this.playSit ? "sit" : "stand";
+    p.pose = this.playRide && p.ride ? "swing" : this.carried ? "carry" : sneak ? "crouch" : this.playSit ? "sit" : "stand";
     if (this.pointT > 0 && (this.pointT -= dt) <= 0) this.companionsReact("goal");
     this.tickHint(dt, p);
     this.updateZone(p);
@@ -993,7 +996,7 @@ export class Game {
     const ox = p.pos.x, oz = p.pos.z;
     this.world.move(p.pos, Math.sin(p.yaw) * p.speed * dt, Math.cos(p.yaw) * p.speed * dt, 0.32);
     for (const a of this.actors.values()) {
-      if (a === p || !a.rig.root.visible || a.pose === "sleep") continue;
+      if (a === p || !a.rig.root.visible || a.pose === "sleep" || a.pose === "swing") continue;
       const d = Math.hypot(p.pos.x - a.pos.x, p.pos.z - a.pos.z); if (d >= 0.6 || d <= 0) continue;
       const bx = p.pos.x, bz = p.pos.z, k = 0.6 / d;
       p.pos.x = a.pos.x + (p.pos.x - a.pos.x) * k; p.pos.z = a.pos.z + (p.pos.z - a.pos.z) * k;
@@ -1046,7 +1049,7 @@ export class Game {
   private clipping(): { who: string; name: string; prop: string; depth: number }[] {
     const out: { who: string; name: string; prop: string; depth: number }[] = [];
     for (const a of this.actors.values()) {
-      if (!a.rig.root.visible || a.pose === "sit" || a.pose === "sleep") continue;
+      if (!a.rig.root.visible || a.pose === "sit" || a.pose === "sleep" || a.pose === "swing") continue;
       const o = this.world.overlap(a.pos.x, a.pos.z, 0.15); if (o.d <= 0.03 || !o.c) continue;
       out.push({ who: a.def.id, name: a.def.name ?? a.def.id, prop: `${o.c.kind ?? "prop"}${o.c.id ? ` "${o.c.id}"` : ""}`, depth: Math.round(o.d * 100) / 100 });
     }
@@ -1268,7 +1271,7 @@ export class Game {
    * a group slot next to a bystander): they ease apart to ~0.55 m, only onto free ground. Seated/sleeping people stay put.
    */
   private separate(dt: number) {
-    const L = [...this.actors.values()].filter((a) => a.rig.root.visible && a.pose !== "sit" && a.pose !== "sleep");
+    const L = [...this.actors.values()].filter((a) => a.rig.root.visible && a.pose !== "sit" && a.pose !== "sleep" && a.pose !== "swing");
     const k = Math.min(1, dt * 8);
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
       const a = L[i], b = L[j]; let dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z; const d = Math.hypot(dx, dz), min = 0.55;
@@ -1301,6 +1304,7 @@ export class Game {
       a.pos.y = this.world.height(a.pos.x, a.pos.z);
       a.rig.root.position.copy(a.pos);
       a.rig.root.rotation.y = a.yaw;
+      if (a.ride && a.pose === "swing") { const s = a.ride; a.yaw = s.yaw; a.speed = 0; seatRider(a.rig.root, s, a.rig.dims.shin + a.rig.height * 0.04 - 0.03); a.pos.x = a.rig.root.position.x; a.pos.z = a.rig.root.position.z; const pp = s.pumpPose(); a.rig.ride = { pump: pp.pump * (s.brake ? 0.2 : s.pump || 0.6), lean: pp.lean }; } // v4.2
       a.rig.gaze = this.gazeOf(a, pl ?? null); // v3.7 eyes + head on the speaker / listener / the player nearby
       const voiced = this.state === "dialogue" && this.dlgSpeaker === a.def.id ? this.audio.lip() : null; // v3.6 lip-sync from the recording
       const talking = (this.state === "dialogue" && this.dlgSpeaker === a.def.id && (!this.ui.typing.done || !!voiced)) || (a.chat ?? 0) > 0; // v4.0: + silent chat in a group
@@ -1309,11 +1313,14 @@ export class Game {
       if (a.rig.skinned) animateSkinned(a.rig, dt, a.speed, a.pose);
       // v4.0 living characters: gestures, idle fidgets, talking hands, emotion eyes, motion meter
       // v4.0.1: no fidgets inside a conversation
-      live(a.rig, dt, { idle: a.speed < 0.05 && a.pose === "stand" && !(this.state === "dialogue" && this.dlgWho.has(a.def.id)), sitting: a.pose === "sit", sleeping: a.pose === "sleep", talking, reduce: !!this.settings.reduceMotion });
+      live(a.rig, dt, { idle: a.speed < 0.05 && a.pose === "stand" && !(this.state === "dialogue" && this.dlgWho.has(a.def.id)), sitting: a.pose === "sit", sleeping: a.pose === "sleep", talking, reduce: !!this.settings.reduceMotion, riding: a.pose === "swing" });
       // v4.1: the same gesture on a library (rigged) body: arms retargeted from the storybook pose, nod / bow on head and spine
       const LG = a.rig.life?.g; if (a.rig.skinned && LG) { const gd = GESTURES[LG.name]; const gp = gd.f(LG.t, Math.min(1, LG.t / LG.dur)); retargetGesture(a.rig, LG.w, { left: LG.left, hands: gd.hands, head: gp.add?.head, torso: gp.add?.torso }); }
       if (a.hop) a.rig.body.position.y += a.hop; // v4.1: jumping the rope
       if (talking) a.rig.head.rotation.y += Math.sin(a.t * 2) * 0.06;
+      // v4.2 upright heads: every layer above may turn the head; the roll is clamped to ±4° relative to the body (no crooked heads)
+      { const hu = uprightHead(a.rig, a.pose); a.headRaw = hu.raw; a.headRoll = hu.roll; if (a.rig.root.visible) this.noteHead(a, hu); }
+      if (a.ride && a.pose === "swing") this.noteRide(a);
       let vis = !(this.cam.first && a.def.id === this.playerId && this.state === "play");
       if (this.cam.first && a.def.id === this.playerId && this.state !== "play") vis = true;
       const body = a.pos.clone().setY(a.pos.y + a.rig.height * 0.6);
@@ -1364,6 +1371,7 @@ export class Game {
     return { yaw, pitch: Math.atan2(to.y - me.y, Math.hypot(to.x - me.x, to.z - me.z)) };
   }
   private npcThink(a: Actor, dt: number) {
+    if (a.pose === "swing") { a.speed = 0; a.nav = undefined; return; } // v4.2: on the swing (swingTick moves them)
     const b = a.behavior; let tx: number | null = null, tz: number | null = null, sp = 0;
     const ap = a.approach, pl = this.actors.get(this.playerId);
     if (this.state === "dialogue") {
@@ -1424,14 +1432,15 @@ export class Game {
     for (const g of this.groups) { if (g.ball) { this.scene.remove(g.ball); g.ball.geometry.dispose(); } g.rope?.dispose(); }
     this.pend = null; this.playSit = null;
     this.groups = [];
-    for (const a of this.actors.values()) { a.group = undefined; a.goal = null; a.faceTo = null; a.chat = 0; }
+    for (const a of this.actors.values()) { a.group = undefined; a.goal = null; a.faceTo = null; a.chat = 0; if (a.ride && !this.isPl(a)) this.dismount(a); }
     const here = (a: Actor | undefined): a is Actor => !!a && a.def.id !== this.playerId && a.rig.root.visible && a.pose === "stand";
     for (const a of this.actors.values()) {
       const b = a.behavior; if (a.group || !here(a) || (b.type !== "play" && b.type !== "chat" && b.type !== "argue")) continue;
       const others = (b.type === "argue" ? [b.with] : b.with ?? []).map((id) => this.actors.get(id)).filter((o): o is Actor => here(o) && !o.group && o !== a);
       const members = [a, ...others];
       const kind: Group["kind"] = b.type === "play" ? b.game ?? "ball" : b.type;
-      if (members.length < 2 && kind !== "jumprope") continue; // alone: they just live (idle life + fidgets)
+      if (members.length < 2 && kind !== "jumprope" && kind !== "swing") continue; // alone: they just live (idle life + fidgets)
+      if (kind === "swing") { this.swingGroup(members); continue; } // v4.2
       const anchor = members.reduce((v, m) => v.add(m.pos), new THREE.Vector3()).multiplyScalar(1 / members.length);
       const g: Group = { kind, members, anchor, t: 0, next: 0.6, turn: 0, dir: 1, holder: 0, seeker: 0, found: 0, hide: [], makeUp: b.type === "argue" ? b.makeUp ?? "highfive" : "highfive", phase: "", beat: 0, fly: null };
       // stand in a natural ring around the middle, facing it (free ground only)
@@ -1458,6 +1467,7 @@ export class Game {
   }
   private hand(a: Actor) { return new THREE.Vector3(a.pos.x + Math.sin(a.yaw) * 0.32, a.pos.y + a.rig.height * 0.62, a.pos.z + Math.cos(a.yaw) * 0.32); }
   private updateGroups(dt: number) {
+    this.swingsStep(dt); // v4.2: the pendulums run every frame (also while a group waits for a conversation)
     for (const g of this.groups) {
       const M = g.members, n = M.length;
       for (const m of M) if (m.chat) m.chat = Math.max(0, m.chat - dt);
@@ -1498,6 +1508,8 @@ export class Game {
         this.ballTick(g, dt, tick);
       } else if (g.kind === "jumprope") {
         this.ropeTick(g, dt, tick);
+      } else if (g.kind === "swing") {
+        this.swingTick(g, dt, tick);
       } else if (g.kind === "clap") {
         if (tick) { g.next = g.t + 1.7; for (const m of M) { gesture(m.rig, n === 2 ? "pat" : "clap", Math.random() * 0.2, true); setExpression(m.rig, "joy"); } if (Math.random() < 0.3) { const c = M[Math.floor(Math.random() * n)]; if (c.def.id !== this.playerId) setExpression(c.rig, "laugh"); } }
         for (const m of M) m.faceTo = n === 2 ? M[1 - M.indexOf(m)].pos : g.anchor;
@@ -1688,14 +1700,16 @@ export class Game {
       if (best) return { a: best, acts: ["pass", "kick"] };
     }
     if (this.playSit) return { a: this.playSit, acts: ["stand", "wave"] };
+    if (this.playRide) return { a: p, acts: ["getoff"] }; // v4.2
+    const free = this.freeSwingNear(p);
     let best: Actor | null = null, bd = 2.3;
     for (const a of this.actors.values()) {
       if (a === p || !a.rig.root.visible || a.pose === "sleep" || a.approach) continue;
       const d = Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z); if (d < bd) { bd = d; best = a; }
     }
-    if (!best) return null;
+    if (!best) return free && !this.carried && !this.input.sneak ? { a: p, acts: ["swing"] } : null;
     const calm = !["tense", "sad"].includes(this.chapter?.mood ?? "calm") && this.world.time !== "night";
-    const acts = actionsFor({ bond: bondOf(best.def, best.rig.kid, p.rig.kid, this.companions.includes(best.def.id)), kid: best.rig.kid, pose: best.pose, sleeping: best.pose === "sleep", game: best.group?.kind, joined: !!best.group && best.group.members.includes(p) }, { hasBall: false, sitting: p.pose === "sit", calm, sneaking: this.input.sneak, carrying: !!this.carried });
+    const acts = actionsFor({ bond: bondOf(best.def, best.rig.kid, p.rig.kid, this.companions.includes(best.def.id)), kid: best.rig.kid, pose: best.pose, sleeping: best.pose === "sleep", game: best.group?.kind, joined: !!best.group && best.group.members.includes(p) }, { hasBall: false, sitting: p.pose === "sit", calm, sneaking: this.input.sneak, carrying: !!this.carried, freeSwing: !!free });
     return acts.length ? { a: best, acts } : null;
   }
   /** Chips over the prompt: every action next to that person, the highlighted one is what E / A / a tap on the prompt does. */
@@ -1715,7 +1729,7 @@ export class Game {
   /** Do a context action: walk to the right distance, then both play their part. */
   private doPlay(a: Actor, act: PlayAct, now = false) {
     const p = this.actors.get(this.playerId)!;
-    const want = act === "hug" ? 0.62 : act === "highfive" ? 0.85 : act === "clap" ? 0.7 : act === "wave" || act === "pass" || act === "kick" || act === "ball" || act === "stand" ? 99 : act === "sit" ? 99 : 1.4;
+    const want = act === "hug" ? 0.62 : act === "highfive" ? 0.85 : act === "clap" ? 0.7 : act === "wave" || act === "pass" || act === "kick" || act === "ball" || act === "stand" || act === "swing" || act === "pushswing" || act === "getoff" ? 99 : act === "sit" ? 99 : 1.4;
     this.pend = { a, act, want, t: 0 };
     if (now) this.pendTick(p, 0, true);
   }
@@ -1761,6 +1775,17 @@ export class Game {
       gesture(a.rig, "nod", 0.4); setExpression(a.rig, "warm"); setExpression(p.rig, "warm"); this.say(a, "sit"); return;
     }
     if (act === "stand") { this.playSit = null; p.pose = "stand"; this.say(a, "stand"); gesture(a.rig, "wave", 0.3); return; }
+    // v4.2 swings: ride a free one, push a friend's seat gently from behind, get off (the seat slows down first)
+    if (act === "swing") { const sw = this.freeSwingNear(p, 3); if (!sw) return; this.mount(p, sw); this.playRide = sw; setExpression(p.rig, "joy"); const f = this.swingFriend(sw); if (f) { this.say(f, "swing"); setExpression(f.rig, "joy"); gesture(f.rig, "cheer", 0.2); } this.ui.toast(tr("Hold on tight! Press {key} to get off.", { key: this.keyLabel() }), 2600); return; }
+    if (act === "getoff") { this.getOff(p); return; }
+    if (act === "pushswing") {
+      const sw = a.ride; if (!sw) return;
+      const at = sw.pushSpot(Math.max(sw.amplitude(), 0.4)); const f = this.world.freeSpot(at.x, at.z, 0.32, 1.2) ?? [at.x, at.z];
+      p.pos.set(f[0], this.world.height(f[0], f[1]), f[1]); p.yaw = sw.yaw; p.speed = 0; this.pend = null;
+      this.playerPush = { sw, t: 0 }; a.reactT = 2.2;
+      gesture(p.rig, "push", 0.2, true); setExpression(p.rig, "joy");
+      gesture(a.rig, "laugh", 0.5, true); setExpression(a.rig, "laugh"); this.say(a, "pushswing"); this.audio.chime(); return;
+    }
     if (act === "clap" || act === "hide") {
       face();
       const g: Group = { kind: act === "clap" ? "clap" : "hideseek", members: act === "clap" ? [a, p] : [a, p], anchor: a.pos.clone().add(p.pos).multiplyScalar(0.5), t: 0, next: 0.4, turn: 0, dir: 1, holder: 0, seeker: 0, found: 0, hide: [], makeUp: "highfive", phase: "", beat: 0, fly: null, temp: 0 };
@@ -1786,7 +1811,7 @@ export class Game {
   private playCheck(chapter: string, part: "all" | "team" = "all") {
     const p = this.actors.get(this.playerId)!;
     const keep = [...this.actors.values()].map((a) => ({ a, pos: a.pos.clone(), yaw: a.yaw, pose: a.pose, nav: a.nav }));
-    const out = { tried: 0, ok: 0, failed: [] as Array<{ chapter: string; who: string; act: string }>, ball: { catches: 0, clips: 0, passes: 0 }, rope: { sweeps: 0, clips: 0, miss: 0, holders: 0 }, companions: [] as Array<{ who: string; gap: number }>, overlaps: 0 };
+    const out = { tried: 0, ok: 0, failed: [] as Array<{ chapter: string; who: string; act: string }>, ball: { catches: 0, clips: 0, passes: 0 }, rope: { sweeps: 0, clips: 0, miss: 0, holders: 0 }, companions: [] as Array<{ who: string; gap: number }>, overlaps: 0, swing: { groups: 0, pushes: 0, playerRide: 0, playerPush: 0, getOff: 0, turns: 0 } };
     const sim = (secs: number, each?: () => void) => { for (let t = 0; t < secs; t += 0.05) { this.updateGroups(0.05); this.updateActors(0.05); each?.(); } };
     try {
       const people = part === "team" ? [] : [...this.actors.values()].filter((a) => a !== p && a.rig.root.visible && a.pose !== "sleep" && !a.approach).slice(0, 3);
@@ -1820,6 +1845,21 @@ export class Game {
           out.rope.sweeps += g.rope.sweeps - s0; this.leavePlay(g);
         }
       }
+      // v4.2 swings: kids take turns and push; the player pushes a friend's seat, rides, and gets off again
+      for (const g of part === "team" ? [] : this.groups.filter((x) => x.kind === "swing" && x.sw)) {
+        const s = g.sw!; out.swing.groups++; const p0 = s.facts.pushes, t0 = s.facts.turns;
+        if (!s.rider) { const m = g.members.find((x) => x.pose === "stand" && x.rig.root.visible); if (m) this.mount(m, s); }
+        g.rounds = g.t + 9; sim(8);
+        const rider = s.rider ? this.actors.get(s.rider) : undefined;
+        if (rider && !this.isPl(rider)) { const L = lifeOf(rider.rig); L.q.length = 0; L.g = null; this.bubble?.hide(); if (this.bubble) this.bubble.who = ""; this.doPlay(rider, "pushswing", true); let moved = false; sim(3.4, () => { if (L.g || L.q.length) moved = true; }); out.tried++; const said = !!this.bubble && this.bubble.who === rider.def.id; if (moved && said && rider.rig.mood === REACTIONS.pushswing.emotion) { out.ok++; out.swing.playerPush++; } else out.failed.push({ chapter, who: rider.def.name ?? rider.def.id, act: "pushswing" }); }
+        // the seat comes to rest, the rider steps off; the player climbs on, swings, gets off
+        if (s.rider) { const r0 = this.actors.get(s.rider); if (r0) this.dismount(r0); } s.angle = 0; s.vel = 0; s.brake = false;
+        p.pos.copy(s.waitSpot(1)); p.pos.y = this.world.height(p.pos.x, p.pos.z); g.offer = 99;
+        out.tried++; this.doPlay(p, "swing", true); sim(5);
+        if (p.ride === s && p.pose === "swing") { out.ok++; out.swing.playerRide++; } else out.failed.push({ chapter, who: "swing", act: "swing" });
+        this.getOff(p); sim(7); if (!p.ride && !this.playRide) out.swing.getOff++; else { this.dismount(p); out.failed.push({ chapter, who: "swing", act: "getoff" }); }
+        out.swing.pushes += s.facts.pushes - p0; out.swing.turns += s.facts.turns - t0; g.offer = 0;
+      }
       // friends keep up with a walk (6 s at walking pace, then a run)
       const comp = this.companions.map((id) => this.actors.get(id)).filter((a): a is Actor => !!a && a.rig.root.visible && a.behavior.type === "follow");
       if (comp.length) {
@@ -1835,8 +1875,129 @@ export class Game {
     } catch (e) { console.warn("[selftest] play check", e); }
     for (const g of [...this.groups]) if (g.temp !== undefined || g.members.includes(p)) this.leavePlay(g);
     for (const k of keep) { k.a.pos.copy(k.pos); k.a.yaw = k.yaw; k.a.pose = k.pose; k.a.nav = k.nav; k.a.hop = 0; k.a.goal = null; }
+    // v4.2: nobody is left half on a swing (the seat's rider is the only one in the swing pose)
+    if (p.ride) this.dismount(p); this.playRide = null; this.playerPush = null;
+    for (const a of this.actors.values()) { if (a.pose === "swing" && (!a.ride || a.ride.rider !== a.def.id)) { a.pose = "stand"; a.ride = undefined; a.rig.ride = null; a.rig.root.rotation.order = "XYZ"; a.rig.root.rotation.x = 0; } else if (a.ride && a.pose !== "swing") a.ride = undefined; }
     this.pend = null; this.playSit = null; this.bubble?.hide();
     return out;
+  }
+  // ---------------- v4.2 swings: ride, take turns, push the seat gently ----------------
+  private playRide: SwingBody | null = null;
+  private playerPush: { sw: SwingBody; t: number } | null = null;
+  private headMax = new Map<string, { chapter: string; who: string; raw: number; roll: number }>();
+  private rideMax = new Map<string, { chapter: string; who: string; attach: number; foot: number; amp: number; clips: number }>();
+  private swingLog = { rides: 0, pushes: 0, turns: 0 };
+  /** The biggest head roll per character and chapter (degrees, before and after the upright clamp) for Auto-QA. */
+  private noteHead(a: Actor, h: { raw: number; roll: number }) {
+    const ch = this.chapter?.id ?? String(this.chapterI), k = `${ch}|${a.def.id}`, e = this.headMax.get(k);
+    const raw = Math.abs(h.raw) * 57.2958, roll = Math.abs(h.roll) * 57.2958;
+    if (!e) this.headMax.set(k, { chapter: ch, who: a.def.name ?? a.def.id, raw, roll }); else { e.raw = Math.max(e.raw, raw); e.roll = Math.max(e.roll, roll); }
+  }
+  /** Rider checks every frame: hips on the seat, feet clear of the ground, swing height. */
+  private noteRide(a: Actor) {
+    const s = a.ride!; const top = s.seatTop(new THREE.Vector3()), up = s.up(new THREE.Vector3());
+    const hp = a.rig.hips.getWorldPosition(new THREE.Vector3()).sub(top); const dUp = hp.dot(up), lat = hp.addScaledVector(up, -dUp).length();
+    const attach = Math.max(Math.abs(dUp - 0.03), lat - 0.1, 0);
+    let foot = 9; for (const f of [a.rig.footL, a.rig.footR]) { const w = f.getWorldPosition(new THREE.Vector3()); foot = Math.min(foot, w.y - 0.05 - this.world.height(w.x, w.z)); }
+    const clip = attach > 0.12 || foot < 0 ? 1 : 0;
+    s.facts.attachErr = Math.max(s.facts.attachErr, attach); s.facts.footClear = Math.min(s.facts.footClear, foot); s.facts.clips += clip;
+    const ch = this.chapter?.id ?? String(this.chapterI), k = `${ch}|${a.def.id}`, e = this.rideMax.get(k);
+    if (!e) this.rideMax.set(k, { chapter: ch, who: a.def.name ?? a.def.id, attach, foot, amp: Math.abs(s.angle), clips: clip });
+    else { e.attach = Math.max(e.attach, attach); e.foot = Math.min(e.foot, foot); e.amp = Math.max(e.amp, Math.abs(s.angle)); e.clips += clip; }
+  }
+  /** A free, still swing whose seat is within `r` m of the player. */
+  private freeSwingNear(p: Actor, r = 1.9): SwingBody | null {
+    let best: SwingBody | null = null, bd = r;
+    for (const s of this.world.swings) { if (s.rider || !s.still() || !s.pivot.parent?.visible) continue; const d = Math.hypot(s.x - p.pos.x, s.z - p.pos.z); if (d < bd) { bd = d; best = s; } }
+    return best;
+  }
+  /** Someone from the swing group (not riding) to cheer / push. */
+  private swingFriend(sw: SwingBody): Actor | null {
+    const g = this.groups.find((x) => x.kind === "swing" && x.sw === sw); return g?.members.find((m) => m.pose !== "swing" && m.rig.root.visible) ?? null;
+  }
+  private mount(a: Actor, s: SwingBody) {
+    if (s.rider && s.rider !== a.def.id) { const o = this.actors.get(s.rider); if (o) this.dismount(o); }
+    s.rider = a.def.id; s.brake = false; s.pump = 1; s.facts.rides++; this.swingLog.rides++;
+    a.ride = s; a.pose = "swing"; a.goal = null; a.faceTo = null; a.nav = undefined; a.speed = 0; a.hop = 0; settle(a.rig);
+    if (s.pusher === a.def.id) s.pusher = null;
+    setExpression(a.rig, "joy");
+  }
+  /** Off the seat to the side of the frame (the seat is still by then), standing. */
+  private dismount(a: Actor) {
+    const s = a.ride; a.ride = undefined; a.rig.ride = null; a.pose = "stand"; a.rig.root.rotation.order = "XYZ"; a.rig.root.rotation.x = 0;
+    if (!s) return;
+    if (s.rider === a.def.id) { s.rider = null; s.brake = true; s.pump = 0; }
+    const w = s.waitSpot(Math.random() < 0.5 ? 1 : -1); const f = this.world.freeSpot(w.x, w.z, 0.33, 2) ?? [w.x, w.z];
+    a.pos.set(f[0], this.world.height(f[0], f[1]), f[1]); a.yaw = s.yaw + Math.PI / 2;
+    if (this.playRide === s && this.isPl(a)) { this.playRide = null; const g = this.groups.find((x) => x.kind === "swing" && x.sw === s); if (g) g.offer = 6; }
+  }
+  /** Ask to get off: the seat slows with the feet, then the rider steps off (swingsStep). */
+  private getOff(a: Actor) {
+    const s = a.ride; if (!s) { if (this.isPl(a)) this.playRide = null; return; }
+    s.brake = true; s.pump = 0; if (this.isPl(a)) { const f = this.swingFriend(s); if (f) { this.say(f, "getoff"); } }
+  }
+  /** Every frame: pendulums, braking riders getting off, NPC pushers and the player's one gentle push. */
+  private swingsStep(dt: number) {
+    if (dt <= 0) return;
+    for (const s of this.world.swings) {
+      const rider = s.rider ? this.actors.get(s.rider) : undefined;
+      // a rider in the conversation on screen (or the whole game waiting) slows down and steps off
+      const g = this.groups.find((x) => x.kind === "swing" && x.sw === s);
+      const paused = !!g && this.groupPaused(g) && this.state === "dialogue";
+      if (rider && !this.isPl(rider) && paused) { s.brake = true; s.pump = 0; }
+      const wasBack = s.vel < 0;
+      const back = s.step(dt);
+      if (rider && s.brake && s.still()) { if (this.isPl(rider)) { this.dismount(rider); this.say(this.swingFriend(s) ?? rider, "getoff"); } else if (paused || (g && g.phase === "slow")) this.dismount(rider); }
+      // NPC pusher: hands forward as the seat comes back, a gentle push when it turns round
+      const pu = s.pusher ? this.actors.get(s.pusher) : undefined;
+      if (pu && rider && !s.brake && !paused && pu.rig.root.visible) {
+        const spot = s.pushSpot(Math.max(s.amplitude(), 0.4)); const near = Math.hypot(spot.x - pu.pos.x, spot.z - pu.pos.z) < 0.6;
+        if (near && wasBack && s.angle < -s.amplitude() * 0.45 && !busy(pu.rig)) gesture(pu.rig, "push", 0, true);
+        if (near && back && s.push()) { this.swingLog.pushes++; if (Math.random() < 0.35) { gesture(rider.rig, "laugh", 0.1); setExpression(rider.rig, "laugh"); } }
+      }
+      // the player's push (pushswing): once, at the next turn at the back
+      const pp = this.playerPush; if (pp && pp.sw === s) { pp.t += dt; if (back || pp.t > 3.2) { if (s.push(SWING.push * 1.1) || pp.t > 3.2) { if (s.facts.pushes) this.swingLog.pushes++; this.playerPush = null; } } }
+    }
+  }
+  /** Builds a swing group: the nearest swing; the first one rides, the next one pushes, the others wait beside it. */
+  private swingGroup(members: Actor[]) {
+    const c = members.reduce((v, m) => v.add(m.pos), new THREE.Vector3()).multiplyScalar(1 / members.length);
+    let sw: SwingBody | null = null, bd = 10; for (const s of this.world.swings) { const d = Math.hypot(s.x - c.x, s.z - c.z); if (d < bd) { bd = d; sw = s; } }
+    if (!sw) return;
+    const g: Group = { kind: "swing", sw, members, anchor: new THREE.Vector3(sw.x, sw.ground, sw.z), t: 0, next: 0.5, turn: 0, dir: 1, holder: 0, seeker: 0, found: 0, hide: [], makeUp: "highfive", phase: "", beat: 0, fly: null };
+    members.forEach((m, i) => { m.group = g; m.nav = undefined; const w = i === 1 ? sw!.pushSpot(0.4) : sw!.waitSpot(i % 2 ? 1 : -1); const f = this.world.freeSpot(w.x, w.z, 0.33, 2) ?? [w.x, w.z]; m.pos.set(f[0], this.world.height(f[0], f[1]), f[1]); m.yaw = sw!.yaw; });
+    this.mount(members[0], sw); sw.angle = 0.25; g.rounds = 12; // already swinging when the chapter opens
+    this.groups.push(g);
+  }
+  /**
+   * v4.2 taking turns on the swing: the rider swings for 10–14 s (pumping), the next one pushes the seat from behind,
+   * the others wait beside the frame and cheer. Then the seat slows, the rider gets off and the next one climbs on.
+   * When the player stands close at the change, the kids leave the seat free for them for a few seconds.
+   */
+  private swingTick(g: Group, dt: number, tick: boolean) {
+    const s = g.sw!, M = g.members, n = M.length, pl = this.actors.get(this.playerId)!;
+    const rider = s.rider ? this.actors.get(s.rider) ?? null : null;
+    const plRides = !!rider && this.isPl(rider);
+    if (!rider) {
+      g.phase = "";
+      const near = Math.hypot(pl.pos.x - s.x, pl.pos.z - s.z) < 3.2 && this.state === "play" && !this.selfTesting;
+      if (near && (g.offer ?? 0) < 6) { if ((g.offer ?? 0) === 0) { const f = M.find((m) => m.rig.root.visible); if (f) { this.say(f, "swing"); gesture(f.rig, "wave", 0.2); } } g.offer = (g.offer ?? 0) + dt; for (const m of M) { m.goal = null; m.faceTo = pl.pos; } return; }
+      if (!s.still()) { s.brake = true; return; }
+      g.offer = 0; g.turn = (g.turn + 1) % n; const next = M[g.turn];
+      if (next.rig.root.visible && next.pose === "stand") { this.mount(next, s); g.rounds = g.t + 10 + Math.random() * 4; g.next = g.t + 2.5; s.facts.turns++; this.swingLog.turns++; }
+      return;
+    }
+    // riding: one pusher behind, the others wait beside the frame and cheer now and then
+    const others = M.filter((m) => m !== rider);
+    const pusher = n > 1 ? others[0] : null; s.pusher = pusher?.def.id ?? null;
+    others.forEach((m, i) => {
+      const w = m === pusher ? s.pushSpot(Math.max(s.amplitude(), 0.4)) : s.waitSpot(i % 2 ? 1 : -1);
+      m.goal = Math.hypot(w.x - m.pos.x, w.z - m.pos.z) > 0.3 ? new THREE.Vector3(w.x, 0, w.z) : null; m.goalSp = 1.2;
+      m.faceTo = m === pusher ? s.seatTop(new THREE.Vector3()) : rider.pos;
+      if (tick && m !== pusher && Math.random() < 0.5) { gesture(m.rig, Math.random() < 0.5 ? "clap" : "cheer", Math.random() * 0.3); setExpression(m.rig, "joy"); }
+    });
+    if (tick) { g.next = g.t + 2.5; if (!plRides && Math.random() < 0.4) { setExpression(rider.rig, Math.random() < 0.5 ? "laugh" : "joy"); if (Math.random() < 0.5) gesture(rider.rig, "laugh", 0.1); } }
+    if (!plRides && g.t > (g.rounds ?? 12) && g.phase !== "slow") { g.phase = "slow"; s.brake = true; s.pump = 0; }
   }
   private seatAt(x: number, z: number) { return this.data.world.props.some((q) => /^(bench|wall|swing)$/.test(q.kind) && Math.hypot(q.at[0] - x, q.at[1] - z) < 1.6); }
   private keyLabel() { return this.input.device === "gamepad" ? "A" : this.input.device === "touch" ? tr("Tap") : keyName(this.input.keys2.interact); }
@@ -2500,6 +2661,10 @@ export class Game {
       actionsNear: () => { const t = g.playTarget(g.actors.get(g.playerId)!); return t ? { who: t.a.def.id, acts: t.acts } : null; },
       get playFacts() { return { groups: g.groups.map((x) => ({ kind: x.kind, members: x.members.map((m) => m.def.id), temp: x.temp !== undefined, ball: x.body ? { held: x.body.held, holder: x.members[x.holder]?.def.id ?? null, ...x.body.facts, y: +x.body.pos.y.toFixed(2) } : null, rope: x.rope ? { sweeps: x.rope.sweeps, low: +x.rope.low.toFixed(3), visible: x.rope.mesh.visible, inScene: !!x.rope.mesh.parent, verts: (x.rope.mesh.geometry.getAttribute("position") as THREE.BufferAttribute)?.count ?? 0, radius: +(x.rope.mesh.geometry.boundingSphere?.radius ?? -1).toFixed(2), ndc: x.rope.pts[10]?.clone().project(g.camera).toArray().map((v) => +v.toFixed(2)), parent: x.rope.mesh.parent?.type, pts: [0, 10, 20].map((i) => x.rope!.pts[i]?.toArray().map((v) => +v.toFixed(2))) } : null })), companions: [...g.companions], bubble: g.bubble?.t ? { who: g.bubble.who, text: g.bubble.el.textContent } : null, sitting: !!g.playSit }; },
       playCheck: () => g.playCheck(g.chapter?.id ?? ""),
+      /** v4.2: every visible head's roll (degrees, before / after the upright clamp) and every swing (angle, rider, pusher). */
+      heads: () => [...g.actors.values()].filter((a) => a.rig.root.visible).map((a) => ({ id: a.def.id, raw: +((a.headRaw ?? 0) * 57.2958).toFixed(2), roll: +((a.headRoll ?? 0) * 57.2958).toFixed(2) })),
+      get swings() { return g.world.swings.map((s) => ({ id: s.id, angle: +(s.angle * 57.2958).toFixed(1), amp: +(s.amplitude() * 57.2958).toFixed(1), rider: s.rider, pusher: s.pusher, brake: s.brake, ...s.facts })); },
+      get rides() { return [...g.rideMax.values()]; },
       newGame: () => g.newGame(),
       begin: () => { if (g.state === "card") g.beginPlay(); },
       startChapter: (i: number) => { g.ui.clearScreens(); g.ui.closeModal(); g.startChapter(i); },
@@ -2619,7 +2784,8 @@ export class Game {
     const missing: QaIssue[] = [];
     // v4.1 playing with the characters (playCheck per chapter)
     let teamSeen = "";
-    const play = { tried: 0, ok: 0, failed: [] as Array<{ chapter: string; who: string; act: string }>, ball: { catches: 0, clips: 0, passes: 0 }, rope: { sweeps: 0, clips: 0, miss: 0, holders: 0 }, companions: [] as Array<{ chapter: string; who: string; gap: number }>, overlaps: 0 };
+    const play = { tried: 0, ok: 0, failed: [] as Array<{ chapter: string; who: string; act: string }>, ball: { catches: 0, clips: 0, passes: 0 }, rope: { sweeps: 0, clips: 0, miss: 0, holders: 0 }, companions: [] as Array<{ chapter: string; who: string; gap: number }>, overlaps: 0, swing: { groups: 0, pushes: 0, playerRide: 0, playerPush: 0, getOff: 0, turns: 0 } };
+    this.headMax.clear(); this.rideMax.clear(); this.swingLog = { rides: 0, pushes: 0, turns: 0 }; // v4.2
     const missingCheck = (ci: number) => {
       const c = this.data.story.chapters[ci]; if (!c) return;
       const ids = new Set<string>(); const walk = (st: Step[]) => { for (const x of st) { if (x.type === "if") { walk(x.then); walk(x.else ?? []); continue; } const d = "dialogue" in x && x.dialogue ? this.data.story.dialogues[x.dialogue] : null; for (const l of d?.lines ?? []) if (l.who !== "narrator" && l.who !== "player" && l.who !== this.playerId) ids.add(l.who); } };
@@ -2635,7 +2801,7 @@ export class Game {
       }
       if (this.state === "play" && !swept.has(this.chapterI)) {
         swept.add(this.chapterI);
-        try { const ch = this.chapter?.id ?? String(this.chapterI); const pc = this.playCheck(ch); play.tried += pc.tried; play.ok += pc.ok; play.failed.push(...pc.failed); play.ball.catches += pc.ball.catches; play.ball.clips += pc.ball.clips; play.ball.passes += pc.ball.passes; play.rope.sweeps += pc.rope.sweeps; play.rope.clips += pc.rope.clips; play.rope.miss += pc.rope.miss; play.rope.holders = Math.max(play.rope.holders, pc.rope.holders); play.overlaps += pc.overlaps; for (const c of pc.companions) play.companions.push({ chapter: ch, ...c }); if (pc.ball.clips) qa.add([propClipIssue(ch, "ball", "ball game")]); if (pc.rope.clips) qa.add([propClipIssue(ch, "jump rope", "jump rope")]); for (const f of pc.failed) qa.add([playSilentIssue(f.chapter, f.who, f.act)]); for (const c of pc.companions) if (c.gap > 6) qa.add([companionLagIssue(ch, c.who, c.gap)]); } catch { /* never breaks the self-test */ }
+        try { const ch = this.chapter?.id ?? String(this.chapterI); const pc = this.playCheck(ch); play.tried += pc.tried; play.ok += pc.ok; play.failed.push(...pc.failed); play.ball.catches += pc.ball.catches; play.ball.clips += pc.ball.clips; play.ball.passes += pc.ball.passes; play.rope.sweeps += pc.rope.sweeps; play.rope.clips += pc.rope.clips; play.rope.miss += pc.rope.miss; play.rope.holders = Math.max(play.rope.holders, pc.rope.holders); play.overlaps += pc.overlaps; for (const k of Object.keys(play.swing) as Array<keyof typeof play.swing>) play.swing[k] += pc.swing[k]; for (const c of pc.companions) play.companions.push({ chapter: ch, ...c }); if (pc.ball.clips) qa.add([propClipIssue(ch, "ball", "ball game")]); if (pc.rope.clips) qa.add([propClipIssue(ch, "jump rope", "jump rope")]); for (const f of pc.failed) qa.add([playSilentIssue(f.chapter, f.who, f.act)]); for (const c of pc.companions) if (c.gap > 6) qa.add([companionLagIssue(ch, c.who, c.gap)]); } catch { /* never breaks the self-test */ }
         try { const sw = this.collisionSweep(6); sweepWalks += sw.walks; sweepStuck += sw.stuck; for (const c of sw.clips) { const ch = this.chapter?.id ?? String(this.chapterI), k = `${ch}|${c.who}|${c.prop}`; if (!clips.has(k)) clips.set(k, { chapter: ch, who: this.actors.get(c.who)?.def.name ?? c.who, prop: c.prop, depth: c.depth, frames: 1, at: "walk-into sweep" }); } } catch { /* never breaks the self-test */ }
       }
       if (this.state === "play") {
@@ -2657,10 +2823,17 @@ export class Game {
     for (const c of clips.values()) qa.add([clipIssue(c.chapter, c.who, c.prop, c.at)]);
     if (seenCh >= 0) missingCheck(seenCh);
     qa.add([...missing, ...[...frozen.values()].map((f) => frozenIssue(f.chapter, f.who, f.secs)), ...[...overl.values()].map((o) => overlapIssue(o.chapter, o.a, o.b, o.at, o.m))]);
+    // v4.2: crooked heads (roll after the upright clamp) and swing rides (seat attachment, feet, height, clips)
+    const heads = [...this.headMax.values()];
+    qa.add(heads.filter((h) => h.roll > HEAD_TILT_LIMIT).map((h) => headTiltIssue(h.chapter, h.who, h.roll)));
+    const rides = [...this.rideMax.values()];
+    for (const r of rides) { const v = swingQa({ maxAngle: r.amp, pushes: 0, rides: 1, attachErr: r.attach, footClear: r.foot, clips: r.clips, turns: 0 }); if (!v.ok) qa.add([swingIssue(r.chapter, r.who, v.why.join("; "))]); }
+    const headOut = { limit: HEAD_TILT_LIMIT, maxRoll: +Math.max(0, ...heads.map((h) => h.roll)).toFixed(2), maxRaw: +Math.max(0, ...heads.map((h) => h.raw)).toFixed(2), fails: heads.filter((h) => h.roll > HEAD_TILT_LIMIT).length, clamped: heads.filter((h) => h.raw > h.roll + 0.5).length, checked: heads.length, worst: heads.sort((a, b) => b.raw - a.raw).slice(0, 6).map((h) => ({ chapter: h.chapter, who: h.who, raw: +h.raw.toFixed(1), roll: +h.roll.toFixed(1) })) };
+    const swingOut = { ...play.swing, rides: this.swingLog.rides, autoPushes: this.swingLog.pushes, riders: rides.length, maxAngleDeg: +(Math.max(0, ...rides.map((r) => r.amp)) * 57.2958).toFixed(1), maxAttach: +Math.max(0, ...rides.map((r) => r.attach)).toFixed(3), minFoot: rides.length ? +Math.min(...rides.map((r) => r.foot)).toFixed(3) : null, clips: rides.reduce((n, r) => n + r.clips, 0) };
     const qaOut = qa.report();
     for (const i of qaOut.issues) console.warn(i.text);
     try { if (perf.length) localStorage.setItem(perfKey, JSON.stringify(Object.fromEntries(perf.map((p) => [p.chapter, { calls: p.calls, tris: p.tris }])))); } catch { /* private mode */ }
-    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots, notes: qaOut.notes, skipped: qaOut.skipped }, collision: { colliders: this.world.colliders.length, checks, sweepWalks, sweepStuck, clips: [...clips.values()].slice(0, 20) }, perf: { tier: this.settings.quality, budget: PERF_BUDGET[this.settings.quality] ?? PERF_BUDGET.medium, maxCalls: Math.max(0, ...perf.map((p) => p.calls)), maxTris: Math.max(0, ...perf.map((p) => p.tris)), chapters: perf, baseline: Object.keys(perfBase).length ? perfBase : null, lod: this.world.lodStats?.() ?? null }, mouth: mouthSeen.slice(0, 20), life: { frozen: frozen.size, overlaps: overl.size, missing: missing.length, groups: this.groups.length }, play: { ...play, failed: play.failed.slice(0, 20), maxGap: Math.max(0, ...play.companions.map((c) => c.gap)) } };
+    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots, notes: qaOut.notes, skipped: qaOut.skipped }, collision: { colliders: this.world.colliders.length, checks, sweepWalks, sweepStuck, clips: [...clips.values()].slice(0, 20) }, perf: { tier: this.settings.quality, budget: PERF_BUDGET[this.settings.quality] ?? PERF_BUDGET.medium, maxCalls: Math.max(0, ...perf.map((p) => p.calls)), maxTris: Math.max(0, ...perf.map((p) => p.tris)), chapters: perf, baseline: Object.keys(perfBase).length ? perfBase : null, lod: this.world.lodStats?.() ?? null }, mouth: mouthSeen.slice(0, 20), life: { frozen: frozen.size, overlaps: overl.size, missing: missing.length, groups: this.groups.length }, play: { ...play, failed: play.failed.slice(0, 20), maxGap: Math.max(0, ...play.companions.map((c) => c.gap)) }, head: headOut, swing: swingOut };
     (window as unknown as Record<string, unknown>).__vgkSelfTest = result;
     try { parent.postMessage(result, "*"); } catch { /* not framed */ }
     console.error = orig;
