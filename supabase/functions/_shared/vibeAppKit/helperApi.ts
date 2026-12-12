@@ -608,10 +608,52 @@ export function appEventProblems(files: ReadonlyMap<string, { content: string }>
   return out;
 }
 
+// Fase 10 C (run8): App.tsx lia `(apiRef.current as GameApi & { nearBia?: boolean }).nearBia`, campo que GameApi não tem e que a
+// cena (outro grupo paralelo) nunca preenchia → perto da Bia nunca ficava true e as ações não apareciam. O cast escondia do tsc.
+function interfaceBody(code: string, name: string): string | null {
+  const m = new RegExp(String.raw`(?:interface\s+${reEsc(name)}\b[^{]*|type\s+${reEsc(name)}\s*=\s*)\{`).exec(code);
+  if (!m) return null; const open = m.index + m[0].length - 1, close = matchBracket(code, open);
+  return close > open ? code.slice(open + 1, close) : null;
+}
+/** Fields read through `as X & { extra }` that X lacks and no other file fills → ask the file that implements X to add them. */
+export function appCastFieldProblems(files: ReadonlyMap<string, { content: string }>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  const add = (p: string, m: string) => { const l = (out[p] ??= []); if (!l.includes(m) && l.length < 6) l.push(m); };
+  const app = [...files].filter(([p]) => /\.(?:tsx?|jsx?)$/.test(p) && !HELPER_PATHS[p]);
+  const codes = new Map(app.map(([p, f]) => [p, codeOnly(f.content)]));
+  for (const [path, f] of app) {
+    const code = codes.get(path)!;
+    for (const m of code.matchAll(/\bas\s*\(?\s*([A-Z][\w$]*)\s*&\s*\{([^{}]*)\}/g)) {
+      const X = m[1];
+      // onde X está declarado: no próprio arquivo ou num arquivo local importado
+      let declIn: string | null = interfaceBody(code, X) !== null ? path : null;
+      if (!declIn) for (const st of parseImports(f.content)) {
+        if (!st.named.some((b) => b.local === X)) continue;
+        const t = resolveLocal(files, path, st.spec); if (t && codes.has(t) && interfaceBody(codes.get(t)!, X) !== null) declIn = t;
+      }
+      if (!declIn) continue;
+      const tk = typeKeys(interfaceBody(codes.get(declIn)!, X)!); if (tk.open) continue;
+      const extra = [...typeKeys(m[2]).keys.keys()].filter((k) => !tk.keys.has(k));
+      if (!extra.length) continue;
+      const own = [...tk.keys.keys()];
+      const fills = (c: string, k: string) => new RegExp(String.raw`(?:\bget\s+${reEsc(k)}\s*\(|[{,]\s*${reEsc(k)}\s*:|\.${reEsc(k)}\s*=[^=])`).test(c);
+      const missing = extra.filter((k) => ![...codes].some(([q, c]) => q !== path && fills(c, k)));
+      if (!missing.length) continue;
+      // quem implementa X: outro arquivo cujo código tem todas as chaves de X como `chave(` / `chave:` (o objeto da API)
+      const impl = [...codes].filter(([q, c]) => q !== path && q !== declIn && own.length > 0 && own.every((k) => new RegExp(String.raw`\b${reEsc(k)}\s*[:(]`).test(c))).sort((a, b) => b[1].length - a[1].length)[0]?.[0];
+      const list = missing.map((k) => `\`${k}\``).join(", ");
+      if (impl) add(impl, `contrato: ${path} lê ${list} do objeto ${X} (via \`as ${X} & { … }\`), mas ${X} (${declIn}) só tem ${own.join(", ")} e este arquivo, que monta o ${X}, não preenche ${list}. Acrescente ao objeto (ex.: \`get ${missing[0]}() { return valorAtual; }\`) com o valor de verdade, sem mudar o resto.`);
+      else add(path, `contrato: lê ${list} de ${X} (via \`as ${X} & { … }\`), mas ${X} (${declIn}) só tem ${own.join(", ")} e nenhum arquivo preenche ${list}. Use só o que ${X} tem (ou receba o valor por props/callback).`);
+    }
+  }
+  return out;
+}
+
 /** Everything the post-build check finds: helper calls + app contracts. path → problems. */
 export function contractProblems(files: ReadonlyMap<string, { content: string }>): Record<string, string[]> {
   const out = appContractProblems(files);
   for (const [p, list] of Object.entries(appEventProblems(files))) (out[p] ??= []).push(...list); // fase 10 C (run7): eventos entre arquivos
+  for (const [p, list] of Object.entries(appCastFieldProblems(files))) (out[p] ??= []).push(...list); // fase 10 C (run8): campo lido por cast que ninguém preenche
   for (const [p, f] of files) { const h = helperCallProblems(p, f.content); if (h.length) (out[p] ??= []).push(...h); }
   return out;
 }
