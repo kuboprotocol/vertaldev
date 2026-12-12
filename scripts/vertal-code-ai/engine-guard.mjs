@@ -213,6 +213,7 @@ export function checkEngine(base = 'origin/main') {
   vertalStackAllow(violations, mergeBase); // VERTAL_STACK: stack pela necessidade (Chat + Vibe Code), só as próprias linhas novas (ver abaixo)
   vertalDanceChatAllow(violations, mergeBase); // VERTAL_DANCE_CHAT: ferramentas dance/cinema dos agentes, só as próprias linhas novas (ver abaixo)
   vertalAutocutAllow(violations, mergeBase); // VERTAL_AUTOCUT: ferramenta video_autocut dos agentes, só as próprias linhas novas (ver abaixo)
+  gameAgentsAllow(violations, mergeBase); // GAME_AGENTS: agente de jogos compartilhado (tool gamekit + ferramenta game_agent), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -1246,6 +1247,48 @@ export function vertalAutocutAllow(violations, mergeBase) {
         if (l.startsWith('+++') || l.startsWith('---')) continue;
         if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
         else if (l.startsWith('+') && l.slice(1).trim() && !VERTAL_AUTOCUT_LINE.test(l)) out.push(`${f}: linha nova fora do Vertal Autocut: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...out);
+      continue;
+    }
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Game Agents (GAME_AGENTS, docs/GAME-AGENTS.md): o agente de jogos compartilhado entra no creative-router (tool
+ * "gamekit" + ferramenta game_agent do chat), no prompt do chat e no runAction — uma linha por ponto de ligação, com o
+ * marcador. Nenhuma linha existente sai ou muda. Coberto por src/test/game-agents.test.ts.
+ */
+export const GAME_AGENTS_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/chatAgent.ts',
+  'src/lib/chatAgent/runAction.ts',
+];
+export const GAME_AGENTS_LINE = /GAME_AGENTS/;
+export function gameAgentsAllow(violations, mergeBase) {
+  if (!mergeBase) return violations;
+  const own = new Map();
+  for (const f of GAME_AGENTS_FLAGGED) {
+    const set = new Set();
+    let diff = '';
+    try { diff = git(['diff', '-U0', mergeBase, '--', f]); } catch { diff = ''; }
+    for (const l of diff.split('\n')) {
+      if (l.startsWith('+') && !l.startsWith('+++') && GAME_AGENTS_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+    }
+    own.set(f, set);
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && GAME_AGENTS_FLAGGED.includes(whole[1])) {
+      const f = whole[1];
+      const out = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !GAME_AGENTS_LINE.test(l)) out.push(`${f}: linha nova fora do agente de jogos: ${l.slice(1).trim().slice(0, 120)}`);
       }
       violations.splice(i, 1, ...out);
       continue;
