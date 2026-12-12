@@ -259,3 +259,77 @@ def test_despill_skin_green_cast_but_not_yellow_clothes():
     assert out[0, 0, 1] <= 181
     assert abs(out[0, 1, 1] - 156) < 1e-3
     assert abs(out[0, 2, 1] - 210) < 1e-3
+
+
+# ─────────────── v4 · realismo / identidade ───────────────
+
+def test_pick_best_and_keep_smile():
+    assert vd.pick_best([0.5, 0.7, None]) == (1, 0.7)
+    assert vd.pick_best([None, None]) == (0, None)
+    assert vd.keep_smile(0.65, 0.62) is True
+    assert vd.keep_smile(0.65, 0.55) is False  # sorriso que vira "outra pessoa" sai
+    assert vd.keep_smile(0.40, 0.35) is False  # abaixo do limiar de mesma pessoa
+    assert vd.keep_smile(None, 0.2) is True  # sem medição: comportamento antigo
+
+
+def test_head_boxes_square_inside_and_tracks_face():
+    dets = [(100 + t, 200, 60, 80) if t % 5 else None for t in range(40)]
+    b = vd.head_boxes(dets, 560, 896)
+    assert len(b) == 40
+    for x0, y0, s in b:
+        assert s == b[0][2] and s % 2 == 0
+        assert 0 <= x0 and x0 + s <= 560 and 0 <= y0 and y0 + s <= 896
+    x0, y0, s = b[20]
+    assert abs((x0 + s / 2) - (100 + 20 + 30)) <= 2  # centro segue o rosto (janela curta)
+    assert vd.head_boxes([None] * 10, 560, 896) is None
+    big = vd.head_boxes([(0, 0, 400, 400)] * 5, 300, 500)
+    assert big[0][2] <= 300 and big[0][0] == 0
+
+
+def test_paste_heads_upscales_and_keeps_outside():
+    import numpy as np
+
+    T, H, W = 3, 96, 64
+    fr = np.full((T, H, W, 3), 40, np.uint8)
+    crops = np.full((T, 512, 512, 3), 200, np.uint8)
+    out = vd.paste_heads(fr, crops, [(10, 10, 40)] * T, up=1.5)
+    assert out.shape == (T, 144, 96, 3)
+    assert abs(int(out[0, 140, 5, 0]) - 40) <= 2  # fora da cabeça: igual
+    c = out[0, int((10 + 20) * 1.5), int((10 + 20) * 1.5)]
+    assert c[0] > 40  # dentro da cabeça: mudou (cor casada puxa para o original, mas não some)
+
+
+def test_frame_portrait_same_rule_as_video():
+    import numpy as np
+
+    img = np.zeros((300, 300, 3), np.uint8)
+    out = vd.frame_portrait(img, (5, 5, 60, 80), n=128)
+    assert out.shape == (128, 128, 3)
+    assert out[0, 0].tolist() == [0, 0, 0]  # fora da foto → continua a borda da própria foto
+    assert vd.frame_portrait(img, (900, 900, 10, 10), n=32)[0, 0].tolist() == [0, 177, 64]  # caixa fora → cor do fundo
+
+
+def test_backlight_and_rim_are_bounded():
+    import numpy as np
+
+    g = vd.backlight(200, 100, 50, 20, 190)
+    assert g.shape == (200, 100) and abs(float(g.max()) - 0.13) < 1e-4 and float(g[0, 0]) < 0.01
+    a = np.zeros((50, 50), np.float32)
+    a[10:40, 10:40] = 1
+    dark = np.zeros((50, 50, 3), np.float32)
+    light = np.full((50, 50, 3), 200, np.float32)
+    assert float(vd.rim_light(a, dark).max()) > 0.05  # roupa escura ganha contorno
+    assert float(vd.rim_light(a, light).max()) == 0.0  # pele/roupa clara não (sem halo)
+
+
+def test_crop_meta_int_points_and_scale():
+    import types
+
+    import numpy as np
+
+    m = types.SimpleNamespace(kps_body=np.array([[100, 200], [110, 220]], np.int64), kps_lhand=None,
+                              kps_rhand=np.array([[150, 260]], np.int64), kps_face=None, width=560, height=896)
+    c = vd.crop_meta(m, 80, 180, 100, 512)
+    assert c.width == c.height == 512 and c.kps_body.dtype == np.float32
+    assert np.allclose(c.kps_body[0], [(100 - 80) * 5.12, (200 - 180) * 5.12])
+    assert m.kps_body[0, 0] == 100  # original intacto
