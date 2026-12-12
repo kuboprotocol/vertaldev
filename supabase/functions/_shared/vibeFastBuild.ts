@@ -133,6 +133,8 @@ export const FAST_MAX_FILES = 18; // FABI_FIX: 14 deixava o App e as telas fora 
 export const FAST_CONTRACT_MAX = 2000;
 /** Fase 10 C (run7): App disparava CustomEvent("parquinho:act") e a cena (outro grupo) nunca ouvia. */
 export const FAST_EVENTS_PLAN_RULE = "- Comunicação entre arquivos: prefira props/callbacks/refs declarados nas interfaces (ex.: a cena recebe `onReady(api)` ou um `actRef`). Se usar evento de window (CustomEvent), escreva no contract o nome exato, o detail, QUEM dispara e QUEM ouve (addEventListener num useEffect) — os dois arquivos são gerados sem se ver.";
+/** Fase 10 C (run8): App lia `(api as GameApi & { nearBia?: boolean }).nearBia` e a cena nunca preenchia. */
+export const FAST_NO_CAST_RULE = "Nunca leia de um objeto de outro arquivo um campo que a interface dele não tem (nada de `as X & { campo }`): o outro arquivo não sabe que precisa preencher. Use só o que a interface tem; o resto chega por props/callback.";
 export const FAST_INTERFACES_MAX = 4000; // fase 10 C: soma das assinaturas da lista de interfaces
 /** Plano: 2.000 cortava (teste ao vivo 30/11, 1ª rodada: 2.000/2.000 tokens → fallback de 5 min). */
 export const FAST_PLAN_MAX_TOKENS = 4000;
@@ -373,7 +375,7 @@ export function parseInterfaces(raw: unknown, files: FastFile[]): Array<{ path: 
 }
 export function fastInterfacesBlock(plan: Pick<FastPlan, "interfaces">): string {
   if (!plan.interfaces?.length) return "";
-  return ["INTERFACES ENTRE OS ARQUIVOS (exatas; quem exporta implementa assim, quem importa usa assim — mesmos nomes, mesmas props, mesmo retorno):", ...plan.interfaces.map((i) => `// ${i.path}\n${i.exports}`)].join("\n");
+  return ["INTERFACES ENTRE OS ARQUIVOS (exatas; quem exporta implementa assim, quem importa usa assim — mesmos nomes, mesmas props, mesmo retorno):", ...plan.interfaces.map((i) => `// ${i.path}\n${i.exports}`), FAST_NO_CAST_RULE].join("\n");
 }
 
 /** Configs pequenas juntas; o resto empacotado por peso (nunca passa de FAST_GROUP_BUDGET, salvo arquivo "l" sozinho). */

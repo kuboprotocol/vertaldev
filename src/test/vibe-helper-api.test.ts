@@ -7,12 +7,12 @@ import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HELPER_API } from '../../supabase/functions/_shared/vibeAppKit/helperApi.generated';
 import {
-  appContractProblems, appEventProblems, appEventsOf, contractProblems, fixHelperMissingImports, helperMissingImports, helperSpecFrom, HELPER_PATHS, HELPER_USAGE, helperApiBlock, helperCallProblems, helperOfSpec, matchBracket, splitTop,
+  appCastFieldProblems, appContractProblems, appEventProblems, appEventsOf, contractProblems, fixHelperMissingImports, helperMissingImports, helperSpecFrom, HELPER_PATHS, HELPER_USAGE, helperApiBlock, helperCallProblems, helperOfSpec, matchBracket, splitTop,
 } from '../../supabase/functions/_shared/vibeAppKit/helperApi';
 import { APP_HELPERS, helperRuntime } from '../../supabase/functions/_shared/vibeAppKit/appKit39';
 import { COLLISION3D_EXPORTS, COLLISION3D_RUNTIME } from '../../supabase/functions/_shared/vibeAppKit/collision3d';
 import {
-  FAST_APP_HELPERS, FAST_EVENTS_PLAN_RULE, fastGroupInstruction, fastHelpersGroupRule, fastPlanInstruction, fastRepairInstruction, loadVibeFastConfig, parseFastPlan, runVibeFastBuild, type FastPlan,
+  FAST_APP_HELPERS, FAST_EVENTS_PLAN_RULE, FAST_NO_CAST_RULE, fastInterfacesBlock, fastGroupInstruction, fastHelpersGroupRule, fastPlanInstruction, fastRepairInstruction, loadVibeFastConfig, parseFastPlan, runVibeFastBuild, type FastPlan,
 } from '../../supabase/functions/_shared/vibeFastBuild';
 import { API_OUT, collisionSource, renderApi, typecheckSnippets } from '../../scripts/app-kit/helper-api.mjs';
 
@@ -355,5 +355,35 @@ describe('app events between parallel files (live run7: "Passar a bola" did noth
     for (const r of ['run3g', 'run4', 'run5', 'run6']) expect(appEventProblems(live(r))).toEqual({});
     expect(fastPlanInstruction).toBeTypeOf('function');
     expect(FAST_EVENTS_PLAN_RULE).toMatch(/QUEM dispara e QUEM ouve/);
+  });
+});
+
+describe('field read through a cast that nobody fills (live run8: actions never showed)', () => {
+  const types = `export interface GameApi { setInput(x: number, y: number): void; doAction(id: string): void; reset(): void; }`;
+  it('asks the file that builds the API object to add the field', () => {
+    const out = appCastFieldProblems(files({
+      'src/game/types.ts': types,
+      'src/App.tsx': `import type { GameApi } from "./game/types"; const api = apiRef.current as (GameApi & { nearBia?: boolean }) | null; const n = api?.nearBia;`,
+      'src/Scene.tsx': `import type { GameApi } from "./game/types"; apiRef.current = { setInput(x, y) {}, doAction: (id) => go(id), reset() {} }; actionsFor(bia, { nearBia });`,
+    }));
+    expect(Object.keys(out)).toEqual(['src/Scene.tsx']);
+    expect(out['src/Scene.tsx'][0]).toMatch(/lê `nearBia` do objeto GameApi.*get nearBia\(\)/);
+  });
+  it('clean when the field is filled (getter, key or assignment) or is in the interface; reader asked when no implementer', () => {
+    for (const fill of ['get nearBia() { return near; }', 'nearBia: false,', '']) {
+      const scene = `apiRef.current = { setInput(x, y) {}, doAction: (id) => go(id), reset() {}, ${fill} };` + (fill ? '' : ' api.nearBia = true;');
+      expect(appCastFieldProblems(files({ 'src/game/types.ts': types, 'src/App.tsx': `import type { GameApi } from "./game/types"; (apiRef.current as GameApi & { nearBia?: boolean }).nearBia;`, 'src/Scene.tsx': scene }))).toEqual({});
+    }
+    expect(appCastFieldProblems(files({ 'src/game/types.ts': types, 'src/App.tsx': `import type { GameApi } from "./game/types"; (apiRef.current as GameApi & { reset: () => void }).reset();` }))).toEqual({});
+    const lone = appCastFieldProblems(files({ 'src/game/types.ts': types, 'src/App.tsx': `import type { GameApi } from "./game/types"; (apiRef.current as GameApi & { near?: boolean }).near;` }));
+    expect(lone['src/App.tsx'][0]).toMatch(/Use só o que GameApi tem/);
+  });
+  it('live run8 fixture flagged on Scene3D (nearBia + hasBall); earlier runs clean; groups get the no-cast rule', () => {
+    const live = (name: string) => files(JSON.parse(fs.readFileSync(`${__dirname}/fixtures/vibe-p10/${name}.json`, 'utf8')));
+    const r8 = contractProblems(live('run8'));
+    expect(Object.keys(r8)).toEqual(['src/components/Scene3D.tsx']);
+    expect(r8['src/components/Scene3D.tsx'].join(' ')).toMatch(/`nearBia`, `hasBall`/);
+    for (const r of ['run3g', 'run4', 'run5', 'run6', 'run7']) expect(appCastFieldProblems(live(r))).toEqual({});
+    expect(fastInterfacesBlock({ interfaces: [{ path: 'src/a.ts', exports: 'export const a = 1' }] })).toContain(FAST_NO_CAST_RULE);
   });
 });
