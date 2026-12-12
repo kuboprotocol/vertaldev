@@ -58,6 +58,7 @@ import {
 import { isSafePath } from "../_shared/vibeAgentCore.ts";
 import { type ModelReply, runVertalCodeAi, type VcaEvent, type VcaPlan } from "../_shared/vertalCodeAi/core.ts";
 import { modelLatency, ownHealth, runChain } from "../_shared/vertalCodeAi/chainRunner.ts";
+import type { TurboCacheStore } from "../_shared/vertalCodeAi/llmTurbo.ts"; // VERTAL_LLM_TURBO (desligado por padrão)
 import {
   CEREBRAS_MODELS_URL,
   FreeQuotaMonitor,
@@ -299,6 +300,26 @@ const freeQuota = new FreeQuotaMonitor({
   log: (m) => console.warn(m),
 });
 
+// VERTAL_LLM_TURBO.cache (desligado por padrão): cache de resposta exata na tabela JÁ EXISTENTE ai_gateway_cache
+// (task_kind "vca_resp_cache", chave = SHA-256 do pedido; sem migração). Só é usado se a config ligar o cache.
+const turboCache: TurboCacheStore = {
+  async get(key) {
+    const { data } = await quotaDb()
+      .from("ai_gateway_cache")
+      .select("content, expires_at")
+      .eq("key", key)
+      .gte("expires_at", new Date().toISOString())
+      .maybeSingle();
+    return typeof data?.content === "string" ? data.content : null;
+  },
+  async set(key, value, ttlS) {
+    await quotaDb().from("ai_gateway_cache").upsert(
+      { key, content: value, task_kind: "vca_resp_cache", model: "vertal-code-ai", expires_at: new Date(Date.now() + ttlS * 1_000).toISOString() },
+      { onConflict: "key" },
+    );
+  },
+};
+
 /** Executa a cadeia (lógica em _shared/vertalCodeAi/chainRunner.ts, testada no Vitest). */
 async function callChain(
   chain: VcaModel[],
@@ -317,6 +338,8 @@ async function callChain(
     latency: modelLatency,
     defer: (p) => (globalThis as Loose).EdgeRuntime?.waitUntil?.(p),
     quota: freeQuota,
+    // VERTAL_LLM_TURBO.cache: só lido/gravado quando a config liga o cache (padrão: desligado).
+    turboCache,
     log: (m) => console.log(m),
     warn: (m) => console.warn(m),
   });
