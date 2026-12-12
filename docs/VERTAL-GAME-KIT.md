@@ -290,7 +290,7 @@ Any Vibe Code / Vertal Chat 3D app where the player plays with characters gets `
 - **Taking turns.** Behaviour `{ type: "play", game: "swing", with: [...] }`: the nearest swing; one rides 10–14 s (pumping), the next stands behind and gives the SEAT a gentle push when it comes back (only at the back, only while low: max ~29°), the others wait beside the frame and cheer; then the seat slows, the rider steps off, the next climbs on. When the player stands close at the change the kids leave the seat free ("Sua vez!"). In a conversation the rider brakes and steps off.
 - **Player actions.** "Balançar" (ride a free swing: pumps by itself; the stick or E = "Descer do balanço", the seat brakes first), "Empurrar o balanço de {n}" (stand behind, one gentle push of the seat; the rider laughs). Bubbles pt/en/es.
 - **Auto-QA `swing`.** Per rider and chapter: hips on the seat (attachment ≤ 0.12 m), feet clear of the ground, angle ≤ 34°, clips; self-test result `swing { groups, rides, pushes, autoPushes, playerRide, playerPush, getOff, turns, maxAngleDeg, maxAttach, minFoot, clips }`. Test API `__game.swings`, `__game.rides`.
-- Old Man ch1 (data only): Lia, Pedrinho and Tico take turns on the creaky swing (was a ball game between Pedrinho and Tico; Lia now waits at the swing instead of the mango tree).
+- Old Man ch1 (data only): Lia, Pedrinho and Tico take turns on the creaky swing (was a ball game between Pedrinho and Tico; Lia now waits at the swing instead of the mango tree). A jump-rope group whose spot is on a swing's path moves to open ground (ch4 Tico + Lia: 2.3 m clearance).
 - Tests: `src/test/vibe-game-kit-v42.test.ts`.
 
 ### Absorção 4.2 (phase 11)
