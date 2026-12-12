@@ -10,6 +10,7 @@
 // e o recebimento do Vertal Mail (handler `email`, worker/mailboxInbound.ts; só com Email Routing apontado para cá).
 // e o "KYC no celular" do Navigator em /api/kyc/* + página /k/<token> (docs/VERTAL-KYC-CELULAR.md; flag VERTAL_KYC_HANDOFF_*).
 // e as imagens dos Games de /recompensas em /api/games/img/<id> (worker/gamesImageRoutes.ts).
+// e a API do agente de jogos em /api/gamekit/<op> (worker/gamekitRoutes.ts, docs/GAME-AGENTS.md).
 import { crawlPriceFor, formatCrawlerPrice, isInBandPricing } from './payPerCrawl';
 import { isPaidPath, parsePaidPrefixes, verifyPaymentContext } from './monetizationGateway';
 import { siteVerificationResponse } from './siteVerification';
@@ -26,6 +27,8 @@ import { handleVertalPixelConfig, vertalGatewayOrigin, VERTAL_PIXEL_CONFIG_PATH,
 import { isVertalProxyPath, proxyVertal } from './vertalProxy';
 import { KYC_API_PREFIX, KYC_PHONE_PATH, handleKyc } from './kycRoutes';
 import { GAMES_IMAGE_PREFIX, handleGamesImage } from './gamesImageRoutes';
+// Game Agents: API do agente de jogos para agentes de fora (MABUX, Picucho) — docs/GAME-AGENTS.md.
+import { GAMEKIT_API_PREFIX, handleGamekit } from './gamekitRoutes';
 // Vertal Apps · "Instalar como app" (docs/VERTAL-APPS-INSTALAR.md): desligado sem VERTAL_APPS_INSTALL_ENABLED.
 import { handleVertalApps, isVertalAppPage, vertalAppsEnabled, vertalAppsPermissionsPolicy, type VertalAppsEnv } from './vertalAppsRoutes';
 // Vertal Apps · notificações com o app fechado (Web Push): desligado sem VERTAL_APPS_PUSH_ENABLED.
@@ -124,6 +127,10 @@ export default {
 
     if (url.pathname === KYC_API_PREFIX || url.pathname.startsWith(`${KYC_API_PREFIX}/`)) {
       return handleKyc(request, env, url);
+    }
+
+    if (url.pathname === GAMEKIT_API_PREFIX || url.pathname.startsWith(`${GAMEKIT_API_PREFIX}/`)) {
+      return handleGamekit(request, env as Env & { SUPABASE_URL?: string; SUPABASE_PUBLISHABLE_KEY?: string }, url);
     }
 
     // Imagens dos Games (/recompensas): servidas pelo vertal.dev, nunca pelo host da rede.

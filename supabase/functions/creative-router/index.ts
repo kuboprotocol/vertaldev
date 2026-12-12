@@ -145,6 +145,10 @@ import { appQaRequest } from "../_shared/vibeAppKit/appQaServer.ts"; // VIBE_GAM
 import { wantsAppKitChat } from "../_shared/vibeAppKit/chat.ts"; // VIBE_GAME_KIT fase 7
 import { wantsStackRule } from "../_shared/vertalStack.ts"; // VERTAL_STACK: regra de stack pela necessidade só quando a conversa pede site/app
 import { gameQaRequest } from "../_shared/vibeGameKit/qaServer.ts"; // VIBE_GAME_KIT v3.6 Auto-QA: visão nos quadros do self-test
+import { gameAgentEdge } from "../_shared/gameAgent/edge.ts"; // GAME_AGENTS: agente de jogos para todos os agentes (flag VERTAL_GAME_AGENT_*, interruptor VERTAL_VGK_KILL agent)
+import { expandLoucaEnv } from "../_shared/louca/config.ts"; // GAME_AGENTS: allowlist da LOUCA
+import { isLoucaVibeEnabled } from "../_shared/louca/vibe.ts"; // GAME_AGENTS
+import { gameAgentAllowed, wantsGameAgent } from "../_shared/gameAgent/core.ts"; // GAME_AGENTS
 import { gameKitAllowed, gameKitConfig, wantsGameKitChat } from "../_shared/vibeGameKit/core.ts"; // VIBE_GAME_KIT
 import { gameBriefBlock } from "../_shared/vibeGameKit/core.ts"; // VIBE_GAME_KIT v2: brief do jogo no Vertal Chat
 import { domainBuyChatTurn, domainBuyEdge, domainBuyRememberCountry } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: "compro o domínio pra você" (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
@@ -249,6 +253,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
       model: async (msgs) => (await runGateway({ messages: msgs, kind: "marketing", tier: "flash", json: true, temperature: 0.6, maxTokens: 3500, noCache: true })).content, // MARKETING_SQUAD
       web: (input) => handleChatBrainOp(user, input), // MARKETING_SQUAD
       growthContext: (agentId) => webGrowthSquadContext(user, agentId, { env: Deno.env.toObject(), store: supabaseGrowthStore(supaAdmin()) }), // MARKETING_SQUAD + WEB_GROWTH: espião/tendências/atendimento/analista/publicador recebem o radar e o relatório ("" sem a flag)
+      gameAgent: gameAgentAllowed(Deno.env.toObject(), user.id, "squad"), // GAME_AGENTS: Esquadrão pode sugerir anúncio jogável (o chat oferece; nada roda sozinho)
       balance: async (chargeAdmins) => { const a = supaAdmin(); const { data: adm } = await a.rpc("is_admin", { p_user_id: user.id }); if (adm && !chargeAdmins) return null; const { data: sub } = await a.from("subscriptions").select("edits_limit,edits_used").eq("user_id", user.id).eq("is_active", true).maybeSingle(); return sub ? Math.max(0, Number(sub.edits_limit ?? 0) - Number(sub.edits_used ?? 0)) : 0; }, // MARKETING_SQUAD: saldo para o plano avisar antes de rodar (admin sem cobrança = null)
     }, idempotencyKey); // MARKETING_SQUAD
     if (body?.tool === "web_growth") return await webGrowthEdge(user, body?.growth ?? {}, { // WEB_GROWTH: fora da flag/allowlist → 404; radar 2 créditos só com VERTAL_WEB_GROWTH_CHARGE=true (proposta)
@@ -262,6 +267,13 @@ Deno.serve(withRefundOnFailure(async (req) => {
     if (body?.tool === "app_qa") { const [st, out] = await appQaRequest(user, body?.app ?? {}); return jsonResponse(st, out); } // VIBE_GAME_KIT fase 7: QA visual de apps (cota app_qa_vision, interruptor VERTAL_VGK_KILL app_qa)
     if (body?.tool === "game_qa") { const [st, out] = await gameQaRequest(user, body?.game ?? {}); return jsonResponse(st, out); } // VIBE_GAME_KIT v3.6 Auto-QA (cota diária, interruptor VERTAL_VGK_KILL qa)
     if (body?.tool === "chain_studio") return await chainStudioEdge(user, body?.chain ?? {}, { env: Deno.env.toObject(), json: jsonResponse, rateLimit: enforceRateLimit }); // CHAIN_STUDIO: fora da flag/allowlist → 404; só valida/planeja, não grava nem cobra
+    if (body?.tool === "gamekit") return await gameAgentEdge(user, body?.gamekit ?? {}, { // GAME_AGENTS: fora da flag/allowlist → 404; nenhum preço novo (Vibe Code de sempre + cotas do Game Kit)
+      env: Deno.env.toObject(), admin: supaAdmin(), json: jsonResponse, rateLimit: enforceRateLimit, // GAME_AGENTS
+      vibe: (vb) => fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/vibe-code-agent`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: req.headers.get("Authorization") ?? "", apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? "" }, body: JSON.stringify(vb) }), // GAME_AGENTS: com o JWT do próprio usuário (créditos de sempre)
+      gameQa: (raw) => gameQaRequest(user, raw), // GAME_AGENTS
+      publish: (raw) => gamePublishEdge(user, raw, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }), // GAME_AGENTS
+      loucaAllowed: (id) => isLoucaVibeEnabled(expandLoucaEnv(Deno.env.toObject()), id), // GAME_AGENTS: LOUCA só na allowlist dela
+    }); // GAME_AGENTS
     if (body?.tool === "game_publish") return await gamePublishEdge(user, body?.game ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // GAME_PUBLISH: fora da flag/allowlist → 404
     if (body?.tool === "cameras") return await camerasEdge(user, body?.cameras ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // VERTAL_CAMERAS: fora da flag/allowlist → 404
     if (body?.tool === "dns") return await dnsToolsEdge(user, body?.dns ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // DNS_TOOLS: fora da flag/allowlist → 404
@@ -899,6 +911,8 @@ async function handleAgentChat(
   const camerasOk = !delegated && camerasAllowedFor(Deno.env.toObject(), user.id); // VERTAL_CAMERAS (fora da allowlist nada muda)
   const gamePublishOn = !delegated && wantsGamePublish(all.filter((m) => m.role === "user").map((m) => m.content).slice(-6)) && await gamePublishAllowedFor(Deno.env.toObject(), supaAdmin(), user.id).catch(() => false); // GAME_PUBLISH: só a conversa que fala de publicar jogo E conta liberada; senão o prompt é o mesmo
   const gameKitOn = !delegated && gameKitAllowed(gameKitConfig(Deno.env.toObject()), user.id) && wantsGameKitChat(all.filter((m) => m.role === "user").map((m) => String(m.content))); // VIBE_GAME_KIT: senão o prompt é o mesmo
+  const gameAgentOk = !delegated && gameAgentAllowed(Deno.env.toObject(), user.id, "chat"); // GAME_AGENTS: flag VERTAL_GAME_AGENT_* (exige o Game Kit) e interruptor agent/agent_chat
+  const gameAgentOn = gameAgentOk && (gameKitOn || wantsGameAgent([...all.filter((m) => m.role === "user").map((m) => String(m.content)).slice(-6), ...results.slice(-4)])); // GAME_AGENTS: senão o prompt é o mesmo
   const chainStudioOk = !delegated && chainStudioAllowed(chainStudioConfig(Deno.env.toObject()), user.id); // CHAIN_STUDIO
   const chainStudioOn = chainStudioOk && wantsChainStudioChat(all.filter((m) => m.role === "user").map((m) => String(m.content))); // CHAIN_STUDIO: senão o prompt é o mesmo
   const camerasOn = camerasOk && wantsCameras(all.filter((m) => m.role === "user").map((m) => m.content).slice(-6)); // VERTAL_CAMERAS: senão o prompt é o mesmo
@@ -984,6 +998,7 @@ async function handleAgentChat(
     ...(camerasOn ? { cameras: true } : {}), // VERTAL_CAMERAS
     ...(gamePublishOn ? { gamePublish: true } : {}), // GAME_PUBLISH
     ...(gameKitOn ? { gameKit: true } : {}), // VIBE_GAME_KIT
+    ...(gameAgentOn ? { gameAgent: true } : {}), // GAME_AGENTS
     ...(!delegated && !gameKitOn && wantsAppKitChat(all.filter((m) => m.role === "user").map((m) => String(m.content))) ? { appKit: true } : {}), // VIBE_GAME_KIT fase 7 (absorção): narração / QA visual / export em apps
     ...(!delegated && !gameKitOn && wantsStackRule(all.filter((m) => m.role === "user").map((m) => String(m.content))) ? { stackRule: true } : {}), // VERTAL_STACK: mesma regra de stack do Vibe Code quando a conversa pede site/app
     ...(chainStudioOn ? { chainStudio: true } : {}), // CHAIN_STUDIO
@@ -1219,6 +1234,7 @@ async function handleAgentChat(
     { const squadFix = ensureMarketingSquadAction({ enabled: marketingSquadOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (squadFix.forced) { actions = squadFix.actions as typeof actions; console.warn("[creative-router] MARKETING_SQUAD: pedido explícito do esquadrão virou a ação squad"); } } // MARKETING_SQUAD
     if (!camerasOk) actions = actions.filter((a) => a.tool !== "cameras"); // VERTAL_CAMERAS: conta fora da lista nunca recebe a ação
     if (!gamePublishOn) actions = actions.filter((a) => a.tool !== "game_publish"); // GAME_PUBLISH: idem
+    if (!gameAgentOk) actions = actions.filter((a) => a.tool !== "game_agent"); // GAME_AGENTS: conta fora da lista nunca recebe a ação
     if (!chainStudioOk) actions = actions.filter((a) => a.tool !== "chain_studio"); // CHAIN_STUDIO: conta fora da lista nunca recebe a ação
     if (!dnsAllowed) actions = actions.filter((a) => a.tool !== "dns"); // DNS_TOOLS: conta fora da lista nunca recebe a ação
     // Pedido do Vibe Code: só leitura/pesquisa/imagem, filtrado AQUI no servidor (nunca vibe_code).

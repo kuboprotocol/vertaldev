@@ -31,6 +31,8 @@ export interface MarketingSquadDeps {
   now?: () => Date;
   /** WEB_GROWTH: DADOS do Crescer na internet para este agente ("" = sem flag/sem dados; o Esquadrão segue igual). */
   growthContext?: (agentId: string) => Promise<string>;
+  /** GAME_AGENTS: agente de jogos liberado para a conta (agente squad). Ausente/false = nunca sugere game_agent. */
+  gameAgent?: boolean;
   /** Saldo de créditos para o plano avisar antes ("null" = não se aplica, ex. admin sem cobrança). */
   balance?: (chargeAdmins: boolean) => Promise<number | null>;
 }
@@ -113,6 +115,7 @@ export async function marketingSquadEdge(
   const growth = deps.growthContext ? await deps.growthContext(agent.id).catch(() => "") : ""; // WEB_GROWTH
   const messages = buildAgentMessages({
     agent, brief, lang, previous, research, ...(growth ? { growth } : {}), // WEB_GROWTH
+    ...(deps.gameAgent ? { gameAgent: true } : {}), // GAME_AGENTS
     ...(agent.id === "revisor" ? { lint: lintForReviewer(previous) } : {}),
   });
   let out;
@@ -127,6 +130,7 @@ export async function marketingSquadEdge(
     }
   }
   if (!growth) out = { ...out, handoffs: out.handoffs.filter((h) => h.tool !== "web_growth") }; // WEB_GROWTH: sem a flag, nunca sugere
+  if (!deps.gameAgent) out = { ...out, handoffs: out.handoffs.filter((h) => h.tool !== "game_agent") }; // GAME_AGENTS: sem a flag, nunca sugere
   const final = withSources(out, sources.slice(0, SQUAD_LIMITS.maxSources), lang);
   return deps.json(200, {
     ok: true,

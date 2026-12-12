@@ -104,6 +104,7 @@ import { handlePicucho, type PicuchoTier } from "../_shared/picucho/handler.ts";
 // LOUCA · Crazy Woman Chat (aditivo, desligado: VERTAL_LOUCA_* no VERTAL_GPU_CONFIG). Ação "louca". Não cobra, só lê o saldo.
 import { expandLoucaEnv } from "../_shared/louca/config.ts";
 import { handleLouca } from "../_shared/louca/handler.ts";
+import { gameAgentAllowed } from "../_shared/gameAgent/core.ts"; // GAME_AGENTS
 import { buildLoucaFilesContext, isLoucaFilesEnabled } from "../_shared/louca/files.ts"; // LOUCA_FILES: "+" da LOUCA
 import { chatFilesAllowed, loadChatFilesConfig } from "../_shared/chatFiles/config.ts"; // LOUCA_FILES
 import { supabaseChatFilesStore } from "../_shared/chatFiles/store.ts"; // LOUCA_FILES
@@ -849,6 +850,7 @@ const vcaHandle = async (req: Request): Promise<Response> => {
       const r = await handleLouca(body, {
         env: loucaEnv,
         userId,
+        ...(userId && gameAgentAllowed(Deno.env.toObject(), userId, "louca") ? { gameAgent: true } : {}), // GAME_AGENTS: jogo pedido à LOUCA → agente de jogos (allowlist da LOUCA continua valendo)
         ...(filesStore && userId ? {
           files: {
             context: (ids: string[]) => buildLoucaFilesContext(ids, {

@@ -15,7 +15,7 @@ export interface LoucaReply { filesRead?: number; reply: string; mode: string; m
 export interface LoucaNavRequest { task: string; url?: string; lang: 'pt' | 'en' | 'es' }
 export interface LoucaStatus { enabled: boolean; credit: LoucaCredit | null; vibeCode?: boolean; /** LOUCA_FILES: "+" liberado */ files?: boolean; /** LOUCA_NAVIGATOR: navegador na nuvem liberado */ navigator?: boolean }
 /** LOUCA → Vibe Code: o servidor mandou construir (pedido do dono, no idioma dele). */
-export interface LoucaHandoff { prompt: string; lang: 'pt' | 'en' | 'es' }
+export interface LoucaHandoff { prompt: string; lang: 'pt' | 'en' | 'es'; /** GAME_AGENTS: pedido de jogo → agente de jogos */ game?: boolean }
 /** Cartão do build no Vibe Code dentro da conversa. */
 export interface LoucaVibeCard { status: 'running' | 'done' | 'error' | 'interrupted'; lang: 'pt' | 'en' | 'es'; conversationId?: string; title?: string; files?: number; progress?: string }
 export interface LoucaChatMsg { id: string; role: 'user' | 'assistant'; content: string; mood?: string | null; mode?: string; credit?: LoucaCredit | null; error?: boolean; vibe?: LoucaVibeCard; /** LOUCA_NAVIGATOR: cartão do Vertal Navigator */ nav?: NavigatorCardData; /** MEDIA_V2 */ image?: { url: string; aspect: string; promptUsed?: string; edited?: boolean }; /** LOUCA_FILES: anexos do "+" */ files?: ChatFileRef[] }
