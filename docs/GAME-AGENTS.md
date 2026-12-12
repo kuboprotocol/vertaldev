@@ -35,12 +35,12 @@ MABUX does not run from this repo (GitMoon `kuboprotocol/mabux`, its own Worker)
 
 ## Flags and kill switch (no deploy needed)
 
-First value wins: standalone secret → key inside `VERTAL_GPU_CONFIG` → default.
+First value wins: standalone secret → key inside `VERTAL_GPU_CONFIG` → default. (The Supabase project is at its 100-secret cap, so in practice use keys inside `VERTAL_GPU_CONFIG`.)
 
 | Key | Values |
 | --- | --- |
-| `VERTAL_GAME_AGENT_ENABLED` | empty = only Laércio · `all` = everyone · `false` = nobody. Also needs the Game Kit (`VERTAL_VIBE_GAME_KIT_ENABLED`). |
-| `VERTAL_GAME_AGENT_USER_IDS` | uuids (empty = only Laércio; `*` = all) |
+| `VERTAL_GAME_AGENT_ENABLED` | empty (and no USER_IDS) = **follows the Game Kit** (`VERTAL_VIBE_GAME_KIT_*`, today `all`: whoever has the kit has the agent) · `true` = only the list below · `all` = everyone · `false` = nobody. Always also needs the Game Kit. |
+| `VERTAL_GAME_AGENT_USER_IDS` | uuids (empty = only Laércio when ENABLED has a value; `*` = all) |
 | `VERTAL_GAME_AGENT_AGENTS` | which agents may call it; default `chat,squad,louca,api` (add `mabux`, `picucho` when their workers call it) |
 | `VERTAL_VGK_KILL` | `agent` (all agents) or `agent_chat`, `agent_louca`, `agent_squad`, `agent_api`, `agent_mabux`, `agent_picucho`; the existing `android` / `desktop` / `itch` / `steam` / `web` / `qa` / `online` keys still pause those parts |
 
