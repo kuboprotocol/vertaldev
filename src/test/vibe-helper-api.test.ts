@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HELPER_API } from '../../supabase/functions/_shared/vibeAppKit/helperApi.generated';
 import {
-  appContractProblems, contractProblems, HELPER_PATHS, HELPER_USAGE, helperApiBlock, helperCallProblems, helperOfSpec, matchBracket, splitTop,
+  appContractProblems, contractProblems, fixHelperMissingImports, helperMissingImports, helperSpecFrom, HELPER_PATHS, HELPER_USAGE, helperApiBlock, helperCallProblems, helperOfSpec, matchBracket, splitTop,
 } from '../../supabase/functions/_shared/vibeAppKit/helperApi';
 import { APP_HELPERS, helperRuntime } from '../../supabase/functions/_shared/vibeAppKit/appKit39';
 import { COLLISION3D_EXPORTS, COLLISION3D_RUNTIME } from '../../supabase/functions/_shared/vibeAppKit/collision3d';
@@ -143,6 +143,36 @@ export function useGame(bia: Mate) {
   });
 });
 
+describe('helper export called without import (live run6: stepFollowers is not defined)', () => {
+  it('detects it, skips local declarations, and fixes it deterministically', () => {
+    expect(helperSpecFrom('src/components/Scene.tsx', 'vertalInteract')).toBe('../lib/vertalInteract');
+    expect(helperSpecFrom('src/App.tsx', 'vertalInteract')).toBe('./lib/vertalInteract');
+    expect(helperSpecFrom('src/lib/game.ts', 'vertalCollision')).toBe('./vertalCollision');
+    const scene = 'import * as THREE from "three";\nimport {\n  Ball,\n  type Mate,\n} from "../lib/vertalInteract";\nexport function tick(dt: number, bia: Mate, p: THREE.Vector3) { stepFollowers(dt, { pos: p }, [bia]); const s = new VertalColliders(10); return new Ball() && s; }';
+    const miss = helperMissingImports('src/components/Scene.tsx', scene);
+    expect(miss.join('\n')).toMatch(/usa `stepFollowers` de lib\/vertalInteract sem importar/);
+    expect(miss.join('\n')).toMatch(/usa `VertalColliders` de lib\/vertalCollision sem importar.*"\.\.\/lib\/vertalCollision"/);
+    expect(helperMissingImports('src/a.ts', 'function react(x: string) { return x; }\nexport const y = react("a");')).toEqual([]);
+    expect(helperMissingImports('src/a.ts', 'export function f(stepFollowers: () => void) { stepFollowers(); }')).toEqual([]);
+    const m = new Map([['src/components/Scene.tsx', { content: scene }]]);
+    expect(fixHelperMissingImports(m, (p) => p !== 'src/lib/vertalPhoto.ts').sort()).toEqual(['src/components/Scene.tsx: VertalColliders', 'src/components/Scene.tsx: stepFollowers']);
+    expect(helperMissingImports('src/ActionBar.tsx', 'export function ActionBar({ acts, onAction }: { acts: string[]; onAction: (a: string) => void }) { return acts.map((a) => onAction(a)); }')).toEqual([]);
+    const fixed = m.get('src/components/Scene.tsx')!.content;
+    expect(fixed).toMatch(/import \{\s*Ball,\s*type Mate, stepFollowers \} from "\.\.\/lib\/vertalInteract"/);
+    expect(fixed).toContain('import { VertalColliders } from "../lib/vertalCollision";');
+    expect(helperMissingImports('src/components/Scene.tsx', fixed)).toEqual([]);
+    const off = new Map([['src/x.ts', { content: 'export const k = stepFollowers(0, { x: 0, z: 0 }, []);' }]]);
+    expect(fixHelperMissingImports(off, () => false)).toEqual([]);
+  });
+  it('live run6 fixture: flagged, then clean after the deterministic fix', () => {
+    const m = new Map(Object.entries(JSON.parse(fs.readFileSync(`${__dirname}/fixtures/vibe-p10/run6.json`, 'utf8')) as Record<string, string>).map(([p, c]) => [p, { content: c }]));
+    expect(JSON.stringify(contractProblems(m))).toMatch(/usa `stepFollowers` de lib\/vertalInteract sem importar/);
+    expect(fixHelperMissingImports(m)).toEqual(['src/components/Scene.tsx: stepFollowers']);
+    // what was left in run6 after the import fix: the action list went to <ActionBar> as objects (every chip read "Acenar")
+    expect(contractProblems(m)).toEqual({ 'src/App.tsx': [expect.stringMatching(/<ActionBar actions=\{actions\}> — ActionBar .* espera InteractAct\[\] .* lista de objetos/)] });
+  });
+});
+
 describe('appContractProblems (props/imports/hooks between parallel files)', () => {
   it('flags unknown and missing props, named imports and hook keys', () => {
     const out = appContractProblems(files({
@@ -165,6 +195,27 @@ export default function App() {
     expect(app).toMatch(/não exporta `JoystickPad`/);
     expect(app).toMatch(/useGameState\(\) .* devolve \{ passes, reset \} — não tem `resetPasses`/);
     expect(out['src/ui/Joystick.tsx']).toBeUndefined();
+  });
+  it('flags an array of objects passed to a prop typed as a list of string ids (live run6)', () => {
+    const comp = 'import { type InteractAct } from "../lib/vertalInteract";\ntype Mood = "a" | "b";\nexport interface BarProps { actions: InteractAct[]; moods?: Mood[]; names: string[]; items: { id: string }[] }\nexport function Bar({ actions, moods, names, items }: BarProps) { return null; }';
+    const bad = appContractProblems(files({
+      'src/components/Bar.tsx': comp,
+      'src/App.tsx': `import { Bar } from "./components/Bar";
+export default function App() {
+  const actions = useMemo(() => {
+    const ids = actionsFor(bia);
+    return ids.map((id) => ({ id, label: actLabel(id) }));
+  }, []);
+  const moods = list.map((m) => ({ m }));
+  const names = list.map((n) => n.name);
+  const items = list.map((x) => ({ id: x }));
+  return <Bar actions={actions} moods={moods} names={names} items={items} />;
+}`,
+    }))['src/App.tsx'].join('\n');
+    expect(bad).toMatch(/<Bar actions=\{actions\}> — Bar .* espera InteractAct\[\]/);
+    expect(bad).toMatch(/<Bar moods=\{moods\}>/);
+    expect(bad).not.toMatch(/names=/);
+    expect(bad).not.toMatch(/items=/);
   });
   it('no false alarms: matching props, spreads, open props, generics, React.FC, default re-export', () => {
     const out = appContractProblems(files({
@@ -258,6 +309,9 @@ describe('vertalInteract tolerant constructors (fase 10 C)', () => {
     expect(seen.has('throw')).toBe(true);
     expect(seen.has('friend_caught') || seen.has('caught')).toBe(true);
     expect(g2.update(0.016)).toBeNull(); // no positions: no crash
+    expect(mod.toAct({ id: 'highfive', label: 'Toca aqui' })).toBe('highfive'); // app passed { id, label } objects
+    expect(mod.actionsFor({ id: 'bia', kid: true, bond: 'friend', pos: { x: 0, z: 0 } }, { hasBall: false })).toContain('pass'); // a Ball exists (made above): passing can start
+    expect(mod.react({ id: 'pass' } as unknown as string, { id: 'bia', pos: { x: 0, z: 0 } }).act).toBe('pass');
     expect(g2.press()).toBe(false);
   });
 });

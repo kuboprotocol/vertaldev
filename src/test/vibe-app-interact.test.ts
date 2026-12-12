@@ -21,7 +21,10 @@ describe('vertalInteract: context actions + reactions (kid-safe)', () => {
     expect(fresh.actionsFor(mate())).not.toContain('pass');
     new fresh.Ball();
     expect(fresh.actionsFor(mate()).slice(0, 2)).toEqual(['pass', 'kick']);
-    expect(fresh.actionsFor(mate(), { hasBall: false })).not.toContain('pass');
+    // fase 10 C (run6): the app sent hasBall:false before the first pass and "passar a bola" never showed — a friend can
+    // always start passing a ball that exists; kicking still needs the ball in hand
+    expect(fresh.actionsFor(mate(), { hasBall: false })).toContain('pass');
+    expect(fresh.actionsFor(mate(), { hasBall: false })).not.toContain('kick');
   });
   it('offers the right actions by bond, pose and game; nothing aggressive exists', () => {
     expect(bondOf({ id: 'mae', name: 'Mãe' })).toBe('family');

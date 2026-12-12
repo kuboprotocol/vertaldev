@@ -251,14 +251,46 @@ function instanceExprs(code: string, cls: string): string[] {
   return [...out];
 }
 
+/** Relative import specifier from an app file to src/lib/<helper>. */
+export function helperSpecFrom(path: string, helper: string): string {
+  const from = path.split("/").slice(0, -1), to = ["src", "lib", helper];
+  let i = 0; while (i < from.length && i < to.length - 1 && from[i] === to[i]) i++;
+  const up = from.length - i;
+  return (up ? "../".repeat(up) : "./") + to.slice(i).join("/");
+}
+
+/**
+ * Helper exports CALLED in a file that never imports them (live run 11/12, run6: Scene.tsx called stepFollowers(…) and
+ * imported only Ball/CatchGame → "stepFollowers is not defined" on start). Locally declared names are skipped.
+ */
+export function helperMissingImports(path: string, content: string): string[] {
+  if (!/\.(?:tsx?|jsx?)$/.test(path) || HELPER_PATHS[path]) return [];
+  const code = codeOnly(content);
+  const bound = new Set<string>();
+  for (const st of parseImports(content)) { for (const b of st.named) bound.add(b.local); if (st.def) bound.add(st.def); if (st.ns) bound.add(st.ns); }
+  const out: string[] = [];
+  for (const [helper, api] of Object.entries(HELPER_API)) {
+    for (const [name, ex] of Object.entries(api.shape)) {
+      if (ex.kind === "type" || ex.kind === "const" || bound.has(name)) continue;
+      const used = ex.kind === "class" ? callsOf(code, name, true).length > 0 : callsOf(code, name).length > 0;
+      if (!used) continue;
+      const N = reEsc(name);
+      if (new RegExp(`(?:function\\*?|class|const|let|var)\\s+${N}\\b`).test(code) || new RegExp(`(?:const|let|var)\\s*\\{[^}]*\\b${N}\\b[^}]*\\}\\s*=`).test(code) || new RegExp(`\\(\\s*\\{[^}]*(?<![\\w$.:])${N}\\b[^}]*\\}`).test(code) || new RegExp(`\\.\\s*${N}\\s*=`).test(code) || new RegExp(`\\(\\s*(?:[\\w$]+\\s*(?::[^,()]+)?,\\s*)*${N}\\s*[:,)=]`).test(code.replace(new RegExp(`(?<![\\w$.])${N}\\s*\\(`, "g"), "("))) continue;
+      out.push(`ajudante: usa \`${name}\` de lib/${helper} sem importar (no Preview: "${name} is not defined"). Adicione \`import { ${name} } from "${helperSpecFrom(path, helper)}"\`.`);
+    }
+  }
+  return out;
+}
+
 /** Problems in one app file's use of the Vertal helpers (empty = ok). */
 export function helperCallProblems(path: string, content: string): string[] {
   if (!/\.(?:tsx?|jsx?)$/.test(path) || HELPER_PATHS[path]) return [];
-  const imports = parseImports(content).filter((s) => helperOfSpec(s.spec));
-  if (!imports.length) return [];
-  const code = codeOnly(content);
   const out: string[] = [];
   const push = (m: string) => { if (!out.includes(m) && out.length < 12) out.push(m); };
+  helperMissingImports(path, content).forEach(push); // fase 10 C (run6): export do ajudante chamado sem import
+  const imports = parseImports(content).filter((s) => helperOfSpec(s.spec));
+  if (!imports.length) return out;
+  const code = codeOnly(content);
   for (const st of imports) {
     const name = helperOfSpec(st.spec)!; const shape = HELPER_API[name].shape;
     const exportsList = Object.keys(shape).filter((k) => shape[k].kind !== "type");
@@ -354,18 +386,18 @@ export function exportNames(content: string): Set<string> | null {
 }
 
 /** Top-level keys of an object type / literal body ("a: number; b?: string" / "a, b: 1, ...c"). */
-function typeKeys(body: string): { keys: Map<string, boolean>; open: boolean } {
-  const keys = new Map<string, boolean>(); let open = false;
+function typeKeys(body: string): { keys: Map<string, boolean>; open: boolean; types: Map<string, string> } {
+  const keys = new Map<string, boolean>(), types = new Map<string, string>(); let open = false;
   for (const part of splitTop(body.replace(/;/g, ","))) {
     const p = part.trim(); if (!p) continue;
     if (p.startsWith("...") || p.startsWith("[")) { open = true; continue; }
     const m = /^(?:readonly\s+)?["']?([A-Za-z_$][\w$-]*)["']?\s*(\?)?\s*(?:[:(=]|$)/.exec(p);
-    if (m) keys.set(m[1], !m[2] && /:/.test(p) && !/\|\s*undefined\b/.test(p));
+    if (m) { keys.set(m[1], !m[2] && /:/.test(p) && !/\|\s*undefined\b/.test(p)); const t = /^[^:]*:\s*([\s\S]+)$/.exec(p); if (t && !/^\s*\(/.test(p.slice(m[0].length - 1))) types.set(m[1], t[1].trim()); }
   }
-  return { keys, open };
+  return { keys, open, types };
 }
 
-interface Comp { keys: Map<string, boolean>; open: boolean }
+interface Comp { keys: Map<string, boolean>; open: boolean; types?: Map<string, string> }
 /** Components exported by a file → allowed props (when the file states them). */
 function componentProps(content: string): Map<string, Comp> {
   const code = codeOnly(content);
@@ -412,8 +444,8 @@ function componentProps(content: string): Map<string, Comp> {
 }
 
 /** JSX attributes of every `<Name …>` in code. */
-function jsxUses(code: string, name: string): Array<{ attrs: string[]; spread: boolean }> {
-  const out: Array<{ attrs: string[]; spread: boolean }> = [];
+function jsxUses(code: string, name: string): Array<{ attrs: string[]; spread: boolean; values: Map<string, string> }> {
+  const out: Array<{ attrs: string[]; spread: boolean; values: Map<string, string> }> = [];
   for (const m of code.matchAll(new RegExp(`(?<![\\w$.)\\]])<${reEsc(name)}(?=[\\s/>])`, "g"))) {
     const end = matchBracket(code, m.index!); if (end < 0) continue;
     let inner = code.slice(m.index! + 1 + name.length, end - 1).replace(/\/\s*$/, "");
@@ -427,7 +459,9 @@ function jsxUses(code: string, name: string): Array<{ attrs: string[]; spread: b
     }
     inner = flat;
     for (const a of inner.matchAll(/(?:^|\s)([A-Za-z_$][\w$:-]*)(?=\s*=|\s|$)/g)) attrs.push(a[1]);
-    out.push({ attrs, spread });
+    const values = new Map<string, string>(); // attr={identifier}
+    for (const v of code.slice(m.index!, end).matchAll(/(?:^|\s)([A-Za-z_$][\w$-]*)\s*=\s*\{\s*([A-Za-z_$][\w$]*)\s*\}/g)) values.set(v[1], v[2]);
+    out.push({ attrs, spread, values });
   }
   return out;
 }
@@ -452,6 +486,25 @@ function hookReturnKeys(code: string, name: string): Set<string> | null {
   const o = last + r[0].length - 1, e = matchBracket(body, o); if (e < 0) return null;
   const tk = typeKeys(body.slice(o + 1, e - 1));
   return tk.open ? null : new Set(tk.keys.keys());
+}
+
+/** `elem` is string or a union of string literals (declared in the target file, or a helper's union type such as InteractAct). */
+function stringish(elem: string, targetCode: string): boolean {
+  if (elem === "string") return true;
+  const local = new RegExp(`type\\s+${reEsc(elem)}\\s*=\\s*([^;]+);`).exec(targetCode);
+  if (local) return /^\s*(?:\|\s*)?(?:(["'])[^"']*\1|\s{0,40})(?:\s*\|\s*(?:(["'])[^"']*\2|\s{0,40}))*\s*$/.test(local[1]) && !/[{(<]/.test(local[1]);
+  return Object.values(HELPER_API).some((api) => api.shape[elem]?.union);
+}
+/** The variable is built as an array of object literals in this file (… .map((x) => ({ … }))). */
+function objectArrayDef(code: string, ident: string): boolean {
+  const m = new RegExp(`(?:const|let|var)\\s+${reEsc(ident)}\\s*(?::[^=]+)?=`).exec(code); if (!m) return false;
+  const start = m.index + m[0].length; let depth = 0, i = start;
+  for (; i < Math.min(code.length, start + 1500); i++) { // the initializer: up to the first top-level ; or line break between statements
+    const c = code[i];
+    if (c === "(" || c === "[" || c === "{") depth++; else if (c === ")" || c === "]" || c === "}") { if (--depth < 0) break; }
+    else if (depth === 0 && (c === ";" || (c === "\n" && i > start + 1 && /^\s*(?:const|let|var|function|return|export|if)\b/.test(code.slice(i + 1, i + 30))))) break;
+  }
+  return /\.map\s*\(\s*\(?[^)]*\)?\s*=>\s*\(\s*\{/.test(code.slice(start, i));
 }
 
 const JSX_ALWAYS = /^(key|ref|children|className|style|id|data-[\w-]+|aria-[\w-]+)$/;
@@ -485,6 +538,13 @@ export function appContractProblems(files: ReadonlyMap<string, { content: string
       for (const use of jsxUses(code, local)) {
         if (!comp.open) for (const a of use.attrs) if (!JSX_ALWAYS.test(a) && !comp.keys.has(a)) add(path, `contrato: <${local} ${a}=…> mas ${local} (${target}) só aceita as props: ${[...comp.keys.keys()].join(", ") || "nenhuma"}.`);
         if (!use.spread) for (const [k, req] of comp.keys) if (req && k !== "children" && !use.attrs.includes(k)) add(path, `contrato: <${local}> sem a prop obrigatória \`${k}\` de ${target}.`);
+        for (const [attr, ident] of use.values) { // fase 10 C (run6): lista de OBJETOS passada numa prop que espera lista de strings (InteractAct[])
+          const want = comp.types?.get(attr); if (!want) continue;
+          const el = /^(?:readonly\s+)?([A-Za-z_$][\w$]*)\[\]$|^(?:Readonly)?Array<\s*([A-Za-z_$][\w$]*)\s*>$/.exec(want); if (!el) continue;
+          const elem = el[1] ?? el[2];
+          if (!stringish(elem, t.code)) continue;
+          if (objectArrayDef(code, ident)) add(path, `contrato: <${local} ${attr}={${ident}}> — ${local} (${target}) espera ${want} (strings, ex.: "wave"), mas \`${ident}\` é uma lista de objetos (.map(… => ({ … }))). Passe os ids (strings) e calcule rótulo/ícone dentro do componente.`);
+        }
       }
     }
     if (/^use[A-Z]/.test(imported === "default" ? local : imported)) {
@@ -516,4 +576,35 @@ export function helpersImportedBy(content: string): string[] {
 /** Local app files a file imports (resolved paths). */
 export function localImportsOf(files: ReadonlyMap<string, unknown>, path: string, content: string): string[] {
   return [...new Set(parseImports(content).map((s) => resolveLocal(files, path, s.spec)).filter((x): x is string => !!x && !HELPER_PATHS[x]))];
+}
+
+/**
+ * Deterministic repair (no engine call): a helper export called without import gets imported — into the file's existing
+ * import from that helper when there is one, else a new import line after the last import. Returns "path: name" fixes.
+ */
+export function fixHelperMissingImports(files: Map<string, { content: string; reason?: string }>, allowed: (helperPath: string) => boolean = () => true): string[] {
+  const fixes: string[] = [];
+  for (const [path, f] of files) {
+    const missing = helperMissingImports(path, f.content);
+    if (!missing.length) continue;
+    let content = f.content;
+    for (const msg of missing) {
+      const m = /usa `([\w$]+)` de lib\/(\w+) sem importar/.exec(msg); if (!m) continue;
+      const [, name, helper] = m;
+      if (!allowed(`src/lib/${helper}.ts`)) continue; // helper not in this app (flag off): the problem goes to the repair round instead
+      const st = parseImports(content).find((s) => helperOfSpec(s.spec) === helper && !s.typeOnly && s.named.length > 0);
+      const re = st ? new RegExp(`import\\s*\\{([^}]*)\\}\\s*from\\s*(["'])${reEsc(st.spec)}\\2`) : null;
+      const hit = re ? re.exec(content) : null;
+      if (hit) content = content.slice(0, hit.index) + `import {${hit[1].replace(/\s*,?\s*$/, "")}, ${name} } from ${hit[2]}${st!.spec}${hit[2]}` + content.slice(hit.index + hit[0].length);
+      else {
+        const line = `import { ${name} } from "${helperSpecFrom(path, helper)}";\n`;
+        const all = [...content.matchAll(/^import[\s\S]*?from\s*["'][^"']+["'];?[^\n]*\n/gm)];
+        const at = all.length ? all[all.length - 1].index! + all[all.length - 1][0].length : 0;
+        content = content.slice(0, at) + line + content.slice(at);
+      }
+      fixes.push(`${path}: ${name}`);
+    }
+    files.set(path, { ...f, content });
+  }
+  return fixes;
 }
