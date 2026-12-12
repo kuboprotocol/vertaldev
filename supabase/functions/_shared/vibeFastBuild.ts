@@ -32,7 +32,7 @@ import { type AgentTurn, type ChatMsg, parseAgentTurn } from "./vibeAgentCore.ts
 import { GAME_KIT_FILES, gameKitProblems } from "./vibeGameKit/index.ts"; // VIBE_GAME_KIT: tipos e checagem dos dados do jogo
 import { NARRATION_PATH, readNarration } from "./vibeAppKit/narration.ts"; // VIBE_GAME_KIT fase 7: formato da narração no plano rápido
 import { fastPlanStackLine, VERTAL_STACK_HTML_MARKER } from "./vertalStack.ts"; // VERTAL_STACK: stack pela necessidade (regra única Chat + Vibe Code)
-import { contractProblems, fastContractCheckOn, helperApiBlock, helpersImportedBy, localImportsOf } from "./vibeAppKit/helperApi.ts"; // VIBE_GAME_KIT fase 10 C: API exata dos ajudantes + checagem de contratos
+import { contractProblems, fastContractCheckOn, fixHelperMissingImports, helperApiBlock, helpersImportedBy, localImportsOf } from "./vibeAppKit/helperApi.ts"; // VIBE_GAME_KIT fase 10 C: API exata dos ajudantes + checagem de contratos
 
 type Env = Record<string, string | undefined>;
 
@@ -1065,6 +1065,8 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
     if (importFixes.length) deps.log?.(`[vibe-fast] default/named ${JSON.stringify(importFixes)}`);
 
     const contractOn = deps.contractCheck ?? fastContractCheckOn();
+    const helperImportFix = () => { if (!contractOn) return; const fx = fixHelperMissingImports(out, known); if (fx.length) deps.log?.(`[vibe-fast] helper import added ${JSON.stringify(fx)}`); }; // fase 10 C (run6): stepFollowers sem import
+    helperImportFix();
     const contractNow = (): Record<string, string[]> => {
       if (!contractOn) return {};
       try {
@@ -1139,6 +1141,7 @@ export async function runVibeFastBuild(deps: FastBuildDeps): Promise<FastBuildRe
     }
     if (unresolvedImports(out, known).length) await fillImports("AfterRepair");
     fixDefaultNamedImports(out);
+    helperImportFix(); // fase 10 C: a correção também pode esquecer o import
     // Checagem final: nenhum import local sem arquivo. Se sobrar algum, volta para o caminho antigo (nunca entrega app que não compila).
     const stillDangling = unresolvedImports(out, known);
     if (stillDangling.length) throw new Error(`fast_imports_unresolved ${stillDangling.map((d) => `${d.path}<-${d.importedBy}`).join(",")}`);

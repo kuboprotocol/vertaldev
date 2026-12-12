@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HELPER_API } from '../../supabase/functions/_shared/vibeAppKit/helperApi.generated';
 import {
-  appContractProblems, contractProblems, HELPER_PATHS, HELPER_USAGE, helperApiBlock, helperCallProblems, helperOfSpec, matchBracket, splitTop,
+  appContractProblems, contractProblems, fixHelperMissingImports, helperMissingImports, helperSpecFrom, HELPER_PATHS, HELPER_USAGE, helperApiBlock, helperCallProblems, helperOfSpec, matchBracket, splitTop,
 } from '../../supabase/functions/_shared/vibeAppKit/helperApi';
 import { APP_HELPERS, helperRuntime } from '../../supabase/functions/_shared/vibeAppKit/appKit39';
 import { COLLISION3D_EXPORTS, COLLISION3D_RUNTIME } from '../../supabase/functions/_shared/vibeAppKit/collision3d';
@@ -140,6 +140,35 @@ export function useGame(bia: Mate) {
     expect(helperOfSpec('./lib/vertalAi')).toBeNull();
     expect(splitTop('a, (b, c), "x,y", `t${1, 2}`, { k: 1, j: 2 }')).toHaveLength(5);
     expect(matchBracket('f(a, ")", (b))', 1)).toBe(14);
+  });
+});
+
+describe('helper export called without import (live run6: stepFollowers is not defined)', () => {
+  it('detects it, skips local declarations, and fixes it deterministically', () => {
+    expect(helperSpecFrom('src/components/Scene.tsx', 'vertalInteract')).toBe('../lib/vertalInteract');
+    expect(helperSpecFrom('src/App.tsx', 'vertalInteract')).toBe('./lib/vertalInteract');
+    expect(helperSpecFrom('src/lib/game.ts', 'vertalCollision')).toBe('./vertalCollision');
+    const scene = 'import * as THREE from "three";\nimport {\n  Ball,\n  type Mate,\n} from "../lib/vertalInteract";\nexport function tick(dt: number, bia: Mate, p: THREE.Vector3) { stepFollowers(dt, { pos: p }, [bia]); const s = new VertalColliders(10); return new Ball() && s; }';
+    const miss = helperMissingImports('src/components/Scene.tsx', scene);
+    expect(miss.join('\n')).toMatch(/usa `stepFollowers` de lib\/vertalInteract sem importar/);
+    expect(miss.join('\n')).toMatch(/usa `VertalColliders` de lib\/vertalCollision sem importar.*"\.\.\/lib\/vertalCollision"/);
+    expect(helperMissingImports('src/a.ts', 'function react(x: string) { return x; }\nexport const y = react("a");')).toEqual([]);
+    expect(helperMissingImports('src/a.ts', 'export function f(stepFollowers: () => void) { stepFollowers(); }')).toEqual([]);
+    const m = new Map([['src/components/Scene.tsx', { content: scene }]]);
+    expect(fixHelperMissingImports(m, (p) => p !== 'src/lib/vertalPhoto.ts').sort()).toEqual(['src/components/Scene.tsx: VertalColliders', 'src/components/Scene.tsx: stepFollowers']);
+    expect(helperMissingImports('src/ActionBar.tsx', 'export function ActionBar({ acts, onAction }: { acts: string[]; onAction: (a: string) => void }) { return acts.map((a) => onAction(a)); }')).toEqual([]);
+    const fixed = m.get('src/components/Scene.tsx')!.content;
+    expect(fixed).toMatch(/import \{\s*Ball,\s*type Mate, stepFollowers \} from "\.\.\/lib\/vertalInteract"/);
+    expect(fixed).toContain('import { VertalColliders } from "../lib/vertalCollision";');
+    expect(helperMissingImports('src/components/Scene.tsx', fixed)).toEqual([]);
+    const off = new Map([['src/x.ts', { content: 'export const k = stepFollowers(0, { x: 0, z: 0 }, []);' }]]);
+    expect(fixHelperMissingImports(off, () => false)).toEqual([]);
+  });
+  it('live run6 fixture: flagged, then clean after the deterministic fix', () => {
+    const m = new Map(Object.entries(JSON.parse(fs.readFileSync(`${__dirname}/fixtures/vibe-p10/run6.json`, 'utf8')) as Record<string, string>).map(([p, c]) => [p, { content: c }]));
+    expect(JSON.stringify(contractProblems(m))).toMatch(/usa `stepFollowers` de lib\/vertalInteract sem importar/);
+    expect(fixHelperMissingImports(m)).toEqual(['src/components/Scene.tsx: stepFollowers']);
+    expect(contractProblems(m)).toEqual({});
   });
 });
 

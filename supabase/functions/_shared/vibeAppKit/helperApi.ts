@@ -251,14 +251,46 @@ function instanceExprs(code: string, cls: string): string[] {
   return [...out];
 }
 
+/** Relative import specifier from an app file to src/lib/<helper>. */
+export function helperSpecFrom(path: string, helper: string): string {
+  const from = path.split("/").slice(0, -1), to = ["src", "lib", helper];
+  let i = 0; while (i < from.length && i < to.length - 1 && from[i] === to[i]) i++;
+  const up = from.length - i;
+  return (up ? "../".repeat(up) : "./") + to.slice(i).join("/");
+}
+
+/**
+ * Helper exports CALLED in a file that never imports them (live run 11/12, run6: Scene.tsx called stepFollowers(…) and
+ * imported only Ball/CatchGame → "stepFollowers is not defined" on start). Locally declared names are skipped.
+ */
+export function helperMissingImports(path: string, content: string): string[] {
+  if (!/\.(?:tsx?|jsx?)$/.test(path) || HELPER_PATHS[path]) return [];
+  const code = codeOnly(content);
+  const bound = new Set<string>();
+  for (const st of parseImports(content)) { for (const b of st.named) bound.add(b.local); if (st.def) bound.add(st.def); if (st.ns) bound.add(st.ns); }
+  const out: string[] = [];
+  for (const [helper, api] of Object.entries(HELPER_API)) {
+    for (const [name, ex] of Object.entries(api.shape)) {
+      if (ex.kind === "type" || ex.kind === "const" || bound.has(name)) continue;
+      const used = ex.kind === "class" ? callsOf(code, name, true).length > 0 : callsOf(code, name).length > 0;
+      if (!used) continue;
+      const N = reEsc(name);
+      if (new RegExp(`(?:function\\*?|class|const|let|var)\\s+${N}\\b`).test(code) || new RegExp(`(?:const|let|var)\\s*\\{[^}]*\\b${N}\\b[^}]*\\}\\s*=`).test(code) || new RegExp(`\\(\\s*\\{[^}]*(?<![\\w$.:])${N}\\b[^}]*\\}`).test(code) || new RegExp(`\\.\\s*${N}\\s*=`).test(code) || new RegExp(`\\(\\s*(?:[\\w$]+\\s*(?::[^,()]+)?,\\s*)*${N}\\s*[:,)=]`).test(code.replace(new RegExp(`(?<![\\w$.])${N}\\s*\\(`, "g"), "("))) continue;
+      out.push(`ajudante: usa \`${name}\` de lib/${helper} sem importar (no Preview: "${name} is not defined"). Adicione \`import { ${name} } from "${helperSpecFrom(path, helper)}"\`.`);
+    }
+  }
+  return out;
+}
+
 /** Problems in one app file's use of the Vertal helpers (empty = ok). */
 export function helperCallProblems(path: string, content: string): string[] {
   if (!/\.(?:tsx?|jsx?)$/.test(path) || HELPER_PATHS[path]) return [];
-  const imports = parseImports(content).filter((s) => helperOfSpec(s.spec));
-  if (!imports.length) return [];
-  const code = codeOnly(content);
   const out: string[] = [];
   const push = (m: string) => { if (!out.includes(m) && out.length < 12) out.push(m); };
+  helperMissingImports(path, content).forEach(push); // fase 10 C (run6): export do ajudante chamado sem import
+  const imports = parseImports(content).filter((s) => helperOfSpec(s.spec));
+  if (!imports.length) return out;
+  const code = codeOnly(content);
   for (const st of imports) {
     const name = helperOfSpec(st.spec)!; const shape = HELPER_API[name].shape;
     const exportsList = Object.keys(shape).filter((k) => shape[k].kind !== "type");
@@ -516,4 +548,35 @@ export function helpersImportedBy(content: string): string[] {
 /** Local app files a file imports (resolved paths). */
 export function localImportsOf(files: ReadonlyMap<string, unknown>, path: string, content: string): string[] {
   return [...new Set(parseImports(content).map((s) => resolveLocal(files, path, s.spec)).filter((x): x is string => !!x && !HELPER_PATHS[x]))];
+}
+
+/**
+ * Deterministic repair (no engine call): a helper export called without import gets imported — into the file's existing
+ * import from that helper when there is one, else a new import line after the last import. Returns "path: name" fixes.
+ */
+export function fixHelperMissingImports(files: Map<string, { content: string; reason?: string }>, allowed: (helperPath: string) => boolean = () => true): string[] {
+  const fixes: string[] = [];
+  for (const [path, f] of files) {
+    const missing = helperMissingImports(path, f.content);
+    if (!missing.length) continue;
+    let content = f.content;
+    for (const msg of missing) {
+      const m = /usa `([\w$]+)` de lib\/(\w+) sem importar/.exec(msg); if (!m) continue;
+      const [, name, helper] = m;
+      if (!allowed(`src/lib/${helper}.ts`)) continue; // helper not in this app (flag off): the problem goes to the repair round instead
+      const st = parseImports(content).find((s) => helperOfSpec(s.spec) === helper && !s.typeOnly && s.named.length > 0);
+      const re = st ? new RegExp(`import\\s*\\{([^}]*)\\}\\s*from\\s*(["'])${reEsc(st.spec)}\\2`) : null;
+      const hit = re ? re.exec(content) : null;
+      if (hit) content = content.slice(0, hit.index) + `import {${hit[1].replace(/\s*,?\s*$/, "")}, ${name} } from ${hit[2]}${st!.spec}${hit[2]}` + content.slice(hit.index + hit[0].length);
+      else {
+        const line = `import { ${name} } from "${helperSpecFrom(path, helper)}";\n`;
+        const all = [...content.matchAll(/^import[\s\S]*?from\s*["'][^"']+["'];?[^\n]*\n/gm)];
+        const at = all.length ? all[all.length - 1].index! + all[all.length - 1][0].length : 0;
+        content = content.slice(0, at) + line + content.slice(at);
+      }
+      fixes.push(`${path}: ${name}`);
+    }
+    files.set(path, { ...f, content });
+  }
+  return fixes;
 }
