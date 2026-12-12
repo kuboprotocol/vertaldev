@@ -60,6 +60,7 @@ import { SCHEDULER_RULES, SCHEDULER_TOOL_PROMPT, parseSchedulerAction, type Sche
 // Clonador de voz (flag VERTAL_OWN_VOICE_ENABLED, só contas liberadas): a ferramenta só entra no prompt com ctx.voiceClone.
 import { VOICE_CLONE_RULES, parseVoiceCloneAction, voiceCloneToolPrompt, type VoiceCloneAction } from "./voiceClone.ts";
 import { VERTAL_DANCE_PRICE_LABEL, parseVertalCinemaAction, parseVertalDanceAction, vertalCinemaToolPrompt, vertalDanceToolPrompt, type VertalCinemaAction, type VertalDanceAction } from "./vertalDance/danceChat.ts"; // VERTAL_DANCE_CHAT: dança/cinema da API Vertal AI (flag VERTAL_DANCE_CHAT_*)
+import { VERTAL_AUTOCUT_PRICE_LABEL, parseVertalAutocutAction, vertalAutocutToolPrompt, type VertalAutocutAction } from "./vertalAutocut/autocutChat.ts"; // VERTAL_AUTOCUT: edição profissional de vídeo falado (flag VERTAL_AUTOCUT_*)
 import { VERTAL_SING_PRICE_LABEL, parseVertalSingAction, vertalSingToolPrompt, type VertalSingAction } from "./singing/singChat.ts"; // VERTAL_SING: desenho/foto cantando (flag VERTAL_SING_CHAT_*)
 // Posts automáticos nas redes do próprio usuário (flag SOCIAL_POSTS_*, desligada por padrão): só entra no prompt com ctx.social.
 import { SOCIAL_PRICE_LABEL, SOCIAL_RULES, SOCIAL_TOOL_PROMPT, parseSocialAction, type SocialAction } from "./socialPosts/chatTool.ts";
@@ -221,6 +222,7 @@ export type AgentAction =
   | VertalSingAction // VERTAL_SING: desenho/foto cantando de verdade (voz cantada + boca sincronizada)
   | VertalDanceAction // VERTAL_DANCE_CHAT: foto → vídeo dançando (consentimento obrigatório)
   | VertalCinemaAction // VERTAL_DANCE_CHAT: vídeo cinema com roteiro
+  | VertalAutocutAction // VERTAL_AUTOCUT: vídeo falado do celular → corte profissional
   | MarketingSquadAction // MARKETING_SQUAD: 15 agentes de marketing (menu e run); só com a flag ligada para a conta
   | WebGrowthAction // WEB_GROWTH: radar, rascunhos, relatório (aprovação sempre no cartão); só com a flag ligada para a conta
   // Posts automáticos (flag): rascunho, publicar, agendar e séries com rodízio nas redes conectadas pelo usuário.
@@ -325,6 +327,7 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   sing: VERTAL_SING_PRICE_LABEL, // VERTAL_SING
   dance: VERTAL_DANCE_PRICE_LABEL, // VERTAL_DANCE_CHAT
   cinema: VERTAL_DANCE_PRICE_LABEL, // VERTAL_DANCE_CHAT
+  video_autocut: VERTAL_AUTOCUT_PRICE_LABEL, // VERTAL_AUTOCUT
   social: SOCIAL_PRICE_LABEL, // SOCIAL_POSTS
   squad: MARKETING_SQUAD_PRICE_LABEL, // MARKETING_SQUAD
   web_growth: WEB_GROWTH_PRICE_LABEL, // WEB_GROWTH
@@ -396,6 +399,7 @@ export interface AgentPromptContext {
   marketingSquad?: boolean; // MARKETING_SQUAD: ferramenta squad só com a flag ligada para a conta E a conversa falando de marketing. Ausente = prompt igual ao de antes.
   vertalDance?: boolean; // VERTAL_DANCE_CHAT: ferramenta dance só com a flag ligada para a conta E o pedido de dança.
   vertalCinema?: boolean; // VERTAL_DANCE_CHAT: ferramenta cinema só com a flag ligada para a conta E o pedido de vídeo cinema.
+  vertalAutocut?: boolean; // VERTAL_AUTOCUT: ferramenta video_autocut só com a flag ligada para a conta E o pedido de editar vídeo. Ausente = prompt igual ao de antes.
   vertalSing?: boolean; // VERTAL_SING: ferramenta sing (desenho/foto cantando) só com a flag ligada para a conta E o pedido de cantar. Ausente = prompt igual ao de antes.
   /** Atitude Vertal (flag VERTAL_PERSONA_ENABLED, ligada por padrão): soma a camada de personalidade após a PERSONA. */
   persona?: boolean;
@@ -658,6 +662,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.vertalSing ? vertalSingToolPrompt() : "", // VERTAL_SING
     ctx.vertalDance ? vertalDanceToolPrompt() : "", // VERTAL_DANCE_CHAT
     ctx.vertalCinema ? vertalCinemaToolPrompt() : "", // VERTAL_DANCE_CHAT
+    ctx.vertalAutocut ? vertalAutocutToolPrompt() : "", // VERTAL_AUTOCUT
     ctx.marketingSquad ? marketingSquadToolPrompt() : "", // MARKETING_SQUAD
     ctx.webGrowth ? webGrowthToolPrompt() : "", // WEB_GROWTH
     ctx.chatFiles ? CHAT_FILES_TOOL_PROMPT : "", // CHAT_FILES
@@ -1262,6 +1267,7 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
     case "sing": return parseVertalSingAction(a); // VERTAL_SING
     case "dance": return parseVertalDanceAction(a); // VERTAL_DANCE_CHAT
     case "cinema": return parseVertalCinemaAction(a); // VERTAL_DANCE_CHAT
+    case "video_autocut": return parseVertalAutocutAction(a); // VERTAL_AUTOCUT
     case "voice_input":
       return {
         tool: "voice_input",

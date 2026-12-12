@@ -8,6 +8,8 @@ import { functionErrorCode } from '@/lib/functionError';
 import { runVertalSingAction, vertalSingUiLang } from '@/lib/vertalSing/chatSing'; // VERTAL_SING: desenho/foto cantando
 import { vertalSingActionLabel } from '../../../supabase/functions/_shared/singing/singChat'; // VERTAL_SING
 import { runVertalDanceAction, vertalDanceActionLabel } from '@/lib/vertalDance/chatDance'; // VERTAL_DANCE_CHAT: dança/cinema da API Vertal AI
+import { runVertalAutocutAction } from '@/lib/vertalAutocut/chatAutocut'; // VERTAL_AUTOCUT: edição profissional de vídeo falado
+import { vertalAutocutActionLabel } from '../../../supabase/functions/_shared/vertalAutocut/autocutChat'; // VERTAL_AUTOCUT
 import { runMarketingSquad, squadActionLabel } from '@/lib/marketingSquad/runSquad'; // MARKETING_SQUAD: Esquadrão de Marketing (15 agentes)
 import { runWebGrowth, webGrowthActionLabel } from '@/lib/webGrowth/runWebGrowth'; // WEB_GROWTH: Crescer na internet (cartão de aprovação para responder/publicar)
 import { streamChat, type Msg as CodeMsg } from '@/lib/streamChat';
@@ -1549,6 +1551,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
         return await runVoiceClone(action, ctx);
       case 'sing': return (await runVertalSingAction(action, ctx)) as unknown as ActionOutcome; // VERTAL_SING
       case 'dance': case 'cinema': return (await runVertalDanceAction(action, ctx)) as unknown as ActionOutcome; // VERTAL_DANCE_CHAT
+      case 'video_autocut': return (await runVertalAutocutAction(action, ctx)) as unknown as ActionOutcome; // VERTAL_AUTOCUT
       case 'squad': return (await runMarketingSquad(action, { userId: ctx.userId, newId: ctx.newId, onProgress: ctx.onProgress })) as unknown as ActionOutcome; // MARKETING_SQUAD
       case 'web_growth': return (await runWebGrowth(action, { approveApi: ctx.approveApi as never })) as unknown as ActionOutcome; // WEB_GROWTH
       case 'weather':
@@ -1755,6 +1758,7 @@ export function actionLabel(action: AgentAction): string {
       return action.op === 'sing' ? 'Cantando a música com a sua voz (1 a 4 min)' : action.op === 'speak' ? 'Gerando o áudio com a sua voz' : action.op === 'list' ? 'Consultando suas vozes' : 'Abrindo o Clonador de voz';
     case 'sing': return vertalSingActionLabel(vertalSingUiLang()); // VERTAL_SING
     case 'dance': case 'cinema': return vertalDanceActionLabel(action.tool); // VERTAL_DANCE_CHAT
+    case 'video_autocut': return vertalAutocutActionLabel(); // VERTAL_AUTOCUT
     case 'squad': return squadActionLabel(action); // MARKETING_SQUAD
     case 'web_growth': return webGrowthActionLabel(action); // WEB_GROWTH
     case 'weather': return 'Consultando o clima';
