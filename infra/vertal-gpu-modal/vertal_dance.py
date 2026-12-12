@@ -56,7 +56,7 @@ SCALEDOWN_S = 20
 RATES = {"H100": 0.001097, "CPU": 0.0000131 + 0.0000022}
 PRICE_MARGIN = 4.33
 SMILE_PROMPT = ("The same photo of the same person, same pose, same framing, same clothes and same backdrop, but now smiling warmly with a "
-                "natural, happy expression, a little teeth showing, eyes relaxed. Keep the identity, face shape, skin tone, hair and facial "
+                "natural, happy expression, gentle smile with lips slightly parted, eyes relaxed. Keep the identity, face shape, skin tone, hair and facial "
                 "hair exactly the same. Photorealistic, sharp detailed face.")
 
 _WAN_FILES = ["pose2d.py", "pose2d_utils.py", "human_visualization.py", "retarget_pose.py", "utils.py"]
@@ -72,6 +72,13 @@ gpu_image = (
         "mkdir -p /opt/wanpre && cd /opt/wanpre && for f in " + " ".join(_WAN_FILES) +
         f"; do curl -fsSL -o $f https://raw.githubusercontent.com/Wan-Video/Wan2.2/{WAN_COMMIT}/wan/modules/animate/preprocess/$f; done"
         f" && curl -fsSL -o LICENSE https://raw.githubusercontent.com/Wan-Video/Wan2.2/{WAN_COMMIT}/LICENSE.txt"
+    )
+    .run_commands(  # v4: YuNet (MIT) + SFace (Apache-2.0) do opencv_zoo, só para medir/escolher identidade
+        "mkdir -p /opt/zoo && cd /opt/zoo"
+        " && curl -fsSL -o yunet.onnx https://github.com/opencv/opencv_zoo/raw/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+        " && curl -fsSL -o sface.onnx https://github.com/opencv/opencv_zoo/raw/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_recognition_sface/face_recognition_sface_2021dec.onnx"
+        " && echo '8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4  yunet.onnx' | sha256sum -c"
+        " && echo '0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79  sface.onnx' | sha256sum -c"
     )
     .env({"HF_HOME": "/cache/hf", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True", "PYTHONPATH": "/opt/wanpre"})
 )
@@ -563,6 +570,246 @@ def smooth_boxes(boxes, win: int = 7):
     return np.stack([cx - bw / 2, cx + bw / 2, cy - bh / 2, cy + bh / 2], 1).round().astype(int)
 
 
+# ─────────────────────────── v4 · realismo / identidade (regras puras) ───────────────────────────
+# Medição de identidade: YuNet (detector de rosto, MIT) + SFace (reconhecimento, Apache-2.0), ambos do opencv_zoo,
+# rodando em CPU pelo OpenCV. Sem InsightFace/ArcFace/antelopev2 (pesos não comerciais).
+ZOO_COMMIT = "48b10fa505aeb51fbd127fc60a5c660040e823b7"
+ZOO_DIR = "/opt/zoo"
+ID_SAME = 0.363  # limiar de "mesma pessoa" do SFace (cosseno), do próprio opencv_zoo
+FACE_HD = 512  # v4: o rosto é refeito num recorte 512×512 (o rosto ocupa ~200 px em vez de ~65 px)
+FACE_UP = 1.5  # v4: a pessoa sai 1,5× maior (840×1344) para o rosto nítido não se perder na montagem
+HEAD_SCALE = 2.6  # lado do recorte da cabeça = 2,6 × largura do rosto (cabelo, orelhas, pescoço)
+PORTRAIT_PROMPT = (
+    "Close-up head and shoulders photo of the same person from the image, facing the camera, relaxed natural expression with a "
+    "slight closed-mouth smile, in front of a seamless, evenly lit, solid {kname} studio backdrop, soft even front light. Keep the "
+    "exact same face: same face shape, same age, same eyes, eyebrows, nose and lips, same hairline and hair, same facial hair, same "
+    "skin tone. Natural skin texture with visible pores and small imperfections, no retouching, no makeup, no beauty filter, no "
+    "earphones. Photorealistic DSLR photo, 85mm lens, sharp focus on the eyes.")
+REALISM_SUFFIX = (" Keep the same age, face shape and facial hair as in the image. Natural skin texture with visible pores, "
+                  "no retouching, no beauty filter, no earphones.")
+FACE_PROMPT = ("close-up of the same person's head, photorealistic, natural skin texture with pores, sharp detailed eyes and "
+               "eyebrows, natural hair strands, soft studio light")
+
+
+def pick_best(scores: list, min_ok: float = ID_SAME):
+    """Melhor candidato pela similaridade de identidade (None = não deu para medir). Devolve (índice, nota)."""
+    best, bs = 0, None
+    for i, s in enumerate(scores):
+        if s is not None and (bs is None or s > bs):
+            best, bs = i, s
+    return best, bs
+
+
+def keep_smile(ref_sim, smile_sim, drop: float = 0.06) -> bool:
+    """v4: o retrato sorrindo só entra se não perder identidade (antes o sorriso derrubava 0,65 → 0,55 e virava 'outra
+    pessoa' nos quadros sorrindo). Sem medição → mantém o comportamento antigo."""
+    if ref_sim is None or smile_sim is None:
+        return True
+    return smile_sim >= max(ID_SAME, ref_sim - drop)
+
+
+def head_boxes(dets, W: int, H: int, scale: float = HEAD_SCALE, win: int = 3, min_ok: float = 0.5):
+    """Caixas do rosto por quadro (x, y, w, h | None) → recorte QUADRADO da cabeça por quadro (x0, y0, lado), suave no
+    tempo (média móvel) e dentro do quadro. Quadros sem rosto recebem a caixa interpolada. None se < min_ok dos quadros
+    têm rosto (aí o passe de rosto é pulado e o vídeo sai como antes)."""
+    import numpy as np
+
+    T = len(dets)
+    ok = [d is not None for d in dets]
+    if not T or sum(ok) < max(1, min_ok * T):
+        return None
+    idx = np.array([i for i in range(T) if ok[i]])
+    arr = np.array([dets[i] for i in idx], dtype=np.float32)
+    cx = arr[:, 0] + arr[:, 2] / 2
+    cy = arr[:, 1] + arr[:, 3] * 0.45  # um pouco acima do centro: entra o cabelo
+    # (média móvel curta: a cabeça quica rápido na dança; janela longa deixava o rosto fora do centro do recorte)
+    sz = np.maximum(arr[:, 2], arr[:, 3]) * scale
+    t = np.arange(T)
+    cx, cy, sz = (np.interp(t, idx, v) for v in (cx, cy, sz))
+    k = np.ones(win, np.float32) / win
+    sm = lambda v: np.convolve(np.pad(v, (win // 2, win // 2), mode="edge"), k, mode="valid")
+    cx, cy = sm(cx), sm(cy)
+    side = float(np.median(sz))  # lado fixo: o recorte não "respira"
+    side = int(min(side, W, H)) // 2 * 2
+    out = []
+    for x, y in zip(cx, cy):
+        x0 = int(round(min(max(0, x - side / 2), W - side)))
+        y0 = int(round(min(max(0, y - side / 2), H - side)))
+        out.append((x0, y0, side))
+    return out
+
+
+def head_mask(n: int = FACE_HD, rx: float = 0.25, ry: float = 0.33, cy: float = 0.48, feather: float = 0.0):
+    """Elipse da cabeça (rosto + cabelo + começo do pescoço) no recorte n×n. feather>0 → borda suave (fração de n)."""
+    import cv2
+    import numpy as np
+
+    m = np.zeros((n, n), np.float32)
+    cv2.ellipse(m, (n // 2, int(n * cy)), (int(n * rx), int(n * ry)), 0, 0, 360, 1.0, -1)
+    if feather > 0:
+        m = cv2.erode(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (int(n * feather) | 1,) * 2))
+        m = cv2.GaussianBlur(m, (0, 0), n * feather / 2.5)
+    return m
+
+
+def match_color(new, old, mask, strength: float = 0.8):
+    """Puxa a cor média/contraste do rosto refeito para a do quadro original na mesma região (sem emenda de cor)."""
+    import numpy as np
+
+    w = mask[..., None].astype(np.float32)
+    s = float(w.sum()) + 1e-6
+    n_, o_ = new.astype(np.float32), old.astype(np.float32)
+    mn, mo = (n_ * w).sum((0, 1)) / s, (o_ * w).sum((0, 1)) / s
+    sn = np.sqrt(((n_ - mn) ** 2 * w).sum((0, 1)) / s) + 1e-3
+    so = np.sqrt(((o_ - mo) ** 2 * w).sum((0, 1)) / s) + 1e-3
+    g = 1 + strength * (np.clip(so / sn, 0.8, 1.25) - 1)
+    out = (n_ - mn) * g + mn + strength * (mo - mn)
+    return np.clip(out, 0, 255)
+
+
+def paste_heads(frames, crops, boxes, up: float = FACE_UP, feather: float = 0.06):
+    """Vídeo (T,H,W,3) + cabeças refeitas (T,n,n,3) + caixas → vídeo (1,5×) com a cabeça nítida colada com borda suave e
+    cor casada. A cabeça é reduzida do recorte 512 para o tamanho final (fica nítida; nunca ampliada)."""
+    import cv2
+    import numpy as np
+
+    T, H, W = frames.shape[:3]
+    OW, OH = int(round(W * up / 2)) * 2, int(round(H * up / 2)) * 2
+    n = crops.shape[1]
+    soft = head_mask(n, feather=feather)
+    out = np.empty((T, OH, OW, 3), np.uint8)
+    for t in range(T):
+        big = cv2.resize(frames[t], (OW, OH), interpolation=cv2.INTER_CUBIC).astype(np.float32)
+        x0, y0, side = boxes[t]
+        X0, Y0, S = int(round(x0 * up)), int(round(y0 * up)), int(round(side * up))
+        S = min(S, OW - X0, OH - Y0)
+        c = cv2.resize(crops[t], (S, S), interpolation=cv2.INTER_AREA if S < n else cv2.INTER_CUBIC)
+        a = cv2.resize(soft, (S, S), interpolation=cv2.INTER_LINEAR)
+        region = big[Y0:Y0 + S, X0:X0 + S]
+        c = match_color(c, region, a)
+        big[Y0:Y0 + S, X0:X0 + S] = region * (1 - a[..., None]) + c * a[..., None]
+        out[t] = np.clip(big, 0, 255).astype(np.uint8)
+    return out
+
+
+def backlight(h: int, w: int, cx: float, top: float, bot: float, strength: float = 0.13):
+    """v4 — luz de palco atrás de cada dançarino (elipse suave do quadril aos pés): roupa escura deixa de sumir contra o
+    palco escuro. Devolve o ganho aditivo (h, w) em 0..strength."""
+    import cv2
+    import numpy as np
+
+    g = np.zeros((h, w), np.float32)
+    hh = max(8.0, bot - top)
+    cv2.ellipse(g, (int(cx), int(top + hh * 0.66)), (int(hh * 0.20), int(hh * 0.40)), 0, 0, 360, 1.0, -1)
+    g = cv2.GaussianBlur(g, (0, 0), max(4.0, hh * 0.10))
+    return g / max(1e-6, float(g.max())) * strength
+
+
+def rim_light(alpha, img=None, strength: float = 0.16, width: float = 2.0, dark: float = 70.0):
+    """v4 — contorno de luz fino na borda da pessoa, SÓ onde a roupa/cabelo é escuro (é ali que some contra o palco
+    escuro; em pele/roupa clara viraria halo). alpha (h,w) 0..1; img (h,w,3) 0..255."""
+    import cv2
+    import numpy as np
+
+    blur = cv2.GaussianBlur(alpha, (0, 0), width)
+    edge = (alpha - blur).clip(0, 1) * 4  # só a parte de dentro da borda
+    if img is not None:
+        lum = np.asarray(img, np.float32).mean(axis=2)
+        edge = edge * np.clip((dark - lum) / dark, 0, 1)
+    return (edge * strength).clip(0, strength)
+
+
+def film_grain(h: int, w: int, seed: int, amount: float = 3.0):
+    """v4 — grão fino de câmera (mesmo grão no palco e na pessoa): tira o aspecto liso de 'cera' do vídeo gerado."""
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    return rng.normal(0, amount, (h, w, 1)).astype(np.float32)
+
+
+def crop_meta(meta, x0: float, y0: float, side: float, n: int):
+    """Pose (AAPoseMeta do Wan, em pixels) → mesma pose no recorte quadrado (x0, y0, lado) ampliado para n×n.
+    Cópia em float (os métodos crop/resize do Wan falham quando os pontos vêm em inteiro)."""
+    import copy
+
+    import numpy as np
+
+    m = copy.deepcopy(meta)
+    k = n / float(side)
+    for attr in ("kps_body", "kps_lhand", "kps_rhand", "kps_face"):
+        a = getattr(m, attr, None)
+        if a is None:
+            continue
+        a = np.array(a, dtype=np.float32, copy=True)
+        a[:, 0] = (a[:, 0] - x0) * k
+        a[:, 1] = (a[:, 1] - y0) * k
+        setattr(m, attr, a)
+    m.width = m.height = n
+    return m
+
+
+def frame_portrait(rgb, box, fill=(0, 177, 64), n: int = FACE_HD, scale: float = HEAD_SCALE):
+    """Retrato de perto → recorte quadrado com a MESMA regra do recorte da cabeça no vídeo (head_boxes): assim a cabeça
+    de referência e a cabeça a refazer têm o mesmo tamanho e posição. Borda que falta é preenchida com a cor do fundo."""
+    import cv2
+    import numpy as np
+
+    a = np.asarray(rgb)
+    x, y, w, h = box
+    cx, cy = x + w / 2, y + h * 0.45
+    side = int(round(max(w, h) * scale))
+    x0, y0 = int(round(cx - side / 2)), int(round(cy - side / 2))
+    sx0, sy0, sx1, sy1 = max(0, x0), max(0, y0), min(a.shape[1], x0 + side), min(a.shape[0], y0 + side)
+    if sx1 > sx0 and sy1 > sy0:
+        # borda que falta = continuação da própria foto (fundo/ombros), sem retângulo de outra cor
+        canvas = cv2.copyMakeBorder(np.ascontiguousarray(a[sy0:sy1, sx0:sx1]), sy0 - y0, y0 + side - sy1, sx0 - x0, x0 + side - sx1,
+                                    cv2.BORDER_REPLICATE)
+    else:
+        canvas = np.empty((side, side, 3), np.uint8)
+        canvas[:] = np.asarray(fill, np.uint8)
+    return cv2.resize(canvas, (n, n), interpolation=cv2.INTER_AREA if side > n else cv2.INTER_CUBIC)
+
+
+class IdTools:
+    """YuNet + SFace (OpenCV, CPU). find(img RGB) → caixa do maior rosto (x, y, w, h) | None; sim(a, b) → cosseno."""
+
+    def __init__(self, root: str = ZOO_DIR):
+        import cv2
+
+        self.cv2 = cv2
+        self.det = cv2.FaceDetectorYN.create(f"{root}/yunet.onnx", "", (320, 320), 0.6, 0.3, 5000)
+        self.rec = cv2.FaceRecognizerSF.create(f"{root}/sface.onnx", "")
+
+    def _faces(self, bgr):
+        self.det.setInputSize((bgr.shape[1], bgr.shape[0]))
+        _, f = self.det.detect(bgr)
+        return [] if f is None else sorted(f, key=lambda r: -r[2] * r[3])
+
+    def find_raw(self, rgb):
+        import numpy as np
+
+        bgr = np.ascontiguousarray(np.asarray(rgb)[..., ::-1])
+        for up in (1.0, 2.0, 3.0):
+            im = bgr if up == 1.0 else self.cv2.resize(bgr, None, fx=up, fy=up, interpolation=self.cv2.INTER_CUBIC)
+            fs = self._faces(im)
+            if fs:
+                return im, fs[0], up
+        return None, None, 1.0
+
+    def find(self, rgb):
+        _, f, up = self.find_raw(rgb)
+        return None if f is None else tuple(float(v) / up for v in f[:4])
+
+    def feat(self, rgb):
+        im, f, _ = self.find_raw(rgb)
+        return None if f is None else self.rec.feature(self.rec.alignCrop(im, f))
+
+    def sim(self, fa, fb):
+        if fa is None or fb is None:
+            return None
+        return round(float(self.rec.match(fa, fb, self.cv2.FaceRecognizerSF_FR_COSINE)), 3)
+
+
 def screen_verdict(v: dict) -> tuple:
     """Resposta da moderação → (ok, motivos). v2: "figura pública" só bloqueia com um nome dito pelo modelo (quem ele
     reconhece de verdade); sem nome era palpite por foto bonita/palco e barrava gente comum. Menor e nudez seguem
@@ -617,6 +864,11 @@ class People:
         dp = snapshot_download(DETR_REPO, allow_patterns=DETR_ALLOW, local_files_only=True)
         self.det_proc = DetrImageProcessor.from_pretrained(dp)
         self.det = DetrForObjectDetection.from_pretrained(dp).to("cuda").eval()
+        try:
+            self.ids = IdTools()
+        except Exception as e:  # noqa: BLE001
+            print("id tools off", e)
+            self.ids = None
         self.load_s = round(_time.time() - t0, 1)
         self.used = False
 
@@ -718,7 +970,17 @@ class People:
                 buf = io.BytesIO()
                 crop.save(buf, "PNG")
                 jobs.append({"images": [buf.getvalue()], "prompt": ""})
-        out, keys, smiles = [], [], []
+        out, keys, smiles, portraits, idrep = [], [], [], [], []
+        ids = getattr(self, "ids", None)
+        n_c = max(1, min(4, int(req.get("candidates") or 2)))
+        # retrato de perto só serve ao passe de rosto em alta (experimental, desligado) → 0 por padrão (não gasta GPU)
+        n_p = max(0, min(4, int(req.get("portrait_candidates") or 0)))
+        feat = lambda im: ids.feat(np.asarray(im)) if ids else None
+
+        def gen(images, prompt, w, h, n_steps, seed):
+            return self.edit(image=images, prompt=prompt, negative_prompt=" ", width=w, height=h, num_inference_steps=n_steps,
+                             true_cfg_scale=4.0, generator=torch.Generator("cuda").manual_seed(int(seed))).images[0]
+
         for i, j in enumerate(jobs):
             ims = [Image.open(io.BytesIO(b)).convert("RGB") for b in j["images"]]
             key = j.get("key") or pick_key(np.asarray(ims[0].resize((96, 96))))
@@ -731,23 +993,48 @@ class People:
                 "the whole body from head to toe fills most of the image height: a little space above the head and the feet near the "
                 "bottom edge, " + bg +
                 ". Keep the face, skin tone, hair, facial hair, body type and clothing exactly the same; complete the outfit naturally "
-                "for the parts not visible. Photorealistic, sharp focus, sharp detailed face.")
+                "for the parts not visible. Photorealistic, sharp focus, sharp detailed face." + REALISM_SUFFIX)
             keys.append(None if setting else key)
-            img = self.edit(image=ims, prompt=prompt, negative_prompt=" ", width=W, height=H, num_inference_steps=steps,
-                            true_cfg_scale=4.0, generator=torch.Generator("cuda").manual_seed(int(j.get("seed") or 42 + i))).images[0]
+            src = feat(ims[0])
+            seed0 = int(j.get("seed") or 42 + i)
+            # v4: N candidatos de corpo inteiro e fica o MAIS PARECIDO com a foto (SFace); antes era 1 só, sem medir
+            cands = [gen(ims, prompt, W, H, steps, seed0 + 101 * c) for c in range(n_c if src is not None else 1)]
+            scores = [ids.sim(src, feat(c)) for c in cands] if src is not None else [None]
+            bi, bs = pick_best(scores)
+            img = cands[bi]
             buf = io.BytesIO()
             img.save(buf, "PNG")
             out.append(buf.getvalue())
+            rep = {"ref": bs, "ref_candidates": scores}
             if req.get("smile", True):
-                # v3: o mesmo retrato sorrindo (mesma pessoa, mesmo enquadramento) → o rosto do vídeo alterna neutro/sorriso
-                sm_img = self.edit(image=[img], prompt=SMILE_PROMPT, negative_prompt=" ", width=W, height=H,
-                                   num_inference_steps=int(req.get("smile_steps") or 24), true_cfg_scale=4.0,
-                                   generator=torch.Generator("cuda").manual_seed(int(j.get("seed") or 42 + i) + 1)).images[0]
-                b2 = io.BytesIO()
-                sm_img.save(b2, "PNG")
-                smiles.append(b2.getvalue())
+                # v3: o mesmo retrato sorrindo; v4: só entra se não perder identidade (keep_smile)
+                sm_img = gen([img], SMILE_PROMPT, W, H, int(req.get("smile_steps") or 24), seed0 + 1)
+                ss = ids.sim(src, feat(sm_img)) if src is not None else None
+                rep["smile"] = ss
+                if keep_smile(bs, ss):
+                    b2 = io.BytesIO()
+                    sm_img.save(b2, "PNG")
+                    smiles.append(b2.getvalue())
+                else:
+                    smiles.append(None)
+            if n_p and not setting:
+                # v4: retrato de perto da pessoa (identidade em alta) para o passe de rosto em alta do vídeo
+                pr_prompt = PORTRAIT_PROMPT.format(kname=kname)
+                pcs = [gen([ims[0]], pr_prompt, 768, 768, int(req.get("portrait_steps") or 30), seed0 + 7 + 31 * c) for c in range(n_p)]
+                ps = [ids.sim(src, feat(c)) for c in pcs] if src is not None else [None] * len(pcs)
+                pi, pbest = pick_best(ps)
+                box = ids.find(np.asarray(pcs[pi])) if ids else None
+                rep.update({"portrait": pbest, "portrait_candidates": ps})
+                if box is not None and (pbest is None or pbest >= ID_SAME):
+                    fr = frame_portrait(np.asarray(pcs[pi]), box, KEYS[key])
+                    b3 = io.BytesIO()
+                    Image.fromarray(fr).save(b3, "PNG")
+                    portraits.append(b3.getvalue())
+                else:
+                    portraits.append(None)
+            idrep.append(rep)
         gpu_s = base + (_time.time() - t_call) + SCALEDOWN_S
-        return {"refs": out, "smiles": smiles, "keys": keys, "people": n_found if n_found is not None else len(out), "gpu_s": round(gpu_s, 1), "load_s": self.load_s}
+        return {"refs": out, "smiles": smiles, "portraits": portraits, "id": idrep, "keys": keys, "people": n_found if n_found is not None else len(out), "gpu_s": round(gpu_s, 1), "load_s": self.load_s}
 
 
 def keyed_frames(frames, sam_masks, envs, key_rgb, raws=None, holder=None):
@@ -835,6 +1122,11 @@ class Animator:
         sp = snapshot_download(SAM_REPO, allow_patterns=SAM_ALLOW, local_files_only=True)
         self.sam_proc = Sam2Processor.from_pretrained(sp)
         self.sam = Sam2Model.from_pretrained(sp, torch_dtype=torch.float32).to("cuda").eval()
+        try:
+            self.ids = IdTools()
+        except Exception as e:  # noqa: BLE001
+            print("id tools off", e)
+            self.ids = None
         self.load_s = round(_time.time() - t0, 1)
         self.used = False
         print("animator loaded", self.load_s, ort.get_device())
@@ -984,6 +1276,134 @@ class Animator:
         membro rápido (temporal_clean) e borda descontaminada (edge_decontam) + despill."""
         return keyed_frames(frames, sam_masks, envs, key_rgb, getattr(self, "_raws", None), self)
 
+    def _face_hd(self, frames, ret, portrait: bytes, req: dict):
+        """v4 (EXPERIMENTAL, desligado) — ROSTO EM ALTA: a cabeça de cada quadro é recortada (quadrado que segue o rosto, YuNet), ampliada para
+        512×512 e REFEITA pelo próprio Wan2.2-Animate no modo "replace" (só a elipse da cabeça é regenerada; o resto do
+        recorte é contexto), tendo como referência o retrato de perto da pessoa (identidade em alta, escolhido pelo SFace).
+        Devolve (cabeças 512 por quadro, caixas, info) ou (None, None, info) quando não dá (sem rosto visível)."""
+        import copy
+        import io
+
+        import cv2
+        import numpy as np
+        import torch
+        from human_visualization import draw_aapose_by_meta_new
+        from PIL import Image
+
+        T, H, W = frames.shape[:3]
+        dets = [self.ids.find(f) for f in frames]
+        found = sum(d is not None for d in dets)
+        boxes = head_boxes(dets, W, H)
+        if boxes is None:
+            return None, None, {"face_hd": "skipped", "faces_found": f"{found}/{T}"}
+        n = FACE_HD
+        hm = Image.fromarray((head_mask(n) > 0.5).astype(np.uint8) * 255).convert("L")
+        bgs, poses, faces = [], [], []
+        f0, f1 = int(n * 0.24), int(n * 0.76)
+        for t in range(T):
+            x0, y0, S = boxes[t]
+            c = cv2.resize(np.ascontiguousarray(frames[t, y0:y0 + S, x0:x0 + S]), (n, n), interpolation=cv2.INTER_CUBIC)
+            bgs.append(Image.fromarray(c))
+            faces.append(Image.fromarray(cv2.resize(c[int(n * 0.20):int(n * 0.74), f0:f1], (512, 512), interpolation=cv2.INTER_CUBIC)))
+            mt = crop_meta(ret[min(t, len(ret) - 1)], x0, y0, S, n)
+            poses.append(Image.fromarray(draw_aapose_by_meta_new(np.zeros((n, n, 3), np.uint8), mt)))
+        ref = Image.open(io.BytesIO(portrait)).convert("RGB").resize((n, n), Image.LANCZOS)
+        if str(req.get("face_drive") or "portrait") == "portrait":
+            # a expressão vem do retrato (leve sorriso, boca fechada): o rosto do corpo gerado às vezes está deformado e
+            # o codificador de expressão copiaria a deformação
+            pa = np.asarray(ref)
+            fc = Image.fromarray(cv2.resize(np.ascontiguousarray(pa[int(n * 0.20):int(n * 0.74), f0:f1]), (512, 512), interpolation=cv2.INTER_CUBIC))
+            faces = [fc] * T
+        t0 = _time.time()
+        out = self.pipe(image=ref, pose_video=poses, face_video=faces, background_video=bgs, mask_video=[hm] * T,
+                        prompt=FACE_PROMPT, height=n, width=n, segment_frame_length=SEG,
+                        num_inference_steps=max(8, min(30, int(req.get("face_steps") or 20))), guidance_scale=1.0, mode="replace",
+                        prev_segment_conditioning_frames=int(req.get("prev") or PREV),
+                        generator=torch.Generator("cuda").manual_seed(int(req.get("seed") or 7) + 500)).frames[0]
+        torch.cuda.empty_cache()
+        crops = (np.clip(np.asarray(out[:T]), 0, 1) * 255).round().astype(np.uint8)
+        info = {"face_hd": "on", "faces_found": f"{found}/{T}", "face_gen_s": round(_time.time() - t0, 1), "head_px": int(boxes[0][2])}
+        if req.get("keep_heads"):
+            info["heads_before"] = [cv2.imencode(".jpg", np.asarray(bgs[k])[..., ::-1])[1].tobytes() for k in range(0, T, max(1, T // 6))]
+            info["heads_after"] = [cv2.imencode(".jpg", crops[k][..., ::-1])[1].tobytes() for k in range(0, T, max(1, T // 6))]
+        return crops, boxes, info
+
+    def _finish(self, frames, ret, conds, req: dict):
+        """Depois do Wan: (v4) rosto em alta → recorte (SAM + chave) → vídeo + máscara. Devolve dict parcial."""
+        import tempfile
+
+        import cv2
+        import numpy as np
+
+        T, H, W = frames.shape[:3]
+        masks, envs = self._mattes(frames, ret, conds)
+        info = {"face_hd": "off"}
+        crops = boxes = None
+        # EXPERIMENTAL, DESLIGADO por padrão: no teste de 2026-12-11 o modo "replace" do Wan sem o LoRA de reiluminação
+        # devolveu rostos alaranjados/estourados com halo — pior que sem o passe. Só liga com face_hd=True explícito.
+        if req.get("portrait") and req.get("face_hd", False) and getattr(self, "ids", None) is not None:
+            try:
+                crops, boxes, info = self._face_hd(frames, ret, req["portrait"], req)
+            except Exception as e:  # noqa: BLE001 — o passe de rosto nunca derruba o vídeo: sai como v3.1
+                print("face_hd failed", repr(e))
+                info = {"face_hd": f"error:{type(e).__name__}"}
+        if crops is not None:
+            frames = paste_heads(frames, crops, boxes, FACE_UP)
+            H2, W2 = frames.shape[1:3]
+            rs = lambda arr, ip: np.stack([cv2.resize(np.asarray(a), (W2, H2), interpolation=ip) for a in arr])
+            masks, envs = rs(masks, cv2.INTER_LINEAR), list(rs(envs, cv2.INTER_NEAREST))
+            if getattr(self, "_raws", None):
+                self._raws = list(rs(self._raws, cv2.INTER_NEAREST))
+            H, W = H2, W2
+        raw_video = None
+        if req.get("key"):
+            if req.get("keep_raw"):
+                with tempfile.TemporaryDirectory() as d0:
+                    _encode(f"{d0}/r.mp4", frames, W, H, "yuv420p", crf=16)
+                    raw_video = open(f"{d0}/r.mp4", "rb").read()
+            frames, masks = self._keyed(frames, masks, envs, tuple(req["key"]))
+        qa = segment_qa(masks, getattr(self, "covers", None) or [] if req.get("key") else [])
+        with tempfile.TemporaryDirectory() as d:
+            _encode(f"{d}/v.mp4", frames, W, H, "yuv444p")
+            _encode(f"{d}/m.mp4", np.repeat(masks[..., None], 3, axis=3), W, H, "yuv420p")
+            res = {"video": open(f"{d}/v.mp4", "rb").read(), "mask": open(f"{d}/m.mp4", "rb").read()}
+        if raw_video:
+            res["raw"] = raw_video
+        res.update({"w": W, "h": H, "qa": qa, "qa_ok": all(q["ok"] for q in qa), "key_mode": getattr(self, "key_mode", None) if req.get("key") else "sam"})
+        res.update(info)
+        return res
+
+    @modal.method()
+    def refine(self, req: dict) -> dict:
+        """Teste do v4 sem refazer o corpo: vídeo cru já animado (fundo chroma) + ref + poses → rosto em alta + recorte."""
+        import copy
+        import subprocess
+        import tempfile
+
+        import numpy as np
+        from human_visualization import draw_aapose_by_meta_new
+        from retarget_pose import get_retarget_pose
+
+        t_call = _time.time()
+        base = 0.0 if self.used else (t_call - _BOOT)
+        self.used = True
+        ref = prep_ref(req["ref"], req.get("key"), int(req.get("area") or AREA))
+        H, W = ref.shape[:2]
+        metas = copy.deepcopy(req["metas"])
+        for m in metas:
+            for k in ("keypoints_body", "keypoints_left_hand", "keypoints_right_hand", "keypoints_face"):
+                m[k] = np.asarray(m[k], dtype=np.float32)
+        ret = get_retarget_pose(copy.deepcopy(metas[0]), self.pose([ref])[0], copy.deepcopy(metas), None, None)
+        conds = [draw_aapose_by_meta_new(np.zeros_like(ref), m) for m in ret]
+        with tempfile.TemporaryDirectory() as d:
+            open(f"{d}/v.mp4", "wb").write(req["video"])
+            raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", f"{d}/v.mp4", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
+        frames = np.frombuffer(raw, np.uint8).reshape(-1, H, W, 3)[: len(ret)].copy()
+        res = self._finish(frames, ret[: len(frames)], conds[: len(frames)], req)
+        res["gpu_s"] = round(base + (_time.time() - t_call) + SCALEDOWN_S, 1)
+        res["frames"] = len(frames)
+        return res
+
     @modal.method()
     def matte(self, req: dict) -> dict:
         """Refaz só a máscara de um vídeo já animado (mesma ref e poses)."""
@@ -1092,26 +1512,11 @@ class Animator:
         gen_s = _time.time() - t0
         torch.cuda.empty_cache()
         frames = (np.clip(np.asarray(frames[:n]), 0, 1) * 255).round().astype(np.uint8)
-        masks, envs = self._mattes(frames, ret, conds)
-        raw_video = None
-        if req.get("key"):
-            if req.get("keep_raw"):
-                with tempfile.TemporaryDirectory() as d0:
-                    _encode(f"{d0}/r.mp4", frames, W, H, "yuv420p", crf=16)
-                    raw_video = open(f"{d0}/r.mp4", "rb").read()
-            frames, masks = self._keyed(frames, masks, envs, tuple(req["key"]))
-        qa = segment_qa(masks, getattr(self, "covers", None) or [] if req.get("key") else [])
-        with tempfile.TemporaryDirectory() as d:
-            _encode(f"{d}/v.mp4", frames, W, H, "yuv444p")
-            _encode(f"{d}/m.mp4", np.repeat(masks[..., None], 3, axis=3), W, H, "yuv420p")
-            pose_prev = cv2.imencode(".jpg", np.array(conds[n // 2])[..., ::-1])[1].tobytes()
-            res = {"video": open(f"{d}/v.mp4", "rb").read(), "mask": open(f"{d}/m.mp4", "rb").read(), "pose_preview": pose_prev}
+        res = self._finish(frames, ret, conds, req)
+        res["pose_preview"] = cv2.imencode(".jpg", np.array(conds[n // 2])[..., ::-1])[1].tobytes()
         gpu_s = base + (_time.time() - t_call) + SCALEDOWN_S
-        if raw_video:
-            res["raw"] = raw_video
-        res.update({"frames": n, "w": W, "h": H, "steps": steps, "key": req.get("key"), "key_mode": getattr(self, "key_mode", None) if req.get("key") else "sam", "gen_s": round(gen_s, 1), "segments": segments_for(n, int(req.get("prev") or PREV)), "gpu_s": round(gpu_s, 1),
-                    "cold": base > 0, "load_s": self.load_s, "qa": qa, "qa_ok": all(q["ok"] for q in qa),
-                    "face_mode": getattr(self, "face_mode", "ref")})
+        res.update({"frames": n, "steps": steps, "key": req.get("key"), "gen_s": round(gen_s, 1), "segments": segments_for(n, int(req.get("prev") or PREV)),
+                    "gpu_s": round(gpu_s, 1), "cold": base > 0, "load_s": self.load_s, "face_mode": getattr(self, "face_mode", "ref")})
         self.face_mode = "ref"
         return res
 
@@ -1169,6 +1574,8 @@ def compose(spec: dict) -> dict:
     l, t = (stage.width - OW) // 2, (stage.height - OH) // 2
     bg = np.asarray(stage.crop((l, t, l + OW, t + OH))).astype(np.float32)
     floor_y = int(OH * float(spec.get("floor", 0.86)))
+    look = spec.get("look", "v4") == "v4"
+    bl = {}  # luz de palco por pessoa (calculada uma vez)
     people = spec["people"]
     slots = layout_slots(len(people), OW)
     order = draw_order(slots, OW)
@@ -1221,11 +1628,20 @@ def compose(spec: dict) -> dict:
                 fy = floor_y - int(dy * OH)
                 scl = max(0.2, s * floor_y * 0.97 / max(1, bot - top))  # altura da pessoa = s × altura até o piso
                 pw, ph = int(v.shape[2] * scl), int(v.shape[1] * scl)
-                img = cv2.resize(v[k], (pw, ph), interpolation=cv2.INTER_CUBIC).astype(np.float32)
+                img = cv2.resize(v[k], (pw, ph), interpolation=cv2.INTER_AREA if scl < 1 else cv2.INTER_CUBIC).astype(np.float32)
                 al = cv2.resize(m[k], (pw, ph), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0
-                al = cv2.GaussianBlur(al, (3, 3), 0)[..., None]  # v2: alfa já suave (chave de cor); sem erosão
+                al = cv2.GaussianBlur(al, (3, 3), 0)  # v2: alfa já suave (chave de cor); sem erosão
                 x0 = int(cx - pw / 2)
                 y0 = int(fy - bot * scl)
+                if look:
+                    # v4: nitidez leve (o vídeo gerado sai "lavado"), luz de palco atrás da pessoa e contorno de luz:
+                    # calça/camisa/cabelo escuros não somem mais contra o palco escuro
+                    img = np.clip(img + 0.35 * (img - cv2.GaussianBlur(img, (0, 0), 1.2)), 0, 255)
+                    img = np.clip(img + rim_light(al, img)[..., None] * np.array([200.0, 215.0, 255.0], np.float32), 0, 255)
+                    if i not in bl:
+                        bl[i] = backlight(OH, OW, cx, y0 + top * scl, fy)[..., None] * np.array([150.0, 165.0, 210.0], np.float32)
+                    fr = np.clip(fr + bl[i], 0, 255)
+                al = al[..., None]
                 # sombra suave no piso
                 sh = np.zeros((OH, OW), np.float32)
                 cv2.ellipse(sh, (int(cx), fy), (int(pw * 0.22), int(OH * 0.012) + 4), 0, 0, 360, 0.55, -1)
@@ -1243,6 +1659,8 @@ def compose(spec: dict) -> dict:
                     sub = src[ys0 - yy:ys1 - yy, xs0 - x0:xs1 - x0]
                     sa = a[ys0 - yy:ys1 - yy, xs0 - x0:xs1 - x0]
                     fr[ys0:ys1, xs0:xs1] = fr[ys0:ys1, xs0:xs1] * (1 - sa) + sub * sa
+            if look:
+                fr = fr + film_grain(OH, OW, k)  # v4: mesmo grão no palco e nas pessoas (tira o liso de cera)
             fr = fr * (1 - ov_a) + ov[..., :3] * ov_a
             out = np.clip(fr, 0, 255).astype(np.uint8)
             if k == n // 3:
