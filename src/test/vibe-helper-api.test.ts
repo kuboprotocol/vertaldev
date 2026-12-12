@@ -7,12 +7,12 @@ import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HELPER_API } from '../../supabase/functions/_shared/vibeAppKit/helperApi.generated';
 import {
-  appContractProblems, contractProblems, fixHelperMissingImports, helperMissingImports, helperSpecFrom, HELPER_PATHS, HELPER_USAGE, helperApiBlock, helperCallProblems, helperOfSpec, matchBracket, splitTop,
+  appContractProblems, appEventProblems, appEventsOf, contractProblems, fixHelperMissingImports, helperMissingImports, helperSpecFrom, HELPER_PATHS, HELPER_USAGE, helperApiBlock, helperCallProblems, helperOfSpec, matchBracket, splitTop,
 } from '../../supabase/functions/_shared/vibeAppKit/helperApi';
 import { APP_HELPERS, helperRuntime } from '../../supabase/functions/_shared/vibeAppKit/appKit39';
 import { COLLISION3D_EXPORTS, COLLISION3D_RUNTIME } from '../../supabase/functions/_shared/vibeAppKit/collision3d';
 import {
-  FAST_APP_HELPERS, fastGroupInstruction, fastHelpersGroupRule, fastPlanInstruction, fastRepairInstruction, loadVibeFastConfig, parseFastPlan, runVibeFastBuild, type FastPlan,
+  FAST_APP_HELPERS, FAST_EVENTS_PLAN_RULE, fastGroupInstruction, fastHelpersGroupRule, fastPlanInstruction, fastRepairInstruction, loadVibeFastConfig, parseFastPlan, runVibeFastBuild, type FastPlan,
 } from '../../supabase/functions/_shared/vibeFastBuild';
 import { API_OUT, collisionSource, renderApi, typecheckSnippets } from '../../scripts/app-kit/helper-api.mjs';
 
@@ -313,5 +313,47 @@ describe('vertalInteract tolerant constructors (fase 10 C)', () => {
     expect(mod.actionsFor({ id: 'bia', kid: true, bond: 'friend', pos: { x: 0, z: 0 } }, { hasBall: false })).toContain('pass'); // a Ball exists (made above): passing can start
     expect(mod.react({ id: 'pass' } as unknown as string, { id: 'bia', pos: { x: 0, z: 0 } }).act).toBe('pass');
     expect(g2.press()).toBe(false);
+  });
+});
+
+describe('app events between parallel files (live run7: "Passar a bola" did nothing)', () => {
+  it('reads custom events sent/heard, ignores DOM events and comments, follows const names', () => {
+    const e = appEventsOf(`
+      // window.dispatchEvent(new CustomEvent("commented:out"))
+      const ACT = "app:act";
+      window.dispatchEvent(new CustomEvent(ACT, { detail: id }));
+      window.dispatchEvent(new CustomEvent<string>('app:reset'));
+      window.addEventListener("keydown", f); el.addEventListener('pointerdown', g);
+      window.addEventListener(\`score:changed\`, h);`);
+    expect([...e.sent].sort()).toEqual(['app:act', 'app:reset']);
+    expect([...e.heard]).toEqual(['score:changed']);
+  });
+  it('event sent and never heard → the one imported listener file is asked to listen; heard-only names flagged', () => {
+    const out = appEventProblems(files({
+      'src/App.tsx': `import { Scene } from "./components/Scene"; import { Joystick } from "./components/Joystick";
+        export default function App(){ const act=(id:string)=>window.dispatchEvent(new CustomEvent("park:act",{detail:id})); return <><Scene/><Joystick/></>; }`,
+      'src/components/Scene.tsx': `export function Scene(){ useEffect(()=>{ window.addEventListener("keydown",k); window.addEventListener("park:score",s); },[]); const onAct=(a)=>a; return null; }`,
+      'src/components/Joystick.tsx': `export function Joystick(){ useEffect(()=>{ window.addEventListener("pointermove",m); },[]); return null; }`,
+    }));
+    expect(Object.keys(out).sort()).toEqual(['src/components/Scene.tsx']);
+    expect(out['src/components/Scene.tsx'].join(' ')).toMatch(/park:act.*addEventListener\("park:act"/);
+    expect(out['src/components/Scene.tsx'].join(' ')).toMatch(/ouve o evento `park:score` mas nenhum arquivo/);
+  });
+  it('no listener candidate → the sender is asked to use props; matched pairs are clean', () => {
+    const lone = appEventProblems(files({ 'src/App.tsx': `export default function App(){ window.dispatchEvent(new CustomEvent("x:go")); return null; }` }));
+    expect(lone['src/App.tsx'][0]).toMatch(/props\/callback/);
+    expect(appEventProblems(files({
+      'src/a.ts': `export const go=()=>window.dispatchEvent(new CustomEvent("x:go"));`,
+      'src/b.ts': `window.addEventListener("x:go",()=>{});`,
+    }))).toEqual({});
+  });
+  it('live run7 fixture flagged on Scene only; earlier good/bad runs get no event noise; plan has the rule', () => {
+    const live = (name: string) => files(JSON.parse(fs.readFileSync(`${__dirname}/fixtures/vibe-p10/${name}.json`, 'utf8')));
+    const r7 = contractProblems(live('run7'));
+    expect(Object.keys(r7)).toEqual(['src/components/Scene.tsx']);
+    expect(r7['src/components/Scene.tsx'].join(' ')).toMatch(/parquinho:act/);
+    for (const r of ['run3g', 'run4', 'run5', 'run6']) expect(appEventProblems(live(r))).toEqual({});
+    expect(fastPlanInstruction).toBeTypeOf('function');
+    expect(FAST_EVENTS_PLAN_RULE).toMatch(/QUEM dispara e QUEM ouve/);
   });
 });
