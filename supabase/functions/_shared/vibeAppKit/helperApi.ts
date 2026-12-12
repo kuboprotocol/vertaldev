@@ -562,9 +562,56 @@ export function appContractProblems(files: ReadonlyMap<string, { content: string
   return out;
 }
 
+// Fase 10 C (run7): eventos próprios do app entre arquivos gerados em paralelo. App.tsx disparava
+// window.dispatchEvent(new CustomEvent("parquinho:act", { detail: id })) e Scene.tsx nunca ouvia → "Passar a bola" não fazia nada.
+const DOM_EVENTS = new Set(("abort,animationend,animationiteration,animationstart,beforeunload,blur,canplay,change,click,close,contextmenu,copy,cut,dblclick,devicemotion,deviceorientation,drag,dragend,dragenter,dragleave,dragover,dragstart,drop,ended,error,focus,focusin,focusout,fullscreenchange,gamepadconnected,gamepaddisconnected,hashchange,input,keydown,keypress,keyup,languagechange,load,loadeddata,loadedmetadata,message,mousedown,mouseenter,mouseleave,mousemove,mouseout,mouseover,mouseup,offline,online,orientationchange,pagehide,pageshow,paste,pause,play,playing,pointercancel,pointerdown,pointerenter,pointerleave,pointerlockchange,pointermove,pointerout,pointerover,pointerup,popstate,progress,ratechange,readystatechange,resize,scroll,seeked,seeking,selectionchange,storage,submit,timeupdate,touchcancel,touchend,touchmove,touchstart,transitionend,unload,visibilitychange,volumechange,waiting,wheel").split(","));
+const EV_NAME = String.raw`(["'\`])([\w:.\-]{1,60})\1`;
+/** Custom events dispatched / listened by one file (names only; standard DOM events ignored). */
+export function appEventsOf(content: string): { sent: Set<string>; heard: Set<string> } {
+  const sent = new Set<string>(), heard = new Set<string>();
+  const src = content.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
+  for (const m of src.matchAll(new RegExp(String.raw`new\s+(?:CustomEvent|Event)\s*(?:<[^>]*>)?\s*\(\s*` + EV_NAME, "g"))) sent.add(m[2]);
+  for (const m of src.matchAll(new RegExp(String.raw`(?:addEventListener|removeEventListener|useEventListener|on)\s*(?:<[^>]*>)?\s*\(\s*` + EV_NAME, "g"))) heard.add(m[2]);
+  for (const m of src.matchAll(new RegExp(String.raw`(?:const|let|var)\s+[A-Z_][A-Z0-9_]*\s*=\s*` + EV_NAME, "g"))) { // const ACT_EVENT = "app:act"
+    const name = m[2]; const ident = /(?:const|let|var)\s+([A-Z_][A-Z0-9_]*)/.exec(m[0])![1];
+    if (new RegExp(String.raw`new\s+(?:CustomEvent|Event)\s*(?:<[^>]*>)?\s*\(\s*` + ident + String.raw`\b`).test(src)) sent.add(name);
+    if (new RegExp(String.raw`(?:addEventListener|useEventListener)\s*\(\s*` + ident + String.raw`\b`).test(src)) heard.add(name);
+  }
+  const custom = (n: string) => !DOM_EVENTS.has(n);
+  return { sent: new Set([...sent].filter(custom)), heard: new Set([...heard].filter(custom)) };
+}
+/** Custom event sent by one file and heard by no file (or heard and sent by none). path → problems. */
+export function appEventProblems(files: ReadonlyMap<string, { content: string }>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  const add = (p: string, m: string) => { const l = (out[p] ??= []); if (!l.includes(m) && l.length < 6) l.push(m); };
+  const ev = new Map<string, { sent: Set<string>; heard: Set<string> }>();
+  for (const [p, f] of files) if (/\.(?:tsx?|jsx?)$/.test(p) && !HELPER_PATHS[p]) ev.set(p, appEventsOf(f.content));
+  const heardAll = new Set([...ev.values()].flatMap((e) => [...e.heard]));
+  const sentAll = new Set([...ev.values()].flatMap((e) => [...e.sent]));
+  const tok = (n: string) => (n.split(/[:.\-_]/).filter(Boolean).pop() ?? n).toLowerCase();
+  const hits = (code: string, t: string) => code.match(new RegExp(String.raw`(?:^|[^A-Za-z])${reEsc(t)}(?![a-z])|[a-z]${reEsc(t[0].toUpperCase() + t.slice(1))}(?![a-z])`, "g"))?.length ?? 0;
+  for (const [p, e] of ev) {
+    const lost = [...e.sent].filter((n) => !heardAll.has(n));
+    if (lost.length) {
+      // quem deve ouvir: UM componente local que este arquivo importa e que já usa addEventListener (ex.: a cena 3D) —
+      // o que mais cita as palavras dos eventos (parquinho:act → onAct/act), empate → o maior arquivo
+      const cands = localImportsOf(files, p, files.get(p)!.content).filter((q) => ev.has(q) && /addEventListener\s*\(/.test(files.get(q)!.content));
+      const score = (q: string) => { const c = codeOnly(files.get(q)!.content); return lost.reduce((n, name) => n + hits(c, tok(name)), 0) * 1e6 + c.length; };
+      const q = cands.sort((a, b) => score(b) - score(a))[0];
+      for (const name of lost) {
+        if (q) add(q, `contrato: ${p} dispara o evento \`${name}\` (window.dispatchEvent(new CustomEvent("${name}", { detail }))) e nenhum arquivo ouve — ouça com window.addEventListener("${name}", (e) => …(e as CustomEvent).detail) num useEffect (remova no cleanup) e faça a ação acontecer.`);
+        else add(p, `contrato: dispara o evento \`${name}\` mas nenhum arquivo do app ouve — passe a ação por props/callback para o componente que a executa (ou garanta um addEventListener("${name}") nele).`);
+      }
+    }
+    for (const name of e.heard) if (!sentAll.has(name) && /[:.-]/.test(name)) add(p, `contrato: ouve o evento \`${name}\` mas nenhum arquivo do app o dispara — confira o nome exato com quem envia (ou receba por props/callback).`);
+  }
+  return out;
+}
+
 /** Everything the post-build check finds: helper calls + app contracts. path → problems. */
 export function contractProblems(files: ReadonlyMap<string, { content: string }>): Record<string, string[]> {
   const out = appContractProblems(files);
+  for (const [p, list] of Object.entries(appEventProblems(files))) (out[p] ??= []).push(...list); // fase 10 C (run7): eventos entre arquivos
   for (const [p, f] of files) { const h = helperCallProblems(p, f.content); if (h.length) (out[p] ??= []).push(...h); }
   return out;
 }

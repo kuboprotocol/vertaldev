@@ -131,6 +131,8 @@ export interface FastPlan {
 
 export const FAST_MAX_FILES = 18; // FABI_FIX: 14 deixava o App e as telas fora do plano em apps de 5+ telas
 export const FAST_CONTRACT_MAX = 2000;
+/** Fase 10 C (run7): App disparava CustomEvent("parquinho:act") e a cena (outro grupo) nunca ouvia. */
+export const FAST_EVENTS_PLAN_RULE = "- Comunicação entre arquivos: prefira props/callbacks/refs declarados nas interfaces (ex.: a cena recebe `onReady(api)` ou um `actRef`). Se usar evento de window (CustomEvent), escreva no contract o nome exato, o detail, QUEM dispara e QUEM ouve (addEventListener num useEffect) — os dois arquivos são gerados sem se ver.";
 export const FAST_INTERFACES_MAX = 4000; // fase 10 C: soma das assinaturas da lista de interfaces
 /** Plano: 2.000 cortava (teste ao vivo 30/11, 1ª rodada: 2.000/2.000 tokens → fallback de 5 min). */
 export const FAST_PLAN_MAX_TOKENS = 4000;
@@ -167,6 +169,7 @@ export function fastPlanInstruction(excludedAll: string[]): string {
     "- Todo arquivo importado por outro precisa estar na lista (nada de import para arquivo que não existe). src/App.tsx e TODAS as telas/componentes que ele importa entram no plano; se faltar espaço, junte telas pequenas num arquivo só em vez de deixar alguma de fora.",
     "- size: s = até ~60 linhas, m = até ~150, l = até ~300. Prefira vários arquivos m a um gigante.",
     "- interfaces: para CADA arquivo cujo export é usado por outro, a assinatura TypeScript exata (props completas de cada componente, parâmetros e retorno de cada hook/função, campos de cada tipo). Os arquivos são gerados em paralelo e só se conhecem por esta lista: quem importa usa exatamente estes nomes e props.",
+    FAST_EVENTS_PLAN_RULE, // fase 10 C (run7): evento disparado por um arquivo e nunca ouvido pelo outro
     excludedPaths.length
       ? `- NÃO inclua estes arquivos (o Vertal gera sozinho; só importe deles conforme o bloco do sistema): ${excludedPaths.join(", ")}.`
       : "",
