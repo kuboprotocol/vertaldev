@@ -12,7 +12,7 @@ export type Mood = "calm" | "curious" | "tense" | "warm" | "sad" | "joy";
 /** v4.0: the face a line is said with (a Mood or one of these). Optional per line; read from the words when missing. */
 export type Emotion = Mood | "surprised" | "cross" | "shy" | "laugh" | "proud" | "sulky" | "thinking" | "scared";
 /** v4.0: body gestures (kid-safe: arguing is crossed arms, sulking, turning away, a palm held up — never hitting). */
-export type Gesture = "nod" | "shake" | "tilt" | "point" | "shrug" | "hips" | "crossed" | "laugh" | "slump" | "surprised" | "think" | "clap" | "wave" | "hug" | "highfive" | "pushaway" | "turnaway" | "jump" | "cheer" | "scratch" | "lookaround" | "stretch" | "hoist" | "beat" | "cover" | "kick" | "throw" | "catch" | "jumprope" | "bow" | "turnrope" | "pat";
+export type Gesture = "nod" | "shake" | "tilt" | "point" | "shrug" | "hips" | "crossed" | "laugh" | "slump" | "surprised" | "think" | "clap" | "wave" | "hug" | "highfive" | "pushaway" | "turnaway" | "jump" | "cheer" | "scratch" | "lookaround" | "stretch" | "hoist" | "beat" | "cover" | "kick" | "throw" | "catch" | "jumprope" | "bow" | "turnrope" | "pat" | "push";
 
 export interface GameConfig {
   title: string;
@@ -142,8 +142,8 @@ export type NpcBehavior =
   | { type: "follow"; target: string; distance?: number }
   | { type: "sleep" }
   | { type: "sit" }
-  /** v4.0: kids playing together (ball passing, running in a ring, jump rope, hide-and-seek, clapping game) with the others in `with`. */
-  | { type: "play"; game?: "ball" | "tag" | "jumprope" | "hideseek" | "clap"; with?: string[] }
+  /** v4.0: kids playing together (ball passing, running in a ring, jump rope, hide-and-seek, clapping game) with the others in `with`. v4.2: game "swing" = taking turns on the nearest swing (one rides, one pushes the seat gently, the others wait and cheer). */
+  | { type: "play"; game?: "ball" | "tag" | "jumprope" | "hideseek" | "clap" | "swing"; with?: string[] }
   /** v4.0: an ambient chat with the others in `with` (turn-taking, gestures, laughs; no audio). */
   | { type: "chat"; with?: string[] }
   /** v4.0: a friendly argument with `with` that ends making up (kid-safe: words, crossed arms, sulking, a palm held up — never hitting). Then they chat. */
