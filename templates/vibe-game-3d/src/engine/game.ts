@@ -1442,6 +1442,7 @@ export class Game {
       if (members.length < 2 && kind !== "jumprope" && kind !== "swing") continue; // alone: they just live (idle life + fidgets)
       if (kind === "swing") { this.swingGroup(members); continue; } // v4.2
       const anchor = members.reduce((v, m) => v.add(m.pos), new THREE.Vector3()).multiplyScalar(1 / members.length);
+      if (kind === "jumprope") { const f = this.world.freeSpot(anchor.x, anchor.z, 2.3, 6) ?? this.world.freeSpot(anchor.x, anchor.z, 1.45, 5); if (f) anchor.set(f[0], anchor.y, f[1]); } // v4.2: a rope needs open ground (not on top of a swing's path)
       const g: Group = { kind, members, anchor, t: 0, next: 0.6, turn: 0, dir: 1, holder: 0, seeker: 0, found: 0, hide: [], makeUp: b.type === "argue" ? b.makeUp ?? "highfive" : "highfive", phase: "", beat: 0, fly: null };
       // stand in a natural ring around the middle, facing it (free ground only)
       const r = kind === "chat" ? 0.85 : kind === "argue" ? 0.75 : kind === "clap" ? 0.5 : kind === "tag" ? 2.2 : kind === "ball" ? 1.9 : 1.3;
@@ -1648,7 +1649,8 @@ export class Game {
    */
   private ropeAxis(g: Group, half: number, reach: number) {
     let best = { score: 1e9, ang: 0, at: g.anchor.clone() };
-    const centers = [g.anchor.clone(), ...[0, 1, 2, 3, 4, 5].map((k) => { const f = this.world.freeSpot(g.anchor.x + Math.cos(k) * 1.4, g.anchor.z + Math.sin(k) * 1.4, 0.5, 3); return f ? new THREE.Vector3(f[0], g.anchor.y, f[1]) : null; }).filter((v): v is THREE.Vector3 => !!v)];
+    // v4.2: a second ring 2.8 m out (a swing's seat path is solid now: a rope game "at the swing" turns beside it)
+    const centers = [g.anchor.clone(), ...[1.4, 2.8].flatMap((rr) => [0, 1, 2, 3, 4, 5].map((k) => { const f = this.world.freeSpot(g.anchor.x + Math.cos(k + (rr > 2 ? 0.5 : 0)) * rr, g.anchor.z + Math.sin(k + (rr > 2 ? 0.5 : 0)) * rr, 0.5, 3); return f ? new THREE.Vector3(f[0], g.anchor.y, f[1]) : null; })).filter((v): v is THREE.Vector3 => !!v)];
     for (const c of centers) for (let k = 0; k < 8; k++) {
       const ang = (k * Math.PI) / 8, ux = Math.cos(ang), uz = Math.sin(ang); let bad = 0;
       for (let t = -half - 0.3; t <= half + 0.31; t += 0.3) for (const o of [-reach, -reach / 2, 0, reach / 2, reach]) if (!this.world.free(c.x + ux * t - uz * o, c.z + uz * t + ux * o, 0.06)) bad++;
