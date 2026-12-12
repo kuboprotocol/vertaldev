@@ -471,3 +471,43 @@ export function checkInteractions(o: { followers?: Array<Follower | Mate>; leade
   for (const m of out) console.error(`[interact] ${m}`);
   return out;
 }
+
+// ---------------------------------------------------------------- fase 11 (Game Kit 4.2): balanço de verdade
+/**
+ * Um balanço de parquinho como pêndulo de verdade (θ'' = −g/L·sen θ − amortecimento·θ'): quem senta bombeia com as pernas
+ * (esticadas indo para a frente, dobradas voltando), um amigo atrás dá um empurrão LEVE no ASSENTO quando ele volta (nunca na
+ * criança, nunca forte: a altura tem teto), e descer sempre freia antes. Use `angle` para girar o pivô (assento + correntes)
+ * em volta da barra de cima: pivot.rotation.x = −angle. Sem dependências, roda no aparelho.
+ */
+export const SWING_LIMITS = { maxAngle: 0.6, pumpTo: 0.38, pushTo: 0.5, push: 0.32 };
+export type SwingAct = "swing" | "pushswing" | "getoff";
+export const SWING_LABELS: Record<SwingAct, [string, string, string]> = { swing: ["Ride the swing", "Balançar", "Columpiarse"], pushswing: ["Push {n}'s swing", "Empurrar o balanço de {n}", "Empujar el columpio de {n}"], getoff: ["Get off the swing", "Descer do balanço", "Bajar del columpio"] };
+export function swingLabel(act: SwingAct, name = "", lang = "pt"): string { const L = langOf(String(lang ?? "pt")); return SWING_LABELS[act][L === "pt" ? 1 : L === "es" ? 2 : 0].replace("{n}", String(name ?? "")); }
+export class SwingSeat {
+  angle = 0; vel = 0; rider: string | null = null; pusher: string | null = null; brake = false; pushes = 0; maxAngle = 0;
+  private lastVel = 0;
+  /** L = corrente (m), top = altura da barra */
+  constructor(public L = 1.95, public top = 2.45) {}
+  amplitude(g = 9.8): number { const c = Math.cos(this.angle) - (this.vel * this.vel * this.L) / (2 * g); return Math.acos(Math.max(-1, Math.min(1, c))); }
+  /** Um passo. Retorna true quando o assento virou lá atrás (hora do empurrão). */
+  step(dt: number, g = 9.8): boolean {
+    const n = Math.max(1, Math.ceil(dt / 0.01)), h = dt / n; let back = false;
+    for (let i = 0; i < n; i++) {
+      let a = -(g / this.L) * Math.sin(this.angle) - (this.brake ? 2.2 : 0.09) * this.vel;
+      if (this.rider && !this.brake && this.amplitude(g) < (this.pusher ? SWING_LIMITS.pushTo : SWING_LIMITS.pumpTo)) a += Math.sign(this.vel || 1) * 0.55 * Math.cos(this.angle);
+      this.vel += a * h; this.angle += this.vel * h;
+      if (Math.abs(this.angle) > SWING_LIMITS.maxAngle) { this.angle = Math.sign(this.angle) * SWING_LIMITS.maxAngle; this.vel = 0; }
+      if (this.lastVel < 0 && this.vel >= 0 && this.angle < 0) back = true; this.lastVel = this.vel;
+    }
+    if (this.brake && Math.abs(this.angle) < 0.02 && Math.abs(this.vel) < 0.05) { this.angle = 0; this.vel = 0; }
+    this.maxAngle = Math.max(this.maxAngle, Math.abs(this.angle));
+    return back;
+  }
+  /** Empurrão leve: só atrás, só enquanto está baixo. */
+  push(strength = SWING_LIMITS.push): boolean { if (this.angle > -0.05 || this.vel < -0.05 || this.amplitude() >= SWING_LIMITS.pushTo) return false; this.vel += strength; this.pushes++; return true; }
+  still(): boolean { return Math.abs(this.angle) < 0.06 && Math.abs(this.vel) < 0.25; }
+  /** Assento no espaço do balanço (x de lado, y para cima, z para a frente). */
+  seat(): { x: number; y: number; z: number } { return { x: 0, y: this.top - this.L * Math.cos(this.angle), z: this.L * Math.sin(this.angle) }; }
+  /** Pernas: −1 dobradas … 1 esticadas (para animar quem está sentado). */
+  pump(): number { const w = Math.sqrt(9.8 / this.L); return Math.max(-1, Math.min(1, this.vel / (w * 0.45))); }
+}
