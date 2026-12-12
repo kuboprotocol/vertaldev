@@ -19,6 +19,7 @@ import {
   saveChat, saveSettings, useLoucaAccess, type LoucaHandoff, type LoucaVibeCard,
 } from '@/lib/louca/client'
 import { loucaBuildInVibeCode, loucaVibeHref } from '@/lib/louca/vibe'
+import { loucaBuildGame } from '@/lib/louca/game' // GAME_AGENTS
 import {
   loucaVibeBusyLine, loucaVibeDoneLine, loucaVibeFailLine, loucaVibeRunningLine, loucaVibeUi,
 } from '../../supabase/functions/_shared/louca/vibe'
@@ -109,10 +110,13 @@ export default function LoucaPage() {
     setBuilding(true)
     vtrackCustom('LoucaVibeHandoff')
     try {
-      const r = await loucaBuildInVibeCode(h.prompt, h.lang, {
-        onProgress: (label) => patchVibe(id, { progress: label }),
-        onConversation: (cid) => patchVibe(id, { conversationId: cid }),
-      })
+      const hooks = {
+        onProgress: (label: string) => patchVibe(id, { progress: label }),
+        onConversation: (cid: string) => patchVibe(id, { conversationId: cid }),
+      }
+      // GAME_AGENTS: jogo → agente de jogos (Game Kit + self-test); fora da allowlist cai na passagem de sempre
+      let r = h.game ? await loucaBuildGame(h.prompt, h.lang, hooks) : null
+      if (!r || (r as { notAllowed?: boolean }).notAllowed) r = await loucaBuildInVibeCode(h.prompt, h.lang, hooks)
       if (r.stillRunning) patchVibe(id, { status: 'interrupted', conversationId: r.conversationId, progress: undefined }, loucaVibeRunningLine(mode, h.lang))
       else if (!r.ok) patchVibe(id, { status: 'error', conversationId: r.conversationId, progress: undefined }, loucaVibeFailLine(mode, h.lang, r.error ?? ''))
       else patchVibe(id, { status: 'done', conversationId: r.conversationId, title: r.title, files: r.files.length, progress: undefined },

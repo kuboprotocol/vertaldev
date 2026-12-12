@@ -38,6 +38,7 @@ export type SquadHandoffTool =
   | "gmail_draft"
   | "email"
   | "channel_inbox"
+  | "game_agent" // GAME_AGENTS: anúncio jogável / minijogo 3D pelo agente de jogos. Só sugerido com a flag VERTAL_GAME_AGENT_* (agente squad) ligada para a conta.
   | "web_growth"; // WEB_GROWTH: Crescer na internet (radar, rascunhos, relatório). Só sugerido com a flag VERTAL_WEB_GROWTH_* ligada para a conta.
 
 /** O que funciona hoje, de verdade (o documento e o menu mostram isso; nada de prometer o que não roda). */
@@ -147,7 +148,7 @@ export const SQUAD_AGENTS: readonly SquadAgent[] = [
       en: "Writes Meta and Google ads within each platform's limits.",
       es: "Escribe anuncios para Meta y Google dentro de los límites de cada plataforma.",
     },
-    handoffs: [],
+    handoffs: ["game_agent"], // GAME_AGENTS
     status: "ready",
     brief: [
       "Você é o copywriter de anúncios. Entregue:",
@@ -220,7 +221,7 @@ export const SQUAD_AGENTS: readonly SquadAgent[] = [
       en: "Specs the visuals (post, story, Reels cover) and prepares the request for the chat's Design tool.",
       es: "Define las piezas (post, story, portada de Reels) y prepara el pedido para Diseño del chat.",
     },
-    handoffs: ["design", "image"],
+    handoffs: ["design", "image", "game_agent"], // GAME_AGENTS
     status: "ready",
     brief: [
       "Você é o designer. Entregue 4 peças (2 posts 1:1, 1 story 9:16, 1 capa de Reels 9:16): texto da arte (até 7 palavras), hierarquia, cores, foto ou ilustração, e o que NÃO fazer.",
@@ -237,7 +238,7 @@ export const SQUAD_AGENTS: readonly SquadAgent[] = [
       en: "Marks the cuts, captions and vertical format, then opens Clips or Video Studio.",
       es: "Marca los cortes, subtítulos y formato vertical, y abre Cortes o Estudio de Video.",
     },
-    handoffs: ["clips", "video_studio", "open_panel"],
+    handoffs: ["clips", "video_studio", "open_panel", "game_agent"], // GAME_AGENTS
     status: "partial",
     blocked: "A edição em si acontece nos painéis que já existem (Cortes 9:16 com legenda, Estúdio de Vídeo, Avatar IA): o usuário envia o vídeo lá. O agente não edita um arquivo sozinho no chat.",
     brief: [

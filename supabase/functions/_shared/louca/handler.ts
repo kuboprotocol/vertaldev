@@ -15,6 +15,7 @@
 //   navigator:{task, url?, lang}. A tela então roda o Vertal Navigator de sempre (minutos de sempre). Desligado: nada muda.
 import { isLoucaNavigatorEnabled, loucaBrowseAsk, loucaBrowseLang, loucaBrowseLine } from "./navigator.ts";
 import { isLoucaVibeEnabled, loucaHandoffLine, loucaVibeLang, looksBuildRequest } from "./vibe.ts";
+import { looksGameRequest } from "../gameAgent/core.ts"; // GAME_AGENTS
 import { isLoucaEnabled, type LoucaEnv, lowCreditRatios } from "./config.ts";
 import { cleanFileIds } from "./files.ts";
 import {
@@ -37,6 +38,8 @@ export interface LoucaDeps {
   files?: { context: (ids: string[]) => Promise<{ text: string; files: number }> };
   /** Sorteio do humor quando a pessoa não escolhe (testável). */
   random?: () => number;
+  /** GAME_AGENTS: agente de jogos liberado para a LOUCA nesta conta (flag VERTAL_GAME_AGENT_* + allowlist da LOUCA). Ausente = passagem de sempre. */
+  gameAgent?: boolean;
 }
 export interface LoucaResult { status: number; body: Record<string, unknown> }
 
@@ -81,7 +84,8 @@ export async function handleLouca(body: Record<string, unknown>, deps: LoucaDeps
   if (op === "status") {
     const vibeCode = isLoucaVibeEnabled(deps.env, deps.userId);
     const navigator = isLoucaNavigatorEnabled(deps.env, deps.userId);
-    return { status: 200, body: { enabled: true, modes: LOUCA_MODES, moods: LOUCA_MOODS, credit: await creditState(deps, lang), ...(vibeCode ? { vibeCode: true } : {}), ...(deps.files ? { files: true } : {}), ...(navigator ? { navigator: true } : {}) } };
+    return { status: 200, body: { enabled: true, modes: LOUCA_MODES, moods: LOUCA_MOODS, credit: await creditState(deps, lang), ...(vibeCode ? { vibeCode: true } : {}), ...(vibeCode && deps.gameAgent ? { gameAgent: true } : {}), // GAME_AGENTS
+      ...(deps.files ? { files: true } : {}), ...(navigator ? { navigator: true } : {}) } };
   }
   if (op !== "chat") return { status: 400, body: { error: "unknown_op" } };
 
@@ -121,7 +125,7 @@ export async function handleLouca(body: Record<string, unknown>, deps: LoucaDeps
       status: 200,
       body: {
         reply: loucaHandoffLine(mode, vlang, rnd), mode, mood, serious: false, crisis: false, credit, model: null,
-        handoff: { prompt: last.content, lang: vlang },
+        handoff: { prompt: last.content, lang: vlang, ...(deps.gameAgent && looksGameRequest(last.content) ? { game: true } : {}) }, // GAME_AGENTS: jogo → agente de jogos (Game Kit + self-test)
       },
     };
   }

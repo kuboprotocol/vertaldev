@@ -350,6 +350,7 @@ const HANDOFF_HELP: Record<SquadHandoffTool, string> = {
   email: '{"tool":"email","args":{"prompt":"…"}}',
   channel_inbox: '{"tool":"channel_inbox","args":{"channel":"instagram|whatsapp"}}',
   web_growth: '{"tool":"web_growth","args":{"op":"radar|drafts|articles|report","channel":"x|linkedin|threads|instagram|facebook|communities|web"}}', // WEB_GROWTH
+  game_agent: '{"tool":"game_agent","args":{"op":"create","size":"tiny","brief":"anúncio jogável de 1 cena: quem joga, o que faz em 1–2 minutos e a chamada final da marca"}}', // GAME_AGENTS
 };
 
 export function buildAgentMessages(input: {
@@ -360,8 +361,9 @@ export function buildAgentMessages(input: {
   research?: string;
   lint?: string;
   growth?: string; // WEB_GROWTH: DADOS do Crescer na internet (radar/respostas/relatório). Ausente = sem o handoff web_growth.
+  gameAgent?: boolean; // GAME_AGENTS: agente de jogos liberado para a conta. Ausente = sem o handoff game_agent.
 }): Array<{ role: "system" | "user"; content: string }> {
-  const a = { ...input.agent, handoffs: input.agent.handoffs.filter((h) => h !== "web_growth" || !!input.growth) }; // WEB_GROWTH
+  const a = { ...input.agent, handoffs: input.agent.handoffs.filter((h) => (h !== "web_growth" || !!input.growth) && (h !== "game_agent" || !!input.gameAgent)) }; // WEB_GROWTH + GAME_AGENTS
   const handoffs = a.handoffs.length
     ? `Próximos passos que você PODE sugerir (até ${SQUAD_LIMITS.maxHandoffs}, só estes): ${a.handoffs.map((h) => HANDOFF_HELP[h]).join(" ; ")}`
     : "Este agente não sugere ferramentas: \"handoffs\": [].";
@@ -433,6 +435,7 @@ export function sanitizeHandoffs(agent: SquadAgent, raw: unknown): SquadHandoff[
     if (tool === "social" && !["networks", "compose", "schedule", "list"].includes(String(args0.op ?? ""))) continue;
     if (tool === "open_panel" && !["avatar", "clips", "video_studio", "design"].includes(String(args0.panel ?? ""))) continue;
     if (tool === "web_growth" && !["radar", "drafts", "articles", "report", "list"].includes(String(args0.op ?? ""))) continue; // WEB_GROWTH: só ler/rascunhar; publicar e aprovar passam pelo cartão
+    if (tool === "game_agent" && (args0.op !== "create" || typeof args0.brief !== "string" || !args0.brief.trim())) continue; // GAME_AGENTS: só sugere criar (o chat oferece; construir usa os créditos do Vibe Code)
     out.push({ tool, why: cleanText(r.why, 200), args: args0 });
     if (out.length >= SQUAD_LIMITS.maxHandoffs) break;
   }
