@@ -168,7 +168,8 @@ describe('helper export called without import (live run6: stepFollowers is not d
     const m = new Map(Object.entries(JSON.parse(fs.readFileSync(`${__dirname}/fixtures/vibe-p10/run6.json`, 'utf8')) as Record<string, string>).map(([p, c]) => [p, { content: c }]));
     expect(JSON.stringify(contractProblems(m))).toMatch(/usa `stepFollowers` de lib\/vertalInteract sem importar/);
     expect(fixHelperMissingImports(m)).toEqual(['src/components/Scene.tsx: stepFollowers']);
-    expect(contractProblems(m)).toEqual({});
+    // what was left in run6 after the import fix: the action list went to <ActionBar> as objects (every chip read "Acenar")
+    expect(contractProblems(m)).toEqual({ 'src/App.tsx': [expect.stringMatching(/<ActionBar actions=\{actions\}> — ActionBar .* espera InteractAct\[\] .* lista de objetos/)] });
   });
 });
 
@@ -194,6 +195,27 @@ export default function App() {
     expect(app).toMatch(/não exporta `JoystickPad`/);
     expect(app).toMatch(/useGameState\(\) .* devolve \{ passes, reset \} — não tem `resetPasses`/);
     expect(out['src/ui/Joystick.tsx']).toBeUndefined();
+  });
+  it('flags an array of objects passed to a prop typed as a list of string ids (live run6)', () => {
+    const comp = 'import { type InteractAct } from "../lib/vertalInteract";\ntype Mood = "a" | "b";\nexport interface BarProps { actions: InteractAct[]; moods?: Mood[]; names: string[]; items: { id: string }[] }\nexport function Bar({ actions, moods, names, items }: BarProps) { return null; }';
+    const bad = appContractProblems(files({
+      'src/components/Bar.tsx': comp,
+      'src/App.tsx': `import { Bar } from "./components/Bar";
+export default function App() {
+  const actions = useMemo(() => {
+    const ids = actionsFor(bia);
+    return ids.map((id) => ({ id, label: actLabel(id) }));
+  }, []);
+  const moods = list.map((m) => ({ m }));
+  const names = list.map((n) => n.name);
+  const items = list.map((x) => ({ id: x }));
+  return <Bar actions={actions} moods={moods} names={names} items={items} />;
+}`,
+    }))['src/App.tsx'].join('\n');
+    expect(bad).toMatch(/<Bar actions=\{actions\}> — Bar .* espera InteractAct\[\]/);
+    expect(bad).toMatch(/<Bar moods=\{moods\}>/);
+    expect(bad).not.toMatch(/names=/);
+    expect(bad).not.toMatch(/items=/);
   });
   it('no false alarms: matching props, spreads, open props, generics, React.FC, default re-export', () => {
     const out = appContractProblems(files({
@@ -287,6 +309,9 @@ describe('vertalInteract tolerant constructors (fase 10 C)', () => {
     expect(seen.has('throw')).toBe(true);
     expect(seen.has('friend_caught') || seen.has('caught')).toBe(true);
     expect(g2.update(0.016)).toBeNull(); // no positions: no crash
+    expect(mod.toAct({ id: 'highfive', label: 'Toca aqui' })).toBe('highfive'); // app passed { id, label } objects
+    expect(mod.actionsFor({ id: 'bia', kid: true, bond: 'friend', pos: { x: 0, z: 0 } }, { hasBall: false })).toContain('pass'); // a Ball exists (made above): passing can start
+    expect(mod.react({ id: 'pass' } as unknown as string, { id: 'bia', pos: { x: 0, z: 0 } }).act).toBe('pass');
     expect(g2.press()).toBe(false);
   });
 });

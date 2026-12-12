@@ -49,6 +49,7 @@ export function actionsFor(m: Mate, c: PlayCtx = {}, companion = false): Interac
   const bond = bondOf(m, c.playerKid ?? true, companion), kid = m.kid ?? false, out: InteractAct[] = [];
   // hasBall not given: if the app made a Ball, passing it is on offer (apps that call actionsFor(mate) with no context).
   if (c.hasBall ?? ballsMade > 0) out.push("pass", "kick");
+  else if (ballsMade > 0 && kid && bond !== "other") out.push("pass"); // a ball is in the world: a friend can always start passing it (apps sent hasBall:false before the first pass)
   if (m.game === "ball" && !m.joined && !c.hasBall) out.push("ball");
   if (m.game === "jumprope" && !m.joined) out.push("rope");
   if (m.pose === "sit") out.push("sit");
@@ -97,6 +98,7 @@ const ALIASES: Array<[RegExp, InteractAct]> = [
   [/^(sit|senta|sient)/, "sit"], [/^(stand|levanta|de p[eé])/, "stand"], [/^(hide|escond|seek)/, "hide"],
 ];
 export function toAct(id: unknown): InteractAct {
+  if (id && typeof id === "object") { const o = id as Record<string, unknown>; id = o.id ?? o.act ?? o.type ?? o.value ?? o.key ?? ""; } // { id, label } from an app → its id
   const s = String(id ?? "").trim().toLowerCase().replace(/[_-]+/g, " ");
   if (isKidSafe(s)) return s;
   if (/(push|shove|grab|pull|hit|punch|slap|chase|tackle|trip|person|empurr|agarr|puxa|bater|soco|tapa|persegu|captur|rasteira)/.test(s)) return "wave";
