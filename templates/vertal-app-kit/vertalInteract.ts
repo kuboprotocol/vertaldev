@@ -378,6 +378,12 @@ export interface MiniResult { score: number; best: number; misses: number; done:
  * Catch: player and a friend throw a ball back and forth. The friend catches by themselves; the player catches with
  * E / tap (press()) while the ball is close (or automatically with `assist`). A miss is fetched — no penalty, the streak restarts.
  */
+/** What CatchGame.update() returns this frame (compare with exactly these): the ball was thrown, the player caught it, the friend caught it (the pass counts), or it was dropped. */
+export type CatchEvent = "throw" | "caught" | "friend_caught" | "miss";
+/** JumpRopeGame.update(): a clean jump or a miss. */
+export type RopeEvent = "jump" | "miss";
+/** ClapGame.update(): a beat or a missed beat. */
+export type ClapEvent = "beat" | "miss";
 export class CatchGame {
   ball = new Ball(); score = 0; best = 0; misses = 0; turn: "player" | "friend" = "player"; wait = 0.6; private armed = false;
   friend: Mate; opts: { assist?: boolean; rounds?: number };
@@ -393,7 +399,7 @@ export class CatchGame {
   get state() { return { score: this.score, passes: this.score, best: Math.max(this.best, this.score), misses: this.misses, turn: this.turn, held: this.ball.held }; }
   /** hands/feet of both, every frame. Returns events: "throw" | "caught" | "friend_caught" | "miss" | null.
    *  player / friend: { hand, feet } — a plain position { x, y, z } (or a three.js Vector3) also works (hand = 1 m above it). */
-  update(dt: number, playerIn?: { hand: P3; feet: P3 } | P3, friendIn?: { hand: P3; feet: P3 } | P3, groundIn: Ground | number = 0, solidIn?: Solid | MoverLike | unknown): string | null {
+  update(dt: number, playerIn?: { hand: P3; feet: P3 } | P3, friendIn?: { hand: P3; feet: P3 } | P3, groundIn: Ground | number = 0, solidIn?: Solid | MoverLike | unknown): CatchEvent | null {
     const player = handsOf(playerIn), friend = handsOf(friendIn ?? this.friend.pos);
     if (!player || !friend) return null;
     const ground = asGround(groundIn), solid = asSolid(solidIn); dt = Math.min(Math.max(Number(dt) || 0, 0), 0.1);
@@ -424,7 +430,7 @@ export class JumpRopeGame {
   jump() { if (this.jumpT <= 0) this.jumpT = 0.42; }
   /** Player height above the ground (m) this frame. */
   height() { return this.jumpT > 0 ? Math.sin((1 - this.jumpT / 0.42) * Math.PI) * 0.34 : 0; }
-  update(dt: number, holderA: P3, holderB: P3, ground = 0): string | null {
+  update(dt: number, holderA: P3, holderB: P3, ground = 0): RopeEvent | null {
     this.rope.update(dt, holderA, holderB, 0.9, ground);
     if (this.opts.assist && Math.cos(this.rope.angle) < -0.3 && Math.cos(this.rope.angle) > -0.5) this.jump();
     if (this.jumpT > 0) this.jumpT = Math.max(0, this.jumpT - dt);
@@ -441,7 +447,7 @@ export class JumpRopeGame {
 export class ClapGame {
   t = 0; score = 0; best = 0; misses = 0; private hit = false; private n = 0;
   constructor(public friend?: Mate, public beat = 0.6, public window = 0.16) {}
-  update(dt: number): string | null {
+  update(dt: number): ClapEvent | null {
     this.t += dt; const n = Math.floor(this.t / this.beat);
     if (n !== this.n) { const missed = this.n > 0 && !this.hit; this.n = n; this.hit = false; this.friend?.character?.gesture("clap"); if (missed) { this.misses++; this.best = Math.max(this.best, this.score); this.score = 0; return "miss"; } return "beat"; }
     return null;
