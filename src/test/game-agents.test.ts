@@ -23,9 +23,13 @@ const OTHER = '11111111-2222-4333-8444-555555555555'
 const ALL_ENV = { VERTAL_VIBE_GAME_KIT_ENABLED: 'all', VERTAL_GAME_AGENT_ENABLED: 'all' }
 
 describe('flags and kill switch', () => {
-  it('default = owner only; all opens to everyone; needs the Game Kit', () => {
+  it('no own key = follows the Game Kit; true = owner list; all opens to everyone; needs the Game Kit', () => {
     expect(gameAgentAllowed({ VERTAL_VIBE_GAME_KIT_ENABLED: 'all' }, OWNER, 'chat')).toBe(true)
-    expect(gameAgentAllowed({ VERTAL_VIBE_GAME_KIT_ENABLED: 'all' }, OTHER, 'chat')).toBe(false)
+    expect(gameAgentAllowed({ VERTAL_VIBE_GAME_KIT_ENABLED: 'all' }, OTHER, 'chat')).toBe(true)
+    expect(gameAgentAllowed({}, OTHER, 'chat')).toBe(false)
+    expect(gameAgentAllowed({}, OWNER, 'chat')).toBe(true)
+    expect(gameAgentAllowed({ VERTAL_VIBE_GAME_KIT_ENABLED: 'all', VERTAL_GAME_AGENT_ENABLED: 'true' }, OTHER, 'chat')).toBe(false)
+    expect(gameAgentAllowed({ VERTAL_VIBE_GAME_KIT_ENABLED: 'all', VERTAL_GAME_AGENT_ENABLED: 'true' }, OWNER, 'chat')).toBe(true)
     expect(gameAgentAllowed(ALL_ENV, OTHER, 'chat')).toBe(true)
     expect(gameAgentAllowed({ VERTAL_GAME_AGENT_ENABLED: 'all', VERTAL_VIBE_GAME_KIT_ENABLED: 'false' }, OWNER, 'chat')).toBe(false)
     expect(gameAgentAllowed({ ...ALL_ENV, VERTAL_GAME_AGENT_ENABLED: 'false' }, OWNER, 'chat')).toBe(false)
@@ -154,7 +158,7 @@ const call = async (d: GameAgentDeps, body: Record<string, unknown>, user = OTHE
 
 describe('gameAgentEdge', () => {
   it('404 outside the flag; LOUCA needs its own allowlist', async () => {
-    expect((await call(deps({ env: { VERTAL_VIBE_GAME_KIT_ENABLED: 'all' } }), { op: 'capabilities' })).status).toBe(404)
+    expect((await call(deps({ env: { VERTAL_VIBE_GAME_KIT_ENABLED: 'all', VERTAL_GAME_AGENT_ENABLED: 'false' } }), { op: 'capabilities' })).status).toBe(404)
     expect((await call(deps(), { op: 'capabilities', agent: 'louca' })).status).toBe(404)
     expect((await call(deps({ loucaAllowed: () => true }), { op: 'capabilities', agent: 'louca' })).status).toBe(200)
     expect((await call(deps({ env: { ...ALL_ENV, VERTAL_VGK_KILL: 'agent' } }), { op: 'capabilities' })).status).toBe(404)
