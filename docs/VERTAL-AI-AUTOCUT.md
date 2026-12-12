@@ -56,8 +56,8 @@ Para vídeos maiores, o cliente envia direto para `video-autocut/{user_id}/in/�
 Medido no Modal (4 núcleos, 6 GB, inclui 20 s ociosos): vídeo de 55 s → **US$0,0035**, ~33 s de processamento
 (transcrição 9 s, montagem 15 s) ≈ **US$0,004 por minuto de vídeo**. A revisão pela LLM sai de graça/centavos de crédito
 pela chave do motor.
-Preço proposto pela fórmula aprovada (custo × 1,69 ÷ US$0,03, para cima): **1 crédito por vídeo de até ~10 min**
-(mínimo de 1 crédito). Não está ligado — o Laércio aprova preços.
+Preço proposto pela fórmula aprovada (custo × 1,69 ÷ US$0,03, para cima): **1 crédito por vídeo de até 4 min de
+gravação, +1 crédito a cada 4 min a mais** (US$0,0038/min × 4 min × 1,69 ÷ 0,03 ≈ 0,86 → 1). Não está ligado — o Laércio aprova preços.
 
 ## Deploy
 ```bash
