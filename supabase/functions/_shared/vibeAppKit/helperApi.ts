@@ -329,6 +329,7 @@ export function helperCallProblems(path: string, content: string): string[] {
             if (call && info.call) {
               const open = m.index + m[0].length + call[0].length - 1, end = matchBracket(code, open);
               if (end > 0) { const n = argCount(code.slice(open + 1, end - 1)); if (n < (info.min ?? 0) || (info.max !== undefined && info.max !== -1 && n > info.max)) push(`ajudante: ${b.imported}.${mem}() recebe ${rangeText(info.min, info.max)} argumento(s), veio com ${n}.`); }
+              if (end > 0 && info.returnsOneOf?.length) for (const lit of literalCompares(code, content, m.index, end)) if (!info.returnsOneOf.includes(lit)) push(`ajudante: ${b.imported}.${mem}() devolve ${info.returnsOneOf.map((x) => `"${x}"`).join(" | ")} (ou null) — nunca "${lit}". Compare com um desses valores exatos.`); // fase 10 C (run10): ev === "catch"
             }
           }
         }
@@ -336,6 +337,27 @@ export function helperCallProblems(path: string, content: string): string[] {
     }
   }
   return out;
+}
+
+/** Strings a helper call's result is compared with: `x.update(…) === "a"`, or `const ev = x.update(…)` then `ev === "a"`, `"a" == ev`, `case "a":` in `switch (ev)`. */
+function literalCompares(code: string, raw: string, callAt: number, callEnd: number): string[] {
+  const lits: string[] = [];
+  // code has string contents blanked (same offsets): match there, read the text from raw
+  const OP = String.raw`(?:===|!==|==|!=)`, LIT = String.raw`(["'])( {0,40})\1`;
+  const text = (m: RegExpMatchArray, g: number) => { const at = m.index! + m[0].indexOf(m[g - 1] + m[g] + m[g - 1]) + 1; return raw.slice(at, at + m[g].length).trim(); };
+  const direct = new RegExp(String.raw`^\s*` + OP + String.raw`\s*` + LIT).exec(code.slice(callEnd, callEnd + 60)); if (direct) { const at = callEnd + direct[0].lastIndexOf(direct[1] + direct[2]) + 1; lits.push(raw.slice(at, at + direct[2].length).trim()); }
+  const before = code.slice(Math.max(0, callAt - 160), callAt);
+  const d = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]{0,60})?=\s*(?:[A-Za-z_$][\w$]*\s*[?!]?\.\s*)*$/.exec(before);
+  if (d) {
+    const v = reEsc(d[1]);
+    for (const m of code.matchAll(new RegExp(String.raw`(?<![\w$.])` + v + String.raw`\s*` + OP + String.raw`\s*` + LIT, "g"))) lits.push(text(m, 2));
+    for (const m of code.matchAll(new RegExp(LIT + String.raw`\s*` + OP + String.raw`\s*` + v + String.raw`(?![\w$])`, "g"))) lits.push(text(m, 2));
+    for (const sw of code.matchAll(new RegExp(String.raw`switch\s*\(\s*` + v + String.raw`\s*\)\s*\{`, "g"))) {
+      const open = sw.index! + sw[0].length - 1, close = matchBracket(code, open);
+      for (const c of code.slice(open, close > open ? close : open + 2000).matchAll(new RegExp(String.raw`\bcase\s+` + LIT + String.raw`\s*:`, "g"))) { const at = open + c.index! + c[0].indexOf(c[1]) + 1; lits.push(raw.slice(at, at + c[2].length).trim()); }
+    }
+  }
+  return [...new Set(lits.filter(Boolean))];
 }
 
 /** Props read off items of a string[] returned by `fn` (acts.map((a) => a.label), acts[0].id, for (const a of acts) a.label). */

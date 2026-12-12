@@ -387,3 +387,23 @@ describe('field read through a cast that nobody fills (live run8: actions never 
     expect(fastInterfacesBlock({ interfaces: [{ path: 'src/a.ts', exports: 'export const a = 1' }] })).toContain(FAST_NO_CAST_RULE);
   });
 });
+
+describe('helper event strings (live run10: ev === "catch" never true, pass score stuck at 0)', () => {
+  const head = `import { CatchGame, JumpRopeGame } from "../lib/vertalInteract";\nconst game = new CatchGame(bia, { assist: true });\nconst rope = new JumpRopeGame();\n`;
+  it('generated API lists the exact strings update() returns', () => {
+    expect(HELPER_API.vertalInteract.shape.CatchGame.members?.update.returnsOneOf).toEqual(['throw', 'caught', 'friend_caught', 'miss']);
+    expect(HELPER_API.vertalInteract.dts).toMatch(/export type CatchEvent = "throw" \| "caught" \| "friend_caught" \| "miss"/);
+  });
+  it('flags compares with other strings (const, direct, reversed, switch), accepts the real ones', () => {
+    const bad = helperCallProblems('src/game/scene.ts', head + `const ev = game.update(dt, a, b, 0, s);\nif (ev === "catch") n++;\nif ('score' == ev) n++;\nif (rope.update(dt, a, b) === "jumped") n++;\nswitch (ev) { case "pass": break; case "caught": break; }`).join(' ');
+    for (const w of ['"catch"', '"score"', '"jumped"', '"pass"']) expect(bad).toContain(`nunca ${w}`);
+    expect(bad).not.toContain('nunca "caught"');
+    const ok = helperCallProblems('src/game/scene.ts', head + `const ev = game.update(dt, a, b, 0, s);\nif (ev === "friend_caught" || ev === 'caught') n++;\nif (ev !== "miss") m();\nif (rope.update(dt, a, b) === "jump") n++;`);
+    expect(ok).toEqual([]);
+  });
+  it('live run10 fixture flagged; run9 (worked live) clean', () => {
+    const live = (name: string) => files(JSON.parse(fs.readFileSync(`${__dirname}/fixtures/vibe-p10/${name}.json`, 'utf8')));
+    expect(JSON.stringify(contractProblems(live('run10')))).toContain('nunca \\"catch\\"');
+    expect(contractProblems(live('run3g'))).toEqual({});
+  });
+});
