@@ -99,7 +99,7 @@ import { cronAuthorized, runScheduledTick } from "../_shared/vertalTrade/phase5.
 import type { TradeDeps } from "../_shared/vertalTrade/handler.ts";
 import { safeFrom, sendViaResend, VERTAL_EMAIL_REPLY_TO } from "../_shared/vertalEmail/resend.ts";
 // Picucho (aditivo, desligado: VERTAL_PICUCHO_* no VERTAL_GPU_CONFIG). Ação "picucho". Não cobra, não envia, não compra.
-import { expandPicuchoEnv } from "../_shared/picucho/config.ts";
+import { expandPicuchoEnv, isPicuchoEnabled, isPicuchoListed } from "../_shared/picucho/config.ts";
 import { handlePicucho, type PicuchoTier } from "../_shared/picucho/handler.ts";
 // LOUCA · Crazy Woman Chat (aditivo, desligado: VERTAL_LOUCA_* no VERTAL_GPU_CONFIG). Ação "louca". Não cobra, só lê o saldo.
 import { expandLoucaEnv } from "../_shared/louca/config.ts";
@@ -623,7 +623,9 @@ const vcaHandle = async (req: Request): Promise<Response> => {
     return json(400, { error: "invalid_json_body" });
   }
   const action = body.action ?? "run";
-  if (!vcaFull && !VCA_OPEN_ACTIONS.has(String(action))) return json(404, { error: "vertal_code_ai_disabled" }); // VCA_OPEN
+  // PICUCHO_OPEN: com VERTAL_PICUCHO_OPEN="all", contas abertas também chegam à ação "picucho" (só modelos sem custo por chamada).
+  const picuchoOpenCall = String(action) === "picucho" && !vcaFull && isPicuchoEnabled(expandPicuchoEnv(env()), userId);
+  if (!vcaFull && !VCA_OPEN_ACTIONS.has(String(action)) && !picuchoOpenCall) return json(404, { error: "vertal_code_ai_disabled" }); // VCA_OPEN
   if (action === "status") {
     return json(200, { enabled: true, allowed: true, ...(vcaOpenCharged ? { open: true, prices: vcaOpenPriceTable(vcaOpenP, videoPricePerSecond(Deno.env.toObject())) } : {}) });
   }
@@ -898,8 +900,10 @@ const vcaHandle = async (req: Request): Promise<Response> => {
           const primary = buildOptionChain(env(), { ...opt, option: "code", effort: tier === "build" ? "high" : "low" });
           const reserve = tier === "fast" ? buildOptionChain(env(), { ...opt, option: "livre", effort: "low" }) : [];
           const seenIds = new Set<string>();
+          const listed = vcaFull || isPicuchoListed(expandPicuchoEnv(env()), userId);
           const chain = [...primary, ...reserve]
             .filter((m) => m.id !== "vca-self-hosted")
+            .filter((m) => listed || m.cost !== "paid") // PICUCHO_OPEN: conta fora da lista nunca usa modelo pago
             .filter((m) => (seenIds.has(m.id) ? false : (seenIds.add(m.id), true)));
           if (!chain.length) throw new Error("no_model");
           const reply = await callChain(chain, messages as VcaChatMessage[], { json: o.json, maxTokens: o.maxTokens, effort: tier === "build" ? "high" : "low", deadline: Date.now() + o.timeoutMs });
