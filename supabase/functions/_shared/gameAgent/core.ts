@@ -14,8 +14,9 @@
 // usam as cotas diárias do Game Kit.
 //
 // Flags (o primeiro com valor vence: segredo avulso → chave no VERTAL_GPU_CONFIG → padrão):
-//   VERTAL_GAME_AGENT_ENABLED    vazio = só o Laércio · "false" = ninguém · "all" = todos (exige também o Game Kit liberado)
-//   VERTAL_GAME_AGENT_USER_IDS   uuids (vazio = só o Laércio; "*" = todos)
+//   VERTAL_GAME_AGENT_ENABLED    vazio (e USER_IDS vazio) = segue o Game Kit (VERTAL_VIBE_GAME_KIT_*: quem tem o kit tem o agente)
+//                                · "false" = ninguém · "all" = todos · "true" = só a lista abaixo
+//   VERTAL_GAME_AGENT_USER_IDS   uuids (vazio = só o Laércio quando ENABLED tem valor; "*" = todos)
 //   VERTAL_GAME_AGENT_AGENTS     quais agentes podem usar (padrão "chat,squad,louca,api"; "mabux"/"picucho" entram pela API)
 // Interruptor (admin, sem deploy): VERTAL_VGK_KILL com "agent" (tudo) ou "agent_chat" / "agent_louca" / "agent_squad" /
 // "agent_api" / "agent_mabux" / "agent_picucho" (um agente). LOUCA também respeita a allowlist dela (VERTAL_LOUCA_VIBECODE_*).
@@ -69,6 +70,10 @@ export function gameAgentConfig(env: Env): GameAgentConfig {
   const agents = (agentsRaw.length ? agentsRaw.filter((a) => (GAME_AGENT_IDS as readonly string[]).includes(a)) : [...GAME_AGENT_DEFAULT_AGENTS]) as GameAgentId[];
   const killed = key(env, "VERTAL_VGK_KILL").toLowerCase().split(/[\s,;]+/).filter(Boolean);
   if (OFF.test(en)) return { enabled: false, allUsers: false, userIds: [], agents, killed };
+  if (!en && !ids.length) { // sem chave própria: segue o público do Game Kit (o segredo avulso não cabe: o projeto está no teto de 100)
+    const kit = gameKitConfig(env);
+    return { enabled: kit.enabled, allUsers: kit.allUsers, userIds: kit.userIds, agents, killed };
+  }
   const own = ids.filter((s) => s !== "*");
   return { enabled: true, allUsers: ALL.test(en) || ids.includes("*"), userIds: own.length ? own : [...GAME_KIT_OWNER_IDS], agents, killed };
 }
