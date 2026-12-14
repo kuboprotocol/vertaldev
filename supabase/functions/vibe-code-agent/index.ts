@@ -640,7 +640,7 @@ Deno.serve(async (req) => {
   // PERSONA_V21: pedido do Vertal Chat com a v2 ligada para a conta. O build continua mesmo se a conexão cair
   // (EdgeRuntime.waitUntil), manda um "ping" SSE a cada 10 s e grava o pedido do usuário logo no começo,
   // para a conversa nunca ficar vazia. Fora disso: exatamente como antes.
-  const robustChat = (origin === "vertal_chat" && personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), userId)) || body.gameAgent === true; // GAME_AGENTS: o build do agente de jogos segue no servidor quando o creative-router devolve antes do fim
+  const robustChat = origin === "vertal_chat" && personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), userId) || body.gameAgent === true; // GAME_AGENTS: o build do agente de jogos segue no servidor quando o creative-router devolve antes do fim
   const vibeFastCfg = loadVibeFastConfig(Deno.env.toObject()); // VIBE_FAST
   const vibeFastUser = vibeFastAllowed(vibeFastCfg, userId); // VIBE_FAST: off → false e nada muda
   const personaV3User = personaV3Allowed(loadPersonaV3Config(Deno.env.toObject()), userId); // PERSONA_V3: off → false e nada muda
