@@ -227,12 +227,12 @@ export const FAST_APP_HELPERS: Record<string, { module: string; what: string; ex
   },
   "src/lib/vertalCharacters.ts": {
     module: "lib/vertalCharacters", what: "personagens vivos (vida parada, gestos, 14 emoções, talking head 2D)",
-    exports: ["EMOTIONS", "GESTURES", "readLine", "findBones", "createCharacter", "startTalkingHead"],
+    exports: ["EMOTIONS", "GESTURES", "readLine", "findBones", "createCharacter", "startTalkingHead", "HEAD_ROLL_MAX", "uprightOffsets"],
     use: "3D: const c = createCharacter(findBones(modelo)); c.update(dt, { talking }) a cada quadro; c.say(texto) ou c.gesture(\"wave\"). 2D: const h = startTalkingHead(el); h.talking(true/false); CSS com --vc-mouth-open, --vc-eye, --vc-brow, --vc-smile, --vc-head-tilt.",
   },
   "src/lib/vertalInteract.ts": {
     module: "lib/vertalInteract", what: "brincar com os personagens (ações de contexto, reações, amigos que seguem, bola, corda, mini-jogos)",
-    exports: ["INTERACT_ACTS", "UNSAFE_ACTS", "bondOf", "actionsFor", "REACTIONS", "reactionText", "actLabel", "ACT_ICON", "ACT_DIST", "isKidSafe", "toAct", "react", "nearestMate", "INTERACT_CSS", "Interactions", "followSlot", "followSpeed", "asFollower", "stepFollowers", "companionsReact", "solidFrom", "Ball", "Rope", "CatchGame", "JumpRopeGame", "ClapGame", "checkInteractions"],
+    exports: ["INTERACT_ACTS", "UNSAFE_ACTS", "bondOf", "actionsFor", "REACTIONS", "reactionText", "actLabel", "ACT_ICON", "ACT_DIST", "isKidSafe", "toAct", "react", "nearestMate", "INTERACT_CSS", "Interactions", "followSlot", "followSpeed", "asFollower", "stepFollowers", "companionsReact", "solidFrom", "Ball", "Rope", "CatchGame", "JumpRopeGame", "ClapGame", "checkInteractions", "SWING_LIMITS", "SWING_LABELS", "swingLabel", "SwingSeat"],
     use: "OBRIGATÓRIO usar o runtime (não escreva seguir, física de bola, ações ou placar próprios): o amigo que segue = stepFollowers; a bola = Ball (step a cada quadro); passar a bola = CatchGame; as ações perto de alguém = actionsFor(mate) + react(act, mate) (ou Interactions, que já desenha os chips). mates = [{ id, name, pos: mesh.position, kid, bond: \"friend\", character: createCharacter(findBones(modelo)) }]; const ui = new Interactions({ root, lang, toScreen, onAct }); ui.update(dt, jogador.position, mates, { hasBall }) a cada quadro (chips, E, 1–4, toque). Amigos: stepFollowers(dt, { pos, yaw, speed }, seguidores, solids) com solids = new VertalColliders() de lib/vertalCollision (o Vertal grava esse arquivo). Bola: new Ball(); throwTo/kickTo; step(dt, chao, solidFrom(solids)). Corda: new Rope(); update(dt, mãoA, mãoB); points(). Mini-jogos: CatchGame, JumpRopeGame, ClapGame (update, press/jump/clap, result). Nada de empurrar/agarrar/perseguir.",
   },
   // fase 10 C: a colisão também é runtime do Vertal; antes ficava fora da lista e o plano rápido gerava um vertalCollision.ts próprio

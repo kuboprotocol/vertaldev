@@ -47,7 +47,7 @@ describe('v4.2 upright heads', () => {
     r.head.rotation.set(0.1, 0.2, 0.6); const h = uprightHead(r, 'stand');
     expect(h.raw).toBeCloseTo(0.6, 1); expect(Math.abs(h.roll)).toBeLessThanOrEqual(HEAD_LIMITS.roll + 1e-6);
     expect(rollDeg(r)).toBeLessThan(4.1);
-    r.head.rotation.set(1.4, 0, 0); uprightHead(r, 'stand'); expect(new THREE.Euler().setFromQuaternion(r.head.quaternion, 'YXZ').x).toBeLessThanOrEqual(HEAD_LIMITS.down + 1e-3);
+    r.head.rotation.set(1.4, 0, 0); uprightHead(r, 'stand'); { const hq = new THREE.Quaternion(), rq = new THREE.Quaternion(); r.head.getWorldQuaternion(hq); r.root.getWorldQuaternion(rq); expect(new THREE.Euler().setFromQuaternion(rq.invert().multiply(hq), 'YXZ').x).toBeLessThanOrEqual(HEAD_LIMITS.down + 1e-3); } // the limit is head vs body (root), not vs the neck bone
     r.head.rotation.set(0.05, 0.3, 0.01); const q0 = r.head.quaternion.clone(); uprightHead(r, 'stand'); expect(r.head.quaternion.angleTo(q0)).toBeLessThan(1e-6);
     expect(uprightHead(r, 'sleep').raw).toBe(0);
     // body roll (idle weight shift) is countered so the eyes stay level
