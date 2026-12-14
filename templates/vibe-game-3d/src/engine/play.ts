@@ -7,8 +7,8 @@ import * as THREE from "three";
 import type { Rig } from "./characters";
 import type { Emotion, Gesture } from "./types";
 
-export type PlayAct = "wave" | "highfive" | "hug" | "pass" | "kick" | "rope" | "clap" | "sit" | "stand" | "hide" | "ball";
-export const PLAY_ACTS: PlayAct[] = ["wave", "highfive", "hug", "ball", "pass", "kick", "rope", "clap", "sit", "stand", "hide"];
+export type PlayAct = "wave" | "highfive" | "hug" | "pass" | "kick" | "rope" | "clap" | "sit" | "stand" | "hide" | "ball" | "swing" | "pushswing" | "getoff";
+export const PLAY_ACTS: PlayAct[] = ["wave", "highfive", "hug", "ball", "pass", "kick", "rope", "clap", "sit", "stand", "hide", "swing", "pushswing", "getoff"];
 
 /** Who someone is to the player: family and friends may get a hug, everyone gets a wave. */
 export type Bond = "family" | "friend" | "other";
@@ -27,13 +27,17 @@ export interface PlayTarget {
   /** the player already plays in that group */
   joined?: boolean;
 }
-export interface PlayCtx { hasBall: boolean; sitting: boolean; calm: boolean; sneaking: boolean; carrying: boolean }
+export interface PlayCtx { hasBall: boolean; sitting: boolean; calm: boolean; sneaking: boolean; carrying: boolean; /** v4.2: the player rides a swing / a free swing seat is right here */ riding?: boolean; freeSwing?: boolean }
 
 /** The actions on offer next to someone, best first (the first one is what E / A / a tap does). */
 export function actionsFor(t: PlayTarget, c: PlayCtx): PlayAct[] {
+  if (c.riding) return ["getoff", "wave"];
   if (t.sleeping || c.sneaking || c.carrying) return [];
   if (c.sitting) return ["stand", "wave"];
   const out: PlayAct[] = [];
+  if (c.freeSwing) out.push("swing");
+  // v4.2: someone on a swing: push the seat gently from behind (kids and family), or wave
+  if (t.pose === "swing") return t.bond !== "other" || t.kid ? [...out, "pushswing", "wave"] : [...out, "wave"];
   if (c.hasBall) out.push("pass", "kick");
   if (t.game === "ball" && !t.joined && !c.hasBall) out.push("ball");
   if (t.game === "jumprope" && !t.joined) out.push("rope");
@@ -59,6 +63,9 @@ export const REACTIONS: Record<PlayAct, Reaction> = {
   sit: { gesture: "nod", emotion: "warm", text: { en: ["Sit with me.", "Nice spot, huh?", "Mm."], pt: ["Senta aqui.", "Lugar bom, né?", "Hum."], es: ["Siéntate.", "Buen sitio, ¿eh?", "Mm."] } },
   stand: { gesture: "wave", emotion: "warm", text: { en: ["See you!", "Bye!", "Later!"], pt: ["Até mais!", "Tchau!", "Até já!"], es: ["¡Hasta luego!", "¡Adiós!", "¡Nos vemos!"] } },
   hide: { gesture: "cover", emotion: "joy", text: { en: ["I'll count to ten!", "Ready or not…", "Go hide!"], pt: ["Vou contar até dez!", "Lá vou eu…", "Vai esconder!"], es: ["¡Cuento hasta diez!", "Allá voy…", "¡Escóndete!"] } },
+  swing: { gesture: "cheer", emotion: "joy", text: { en: ["Your turn!", "Hold on tight!", "Go higher!"], pt: ["Sua vez!", "Segura firme!", "Mais alto!"], es: ["¡Te toca!", "¡Agárrate fuerte!", "¡Más alto!"] } },
+  pushswing: { gesture: "laugh", emotion: "laugh", player: "push", text: { en: ["Wheee!", "Higher!", "Hehe, thanks!"], pt: ["Uhuuu!", "Mais alto!", "Hehe, valeu!"], es: ["¡Yupiii!", "¡Más alto!", "¡Jeje, gracias!"] } },
+  getoff: { gesture: "wave", emotion: "warm", text: { en: ["That was fun!", "My turn next!", "Nice swinging!"], pt: ["Que divertido!", "Agora é minha vez!", "Balançou bonito!"], es: ["¡Qué divertido!", "¡Ahora me toca!", "¡Bien columpiado!"] } },
 };
 export function reactionText(act: PlayAct, lang: string, seed: number): string {
   const L = lang.startsWith("pt") ? "pt" : lang.startsWith("es") ? "es" : "en";
@@ -79,10 +86,13 @@ export function actLabel(act: PlayAct, name: string, lang: string): string {
     sit: ["Sit with {n}", "Sentar com {n}", "Sentarse con {n}"],
     stand: ["Stand up", "Levantar", "Levantarse"],
     hide: ["Hide-and-seek with {n}", "Esconde-esconde com {n}", "Escondite con {n}"],
+    swing: ["Ride the swing", "Balançar", "Columpiarse"],
+    pushswing: ["Push {n}'s swing", "Empurrar o balanço de {n}", "Empujar el columpio de {n}"],
+    getoff: ["Get off the swing", "Descer do balanço", "Bajar del columpio"],
   };
   return T[act][L].replace("{n}", name);
 }
-export const ACT_ICON: Record<PlayAct, string> = { wave: "👋", highfive: "✋", hug: "🤗", ball: "⚽", pass: "🏐", kick: "⚽", rope: "🪢", clap: "👏", sit: "🪑", stand: "🧍", hide: "🙈" };
+export const ACT_ICON: Record<PlayAct, string> = { wave: "👋", highfive: "✋", hug: "🤗", ball: "⚽", pass: "🏐", kick: "⚽", rope: "🪢", clap: "👏", sit: "🪑", stand: "🧍", hide: "🙈", swing: "🎠", pushswing: "🤲", getoff: "🧍" };
 
 /** World position of a storybook rig's hand (the end of the forearm). */
 export function handOf(r: Rig, side: "L" | "R", out = new THREE.Vector3()): THREE.Vector3 {

@@ -30,7 +30,7 @@ describe('v4.0.1 people together', () => {
   });
   it('engine wiring: groups from play/chat/argue behaviours, paused for the talk on screen, types', () => {
     const g = file('src/engine/game.ts'), t = file('src/engine/types.ts');
-    expect(t).toMatch(/type: "play"; game\?: "ball" \| "tag" \| "jumprope" \| "hideseek" \| "clap"; with\?: string\[\]/);
+    expect(t).toMatch(/type: "play"; game\?: "ball" \| "tag" \| "jumprope" \| "hideseek" \| "clap"( \| "swing")?; with\?: string\[\]/); // v4.2 adds "swing"
     expect(t).toMatch(/type: "argue"; with: string; makeUp\?: "highfive" \| "hug"/);
     expect(g).toMatch(/this\.formGroups\(\); \/\/ v4\.0/); expect(g).toMatch(/this\.updateGroups\(dt\); \/\/ v4\.0 social groups/);
     expect(g).toMatch(/private groupPaused\(g: Group\)/);

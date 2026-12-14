@@ -159,6 +159,8 @@ export interface Rig {
   /** v3.7: tiny eye darts (saccades) so faces never stare like dolls. */
   sacc: { t: number; x: number; y: number };
   dims: { hipY: number; thigh: number; shin: number; upper: number; fore: number; T: number };
+  /** v4.2 swing: the rider's leg pump (-1 tucked back .. 1 stretched forward) and lean, set by the game while riding. */
+  ride?: { pump: number; lean: number } | null;
 }
 
 export function buildCharacter(def: CharacterDef): Rig {
@@ -386,7 +388,7 @@ export function buildCharacter(def: CharacterDef): Rig {
   };
 }
 
-export type Pose = "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave";
+export type Pose = "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave" | "swing";
 /** Face targets per mood: brow raise, inner-brow tilt (+ worried, - cross), smile (-1 frown .. 1 grin), mouth open, mouth width. */
 // v4.0: 14 emotions (life.ts EMOTION_FACES), each with brows, smile, mouth and eye openness; eased smoothly
 const FACES = EMOTION_FACES;
@@ -464,6 +466,9 @@ export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand")
     r.look += (want - r.look) * (1 - Math.exp(-5 * dt));
   }
   r.head.rotation.y = r.look;
+  // v4.2: the head's roll starts from zero every frame. Before 4.2 nothing reset it, so every tilt / shrug / think /
+  // scratch gesture added its roll on top of the last frame's (rotation.z += …) and heads stayed crooked for good.
+  r.head.rotation.z = 0;
   r.sacc.t -= dt;
   if (r.sacc.t < 0) { r.sacc.t = 0.45 + Math.random() * 1.8; r.sacc.x = (Math.random() - 0.5) * 0.12; r.sacc.y = (Math.random() - 0.5) * 0.06; }
   const ey = r.gaze ? THREE.MathUtils.clamp(r.gaze.yaw - r.look, -0.38, 0.38) : 0, ex = r.gaze ? THREE.MathUtils.clamp(-r.gaze.pitch * 0.7, -0.25, 0.25) : 0;
@@ -485,7 +490,7 @@ export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand")
     const cyc = r.breath % 6.5, on = cyc < 2.2 ? Math.min(1, cyc / 0.35, (2.2 - cyc) / 0.35) : 0;
     if (on > 0) { r.armR.rotation.set(-0.35 * on, 0, -0.08 - 1.55 * on); r.foreR.rotation.set(0, 0, 0); r.foreR.rotation.z = 0; r.foreR.rotation.x = -(0.25 + 1.15 * on) + Math.sin(r.breath * 9) * 0.28 * on; }
   }
-  if (pose === "sit") {
+  if (pose === "sit" || pose === "swing") {
     r.legL.rotation.x = -1.5; r.legR.rotation.x = -1.5; r.shinL.rotation.x = 1.5; r.shinR.rotation.x = 1.5; r.footL.rotation.x = 0; r.footR.rotation.x = 0;
     r.body.position.y = d.shin + H * 0.04 - d.hipY; r.armL.rotation.set(-0.5, 0, 0.1); r.armR.rotation.set(-0.5, 0, -0.1); r.foreL.rotation.x = -0.6; r.foreR.rotation.x = -0.6;
     // v4.0 seated life: breathing in the chest, a slow lean, the head looking around; kids swing their feet
@@ -495,8 +500,9 @@ export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand")
     r.torso.scale.y = 1 + Math.sin(r.breath * 1.5) * 0.014;
     r.armL.rotation.x += Math.sin(r.idleT * 0.5) * 0.05; r.armR.rotation.x += Math.sin(r.idleT * 0.5 + 1.3) * 0.05;
     if (!r.gaze) { const want = Math.sin(r.idleT * 0.27) > 0.7 ? 0.5 : Math.sin(r.idleT * 0.27) < -0.75 ? -0.4 : 0; r.look += (want - r.look) * (1 - Math.exp(-2 * dt)); r.head.rotation.y = r.look; }
-    if (r.kid) { r.shinL.rotation.x += Math.sin(r.idleT * 3.1) * 0.25; r.shinR.rotation.x += Math.sin(r.idleT * 3.1 + 2.2) * 0.25; }
+    if (r.kid && pose === "sit") { r.shinL.rotation.x += Math.sin(r.idleT * 3.1) * 0.25; r.shinR.rotation.x += Math.sin(r.idleT * 3.1 + 2.2) * 0.25; }
   }
+  if (pose === "swing") swingPose(r);
   if (pose === "sleep") {
     r.body.rotation.set(-Math.PI / 2, 0, 0); r.body.position.set(0, 0.17 * H, -d.hipY * 0.9);
     r.legL.rotation.set(0.05, 0, 0); r.legR.rotation.set(0.1, 0, 0); r.shinL.rotation.x = 0.15; r.shinR.rotation.x = 0.2;
@@ -504,6 +510,53 @@ export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand")
     r.torso.rotation.set(0, 0, 0); r.neck.rotation.set(0, 0, 0); r.torso.scale.y = 1 + Math.sin(r.breath * 0.9) * 0.02;
     for (const e of r.eyes) e.scale.y = 0.08;
   }
+}
+
+/**
+ * v4.2 swing rider: seated on the swing seat, both hands up on the chains, legs pumping (stretched forward on the forward
+ * swing, tucked under the seat on the way back), the body leaning back against the pump. The game tilts the whole rig
+ * with the chains (root pitch) and puts it on the seat; this only shapes the limbs. No idle torso sway on a swing.
+ */
+export function swingPose(r: Rig) {
+  const p = THREE.MathUtils.clamp(r.ride?.pump ?? 0, -1, 1), lean = THREE.MathUtils.clamp(r.ride?.lean ?? 0, -1, 1);
+  r.torso.rotation.set(-0.12 - lean * 0.16, 0, 0); r.hips.rotation.set(0, 0, 0);
+  // hands on the chains: upper arms up and a little out, elbows bent forward so the fists sit on the chain at head height
+  r.armL.rotation.set(-0.35, 0, 2.55); r.armR.rotation.set(-0.35, 0, -2.55);
+  r.foreL.rotation.set(-0.55, 0, 0); r.foreR.rotation.set(-0.55, 0, 0);
+  // legs: thighs on the seat, shins swing from tucked (1.9) to stretched (0.35)
+  const shin = 1.12 - p * 0.78;
+  r.legL.rotation.x = -1.45 - Math.max(0, p) * 0.12; r.legR.rotation.x = -1.45 - Math.max(0, p) * 0.12;
+  r.shinL.rotation.x = shin; r.shinR.rotation.x = shin; r.footL.rotation.x = -0.25 * Math.max(0, p); r.footR.rotation.x = -0.25 * Math.max(0, p);
+}
+
+/** v4.2 head limits relative to the body (radians): roll ±4°, pitch 29° up / 34° down, yaw ±63°. */
+export const HEAD_LIMITS = { roll: 0.07, up: -0.5, down: 0.6, yaw: 1.1 };
+const _hq = new THREE.Quaternion(), _rq = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _dq = new THREE.Quaternion(), _he = new THREE.Euler(0, 0, 0, "YXZ");
+/**
+ * v4.2 upright heads: after every animation layer (clip, gesture, gaze, talk nods) the head's turn relative to the body is
+ * read in body axes (yaw, then pitch, then roll) and clamped: the roll to ±4° (people keep their eyes level), the pitch
+ * and yaw to what a neck can do. Works on the storybook head and on a library body's Head bone (its upright rest turn is
+ * taken at build time). Returns the roll before the clamp (`raw`) and after it (`roll`), in radians, for Auto-QA.
+ */
+export function uprightHead(r: Rig, pose: Pose = "stand", lim = HEAD_LIMITS): { raw: number; roll: number } {
+  if (pose === "sleep") return { raw: 0, roll: 0 };
+  const sk = r.skinned && r.skinned.shown ? r.skinned : null;
+  const obj: THREE.Object3D | undefined = sk ? sk.bones.get("Head") ?? sk.bones.get("head") : r.head;
+  if (!obj) return { raw: 0, roll: 0 };
+  obj.updateWorldMatrix(true, false);
+  obj.getWorldQuaternion(_hq); r.root.getWorldQuaternion(_rq);
+  const rest = sk?.headRest;
+  _dq.copy(_rq).invert().multiply(_hq); if (rest) _dq.multiply(_pq.copy(rest).invert());
+  _he.setFromQuaternion(_dq, "YXZ");
+  const raw = _he.z, roll = THREE.MathUtils.clamp(raw, -lim.roll, lim.roll);
+  const pitch = THREE.MathUtils.clamp(_he.x, lim.up, lim.down), yaw = THREE.MathUtils.clamp(_he.y, -lim.yaw, lim.yaw);
+  if (roll !== raw || pitch !== _he.x || yaw !== _he.y) {
+    _he.set(pitch, yaw, roll, "YXZ"); _dq.setFromEuler(_he); if (rest) _dq.multiply(rest);
+    _hq.copy(_rq).multiply(_dq); // wanted world turn
+    if (obj.parent) { obj.parent.getWorldQuaternion(_pq); obj.quaternion.copy(_pq.invert().multiply(_hq)); } else obj.quaternion.copy(_hq);
+    obj.updateMatrixWorld(true);
+  }
+  return { raw, roll };
 }
 
 /** Head-and-shoulders snapshot of a character for the dialogue portrait (used when the game has no portrait art). */
