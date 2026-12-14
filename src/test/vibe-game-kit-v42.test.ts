@@ -39,7 +39,7 @@ describe('v4.2 upright heads', () => {
       const r = buildCharacter(kid); gesture(r, g, 0, true);
       const during = play(r, GESTURES[g].dur * 1.3 + 0.6, false); // no clamp: only the 4.2 reset in animate()
       expect(during).toBeLessThan(15); // was 57–60° after one gesture before 4.2 (roll added every frame)
-      play(r, 0.8, false); expect(rollDeg(r)).toBeLessThan(1.5); // back to level after the gesture
+      play(r, 0.8, false); expect(rollDeg(r)).toBeLessThan(3); // back to level after the gesture (idle sway is random: up to ~1.5°; the QA limit is 4°)
     }
   });
   it('uprightHead clamps the roll to ±4° (and pitch / yaw to a neck\'s range), reports the raw roll, leaves a level head alone', () => {
