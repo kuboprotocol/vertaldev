@@ -70,7 +70,7 @@ Origem: motor 4.1 (PR #630) + regra do Laércio "toda tecnologia do Game Kit vai
 | --- | --- | --- | --- | --- |
 | **Agente de jogos** (criar do brief, status, corrigir, self-test do servidor, QA por visão, exportar Android/PC/itch, teste online) | template `vibe-game-3d` + `game_qa` + `game_publish` + playtest estático | `creative-router` tool **`gamekit`** (`_shared/gameAgent/*`); Vertal Chat ferramenta **`game_agent`** em todos os modos; LOUCA (pedido de jogo → agente, allowlist dela); Esquadrão de Marketing (anúncio jogável sugerido por copy/designer/editor de vídeo); API **`/api/gamekit/<op>`** no Worker do vertal.dev para MABUX/Picucho | criar/corrigir = créditos do Vibe Code de sempre; check/status grátis; QA/export/online = cotas diárias de sempre | `VERTAL_GAME_AGENT_ENABLED=false`; `VERTAL_VGK_KILL` += `agent` ou `agent_<chat\|louca\|squad\|api\|mabux\|picucho>` |
 
-## Fase 11 · motor 4.2 "cabeças retas + balanço", 2026-12-12)
+## Fase 11 · motor 4.2 "cabeças retas + balanço" (2026-12-12)
 - **Cabeça reta em todo personagem de app**: `uprightOffsets()` / `HEAD_ROLL_MAX` em `src/lib/vertalCharacters.ts`; `createCharacter()` já segura o giro lateral da cabeça (somado ao do corpo) em ±4° — gesto de inclinar / coçar / dar de ombros não deixa mais a cabeça torta.
 - **Balanço de verdade para apps 3D**: `SwingSeat` em `src/lib/vertalInteract.ts` (pêndulo, empurrão leve só no assento e só lá atrás, teto de altura, frear antes de descer, `pump()` para as pernas), `swingLabel()` com "Balançar" / "Empurrar o balanço de {n}" / "Descer do balanço".
 - Tudo no aparelho, sem crédito; mesmas chaves de desligar dos ajudantes (`VERTAL_VIBE_APP_CHARACTERS_ENABLED`).
