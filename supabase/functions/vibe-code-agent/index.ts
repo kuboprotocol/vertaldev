@@ -598,6 +598,8 @@ Deno.serve(async (req) => {
     /** Quem chamou: "vertal_chat" quando o Vertal Chat delega (profundidade 1, só preview/perguntas). */
     origin?: string;
     delegationDepth?: number;
+    /** GAME_AGENTS: pedido do agente de jogos (creative-router gamekit) — grava como Vibe Code, sem ask_chat nem navegador. */
+    gameAgent?: boolean;
     delegate?: unknown;
     /** Conversa do Vertal Chat que delegou (vai para agent_state.handoff). */
     chatConversationId?: string;
@@ -638,7 +640,7 @@ Deno.serve(async (req) => {
   // PERSONA_V21: pedido do Vertal Chat com a v2 ligada para a conta. O build continua mesmo se a conexão cair
   // (EdgeRuntime.waitUntil), manda um "ping" SSE a cada 10 s e grava o pedido do usuário logo no começo,
   // para a conversa nunca ficar vazia. Fora disso: exatamente como antes.
-  const robustChat = origin === "vertal_chat" && personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), userId);
+  const robustChat = (origin === "vertal_chat" && personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), userId)) || body.gameAgent === true; // GAME_AGENTS: o build do agente de jogos segue no servidor quando o creative-router devolve antes do fim
   const vibeFastCfg = loadVibeFastConfig(Deno.env.toObject()); // VIBE_FAST
   const vibeFastUser = vibeFastAllowed(vibeFastCfg, userId); // VIBE_FAST: off → false e nada muda
   const personaV3User = personaV3Allowed(loadPersonaV3Config(Deno.env.toObject()), userId); // PERSONA_V3: off → false e nada muda
@@ -1237,7 +1239,7 @@ Deno.serve(async (req) => {
 
         /* VIBE_CONTINUITY */ const vibeContinuityReuse = await handoffReuseFor({ env: Deno.env.toObject(), admin, userId, origin, prompt, conversationId: body.conversationId, chatConversationId: body.chatConversationId, projectId, send }); if (vibeContinuityReuse) { body.conversationId = vibeContinuityReuse.conversationId; projectId = vibeContinuityReuse.projectId; } // VIBE_CONTINUITY: pedido do chat sem conversa → a conversa do Vibe Code que este chat já abriu (mesmo projeto)
         projectId = (await vibeFreshProjectFor({ enabled: vibeFreshProjectEnabled(Deno.env.toObject()), admin, userClient, userId, prompt, projectId, conversationId: body.conversationId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send })) ?? projectId; // VIBE_FRESH_PROJECT: app novo numa conversa nova → projeto novo, sem semente do app velho (VIBE_USER_LANG: idioma do passo)
-        projectId = (await freshProjectForChatRequest({ env: Deno.env.toObject(), admin, userClient, userId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send }, { origin, projectId, conversationId: body.conversationId, prompt })) ?? projectId; // VIBE_HANDOFF_PROJECT: pedido do Vertal Chat em conversa nova sem projeto escolhido → projeto novo antes de qualquer arquivo (VIBE_USER_LANG: idioma do passo)
+        projectId = (await freshProjectForChatRequest({ env: Deno.env.toObject(), admin, userClient, userId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send }, { origin: body.gameAgent === true ? "vertal_chat" : origin, projectId, conversationId: body.conversationId, prompt })) ?? projectId; /* GAME_AGENTS: jogo novo do agente nasce em projeto próprio, como o pedido do chat */ // VIBE_HANDOFF_PROJECT: pedido do Vertal Chat em conversa nova sem projeto escolhido → projeto novo antes de qualquer arquivo (VIBE_USER_LANG: idioma do passo)
         const conv = await resolveConversation(true, prompt);
         conversationId = conv?.id ?? null;
         // PERSONA_V21: o pedido já fica na conversa (listada e com o que foi pedido) mesmo se o build demorar.
@@ -1591,7 +1593,7 @@ Deno.serve(async (req) => {
               // mesmas regras: cofre, TOTP, gate de pagamento, auditoria). Aqui só registramos o pedido.
               const reqBrowser = parseBrowserRequest(action);
               if (!reqBrowser) continue;
-              const allowedBrowser = canUseBrowser(origin, browserRequests);
+              const allowedBrowser = body.gameAgent === true ? { ok: false as const, reason: "delegation_depth_exceeded" } : canUseBrowser(origin, browserRequests); // GAME_AGENTS: sem navegador
               if (!allowedBrowser.ok) {
                 send({
                   kind: "navigator",
@@ -1614,7 +1616,7 @@ Deno.serve(async (req) => {
             if (action.type === "ask_chat") {
               const question = (action.reason ?? action.content ?? "").trim();
               if (!question) continue;
-              const allowed = canAskChat(origin, chatDelegations);
+              const allowed = body.gameAgent === true ? { ok: false as const, reason: "delegation_depth_exceeded" } : canAskChat(origin, chatDelegations); // GAME_AGENTS: sem pergunta ao chat
               if (!allowed.ok) {
                 send({
                   kind: "delegate",
