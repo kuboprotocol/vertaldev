@@ -174,7 +174,8 @@ describe('gameAgentEdge', () => {
     const r = await call(d, { op: 'create', agent: 'chat', brief: 'um robô que rega plantas', lang: 'pt', size: 'tiny' })
     expect(r.status).toBe(200)
     expect(r.body).toMatchObject({ state: 'done', conversationId: OTHER, projectId: OWNER, gameKit: true, committed: true })
-    expect(d.vibeCalls[0]).toMatchObject({ origin: 'vertal_chat', mode: 'apply', lang: 'pt' })
+    expect(d.vibeCalls[0]).toMatchObject({ gameAgent: true, mode: 'apply', lang: 'pt' })
+    expect(d.vibeCalls[0].origin).toBeUndefined() // origin vertal_chat = só preview no vibe-code-agent (delegation_preview_only, teste ao vivo 14/12)
     expect(wantsGameKit(String(d.vibeCalls[0].prompt), [])).toBe(true)
   })
   it('create keeps running in the background when the stream is slow', async () => {

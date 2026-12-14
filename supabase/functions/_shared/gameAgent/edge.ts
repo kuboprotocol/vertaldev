@@ -130,6 +130,8 @@ export async function gameAgentEdge(user: { id: string; email?: string | null },
     });
   }
 
+  // GAME_AGENTS (fase 11, teste ao vivo 14/12): o agente grava como o próprio Vibe Code do usuário (origin vibe_code, mode apply).
+  // origin "vertal_chat" é só preview → o vibe-code-agent recusava (delegation_preview_only). gameAgent: true desliga ask_chat e navegador.
   if (op === "create" || op === "fix") {
     const lim = await d.rateLimit(user.id, "game_agent_build", { max: GAME_AGENT_LIMITS.createPerHour, windowSeconds: 3600, userEmail: user.email ?? null });
     if (!lim.ok) return d.json(429, { error: "rate_limited" });
@@ -137,7 +139,7 @@ export async function gameAgentEdge(user: { id: string; email?: string | null },
     if (op === "create") {
       const brief = cleanBrief({ ...b, agent });
       if (!brief) return d.json(400, { error: "brief" });
-      body = { origin: "vertal_chat", delegationDepth: 1, prompt: gameCreatePrompt(brief), mode: "apply", ...(brief.lang ? { lang: brief.lang } : {}) };
+      body = { gameAgent: true, prompt: gameCreatePrompt(brief), mode: "apply", ...(brief.lang ? { lang: brief.lang } : {}) };
     } else {
       if (!isUuid(b.conversationId)) return d.json(400, { error: "conversationId" });
       const conv = await ownConversation(d.admin, user.id, String(b.conversationId).toLowerCase());
@@ -145,7 +147,7 @@ export async function gameAgentEdge(user: { id: string; email?: string | null },
       const problems = Array.isArray(b.problems) ? b.problems.map(String) : [];
       const note = typeof b.note === "string" ? b.note : "";
       if (!problems.length && !note.trim()) return d.json(400, { error: "problems" });
-      body = { origin: "vertal_chat", delegationDepth: 1, conversationId: conv.id, ...(conv.project_id ? { projectId: conv.project_id } : {}), prompt: gameFixPrompt(problems, note), mode: "apply" };
+      body = { gameAgent: true, conversationId: conv.id, ...(conv.project_id ? { projectId: conv.project_id } : {}), prompt: gameFixPrompt(problems, note), mode: "apply" };
     }
     let resp: Response;
     try { resp = await d.vibe(body); } catch { return d.json(502, { error: "vibe_unreachable" }); }
