@@ -1,7 +1,7 @@
 // Vertal Chat ↔ Vertal Notebook · Skills (NOTEBOOK_SKILLS) — servidor. Sem Deno.* aqui: env, banco e limite de
 // requisições chegam por parâmetro, então tudo é testado no Vitest (src/test/notebook-skills.test.ts).
 //
-// Tabela public.vertal_notebook_skills (migration 20261216120000): só o servidor (service_role) lê e escreve.
+// Tabela public.vertal_notebook_skills (migration 20261216224822): só o servidor (service_role) lê e escreve.
 // Nenhuma linha guarda o id do usuário, o e-mail ou o documento original: só o esqueleto anônimo da skill e um
 // HMAC de quem contribuiu (contributor), para a pessoa poder apagar as próprias skills compartilhadas.
 //

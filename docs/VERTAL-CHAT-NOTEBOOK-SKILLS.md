@@ -52,7 +52,7 @@ Navegador (build): `VITE_VERTAL_NOTEBOOK_SKILLS=0` desliga a gravação automát
 Sem a variável, fica ligado. Sem o servidor liberado, a pessoa continua tendo o Notebook e as skills **dela**;
 só o compartilhamento e as skills da comunidade ficam de fora.
 
-Banco: migration `supabase/migrations/20261216120000_vertal_notebook_skills.sql` (tabela
+Banco: migration `supabase/migrations/20261216224822_vertal_notebook_skills.sql` (tabela
 `public.vertal_notebook_skills`, só `service_role`, RLS ligado, busca por texto em `search`).
 
 ## Rota
