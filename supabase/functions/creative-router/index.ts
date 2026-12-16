@@ -41,6 +41,7 @@ import {
 } from "../_shared/agentesFluxos.ts";
 import { handleChatBrainOp, loadChatBrain, saveChatBrain } from "../_shared/chatBrain.ts";
 import { memoryImportChatMessage, memoryImportEdge } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: Configurações → Memória (flag VERTAL_MEMORY_IMPORT_*, só a allowlist)
+import { notebookSkillsChatMessage, notebookSkillsEdge } from "../_shared/notebookSkills/server.ts"; // NOTEBOOK_SKILLS: chat → Notebook → skills (flag VERTAL_NOTEBOOK_SKILLS_*, só a allowlist)
 import { callWithTierFallback, chooseAgentTier, ORCHESTRATOR_LIMITS, type AgentTier } from "../_shared/chatOrchestrator.ts";
 import {
   AGENT_LIMITS,
@@ -240,6 +241,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     // limite próprio por usuário; fica aqui porque o projeto está no teto de edge functions.
     if (body?.tool === "agent_op") return jsonResponse(...(await handleChatBrainOp(user, body?.op_input ?? {})));
     if (body?.tool === "memory_import") return await memoryImportEdge(user, body?.memory_import ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, warn: (m) => console.warn(m) }); // MEMORY_IMPORT: tela Configurações → Memória, grátis; fora da allowlist → 404
+    if (body?.tool === "notebook_skills") return await notebookSkillsEdge(user, body?.notebook_skills ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, warn: (m) => console.warn(m) }); // NOTEBOOK_SKILLS: compartilhar/apagar skills anônimas, grátis; fora da allowlist → 404
     if (body?.tool === "chat_files") return jsonResponse(...(await handleChatFilesRequest(user, body?.files ?? {}))); // CHAT_FILES: grátis, limite por usuário; fora da allowlist responde 404
     if (body?.tool === "kyc_access") return jsonResponse(...kycAccessResponse(user?.id, Deno.env.toObject())); // KYC_HANDOFF: só lê a flag; fora da allowlist responde 404
     if (body?.tool === "nav_human_check_access") return jsonResponse(...navHumanCheckAccessResponse(user?.id, Deno.env.toObject())); // NAV_HUMAN_CHECK: só lê a flag; fora da allowlist responde 404
@@ -773,6 +775,7 @@ const AgentInput = z.object({
     persona: z.literal(DONA_MARIA_PERSONA).optional(),
     payment_provider: z.enum(DONA_MARIA_PAYMENT_PROVIDERS).optional(),
     store_id: z.string().uuid().optional(),
+    notebook_skills: z.array(z.record(z.any())).max(5).optional(), // NOTEBOOK_SKILLS: skills do Notebook do próprio usuário (DADOS; limpas de novo no servidor)
   }).optional(),
   // Última rodada de ferramentas do turno: o modelo tem de responder, sem novas ações.
   final: z.boolean().optional(),
@@ -1030,6 +1033,8 @@ async function handleAgentChat(
   const autoContinueSegmentEnd = autoContinueOn && agent.data.auto_continue === true && agent.data.final === true && !brain.planPhase; // AUTO_CONTINUE: fim de ciclo do cliente → próximas ações voltam e o cliente segue sozinho
   const memoryImportMsg = delegated ? null : await memoryImportChatMessage(supaAdmin(), Deno.env.toObject(), user.id); // MEMORY_IMPORT: memória importada como DADOS (mensagem separada, nunca no system); fora da allowlist → null sem ler nada
   if (memoryImportMsg) brain.window = [memoryImportMsg, ...brain.window]; // MEMORY_IMPORT: entra antes do histórico; sem memória o array é o mesmo
+  const notebookSkillsMsg = delegated ? null : await notebookSkillsChatMessage(supaAdmin(), Deno.env.toObject(), user.id, [...all].reverse().find((m) => m.role === "user")?.content ?? "", agent.data.context?.notebook_skills).catch(() => null); // NOTEBOOK_SKILLS: skills como DADOS (mensagem separada, nunca no system); fora da allowlist → null sem ler nada
+  if (notebookSkillsMsg) brain.window = [notebookSkillsMsg, ...brain.window]; // NOTEBOOK_SKILLS: entra antes do histórico; sem skill relacionada o array é o mesmo
   const navLoginOn = !delegated && navLoginCardAllowed(loadNavLoginCardConfig(Deno.env.toObject()), user.id) && (navigatorOn || wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content))); // NAV_LOGIN_CARD: fora da allowlist o prompt é o mesmo
   const convo = results.length
     ? [...brain.window, { role: "user" as const, content: formatToolResults(results, { final }) }]

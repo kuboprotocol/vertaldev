@@ -214,6 +214,7 @@ export function checkEngine(base = 'origin/main') {
   vertalDanceChatAllow(violations, mergeBase); // VERTAL_DANCE_CHAT: ferramentas dance/cinema dos agentes, só as próprias linhas novas (ver abaixo)
   vertalAutocutAllow(violations, mergeBase); // VERTAL_AUTOCUT: ferramenta video_autocut dos agentes, só as próprias linhas novas (ver abaixo)
   gameAgentsAllow(violations, mergeBase); // GAME_AGENTS: agente de jogos compartilhado (tool gamekit + ferramenta game_agent), só as próprias linhas novas (ver abaixo)
+  notebookSkillsAllow(violations); // NOTEBOOK_SKILLS: chat → Notebook → skills, só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -528,6 +529,22 @@ export function memoryImportAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora do [^:]*: (.*)$/.exec(violations[i]);
     if (m && MEMORY_IMPORT_FLAGGED.includes(m[1]) && MEMORY_IMPORT_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Vertal Chat ↔ Notebook · Skills (VERTAL_NOTEBOOK_SKILLS_*; ver docs/VERTAL-CHAT-NOTEBOOK-SKILLS.md): o chat grava no
+ * Notebook o que cria e usa as skills como DADOS. A lógica fica em supabase/functions/_shared/notebookSkills e
+ * src/lib/notebook; no motor entram só linhas NOVAS do creative-router marcadas NOTEBOOK_SKILLS (import, rota, campo do
+ * contexto e a mensagem de DADOS). Lista fechada; coberta por src/test/notebook-skills-engine.test.ts ("engine guard").
+ */
+export const NOTEBOOK_SKILLS_FLAGGED = ['supabase/functions/creative-router/index.ts'];
+export const NOTEBOOK_SKILLS_LINE = /NOTEBOOK_SKILLS|notebookSkills|NotebookSkills/;
+export function notebookSkillsAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && NOTEBOOK_SKILLS_FLAGGED.includes(m[1]) && NOTEBOOK_SKILLS_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }
