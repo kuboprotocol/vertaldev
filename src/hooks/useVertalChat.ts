@@ -18,6 +18,7 @@ import { kycLangOfText } from '@/lib/kyc/chatLangDetect';
 import { getNavigatorState } from '@/lib/navigator/store';
 import { activeConversationKey, readActiveConversation, writeActiveConversation } from '@/lib/vertalChat/activeConversation';
 import { supabase } from '@/integrations/supabase/client';
+import { notebookSkillsContext, syncArtifactToNotebook } from '@/lib/notebook/chatSync'; // NOTEBOOK_SKILLS: chat grava no Notebook e usa as skills
 import { useAuth } from '@/hooks/useAuth';
 import { useSubscription } from '@/hooks/useSubscription';
 import { conversationService } from '@/services/conversationService';
@@ -161,6 +162,7 @@ async function callAgent(
           ...(options.extraContext ?? {}),
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           connections: loadConnections(),
+          ...notebookSkillsContext(history), // NOTEBOOK_SKILLS: skills do próprio Notebook que combinam com o pedido (DADOS)
           ...(options.conversationId ? { conversation_id: options.conversationId } : {}),
         },
       },
@@ -583,6 +585,7 @@ export function useVertalChat(options: {
           if (at >= 0) made[at] = outcome.artifact;
           else made.push(outcome.artifact);
           optionsRef.current.onArtifact(outcome.artifact);
+          void syncArtifactToNotebook(outcome.artifact, conversationRef.current); // NOTEBOOK_SKILLS: grava no Notebook sem perguntar
         }
         finishStep(step, outcome.error || !outcome.result.ok ? 'error' : 'done');
         patchDraft((m) => ({ ...m, extras: { artifacts: [...made], panels: [...panels], errors: [...errors] } }));
@@ -790,6 +793,7 @@ export function useVertalChat(options: {
     });
     if (outcome.panel) optionsRef.current.onOpenPanel(outcome.panel, outcome.figcraft);
     if (outcome.artifact) optionsRef.current.onArtifact(outcome.artifact);
+    if (outcome.artifact) void syncArtifactToNotebook(outcome.artifact, conversationRef.current); // NOTEBOOK_SKILLS
   }, [approveApi, approveForm, user?.id]);
 
   return {

@@ -9,6 +9,8 @@ import { ChatPanel } from './ChatPanel';
 import { SourceViewer, SourcesPanel } from './SourcesPanel';
 import { StudioPanel } from './StudioPanel';
 import type { UpdateWorkspace } from './useNotebookWorkspace';
+import { NotebookChatSkillsSettings } from './NotebookChatSkillsSettings';
+import { CHAT_NOTEBOOK_ID, SKILLS_NOTEBOOK_ID } from '@/lib/notebook/chatBridge';
 
 type MobileTab = 'sources' | 'chat' | 'studio';
 
@@ -105,6 +107,9 @@ export function NotebookWorkspace({
           </div>
         )}
       </header>
+
+      {/* Cadernos que o Vertal Chat preenche sozinho: as chaves de gravar e compartilhar ficam aqui. */}
+      {(notebook.id === CHAT_NOTEBOOK_ID || notebook.id === SKILLS_NOTEBOOK_ID) && <NotebookChatSkillsSettings />}
 
       {/* Celular: uma coluna por vez */}
       <div role="tablist" aria-label="Seções do caderno" className="grid grid-cols-3 gap-1 rounded-2xl bg-white/5 p-1 lg:hidden">
