@@ -86,7 +86,7 @@ export async function deleteRecipe(admin: any, owner: string, endUser: string, n
 
 /** Link de upload assinado (2 h) para o app mandar o vídeo bruto direto ao Storage da Vertal. */
 export async function createUpload(admin: any, owner: string, endUser = ""): Promise<SvcResult> {
-  const path = `${owner}/api-in/${endUser ? `u_${endUser.replace(/[^\w-]/g, "_").slice(0, 40)}/` : ""}${crypto.randomUUID()}.mp4`;
+  const path = `${owner}/api-in/${endUser ? `u_${endUser.replace(/[^\w-]/g, "_").slice(0, 80)}/` : ""}${crypto.randomUUID()}.mp4`;
   const { data, error } = await admin.storage.from(EDITOR_BUCKET).createSignedUploadUrl(path);
   if (error || !data?.signedUrl) return err(500, "storage_error");
   return ok(200, { object: "video.upload", video_path: path, upload_url: data.signedUrl, method: "PUT", content_type: "video/mp4", max_bytes: 200 * 1024 * 1024 });

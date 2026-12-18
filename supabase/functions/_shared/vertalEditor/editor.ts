@@ -230,7 +230,7 @@ export async function verifyEditJob(id: string, secret: string): Promise<EditJob
 
 /** Pasta dos arquivos de um trabalho (sempre dentro da pasta do dono). */
 export function editJobPrefix(owner: string, endUser: string, jobKey: string): string {
-  const eu = endUser ? `u_${endUser.replace(/[^\w-]/g, "_").slice(0, 40)}/` : "";
+  const eu = endUser ? `u_${endUser.replace(/[^\w-]/g, "_").slice(0, 80)}/` : "";
   return `${owner}/edits/${eu}${jobKey.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40)}`;
 }
 
