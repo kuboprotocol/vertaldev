@@ -33,11 +33,71 @@ export function vertalAutocutMessage(code: string | null | undefined): string {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+// ───────────── VERTAL_EDITOR: editor novo (variantes, gancho, números, B-roll, formatos, receitas, referência) ─────────────
+const EDIT_MSG: Record<string, string> = {
+  engine_paused: 'O motor de edição está fora do ar no momento (pausado). Nada foi cobrado. Tente mais tarde.',
+  recipe_not_found: 'Não achei uma receita com esse nome. Diga o nome certo ou peça para salvar um estilo.',
+  invalid_recipe_name: 'Dê um nome curto para a receita (até 40 letras).',
+};
+
+interface EditVariant { label?: string; video_url?: string | null; duration?: number; captions?: string; hook?: { template?: string; text?: string } | null; numbers?: unknown[]; broll?: unknown[] }
+
+export async function runVertalEditorAction(
+  action: VertalAutocutAction,
+  ctx: { userId: string; newId: () => string; onProgress?: (label: string) => void },
+  opts: { pollMs?: number; deadlineMs?: number } = {},
+): Promise<VertalAutocutOutcome> {
+  const e = action.editor ?? {};
+  const fail = (code: string | null): VertalAutocutOutcome => {
+    const m = (code && EDIT_MSG[code]) || vertalAutocutMessage(code);
+    return { error: m, result: { tool: 'video_autocut', ok: false, summary: m } };
+  };
+  const isRef = !!e.reference_file_id;
+  const body = isRef
+    ? { mode: 'agent_edit', action: 'reference', reference_file_id: e.reference_file_id, save_as: e.save_as || 'Meu estilo' }
+    : {
+      mode: 'agent_edit', file_id: action.file_id || undefined, title: action.title || undefined, subtitle: action.subtitle || undefined,
+      highlight: action.highlight, context: action.context, variants: e.variants, format: e.format, caption_style: e.caption_style,
+      hook: e.hook, hook_template: e.hook_template, numbers: e.numbers, broll: e.broll, pace: e.pace, recipe_name: e.recipe_name,
+      save_as: e.save_as, fillers: action.fillers, captions: action.captions ? undefined : false,
+    };
+  const { data, error } = await supabase.functions.invoke('creative-video', { body, headers: { 'Accept-Language': 'pt-BR' } });
+  const job = data as { id?: string; error?: string } | null;
+  if (error || !job?.id) return fail(job?.error ?? await danceErrorCode(error, data));
+  const label = isRef ? 'Copiando o estilo do vídeo de referência' : `Editando o vídeo (${e.variants ?? 1} versão${(e.variants ?? 1) > 1 ? 'ões' : ''} · cerca de 2 a 5 min)`;
+  ctx.onProgress?.(label);
+  const started = Date.now();
+  const deadline = opts.deadlineMs ?? VERTAL_AUTOCUT_DEADLINE_MS;
+  while (Date.now() - started < deadline) {
+    await wait(opts.pollMs ?? 6_000);
+    const { data: st } = await supabase.functions.invoke('creative-video', { body: { mode: 'agent_edit', action: 'status', id: job.id } });
+    const s = st as { status?: string; error?: string; stage?: string; variants?: EditVariant[]; name?: string; recipe?: Record<string, unknown>; title?: string; source_s?: number } | null;
+    if (s?.status === 'completed' && isRef) {
+      const r = s.recipe ?? {};
+      return { result: { tool: 'video_autocut', ok: true, summary: `Estilo copiado e salvo como receita "${s.name}": ${JSON.stringify(r)}. Para usar: peça "edita com a receita ${s.name}".` } };
+    }
+    if (s?.status === 'completed' && s.variants?.length) {
+      const ready = s.variants.filter((v) => v.video_url);
+      const first = ready[0];
+      const lines = ready.map((v) => `${v.label}: ${Math.round(v.duration ?? 0)} s · legenda ${v.captions}${v.hook?.text ? ` · gancho "${v.hook.text}"` : ''} · ${v.video_url}`);
+      const title = s.title ? `Vídeo editado · ${s.title}` : 'Vídeo editado';
+      return {
+        artifact: { id: ctx.newId(), kind: 'video', title: ready.length > 1 ? `${title} (versão A)` : title, videoUrl: first.video_url as string, prompt: 'Vertal AI Editor' },
+        result: { tool: 'video_autocut', ok: true, summary: `${title} pronto${typeof s.source_s === 'number' ? ` (gravação de ${Math.round(s.source_s)} s)` : ''}. ${ready.length > 1 ? 'Versões para teste A/B/C (links de 7 dias):\n' : ''}${lines.join('\n')}` },
+      };
+    }
+    if (s?.status === 'failed' || s?.status === 'expired') return fail(s.error ?? null);
+    if (s?.stage) ctx.onProgress?.(`${label} · ${s.stage}`);
+  }
+  return { result: { tool: 'video_autocut', ok: true, summary: MSG.late } };
+}
+
 export async function runVertalAutocutAction(
   action: VertalAutocutAction,
   ctx: { userId: string; newId: () => string; onProgress?: (label: string) => void },
   opts: { pollMs?: number; deadlineMs?: number } = {},
 ): Promise<VertalAutocutOutcome> {
+  if (action.editor && Object.keys(action.editor).length) return runVertalEditorAction(action, ctx, opts); // VERTAL_EDITOR
   const fail = (code: string | null): VertalAutocutOutcome => {
     const m = vertalAutocutMessage(code);
     return { error: m, result: { tool: 'video_autocut', ok: false, summary: m } };
