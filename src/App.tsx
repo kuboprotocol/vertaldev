@@ -111,6 +111,7 @@ const AdminIosBuildPage = lazy(() => import("./pages/AdminIosBuildPage"));
 const AdminUsersPage = lazy(() => import("./pages/AdminUsersPage"));
 const AdminTeamsPage = lazy(() => import("./pages/AdminTeamsPage"));
 const AdminSkillsPage = lazy(() => import("./pages/AdminSkillsPage"));
+const UniversalInputAdminPage = lazy(() => import("./pages/AdminUniversalConnectorsPage")); // UNIVERSAL_INPUT: área administrativa do Input Universal
 const DomainsPage = lazy(() => import("./pages/DomainsPage"));
 const CreativePage = lazy(() => import("./pages/CreativePage"));
 const VertalStudioPage = lazy(() => import("./pages/creative/VertalStudioPage"));
@@ -370,6 +371,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/admin/users" element={<ProtectedRoute requireRoles={["admin"]}><AdminUsersPage /></ProtectedRoute>} />
                 <Route path="/admin/teams" element={<ProtectedRoute requireRoles={["admin"]}><AdminTeamsPage /></ProtectedRoute>} />
                 <Route path="/admin/skills" element={<ProtectedRoute requireRoles={["admin"]}><AdminSkillsPage /></ProtectedRoute>} />
+                <Route path="/admin/conectores" element={<ProtectedRoute requireRoles={["admin"]}><UniversalInputAdminPage /></ProtectedRoute>} /> {/* UNIVERSAL_INPUT */}
                 <Route path="/domains" element={<ProtectedRoute><DomainsPage /></ProtectedRoute>} />
                 <Route path="/vibe-code" element={<ProtectedRoute><VibeCodePage /></ProtectedRoute>} />
                 {/* Vertal Navigator em outra tela: só abre pelo botão do cartão ao vivo do projeto. */}

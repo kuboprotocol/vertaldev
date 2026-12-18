@@ -78,6 +78,7 @@ export default function AdminPage() {
             <Link to="/admin/ios-build"><Badge variant="outline" className="cursor-pointer rounded-full">iOS build</Badge></Link>
 
             <Link to="/admin/skills"><Badge variant="outline" className="cursor-pointer rounded-full">Skills</Badge></Link>
+            <Link to="/admin/conectores"><Badge variant="outline" className="cursor-pointer rounded-full">Conectores</Badge></Link>
             <Link to="/agents"><Badge variant="outline" className="cursor-pointer rounded-full">Agents hub</Badge></Link>
         </div>
 

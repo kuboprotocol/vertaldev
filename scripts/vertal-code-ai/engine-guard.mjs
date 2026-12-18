@@ -215,6 +215,7 @@ export function checkEngine(base = 'origin/main') {
   vertalAutocutAllow(violations, mergeBase); // VERTAL_AUTOCUT: ferramenta video_autocut dos agentes, só as próprias linhas novas (ver abaixo)
   gameAgentsAllow(violations, mergeBase); // GAME_AGENTS: agente de jogos compartilhado (tool gamekit + ferramenta game_agent), só as próprias linhas novas (ver abaixo)
   notebookSkillsAllow(violations); // NOTEBOOK_SKILLS: chat → Notebook → skills, só as próprias linhas novas (ver abaixo)
+  universalInputAllow(violations); // UNIVERSAL_INPUT: rota /admin/conectores do Input Universal, só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -1312,6 +1313,22 @@ export function gameAgentsAllow(violations, mergeBase) {
     }
     const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
     if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Input Universal do Painel Criativo (UNIVERSAL_INPUT; ver docs/VERTAL-INPUT-UNIVERSAL.md). A lógica fica em
+ * src/lib/universalInput, src/components/universal e src/pages/AdminUniversalConnectorsPage.tsx; no App.tsx entram só
+ * duas linhas NOVAS marcadas UNIVERSAL_INPUT (import preguiçoso da área administrativa e a rota /admin/conectores).
+ * Lista fechada; coberta por src/test/universal-input-engine.test.ts ("engine guard").
+ */
+export const UNIVERSAL_INPUT_FLAGGED = ['src/App.tsx'];
+export const UNIVERSAL_INPUT_LINE = /UNIVERSAL_INPUT|UniversalInput|universalInput/;
+export function universalInputAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && UNIVERSAL_INPUT_FLAGGED.includes(m[1]) && UNIVERSAL_INPUT_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }

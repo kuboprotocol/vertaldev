@@ -35,6 +35,10 @@ const VertalNotebook = lazyWithRetry(() => import("@/components/notebook/VertalN
 // O Clock (relógio, alarmes, cronômetro, timer) carrega quando a aba é aberta.
 const VertalClock = lazyWithRetry(() => import("@/components/clock/VertalClock"));
 import { CreativeDesign } from "@/components/CreativeDesign";
+import { UniversalInput, type OpenToolRequest } from "@/components/universal/UniversalInput"; // UNIVERSAL_INPUT
+import { universalInputEnabled } from "@/lib/universalInput/flags"; // UNIVERSAL_INPUT
+import { PENDING_IMAGE_KEY } from "@/components/creative/toolRequests"; // UNIVERSAL_INPUT
+import { setPendingOfficeFile } from "@/lib/office/pendingFile"; // UNIVERSAL_INPUT
 import { AppTopBar, SITE_FONT, siteRootApp, surface } from "@/components/site";
 
 type ToolKey = "dashboard" | "chat" | "downloader" | "clips" | "avatar" | "shorts" | "music" | "ebook" | "emo" | "video_studio" | "unified_history" | "sheet" | "design" | "office" | "notebook" | "clock";
@@ -183,6 +187,24 @@ export default function CreativePage() {
       return;
     }
     setActiveRaw(key as ToolKey);
+  };
+  // UNIVERSAL_INPUT: camada de compatibilidade. O Input Universal abre as ferramentas que já existem, do mesmo jeito
+  // que o menu (ManusLauncher): imagem anexada vai para o editor, documento para o Office.
+  const openFromUniversalInput = (req: OpenToolRequest) => {
+    if (req.target === "builder" || req.target === "builder_app") {
+      navigate(req.target === "builder_app" ? "/builder?mode=app" : "/builder");
+      return;
+    }
+    const image = req.attachments.find((a) => a.kind === "image" && a.previewUrl);
+    if (req.target === "image_editor" && image?.previewUrl) {
+      try { sessionStorage.setItem(PENDING_IMAGE_KEY, image.previewUrl); } catch { /* sem sessionStorage: o editor abre vazio */ }
+    }
+    const doc = req.attachments.find((a) => a.kind === "document" && a.file);
+    if (req.target === "office" && doc?.file) setPendingOfficeFile(doc.file);
+    const key = req.target === "chat" ? "chat" : req.target;
+    setActive(key);
+    // /creative/slides e /creative/image_editor abrem direto no Design Premium (MOVED_TO_DESIGN), mesmo remontando a página.
+    navigate(`/creative/${key}`);
   };
   const [history, setHistory] = useState<any[]>([]);
   const [filter, setFilter] = useState<"all" | "queued" | "processing" | "completed" | "failed">("all");
@@ -1058,6 +1080,12 @@ export default function CreativePage() {
 
           <TabsContent value="dashboard">
              <div className="space-y-6">
+               {universalInputEnabled() && (
+                 <UniversalInput
+                   creditsAvailable={typeof editsRemaining === "number" ? editsRemaining : undefined}
+                   onOpenTool={(req: OpenToolRequest) => openFromUniversalInput(req)}
+                 />
+               )}
                <button
                  type="button"
                  onClick={() => navigate("/creative/chat")}
