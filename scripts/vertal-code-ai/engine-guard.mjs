@@ -1357,17 +1357,6 @@ export function provisioningAllow(violations) {
   return violations;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const i = process.argv.indexOf('--base');
-  const base = i > -1 ? process.argv[i + 1] : 'origin/main';
-  const { mergeBase, changed, violations } = checkEngine(base);
-  if (violations.length) {
-    console.error(violations.join('\n'));
-    process.exit(1);
-  }
-  console.log(`motor intacto: ${changed.length} arquivo(s) mudados desde ${mergeBase.slice(0, 8)}, nenhum do motor (exceto linhas do VERTAL Code AI atrás do interruptor)`);
-}
-
 /**
  * CHAT_MUSIC_FIX (18/12/2026, pedido do Laércio após o Picucho 1.14.14): "cria uma música com a minha voz clonada" no Vertal Chat
  * virava promessa em texto sem ferramenta. A rede de segurança (supabase/functions/_shared/chatMusic.ts) e o fluxo do cliente
@@ -1410,3 +1399,15 @@ export function chatMusicFixAllow(violations, mergeBase) {
   }
   return violations;
 }
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const i = process.argv.indexOf('--base');
+  const base = i > -1 ? process.argv[i + 1] : 'origin/main';
+  const { mergeBase, changed, violations } = checkEngine(base);
+  if (violations.length) {
+    console.error(violations.join('\n'));
+    process.exit(1);
+  }
+  console.log(`motor intacto: ${changed.length} arquivo(s) mudados desde ${mergeBase.slice(0, 8)}, nenhum do motor (exceto linhas do VERTAL Code AI atrás do interruptor)`);
+}
+
