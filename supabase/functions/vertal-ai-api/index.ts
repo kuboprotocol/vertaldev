@@ -9,6 +9,7 @@
 //   POST …/v1/videos/generations, GET …/v1/videos/{id} → video.ts (liberado por chave; trava de custo por minuto)
 //   POST …/v1/videos/generations {mode:"cinema"} → vídeo cinema (roteiro + planos + 1080p + som próprio; features.cinema)
 //   POST …/v1/music/generations, GET …/v1/music/{id} → music.ts (estúdio: ACE-Step SFT + master + stems; features.music)
+//   POST …/v1/video-edits (+ /uploads, /{id}, /recipes, /recipes/from-reference) → editor.ts (Vertal AI Editor; features.video_edit)
 //   POST …/v1/sing, GET …/v1/sing/{id} → sing.ts (voz cantada + boca sincronizada; chaves com vídeo; VERTAL_SING_API_ENABLED)
 //
 // Cobrança v2 (VERTAL_BILLING_V2_ENABLED, desligada): atacado/marca branca = NOSSO custo real
@@ -42,6 +43,7 @@ import { handleVoiceApi } from "./voice.ts";
 import { handleVideoApi, type MediaDeps } from "./video.ts";
 import { handleMusicApi } from "./music.ts";
 import { handleSingApi } from "./sing.ts";
+import { handleEditorApi } from "./editor.ts"; // VERTAL_EDITOR: o "Opus" da Vertal (features.video_edit)
 import { CompatError, completionResponse, completionSse, errorBody, modelsList, parseChatRequest, requestIdFrom, sseDelta, sseEnd, sseError, sseRole } from "../_shared/vertalCodeAi/openaiCompat.ts";
 // Anti-clone canary (VERTAL_CANARY_ENABLED, off by default): see docs/VERTAL-ANTICLONE.md.
 import { anticloneTrap } from "../_shared/anticlone/edge.ts";
@@ -154,6 +156,9 @@ async function route(req: Request, admin: any, path: string): Promise<Response> 
   // Voz clonada (marca branca): /v1/voices…, /v1/audio/speech|sing, /v1/voice-jobs/{id}, /v1/music/genres.
   const voice = await handleVoiceApi(req, admin, path);
   if (voice) return voice;
+  // Editor de vídeo (o "Opus" da Vertal): /v1/video-edits… → editor.ts (liberado por chave; cobrança desligada).
+  const editor = await handleEditorApi(req, admin, path);
+  if (editor) return editor;
   // Vídeo (marca branca): /v1/videos/generations, /v1/videos/{id} → video.ts (liberado por chave).
   const video = await handleVideoApi(req, admin, path, mediaDeps(admin));
   if (video) return video;

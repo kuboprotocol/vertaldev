@@ -7,6 +7,8 @@
 // Laércio; "*" = todos — decisão dele). Lidos do segredo avulso, do VERTAL_GPU_CONFIG ou do Supabase Vault
 // (video_autocut_enabled / _user_ids / _url / _token; o projeto está no teto de segredos). Cobrança: DESLIGADA.
 
+import { editorToolPrompt, parseEditorChatFields, type EditorChatFields } from "../vertalEditor/editor.ts"; // VERTAL_EDITOR
+
 type Env = Record<string, string | undefined>;
 
 export const VERTAL_AUTOCUT_DEFAULT_USER_IDS = ["5441b397-7be8-44fc-87e8-8057fdb79a0e"] as const;
@@ -48,8 +50,8 @@ export function vertalAutocutAllowed(env: Env, userId: string | null | undefined
 /** O pedido é de editar/cortar/legendar um vídeo gravado? */
 export function wantsVertalAutocut(text: string): boolean {
   const t = fold(text);
-  if (/\bautocut\b|\bauto ?corte\b/.test(t)) return true;
-  const verb = /\b(edit|edita|edite|editar|edicao|editando|cort|corta|corte|cortar|legend|legenda|legende|legendar|limp[ae]|tira[r]? (os )?(silencio|pausa|ne\b|vicio)|deixa[r]? profissional|melhor[ae] (o|meu|esse|este) video|ajeit)/;
+  if (/\bautocut\b|\bauto ?corte\b|\bopus ?clip\b|\bvertal ai editor\b/.test(t)) return true;
+  const verb = /\b(edit|edita|edite|editar|edicao|editando|cort|corta|corte|cortar|legend|legenda|legende|legendar|limp[ae]|gancho|hook|variante|versoes|teste a\/?b|receita|estilo|b-?roll|copi[ae] o estilo|tira[r]? (os )?(silencio|pausa|ne\b|vicio)|deixa[r]? profissional|melhor[ae] (o|meu|esse|este) video|ajeit)/;
   const obj = /\b(video|videos|clipe|reel|reels|short|shorts|tiktok|gravacao|take|filmagem)\b/;
   return verb.test(t) && obj.test(t);
 }
@@ -63,6 +65,8 @@ export interface VertalAutocutAction {
   context: string;
   fillers: boolean;
   captions: boolean;
+  /** VERTAL_EDITOR: opções do editor novo (variantes, formato, gancho, números, B-roll, receita, referência). Vazio = Autocut. */
+  editor?: EditorChatFields;
 }
 
 export function parseVertalAutocutAction(a: Record<string, unknown>): VertalAutocutAction {
@@ -77,13 +81,15 @@ export function parseVertalAutocutAction(a: Record<string, unknown>): VertalAuto
     context: clean(a.context, 400),
     fillers: a.fillers !== false,
     captions: a.captions !== false,
+    ...(() => { const e = parseEditorChatFields(a); return Object.keys(e).length ? { editor: e } : {}; })(), // VERTAL_EDITOR
   };
 }
 
 export function vertalAutocutToolPrompt(): string {
+  // VERTAL_EDITOR: a mesma ferramenta video_autocut, agora com as opções do editor (campos ausentes = corte de sempre).
   return [
-    `- {"tool":"video_autocut","file_id":"id do vídeo enviado pelo + (o [arquivo …] da conversa; vazio = o último vídeo enviado)","title":"título do cartão final (até 4 palavras) ou vazio","subtitle":"ou vazio","highlight":["palavras/nomes a destacar"],"context":"quem fala e nomes certos (marcas, produto) para a legenda sair certa","fillers":true,"captions":true}`,
-    `→ EDIÇÃO PROFISSIONAL DE VÍDEO FALADO (motor Vertal AI Autocut; ${VERTAL_AUTOCUT_PRICE_LABEL}): corta silêncios, "né", "ahn" e frases de enchimento, zoom alternado entre cortes, cor, áudio limpo e alto, legenda grande que salta com palavras-chave em destaque e cartão final com título.`,
+    editorToolPrompt(),
+    `Sem opções extras é a EDIÇÃO PROFISSIONAL de sempre (motor Vertal AI Autocut; ${VERTAL_AUTOCUT_PRICE_LABEL}): corta silêncios, "né", "ahn" e frases de enchimento, zoom alternado entre cortes, cor, áudio limpo e alto, legenda grande que salta com palavras-chave em destaque e cartão final com título.`,
     `Precisa de um VÍDEO enviado pelo "+" (gravação de celular, pessoa falando). Sem vídeo, peça o vídeo e não emita. Título, destaques e contexto são opcionais: se o usuário não disser, deixe vazio que o motor escolhe pelo texto falado. Não pergunte nada se o pedido já estiver claro.`,
   ].join(" ");
 }

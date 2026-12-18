@@ -27,7 +27,7 @@ import { vertalSingChatAllowed, vertalSingEnvFrom } from "../_shared/singing/sin
 import { vertalSingStatusAction, vertalSingSubmit } from "./sing.ts";
 import { vertalDanceChatAllowed, vertalDanceChatEnvFrom } from "../_shared/vertalDance/danceChat.ts"; // VERTAL_DANCE_CHAT
 import { handleAgentVideo } from "../vertal-ai-api/video.ts"; // VERTAL_DANCE_CHAT: mesmos modos da API Vertal AI
-import { autocutStatus, autocutSubmit } from "./autocut.ts"; // VERTAL_AUTOCUT: edição profissional de vídeo falado (flag, só conta do Laércio)
+import { autocutStatus, autocutSubmit, editorChat } from "./autocut.ts"; // VERTAL_AUTOCUT: edição profissional de vídeo falado (flag, só conta do Laércio)
 
 const FAL_RUN = "https://fal.run/";
 const FAL_QUEUE = "https://queue.fal.run/";
@@ -58,6 +58,9 @@ Deno.serve(withRefundOnFailure(async (req) => {
     }
     if (body.mode === "agent_autocut") { // VERTAL_AUTOCUT: vídeo do celular → corte profissional (motor Modal vertal-autocut; sem cobrança)
       return body.action === "status" ? await autocutStatus(supaAdmin(), user.id, body, corsHeaders) : await autocutSubmit(supaAdmin(), user, body, corsHeaders);
+    }
+    if (body.mode === "agent_edit") { // VERTAL_EDITOR: o "Opus" da Vertal (variantes, gancho, números, B-roll, formatos, receitas; sem cobrança)
+      return await editorChat(supaAdmin(), user, body, corsHeaders);
     }
     if (body.mode === "agent_dance" || body.mode === "agent_cinema") { // VERTAL_DANCE_CHAT: agente do Vertal Chat → API Vertal AI (dança/cinema)
       if (!vertalDanceChatAllowed(vertalDanceChatEnvFrom(Deno.env.toObject()), user.id)) return j(403, { error: "dance_not_enabled" });

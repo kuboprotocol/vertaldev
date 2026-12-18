@@ -7,6 +7,7 @@
 import {
   autocutOutPath, autocutPathBelongsTo, vertalAutocutAllowed, vertalAutocutEnvFrom,
 } from "../_shared/vertalAutocut/autocutChat.ts";
+import { jobStatus, submitAnalyze, submitEdit } from "../_shared/vertalEditor/service.ts"; // VERTAL_EDITOR
 
 const BUCKET = "video-autocut";
 const CHAT_BUCKET = "chat-files";
@@ -36,7 +37,7 @@ function j(s: number, b: unknown, headers: Record<string, string>) {
 }
 
 /** Vídeo de origem: video_path (upload direto no bucket video-autocut) ou arquivo do chat (file_id ou o último vídeo). */
-async function sourceUrl(admin: any, userId: string, body: Record<string, unknown>): Promise<string | null> {
+export async function sourceUrl(admin: any, userId: string, body: Record<string, unknown>): Promise<string | null> {
   if (autocutPathBelongsTo(body.video_path, userId)) {
     const { data } = await admin.storage.from(BUCKET).createSignedUrl(body.video_path, 2 * 3600);
     return data?.signedUrl ?? null;
@@ -116,4 +117,26 @@ export async function autocutStatus(admin: any, userId: string, body: Record<str
   const stats: Record<string, unknown> = {};
   for (const k of STAT_KEYS) if (st[k] !== undefined) stats[k] = st[k];
   return j(200, { status: "completed", video_url: data.signedUrl, ...stats }, cors);
+}
+
+// ───────────── VERTAL_EDITOR: editor novo (variantes, gancho, números, B-roll, formatos, receitas, referência) ─────────────
+
+/** {mode:"agent_edit"} submit | {action:"reference", file_id, save_as} | {action:"status", id}. Mesma lista de contas do Autocut. */
+export async function editorChat(admin: any, user: { id: string; user_metadata?: Record<string, unknown> }, body: Record<string, unknown>, cors: Record<string, string>): Promise<Response> {
+  const env = await autocutEnv(admin);
+  if (!vertalAutocutAllowed(env, user.id)) return j(403, { error: "autocut_not_enabled" }, cors);
+  if (body.action === "status") {
+    const r = await jobStatus(admin, user.id, String(body.id ?? ""));
+    return j(r.status, r.body, cors);
+  }
+  const fileBody = body.action === "reference" ? { ...body, file_id: body.reference_file_id ?? body.file_id } : body;
+  const video_url = await sourceUrl(admin, user.id, fileBody);
+  if (!video_url) return j(400, { error: "no_video" }, cors);
+  const name = String(user.user_metadata?.full_name ?? user.user_metadata?.name ?? "").trim().slice(0, 80);
+  const caller = { owner: user.id, keyId: "chat", videoUrl: video_url, defaultContext: name ? `Nome de quem tem a conta (provavelmente quem fala): ${name}.` : "" };
+  const r = body.action === "reference"
+    ? await submitAnalyze(admin, caller, { name: body.save_as ?? body.name })
+    : await submitEdit(admin, caller, body);
+  const code = (r.body.error as any)?.code;
+  return j(r.status, code ? { error: code } : r.body, cors);
 }
