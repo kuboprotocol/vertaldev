@@ -216,6 +216,7 @@ export function checkEngine(base = 'origin/main') {
   gameAgentsAllow(violations, mergeBase); // GAME_AGENTS: agente de jogos compartilhado (tool gamekit + ferramenta game_agent), só as próprias linhas novas (ver abaixo)
   notebookSkillsAllow(violations); // NOTEBOOK_SKILLS: chat → Notebook → skills, só as próprias linhas novas (ver abaixo)
   universalInputAllow(violations); // UNIVERSAL_INPUT: rota /admin/conectores do Input Universal, só as próprias linhas novas (ver abaixo)
+  provisioningAllow(violations); // PROVISIONING: ferramenta provision do Vertal Chat (cartão antes; Cofre do usuário), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -1329,6 +1330,28 @@ export function universalInputAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
     if (m && UNIVERSAL_INPUT_FLAGGED.includes(m[1]) && UNIVERSAL_INPUT_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Provisionamento pelo agente (VERTAL_PROVISIONING_*, padrão só a conta do Laércio; ver docs/PROVISIONING-ACTIONS.md):
+ * chave GitMoon, webhook GitMoon, token Cloudflare, variáveis Railway e papel somente leitura Supabase com a credencial
+ * do Cofre do próprio usuário, sempre com cartão de confirmação. A lógica fica em supabase/functions/_shared/provisioning
+ * e src/lib/provisioning; no motor entram só linhas NOVAS marcadas PROVISIONING (import, tipo da ação, custo, campo do
+ * contexto, linha do prompt, regra, parse, filtro da allowlist, case e rótulo). Lista fechada; coberta por
+ * src/test/provisioning-engine.test.ts ("engine guard").
+ */
+export const PROVISIONING_FLAGGED = [
+  'supabase/functions/_shared/chatAgent.ts',
+  'supabase/functions/creative-router/index.ts',
+  'src/lib/chatAgent/runAction.ts',
+];
+export const PROVISIONING_LINE = /PROVISIONING/;
+export function provisioningAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && PROVISIONING_FLAGGED.includes(m[1]) && PROVISIONING_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }

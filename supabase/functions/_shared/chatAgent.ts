@@ -53,6 +53,7 @@ import { APP_KIT_CHAT_RULES } from "./vibeAppKit/chat.ts"; // VIBE_GAME_KIT fase
 import { GAME_KIT_CHAT_RULES } from "./vibeGameKit/core.ts"; // VIBE_GAME_KIT: jogo 3D → Vibe Code com o motor do Vertal
 import { VERTAL_STACK_CHAT_RULE } from "./vertalStack.ts"; // VERTAL_STACK: mesma regra de stack do Vibe Code (página estática → app HTML; login, banco ou várias telas → vibe_code)
 import { CHAIN_STUDIO_CHAT_RULES, CHAIN_STUDIO_TOOL_PROMPT, parseChainStudioAction, type ChainStudioAction } from "./chainStudio/kit.ts"; // CHAIN_STUDIO (padrão desligado; só a conta do Laércio)
+import * as PROVISIONING from "./provisioning/core.ts"; // PROVISIONING (só a conta do Laércio; docs/PROVISIONING-ACTIONS.md)
 import { GAME_PUBLISH_PRICE_LABEL, GAME_PUBLISH_RULES, GAME_PUBLISH_TOOL_PROMPT, parseGamePublishAction, type GamePublishAction } from "./gamePublish/chatTool.ts"; // GAME_PUBLISH (padrão: só a conta do Laércio)
 import { GAME_AGENT_PRICE_LABEL, GAME_AGENT_RULES, GAME_AGENT_TOOL_PROMPT, parseGameAgentAction, type GameAgentAction } from "./gameAgent/core.ts"; // GAME_AGENTS
 import { CAMERAS_PRICE_LABEL, CAMERAS_RULES, CAMERAS_TOOL_PROMPT, parseCamerasAction, type CamerasAction } from "./vertalCameras/chatTool.ts"; // VERTAL_CAMERAS (flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG, desligada por padrão)
@@ -210,6 +211,7 @@ export type AgentAction =
   | GamePublishAction // GAME_PUBLISH: publicar jogo no itch.io/Steam; abre a tela no navegador do dono
   | GameAgentAction // GAME_AGENTS: agente de jogos (create/status/fix/check/qa/export) — mesma capacidade para todos os agentes
   | ChainStudioAction // CHAIN_STUDIO: abre a tela guiada /chain-studio no navegador do dono
+  | PROVISIONING.ProvisionAgentAction // PROVISIONING: chave/token/webhook/variável com a credencial do Cofre do próprio usuário; cartão antes
   | CamerasAction // VERTAL_CAMERAS: câmeras conectadas (listar, foto, descrever, gravar, regras); executa no navegador do dono
   | { tool: "dns"; name: DnsToolName; args: Record<string, unknown> } // DNS_TOOLS: DNS do domínio do cliente; mudança arriscada só com o "sim" do cliente no cartão
   // Apps do Vertal Fluxos que o próprio usuário conectou em Conectores (Notion, Airbrake…).
@@ -324,6 +326,7 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   game_publish: GAME_PUBLISH_PRICE_LABEL, // GAME_PUBLISH
   game_agent: GAME_AGENT_PRICE_LABEL, // GAME_AGENTS
   chain_studio: "grátis (gerar o projeto no Vibe Code usa os créditos normais)", // CHAIN_STUDIO
+  provision: "grátis (você confirma no cartão; usa a sua credencial do Cofre)", // PROVISIONING
   fluxos: "2 créditos por ação ou busca executada (devolvidos se falhar); listar ações e opções é grátis",
   agendador: "grátis (você confirma no cartão; o que a tarefa fizer tem o custo normal de cada ferramenta)",
   voice_clone: "salvar a voz é grátis; falar 1 crédito; cantar uma música 3 créditos (devolvidos se falhar)",
@@ -387,6 +390,7 @@ export interface AgentPromptContext {
   appKit?: boolean; // VIBE_GAME_KIT fase 7 (absorção): a conversa fala de narração/ler em voz alta/QA visual num app. Ausente = prompt igual ao de antes.
   gameKit?: boolean; // VIBE_GAME_KIT: flag ligada para a conta E a conversa pedindo jogo 3D. Ausente = prompt igual ao de antes.
   chainStudio?: boolean; // CHAIN_STUDIO: flag ligada para a conta E a conversa pedindo blockchain/L2/rollup. Ausente = prompt igual ao de antes.
+  provisioning?: boolean; // PROVISIONING: flag ligada para a conta E a conversa falando de chave/token/webhook/variável. Ausente = prompt igual ao de antes.
   gamePublish?: boolean; // GAME_PUBLISH: flag ligada para a conta E a conversa falando de publicar jogo/itch.io/Steam. Ausente = prompt igual ao de antes.
   gameAgent?: boolean; // GAME_AGENTS: flag VERTAL_GAME_AGENT_* ligada para a conta E a conversa falando de jogo. Ausente = prompt igual ao de antes.
   cameras?: boolean; // VERTAL_CAMERAS: flag do servidor ligada para a conta E a conversa falando de câmera/gravar/vigiar (wantsCameras). Ausente = prompt igual ao de antes.
@@ -660,6 +664,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.gamePublish ? GAME_PUBLISH_TOOL_PROMPT : "", // GAME_PUBLISH
     ctx.gameAgent ? GAME_AGENT_TOOL_PROMPT : "", // GAME_AGENTS
     ctx.chainStudio ? CHAIN_STUDIO_TOOL_PROMPT : "", // CHAIN_STUDIO
+    ctx.provisioning ? PROVISIONING.PROVISION_TOOL_PROMPT : "", // PROVISIONING
     ctx.fluxosApps?.length ? fluxosTool(ctx.fluxosApps) : "",
     ctx.scheduler ? SCHEDULER_TOOL_PROMPT : "",
     ctx.social ? SOCIAL_TOOL_PROMPT : "", // SOCIAL_POSTS
@@ -723,6 +728,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.gamePublish ? `${GAME_PUBLISH_RULES}\n` : "", // GAME_PUBLISH
     ctx.gameAgent ? `${GAME_AGENT_RULES}\n` : "", // GAME_AGENTS
     ctx.chainStudio ? `${CHAIN_STUDIO_CHAT_RULES}\n` : "", // CHAIN_STUDIO
+    ctx.provisioning ? `${PROVISIONING.PROVISION_CHAT_RULES}\n` : "", // PROVISIONING
     ctx.gameKit ? `${GAME_KIT_CHAT_RULES}\n` : "", // VIBE_GAME_KIT
     ctx.appKit ? `${APP_KIT_CHAT_RULES}\n` : "", // VIBE_GAME_KIT fase 7: voz + QA visual + export em apps
     ctx.gameKit && ctx.gameBrief ? `${ctx.gameBrief}\n` : "", // VIBE_GAME_KIT v2: brief do jogo (o que falta perguntar)
@@ -1172,6 +1178,7 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
     case "game_publish": return parseGamePublishAction(a); // GAME_PUBLISH
     case "game_agent": return parseGameAgentAction(a); // GAME_AGENTS
     case "chain_studio": return parseChainStudioAction(a); // CHAIN_STUDIO
+    case "provision": return PROVISIONING.parseProvisionAgentAction(a); // PROVISIONING: token/segredo vindo do modelo é descartado
     case "dns": return parseDnsAgentAction(a); // DNS_TOOLS: confirmationToken do modelo é descartado
     case "agendador":
       return parseSchedulerAction(a);
