@@ -61,6 +61,7 @@ import { CAMERAS_PRICE_LABEL, CAMERAS_RULES, CAMERAS_TOOL_PROMPT, parseCamerasAc
 import { SCHEDULER_RULES, SCHEDULER_TOOL_PROMPT, parseSchedulerAction, type SchedulerOp } from "./chatScheduler.ts";
 // Clonador de voz (flag VERTAL_OWN_VOICE_ENABLED, só contas liberadas): a ferramenta só entra no prompt com ctx.voiceClone.
 import { VOICE_CLONE_RULES, parseVoiceCloneAction, voiceCloneToolPrompt, type VoiceCloneAction } from "./voiceClone.ts";
+import { CHAT_MUSIC_RULE, chatMusicVoicePrompt, parseChatMusicVoiceAction, type ChatMusicVoiceAction } from "./chatMusic.ts"; // CHAT_MUSIC_FIX: música nova cantada com a voz clonada + nunca prometer música em texto
 import { VERTAL_DANCE_PRICE_LABEL, parseVertalCinemaAction, parseVertalDanceAction, vertalCinemaToolPrompt, vertalDanceToolPrompt, type VertalCinemaAction, type VertalDanceAction } from "./vertalDance/danceChat.ts"; // VERTAL_DANCE_CHAT: dança/cinema da API Vertal AI (flag VERTAL_DANCE_CHAT_*)
 import { VERTAL_AUTOCUT_PRICE_LABEL, parseVertalAutocutAction, vertalAutocutToolPrompt, type VertalAutocutAction } from "./vertalAutocut/autocutChat.ts"; // VERTAL_AUTOCUT: edição profissional de vídeo falado (flag VERTAL_AUTOCUT_*)
 import { VERTAL_SING_PRICE_LABEL, parseVertalSingAction, vertalSingToolPrompt, type VertalSingAction } from "./singing/singChat.ts"; // VERTAL_SING: desenho/foto cantando (flag VERTAL_SING_CHAT_*)
@@ -139,6 +140,7 @@ export type AgentAction =
   | ({ tool: "canvas" } & CanvasSpec)
   | { tool: "app"; prompt: string; source_artifact?: string }
   | { tool: "music"; prompt: string; instrumental: boolean }
+  | ChatMusicVoiceAction // CHAT_MUSIC_FIX: {tool:"music",voice:true} compõe e depois canta com a voz clonada
   | { tool: "ebook"; topic: string; chapters: number }
   | { tool: "notebook"; name: string; description: string; emoji?: string }
   | { tool: "notebook_feed"; notebook_id?: string; instructions?: string }
@@ -403,6 +405,7 @@ export interface AgentPromptContext {
   social?: boolean;
   /** Clonador de voz: só com a flag ligada para o usuário E a conversa pedindo (ver wantsVoiceClone); leva os custos configurados. */
   voiceClone?: { create: number; speak: number; sing: number };
+  chatMusic?: boolean; // CHAT_MUSIC_FIX: a conversa fala de música → regra "nunca prometa música em texto" no prompt
   webGrowth?: boolean; // WEB_GROWTH: ferramenta web_growth só com a flag ligada para a conta E a conversa falando de crescer na internet. Ausente = prompt igual ao de antes.
   marketingSquad?: boolean; // MARKETING_SQUAD: ferramenta squad só com a flag ligada para a conta E a conversa falando de marketing. Ausente = prompt igual ao de antes.
   vertalDance?: boolean; // VERTAL_DANCE_CHAT: ferramenta dance só com a flag ligada para a conta E o pedido de dança.
@@ -640,6 +643,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     `- {"tool":"canvas","name":"...","width":1080,"height":1080,"background":"cor","elements":[...]} → você mesmo desenha um layout editável no Canvas (${TOOL_COSTS.canvas}). Elementos: {"type":"rect|ellipse","x":0,"y":0,"w":100,"h":100,"color":"cor"} e {"type":"text","x":0,"y":0,"w":800,"text":"...","size":64,"color":"cor","align":"left|center|right","bold":true}. Cores permitidas: ${CANVAS_COLORS.join(", ")}. Coordenadas em pixels a partir do canto superior esquerdo; mantenha tudo dentro do quadro, com margens e hierarquia de texto (título grande, apoio menor). Use de 4 a 14 elementos.`,
     `- {"tool":"app","prompt":"descrição completa do site ou aplicativo"} → constrói no Dev Code e mostra a prévia (${TOOL_COSTS.app}).`,
     `- {"tool":"music","prompt":"estilo e tema","instrumental":false} → música original (${TOOL_COSTS.music}).`,
+    ctx.chatMusic ? `  ${CHAT_MUSIC_RULE}` : "", // CHAT_MUSIC_FIX
     `- {"tool":"ebook","topic":"tema","chapters":5} → ebook completo, ${AGENT_LIMITS.ebookMinChapters} a ${AGENT_LIMITS.ebookMaxChapters} capítulos (${TOOL_COSTS.ebook}).`,
     `- {"tool":"notebook","name":"Nome do notebook","description":"descrição ou tópico"} → cria um notebook do Vertal Notebook para o usuário guardar notas, PDFs e links, e conversar com a IA sobre eles (${TOOL_COSTS.notebook}). Opcionalmente, "emoji" para o ícone (ex.: "🧬" para ciência).`,
     `- {"tool":"notebook_feed","instructions":"o que fazer com PDFs/docs"} → abre o painel notebook para o usuário fazer upload de PDFs, documentos, imagens ou links. O AI assimila o conteúdo e o notebook fica pronto para conversas sobre aquele material (${TOOL_COSTS.notebook_feed}). Opcionalmente, "notebook_id" para alimentar um notebook existente.`,
@@ -669,6 +673,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.scheduler ? SCHEDULER_TOOL_PROMPT : "",
     ctx.social ? SOCIAL_TOOL_PROMPT : "", // SOCIAL_POSTS
     ctx.voiceClone ? voiceCloneToolPrompt(ctx.voiceClone) : "",
+    ctx.voiceClone ? chatMusicVoicePrompt(ctx.voiceClone.sing) : "", // CHAT_MUSIC_FIX: música nova com a voz clonada numa ação só
     ctx.vertalSing ? vertalSingToolPrompt() : "", // VERTAL_SING
     ctx.vertalDance ? vertalDanceToolPrompt() : "", // VERTAL_DANCE_CHAT
     ctx.vertalCinema ? vertalCinemaToolPrompt() : "", // VERTAL_DANCE_CHAT
@@ -907,6 +912,7 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
   const a = raw as Record<string, unknown>;
   const prompt = str(a.prompt, AGENT_LIMITS.maxPromptChars);
   if (a.tool === "image" && prompt.length >= 3 && (MEDIA_V2_ASPECTS.includes(a.aspect as never) || a.use_photo === true)) return { tool: "image", prompt, ...(MEDIA_V2_ASPECTS.includes(a.aspect as never) ? { aspect: a.aspect as "1:1" | "9:16" | "16:9" } : {}), ...(a.use_photo === true ? { use_photo: true } : {}) }; // MEDIA_V2
+  if (a.tool === "music" && a.voice === true) return parseChatMusicVoiceAction(a, prompt); // CHAT_MUSIC_FIX
   switch (a.tool) {
     case "image":
       return prompt.length >= 3 ? { tool: "image", prompt } : null;
