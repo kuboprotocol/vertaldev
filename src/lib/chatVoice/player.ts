@@ -2,11 +2,15 @@
 // toca cada um assim que fica pronto. O motor (Modal) dorme quando ninguém usa: o 1º trecho pode levar até
 // ~2 min ("Preparando a voz…"). Passou do prazo ou falhou → cancela no servidor (crédito volta se nada foi
 // ouvido) e lê o resto com a voz do navegador, avisando "Voz do navegador (reserva)".
+// 18/12/2026 (mesmo conserto do Picucho 1.14.14, quando a voz "sumia" sem som): a queda do motor fica lembrada por 3 min
+// (os próximos "Ouvir" não esperam 2 min nem cobram: vão direto para a voz do aparelho); a voz do aparelho só é usada se
+// existir de verdade (o WebView do app Android e alguns navegadores têm speechSynthesis sem nenhuma voz, e ficava mudo);
+// sem voz nenhuma, a nota "voiceOff" diz isso claramente. O toque em Ouvir/Enviar destrava o <audio> antes da espera.
 import { planSpeech } from './text';
 import { bcp47, cancelReply, chunkStatus, replySpeechLang, speakChunk } from './client';
 
 export type PlayerPhase = 'idle' | 'preparing' | 'playing' | 'fallback' | 'blocked' | 'error';
-export type PlayerNote = 'fallbackWhy' | 'noCredits' | 'engineOff' | 'noSpeech' | 'tapToPlay' | null;
+export type PlayerNote = 'fallbackWhy' | 'noCredits' | 'engineOff' | 'noSpeech' | 'tapToPlay' | 'voiceOff' | null;
 export interface PlayerState {
   messageId: string | null;
   phase: PlayerPhase;
@@ -26,7 +30,13 @@ export interface PlayerDeps {
   browserSpeak: (text: string, lang: string, isCurrent: () => boolean) => Promise<void>;
   sleep: (ms: number) => Promise<void>;
   newKey: () => string;
+  /** O aparelho tem mesmo uma voz para ler (speechSynthesis com pelo menos uma voz)? */
+  deviceVoiceReady: () => Promise<boolean>;
+  now: () => number;
 }
+
+/** Depois de uma queda do motor de voz, os próximos "Ouvir" pulam a nuvem por este tempo. */
+export const CLOUD_DOWN_MEMORY_MS = 3 * 60_000;
 
 /** O botão da resposta mostra "Parar" só enquanto algo prepara/toca; em erro/bloqueado volta a "Ouvir" (tocar de novo). */
 export function voiceButtonActive(mine: boolean, phase: PlayerPhase): boolean {
@@ -54,6 +64,8 @@ export class ChatVoicePlayer {
   private skipWait: (() => void) | null = null;
   private live: { replyKey: string; heard: () => boolean } | null = null;
   private deps: PlayerDeps;
+  /** Até quando a voz da nuvem é tratada como fora do ar (0 = no ar). */
+  private cloudDownUntil = 0;
 
   constructor(deps?: Partial<PlayerDeps>) {
     this.deps = {
@@ -62,6 +74,9 @@ export class ChatVoicePlayer {
       browserSpeak: browserSpeakDefault,
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       newKey: () => `r${(globalThis.crypto?.randomUUID?.() ?? `${Date.now()}${Math.random()}`).replace(/[^A-Za-z0-9]/g, '')}`.slice(0, 40),
+      // Quem injeta a própria leitura (testes) decide sozinho; o padrão confere se o aparelho tem voz.
+      deviceVoiceReady: deps?.browserSpeak ? async () => true : deviceVoiceReadyDefault,
+      now: () => Date.now(),
       ...deps,
     };
   }
@@ -88,6 +103,11 @@ export class ChatVoicePlayer {
         void a.play().catch(() => undefined);
       }
     } catch { /* sem áudio */ }
+  }
+
+  /** A voz da nuvem caiu há pouco (lembrado por 3 min)? */
+  cloudDown(): boolean {
+    return this.deps.now() < this.cloudDownUntil;
   }
 
   /** Ouvir já com a voz do navegador (enquanto o motor liga). */
@@ -119,6 +139,12 @@ export class ChatVoicePlayer {
     if (opts.voice === 'browser') {
       this.set({ phase: 'playing' });
       await this.browserFrom(plan.chunks, 0, lang, isCurrent, null);
+      return;
+    }
+
+    // Motor caiu há menos de 3 min: não espera nem cobra de novo, vai direto para a voz do aparelho (ou avisa que não há voz).
+    if (this.cloudDown()) {
+      await this.browserFrom(plan.chunks, 0, lang, isCurrent, 'engineOff');
       return;
     }
 
@@ -155,6 +181,9 @@ export class ChatVoicePlayer {
         if (!isCurrent() || e instanceof Aborted) return;
         const code = codeOf(e);
         const note: PlayerNote = code === 'insufficient_credits' ? 'noCredits' : code === 'unavailable' || code === 'disabled' ? 'engineOff' : 'fallbackWhy';
+        // Queda do motor (fora do ar, desligado, sem resposta no prazo, falha do trabalho): lembrada por 3 min.
+        const skipped = e instanceof Deadline && e.message === 'skip'; // "Ouvir já com a voz do navegador": escolha, não queda
+        if (!skipped && code !== 'insufficient_credits' && code !== 'Unauthorized' && code !== 'unauthorized') this.cloudDownUntil = this.deps.now() + CLOUD_DOWN_MEMORY_MS;
         void this.deps.cancelReply(replyKey, heard);
         this.live = null;
         await this.browserFrom(plan.chunks, i, lang, isCurrent, note);
@@ -209,6 +238,14 @@ export class ChatVoicePlayer {
   }
 
   private async browserFrom(chunks: string[], from: number, lang: string, isCurrent: () => boolean, note: PlayerNote) {
+    // Sem voz no aparelho: nada de "falar" mudo. Diz claramente que nenhuma voz pode ler agora.
+    let ready = false;
+    try { ready = await this.deps.deviceVoiceReady(); } catch { ready = false; }
+    if (!isCurrent()) return;
+    if (!ready) {
+      this.set({ phase: 'error', cold: false, note: note ? 'voiceOff' : 'noSpeech' });
+      return;
+    }
     if (note) this.set({ phase: 'fallback', cold: false, note });
     try {
       for (let i = from; i < chunks.length; i++) {
@@ -216,7 +253,7 @@ export class ChatVoicePlayer {
         await this.deps.browserSpeak(chunks[i], bcp47(lang), isCurrent);
       }
     } catch {
-      if (isCurrent()) this.set({ phase: 'error', note: 'noSpeech' });
+      if (isCurrent()) this.set({ phase: 'error', note: note ? 'voiceOff' : 'noSpeech' });
       return;
     }
     if (isCurrent()) this.set({ messageId: null, phase: 'idle', cold: false, note: null });
@@ -236,12 +273,43 @@ export class ChatVoicePlayer {
   }
 }
 
+/** O aparelho tem uma voz de verdade? (a lista de vozes chega atrasada no Chrome: espera até 1,5 s pelo voiceschanged) */
+export async function deviceVoiceReadyDefault(waitMs = 1500): Promise<boolean> {
+  const synth = globalThis.speechSynthesis;
+  const Utter = (globalThis as { SpeechSynthesisUtterance?: typeof SpeechSynthesisUtterance }).SpeechSynthesisUtterance;
+  if (!synth || !Utter) return false;
+  if ((synth.getVoices?.() ?? []).length > 0) return true;
+  return new Promise<boolean>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      try { synth.removeEventListener?.('voiceschanged', done); } catch { /* nada */ }
+      resolve((synth.getVoices?.() ?? []).length > 0);
+    };
+    const timer = setTimeout(done, waitMs);
+    try { synth.addEventListener?.('voiceschanged', done); } catch { /* nada */ }
+  });
+}
+
+/** Tempo máximo de um trecho lido pelo aparelho (nunca fica preso esperando um "fim" que não vem). */
+export function deviceChunkCapMs(text: string): number {
+  return Math.max(15_000, text.length * 150);
+}
+
 function browserSpeakDefault(text: string, lang: string, isCurrent: () => boolean): Promise<void> {
   const synth = globalThis.speechSynthesis;
   const Utter = (globalThis as { SpeechSynthesisUtterance?: typeof SpeechSynthesisUtterance }).SpeechSynthesisUtterance;
   if (!synth || !Utter) return Promise.reject(new Error('no_speech'));
-  return new Promise<void>((resolve, reject) => {
+  return new Promise<void>((resolveRaw, rejectRaw) => {
+    // Vigia: sem "start" em 5 s o aparelho não está falando (mudo) → falha clara; com start, nunca passa do teto.
+    let started = false;
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    const settle = (fn: () => void) => { timers.forEach(clearTimeout); fn(); };
+    const resolve = () => settle(resolveRaw);
+    const reject = (e: Error) => settle(() => rejectRaw(e));
+    timers.push(setTimeout(() => { if (!started) { try { synth.cancel(); } catch { /* nada */ } reject(new Error('no_speech')); } }, 5_000));
+    timers.push(setTimeout(() => resolve(), deviceChunkCapMs(text)));
     const u = new Utter(text);
+    u.onstart = () => { started = true; };
     u.lang = lang;
     const base = lang.toLowerCase().split('-')[0];
     const voices = synth.getVoices?.() ?? [];

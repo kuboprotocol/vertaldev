@@ -70,6 +70,8 @@ import type { ApprovalLabels } from '../../../supabase/functions/_shared/chatSch
 // Clonador de voz (flag no servidor): só chega aqui para contas liberadas.
 import { voiceMessage } from '../../../supabase/functions/_shared/voiceClone';
 import { VoiceCloneError, browserVoiceLang, listVoices, startSing, startSpeak, waitVoiceJob } from '@/lib/voiceClone/client';
+import { chatMusicActionLabel, chatMusicFixClientOn, runChatMusic } from '@/lib/chatMusic/runChatMusic'; // CHAT_MUSIC_FIX: música (e música com a voz clonada) com erro honesto e canto em seguida
+import { voiceServerLang as chatMusicLang } from '@/lib/voiceClone/i18n'; // CHAT_MUSIC_FIX
 
 export interface ApiApprovalRequest {
   method: string;
@@ -458,6 +460,7 @@ async function runApp(action: Extract<AgentAction, { tool: 'app' }>, ctx: Action
 }
 
 async function runMusic(action: Extract<AgentAction, { tool: 'music' }>, ctx: ActionContext): Promise<ActionOutcome> {
+  if (chatMusicFixClientOn()) return (await runChatMusic(action, { invoke: (fn, opts) => supabase.functions.invoke(fn, opts), newId: ctx.newId, lang: chatMusicLang(), sing: (music, voiceId) => runVoiceClone({ tool: 'voice_clone', op: 'sing', source_artifact: music.id, ...(voiceId ? { voice_id: voiceId } : {}) }, { ...ctx, artifacts: [...ctx.artifacts, music] }) })) as ActionOutcome; // CHAT_MUSIC_FIX
   const { data, error } = await supabase.functions.invoke('creative-music', {
     body: { action: 'generate', prompt: action.prompt, instrumental: action.instrumental },
     headers: idem(),
@@ -1716,6 +1719,7 @@ async function runFigcraft(action: Extract<AgentAction, { tool: 'figcraft' }>, c
 export function actionLabel(action: AgentAction): string {
   if ((action as { tool: string }).tool === 'domain_buy') return domainBuyActionLabel(action as unknown as DomainBuyAction, navUiLang()); // DOMAIN_BUY (flag: idioma da conversa)
   if ((action as { tool: string }).tool === 'agent_pay') return agentPayActionLabel(action as unknown as AgentPayAction); // AGENT_PAY (idioma do pedido)
+  if (action.tool === 'music' && 'voice' in action && action.voice) return chatMusicActionLabel(chatMusicLang()); // CHAT_MUSIC_FIX
   switch (action.tool) {
     case 'image': return 'Criando imagem';
     case 'design': return 'Criando design no Design Premium';

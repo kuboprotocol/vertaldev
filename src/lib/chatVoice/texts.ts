@@ -15,6 +15,7 @@ const T = {
     tapToPlay: 'Toque em Ouvir para tocar o áudio.', noSpeech: 'Este navegador não tem voz para ler em voz alta.',
     truncated: 'Resposta longa: li os primeiros {n} caracteres.', noCredits: 'Créditos insuficientes para a voz. Li com a voz do navegador.',
     synthetic: 'Áudio sintético', engineOff: 'O motor de voz está desligado agora; usando a voz do navegador.', close: 'Fechar',
+    voiceOff: 'A voz do Vertal está fora do ar agora e este aparelho não tem voz própria para ler. A resposta continua escrita aqui; tente Ouvir de novo em alguns minutos.',
   },
   en: {
     listen: 'Listen', stop: 'Stop', voice: 'Voice', settingsTitle: 'Vertal Chat voice',
@@ -29,6 +30,7 @@ const T = {
     tapToPlay: 'Tap Listen to play the audio.', noSpeech: 'This browser has no voice to read aloud.',
     truncated: 'Long reply: I read the first {n} characters.', noCredits: 'Not enough credits for the voice. I used the browser voice.',
     synthetic: 'Synthetic audio', engineOff: 'The voice engine is off right now; using the browser voice.', close: 'Close',
+    voiceOff: 'The Vertal voice is down right now and this device has no voice of its own to read aloud. The reply is still written here; try Listen again in a few minutes.',
   },
   es: {
     listen: 'Escuchar', stop: 'Detener', voice: 'Voz', settingsTitle: 'Voz de Vertal Chat',
@@ -43,6 +45,7 @@ const T = {
     tapToPlay: 'Toca Escuchar para reproducir el audio.', noSpeech: 'Este navegador no tiene voz para leer en voz alta.',
     truncated: 'Respuesta larga: leí los primeros {n} caracteres.', noCredits: 'Créditos insuficientes para la voz. Usé la voz del navegador.',
     synthetic: 'Audio sintético', engineOff: 'El motor de voz está apagado ahora; uso la voz del navegador.', close: 'Cerrar',
+    voiceOff: 'La voz de Vertal está caída ahora y este dispositivo no tiene voz propia para leer. La respuesta sigue escrita aquí; prueba Escuchar de nuevo en unos minutos.',
   },
 } as const;
 

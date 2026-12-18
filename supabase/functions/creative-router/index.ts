@@ -160,6 +160,7 @@ import { wantsSocial } from "../_shared/socialPosts/chatTool.ts"; // SOCIAL_POST
 import { socialPostsAllowed } from "../_shared/socialPosts/core.ts"; // SOCIAL_POSTS
 import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
 import { agentPayChatTurn, agentPayEdge } from "../_shared/vertalAgentPay/edge.ts"; // AGENT_PAY: Vertal Agent Pay — pedido com cartão e "Pagar" (flag VERTAL_AGENT_PAY_*, desligada por padrão)
+import { chatMusicFixEnabled, ensureChatMusicAction, mentionsMusic } from "../_shared/chatMusic.ts"; // CHAT_MUSIC_FIX: pedido de música vira a ação music (nunca só promessa em texto)
 
 const InputSchema = z.object({
   messages: z.array(z.object({
@@ -945,6 +946,7 @@ async function handleAgentChat(
   const voiceEnv = voiceEnvFrom(Deno.env.toObject());
   const voiceCloneOk = !delegated && voiceCloneAllowed(voiceEnv, user.id);
   const voiceCloneOn = voiceCloneOk && wantsVoiceClone([...all.slice(-6), ...results.slice(-4).map((r) => JSON.stringify(r))]);
+  const chatMusicFixOn = !delegated && chatMusicFixEnabled(Deno.env.toObject()); // CHAT_MUSIC_FIX (kill switch VERTAL_CHAT_MUSIC_FIX=false)
   const vertalSingOk = !delegated && vertalSingChatAllowed(vertalSingEnvFrom(Deno.env.toObject()), user.id); // VERTAL_SING: desenho/foto cantando (flag + allowlist)
   const vertalSingText = [...all].reverse().find((m) => m.role === "user")?.content ?? ""; // VERTAL_SING
   const vertalDanceOk = !delegated && vertalDanceChatAllowed(vertalDanceChatEnvFrom(Deno.env.toObject()), user.id); // VERTAL_DANCE_CHAT: dança/cinema (flag + allowlist; padrão só a conta do Laércio)
@@ -1023,6 +1025,7 @@ async function handleAgentChat(
       ? { scheduler: true }
       : {}),
     ...(voiceCloneOn ? { voiceClone: voiceCloneCosts(voiceEnv) } : {}),
+    ...(chatMusicFixOn && mentionsMusic(all.filter((m) => m.role === "user").slice(-3).map((m) => m.content)) ? { chatMusic: true } : {}), // CHAT_MUSIC_FIX
     ...(vertalSingOn ? { vertalSing: true } : {}), // VERTAL_SING
     ...(vertalDanceOn ? { vertalDance: true } : {}), // VERTAL_DANCE_CHAT
     ...(vertalCinemaOn ? { vertalCinema: true } : {}), // VERTAL_DANCE_CHAT
@@ -1237,6 +1240,7 @@ async function handleAgentChat(
     actions = filterVertalAutocut(actions as never, vertalAutocutOk) as typeof actions; // VERTAL_AUTOCUT: conta fora da lista nunca recebe a ação
     { const g = guardVertalDanceActions({ actions: actions as never, userTexts: vertalDanceUserTexts }); if (g.reply) { actions = g.actions as typeof actions; turn = { ...turn, reply: g.reply }; console.warn("[creative-router] VERTAL_DANCE_CHAT: ação segurada (consentimento/segurança)"); } else actions = g.actions as typeof actions; } // VERTAL_DANCE_CHAT: consentimento escrito + sem menores/celebridades/sexual
     { const vertalSingFix = ensureVertalSingAction({ enabled: vertalSingOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (vertalSingFix.forced) { actions = vertalSingFix.actions as typeof actions; console.warn("[creative-router] VERTAL_SING: pedido de cantar virou a ação sing"); } } // VERTAL_SING
+    { const musicFix = ensureChatMusicAction({ enabled: chatMusicFixOn && !final, firstRound: results.length === 0, lastUserText, reply: turn.reply ?? "", actions: actions as never, voiceOk: voiceCloneOk }); actions = musicFix.actions as typeof actions; if (musicFix.forced || musicFix.merged) console.warn(`[creative-router] CHAT_MUSIC_FIX: ${musicFix.forced ? "pedido/promessa de música virou a ação music" : "music + voice_clone sing viraram music com voice"}`); } // CHAT_MUSIC_FIX
     if (!chatFilesOk) actions = actions.filter((a) => a.tool !== "files"); // CHAT_FILES
     if (!marketingSquadOk) actions = actions.filter((a) => a.tool !== "squad"); // MARKETING_SQUAD: conta fora da lista nunca recebe a ação
     if (!webGrowthOk) actions = actions.filter((a) => a.tool !== "web_growth"); // WEB_GROWTH: conta fora da lista nunca recebe a ação

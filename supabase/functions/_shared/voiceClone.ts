@@ -229,7 +229,7 @@ export function voiceCloneToolPrompt(costs: { create: number; speak: number; sin
 }
 
 export const VOICE_CLONE_RULES =
-  "Clonador de voz: \"clona minha voz\", \"canta com a minha voz\", \"versão da música com a minha voz\" → voice_clone (nunca open_panel voice, que é só um ditado). Se ele ainda não tem voz salva, use op setup e explique em 1 frase que ele grava a amostra e confirma o consentimento; depois ele pede de novo. Com voz salva e uma música na conversa, use op sing com o id do artefato da música. Só clone a voz do próprio usuário ou de quem autorizou: nunca de famosos ou terceiros sem autorização.";
+  "Clonador de voz: \"clona minha voz\", \"canta com a minha voz\", \"versão da música com a minha voz\" → voice_clone (nunca open_panel voice, que é só um ditado). Se ele ainda não tem voz salva, use op setup e explique em 1 frase que ele grava a amostra e confirma o consentimento; depois ele pede de novo. Com voz salva e uma música na conversa, use op sing com o id do artefato da música. Música NOVA com a minha voz (\"cria uma música com a minha voz clonada\") é UMA ação music com \"voice\":true (compõe e canta em seguida), nunca texto prometendo a música. Só clone a voz do próprio usuário ou de quem autorizou: nunca de famosos ou terceiros sem autorização.";
 
 /** Mensagens curtas do Clonador no idioma do usuário (pt-BR padrão). */
 export const VOICE_MESSAGES: Record<VoiceLang, Record<string, string>> = {

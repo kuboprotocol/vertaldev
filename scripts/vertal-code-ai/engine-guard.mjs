@@ -217,6 +217,7 @@ export function checkEngine(base = 'origin/main') {
   notebookSkillsAllow(violations); // NOTEBOOK_SKILLS: chat → Notebook → skills, só as próprias linhas novas (ver abaixo)
   universalInputAllow(violations); // UNIVERSAL_INPUT: rota /admin/conectores do Input Universal, só as próprias linhas novas (ver abaixo)
   provisioningAllow(violations); // PROVISIONING: ferramenta provision do Vertal Chat (cartão antes; Cofre do usuário), só as próprias linhas novas (ver abaixo)
+  chatMusicFixAllow(violations, mergeBase); // CHAT_MUSIC_FIX: pedido de música vira a ação music (nunca só promessa), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -1356,6 +1357,49 @@ export function provisioningAllow(violations) {
   return violations;
 }
 
+/**
+ * CHAT_MUSIC_FIX (18/12/2026, pedido do Laércio após o Picucho 1.14.14): "cria uma música com a minha voz clonada" no Vertal Chat
+ * virava promessa em texto sem ferramenta. A rede de segurança (supabase/functions/_shared/chatMusic.ts) e o fluxo do cliente
+ * (src/lib/chatMusic/runChatMusic.ts) ficam fora do motor; nestes arquivos do motor entram só linhas NOVAS com o marcador.
+ * Coberta por src/test/chat-music-fix.test.ts ("engine guard"). Kill switch: VERTAL_CHAT_MUSIC_FIX=false / VITE_VERTAL_CHAT_MUSIC_FIX=false.
+ */
+export const CHAT_MUSIC_FIX_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/chatAgent.ts',
+  'src/lib/chatAgent/runAction.ts',
+];
+export const CHAT_MUSIC_FIX_LINE = /CHAT_MUSIC_FIX/;
+export function chatMusicFixAllow(violations, mergeBase) {
+  if (!mergeBase) return violations;
+  const own = new Map();
+  for (const f of CHAT_MUSIC_FIX_FLAGGED) {
+    const set = new Set();
+    let diff = '';
+    try { diff = git(['diff', '-U0', mergeBase, '--', f]); } catch { diff = ''; }
+    for (const l of diff.split('\n')) {
+      if (l.startsWith('+') && !l.startsWith('+++') && CHAT_MUSIC_FIX_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+    }
+    own.set(f, set);
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && CHAT_MUSIC_FIX_FLAGGED.includes(whole[1])) {
+      const f = whole[1];
+      const out = [];
+      for (const l of git(['diff', '-U0', mergeBase, '--', f]).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !CHAT_MUSIC_FIX_LINE.test(l)) out.push(`${f}: linha nova fora do conserto da música no chat: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...out);
+      continue;
+    }
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const i = process.argv.indexOf('--base');
   const base = i > -1 ? process.argv[i + 1] : 'origin/main';
@@ -1366,3 +1410,4 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   console.log(`motor intacto: ${changed.length} arquivo(s) mudados desde ${mergeBase.slice(0, 8)}, nenhum do motor (exceto linhas do VERTAL Code AI atrás do interruptor)`);
 }
+
