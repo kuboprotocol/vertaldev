@@ -27,3 +27,8 @@ create policy "vertal_video_recipes_owner_write" on public.vertal_video_recipes
   for all to authenticated using (owner_id = auth.uid() and end_user = '') with check (owner_id = auth.uid() and end_user = '');
 
 comment on table public.vertal_video_recipes is 'Vertal AI Editor: estilos de vídeo salvos (receitas). Ver docs/VERTAL-AI-EDITOR.md.';
+
+-- Permissões: a pessoa logada lê/grava as próprias (RLS acima); a API usa service_role. anon não tem acesso.
+revoke all on public.vertal_video_recipes from anon;
+grant select, insert, update, delete on public.vertal_video_recipes to authenticated;
+grant all on public.vertal_video_recipes to service_role;
