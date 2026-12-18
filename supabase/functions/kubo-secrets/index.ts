@@ -18,6 +18,10 @@
 //   POST { action: "plan", target?: slug, env_keys?: string[] }
 //   POST { action: "overview" }
 //   POST { action: "public_env", keys: ["VITE_…"] } → { env } só de variáveis públicas (Preview do Vibe Code)
+// PROVISIONING (flag VERTAL_PROVISIONING_*; padrão só a conta do Laércio; docs/PROVISIONING-ACTIONS.md):
+//   POST { action: "provision_catalog" }                       → ações liberadas + o que falta no Cofre (só nomes)
+//   POST { action: "provision_prepare", params }              → texto do cartão + token assinado (nada executa)
+//   POST { action: "provision_execute", params, token }       → executa com o token do cartão; segredo novo vai pro Cofre
 // Autenticação: JWT do usuário logado (getUser). Acesso aos dados: service role,
 // com as regras de dono e convidado aplicadas aqui. Nenhum cliente lê as tabelas.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -43,6 +47,7 @@ import { audit, listVisibleSecrets, resolveEnvForRun, SECRET_COLUMNS, type Secre
 import { PUBLIC_ENV_RE } from "../_shared/vibeContinuity.ts";
 import { isTotpSecretName, parseTotpSeed, totpNow } from "../_shared/totp.ts";
 import { secretMatchesHost } from "../_shared/navigatorCore.ts";
+import { provisionCatalog, provisionExecute, provisionPrepare, type ProvisionDeps } from "../_shared/provisioning/server.ts"; // PROVISIONING
 
 function json(body: unknown, status = 200, extra: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), {
@@ -544,6 +549,22 @@ Deno.serve(async (req) => {
           needs_attention: targets.filter((t) => t.status !== "ready").length,
           checked_at: now.toISOString(),
         });
+      }
+
+      // PROVISIONING: fora da flag/allowlist responde 404 not_enabled (nada muda para as outras ações).
+      case "provision_catalog":
+      case "provision_prepare":
+      case "provision_execute": {
+        const deps: ProvisionDeps = {
+          admin, userId, env: Deno.env.toObject(), fetch: (u, i) => fetch(u, i),
+          cipher: { encrypt: encryptSecret, decrypt: decryptSecret },
+          signingSecret: Deno.env.get("CONNECTOR_ENC_KEY") ?? "", mask: maskSecret,
+          providerEnv: Deno.env.get("GITMOON_API_V1_URL") ? { gitmoonApiUrl: Deno.env.get("GITMOON_API_V1_URL") } : undefined,
+        };
+        const out = action === "provision_catalog" ? await provisionCatalog(deps)
+          : action === "provision_prepare" ? await provisionPrepare(deps, body.params)
+          : await provisionExecute(deps, { params: body.params, token: body.token });
+        return json(out.body, out.status);
       }
 
       default:

@@ -52,6 +52,7 @@ import { runCameras } from '@/lib/vertalCameras/runCameras'; // VERTAL_CAMERAS (
 import { runGamePublish } from '@/lib/gamePublish/runGamePublish'; // GAME_PUBLISH (flag do servidor; abre a tela no navegador do dono)
 import { runGameAgent } from '@/lib/gameAgent/runGameAgent'; // GAME_AGENTS (flag do servidor; agente de jogos em todos os modos do chat)
 import { runChainStudio } from '@/lib/chainStudio/runChainStudio';
+import { runProvision } from '@/lib/provisioning/runProvision'; // PROVISIONING
 import { chainCardLine, chainCardTitle, resolveChainSpecPrompt, type ResolvedChainPrompt } from '@/lib/chainStudio/specPrompt'; // CHAIN_STUDIO: ficha sem chain ID → o Vertal escolhe um livre antes do Vibe Code // CHAIN_STUDIO (flag do servidor; abre /chain-studio no navegador do dono)
 import { domainBuyActionLabel, runDomainBuyAction, type DomainBuyAction } from '@/lib/domainBuy/runDomainBuy'; // DOMAIN_BUY: cartão "compro o domínio pra você"
 import { agentPayActionLabel, runAgentPayAction, type AgentPayAction } from '@/lib/agentPay/runAgentPay'; // AGENT_PAY: cartão do pedido do Vertal Agent Pay
@@ -1539,6 +1540,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
       case 'game_publish': return await runGamePublish(action); // GAME_PUBLISH
       case 'game_agent': return (await runGameAgent(action, { agent: 'chat', onProgress: ctx.onProgress })) as unknown as ActionOutcome; // GAME_AGENTS
       case 'chain_studio': return await runChainStudio(action); // CHAIN_STUDIO
+      case 'provision': return await runProvision(action, ctx); // PROVISIONING: prepare → cartão → execute
       case 'huginn':
         return await runHuginn(action, ctx);
       case 'fluxos':
@@ -1750,6 +1752,7 @@ export function actionLabel(action: AgentAction): string {
     case 'game_publish': return action.op === 'open' ? 'Abrindo a tela Publicar jogo' : action.op === 'online_check' ? 'Testando ao vivo conquistas, save na nuvem e placar do jogo' : 'Vendo o que já está conectado para publicar'; // GAME_PUBLISH
     case 'game_agent': return action.op === 'create' ? 'Criando o jogo 3D no Vibe Code (Vertal Game Kit)' : action.op === 'check' ? 'Rodando o self-test do jogo' : action.op === 'fix' ? 'Corrigindo o jogo no Vibe Code' : action.op === 'export' ? 'Exportando o jogo' : action.op === 'qa' ? 'Checando o jogo por visão' : 'Consultando o agente de jogos'; // GAME_AGENTS
     case 'cameras': return action.op === 'list' || action.op === 'status' || action.op === 'rule_list' ? 'Consultando suas câmeras' : action.op === 'record_start' ? 'Pedindo ao painel de câmeras para gravar' : action.op === 'describe' ? 'Olhando a câmera agora' : 'Falando com o painel de câmeras'; // VERTAL_CAMERAS
+    case 'provision': return 'Preparando no seu Cofre (você confirma antes)'; // PROVISIONING
     case 'dns': return action.name === 'dns_list_records' || action.name === 'dns_check_delegation' ? 'Consultando o DNS do seu domínio' : 'Preparando a mudança no DNS (você confirma antes)'; // DNS_TOOLS
     case 'fluxos': return action.op === 'run' ? (action.kind === 'action' ? `Executando no ${action.app} pelo Vertal Fluxos (você aprova antes)` : `Buscando no ${action.app} pelo Vertal Fluxos`) : `Consultando o ${action.app} no Vertal Fluxos`;
     case 'huginn': return action.op === 'create_fluxos_agent' ? `Criando um agente que usa o ${action.app} pelo Vertal Fluxos (você aprova antes)` : action.op.startsWith('connect_') ? 'Ligando o Vertal Agentes ao Vertal Fluxos (você aprova antes)' : 'Falando com o seu Vertal Agentes (você aprova cada chamada)';

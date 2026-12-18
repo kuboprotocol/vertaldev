@@ -142,6 +142,7 @@ import { wantsCameras } from "../_shared/vertalCameras/chatTool.ts"; // VERTAL_C
 import { wantsGamePublish } from "../_shared/gamePublish/chatTool.ts"; // GAME_PUBLISH
 import { chainStudioEdge } from "../_shared/chainStudio/edge.ts"; // CHAIN_STUDIO: Vertal Chain Studio (flag VERTAL_CHAIN_STUDIO_*; padrão desligado)
 import { chainStudioAllowed, chainStudioConfig, wantsChainStudioChat } from "../_shared/chainStudio/kit.ts"; // CHAIN_STUDIO
+import * as PROVISIONING from "../_shared/provisioning/core.ts"; // PROVISIONING (flag VERTAL_PROVISIONING_*; padrão só a conta do Laércio)
 import { appQaRequest } from "../_shared/vibeAppKit/appQaServer.ts"; // VIBE_GAME_KIT fase 7 (absorção): QA visual de qualquer app do Vibe Code
 import { wantsAppKitChat } from "../_shared/vibeAppKit/chat.ts"; // VIBE_GAME_KIT fase 7
 import { wantsStackRule } from "../_shared/vertalStack.ts"; // VERTAL_STACK: regra de stack pela necessidade só quando a conversa pede site/app
@@ -918,6 +919,8 @@ async function handleAgentChat(
   const gameAgentOn = gameAgentOk && (gameKitOn || wantsGameAgent([...all.filter((m) => m.role === "user").map((m) => String(m.content)).slice(-6), ...results.slice(-4)])); // GAME_AGENTS: senão o prompt é o mesmo
   const chainStudioOk = !delegated && chainStudioAllowed(chainStudioConfig(Deno.env.toObject()), user.id); // CHAIN_STUDIO
   const chainStudioOn = chainStudioOk && wantsChainStudioChat(all.filter((m) => m.role === "user").map((m) => String(m.content))); // CHAIN_STUDIO: senão o prompt é o mesmo
+  const provisioningOk = !delegated && PROVISIONING.provisioningAllowed(PROVISIONING.provisioningConfig(Deno.env.toObject()), user.id); // PROVISIONING
+  const provisioningOn = provisioningOk && PROVISIONING.wantsProvisioning(all.filter((m) => m.role === "user").map((m) => String(m.content))); // PROVISIONING: senão o prompt é o mesmo
   const camerasOn = camerasOk && wantsCameras(all.filter((m) => m.role === "user").map((m) => m.content).slice(-6)); // VERTAL_CAMERAS: senão o prompt é o mesmo
   const dnsOn = dnsAllowed && wantsDns(all.filter((m) => m.role === "user").map((m) => m.content)); // DNS_TOOLS: senão o prompt é o mesmo
   // Login com Google gerenciado pelo Vertal: a oferta só entra quando o Dev fala de login.
@@ -1005,6 +1008,7 @@ async function handleAgentChat(
     ...(!delegated && !gameKitOn && wantsAppKitChat(all.filter((m) => m.role === "user").map((m) => String(m.content))) ? { appKit: true } : {}), // VIBE_GAME_KIT fase 7 (absorção): narração / QA visual / export em apps
     ...(!delegated && !gameKitOn && wantsStackRule(all.filter((m) => m.role === "user").map((m) => String(m.content))) ? { stackRule: true } : {}), // VERTAL_STACK: mesma regra de stack do Vibe Code quando a conversa pede site/app
     ...(chainStudioOn ? { chainStudio: true } : {}), // CHAIN_STUDIO
+    ...(provisioningOn ? { provisioning: true } : {}), // PROVISIONING
     ...(gameKitOn ? { gameBrief: gameBriefBlock(all.filter((m) => m.role === "user").map((m) => String(m.content)).slice(-10)) } : {}), // VIBE_GAME_KIT v2: brief do jogo
     authKit: authKitOn,
     ...(vertalAiOn ? { vertalAi: true } : {}),
@@ -1241,6 +1245,7 @@ async function handleAgentChat(
     if (!gamePublishOn) actions = actions.filter((a) => a.tool !== "game_publish"); // GAME_PUBLISH: idem
     if (!gameAgentOk) actions = actions.filter((a) => a.tool !== "game_agent"); // GAME_AGENTS: conta fora da lista nunca recebe a ação
     if (!chainStudioOk) actions = actions.filter((a) => a.tool !== "chain_studio"); // CHAIN_STUDIO: conta fora da lista nunca recebe a ação
+    if (!provisioningOk) actions = actions.filter((a) => a.tool !== "provision"); // PROVISIONING: conta fora da lista nunca recebe a ação
     if (!dnsAllowed) actions = actions.filter((a) => a.tool !== "dns"); // DNS_TOOLS: conta fora da lista nunca recebe a ação
     // Pedido do Vibe Code: só leitura/pesquisa/imagem, filtrado AQUI no servidor (nunca vibe_code).
     const originFilter = filterActionsForOrigin(actions, origin);
