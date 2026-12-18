@@ -86,7 +86,7 @@ export function provisioningAllowed(cfg: ProvisioningConfig, userId: string | nu
  * senão a ação apagaria a própria credencial.
  */
 export const CREDENTIAL_KEYS: Record<ProvisionActionName, string[][]> = {
-  // Chave GitMoon com escopo admin (cria outras chaves com escopo menor ou igual).
+  // Chave GitMoon com escopo keys:write (cria outras chaves com escopo, repositórios e validade menores ou iguais).
   gitmoon_key: [["GITMOON_ADMIN_TOKEN", "GITMOON_TOKEN"]],
   // Chave GitMoon com escopo webhooks.
   gitmoon_webhook: [["GITMOON_ADMIN_TOKEN", "GITMOON_TOKEN", "GITMOON_API_KEY"]],
@@ -400,6 +400,9 @@ export const PROVISION_ERRORS: Record<string, string> = {
   provider_not_found: "Não encontrei esse projeto/repositório/serviço com a sua credencial.",
   provider_unsupported: "Esse serviço ainda não oferece essa operação pela API.",
   provider_conflict: "Já existe (ou bateu num limite do plano) no serviço.",
+  provider_plan_limit: "O plano da sua conta no serviço já está no limite de chaves ativas. Revogue uma chave ou mude de plano; nada foi criado.",
+  provider_missing_scope: "A chave do Cofre não pode criar chaves: no GitMoon ela precisa do escopo keys:write (crie uma assim em gitmoon.dev → Settings → API keys).",
+  provider_escalation: "A chave nova pediria mais acesso (escopo, repositório ou validade) do que a chave do Cofre tem. Nada foi criado.",
   provider_error: "O serviço não respondeu como esperado. Nada foi salvo.",
   role_exists: "Esse papel já existe no banco. Peça para trocar a senha (rotate) ou use outro nome.",
   role_not_ours: "Esse papel existe e não foi criado pelo Vertal; não mexo nele.",
@@ -443,7 +446,7 @@ export function wantsProvisioning(userTexts: string[]): boolean {
 
 export const PROVISION_TOOL_PROMPT =
   `- {"tool":"provision","params":{"action":"gitmoon_key|gitmoon_webhook|cloudflare_token|railway_variables|supabase_readonly_db", ...}} → cria credenciais e configura serviços DO PRÓPRIO usuário com a credencial que ELE guardou no Cofre. O usuário confirma num cartão antes; o segredo criado vai direto para o Cofre dele e você NUNCA vê o valor (só o nome da variável). Campos por ação:\n` +
-  `  · gitmoon_key: repo ("dono/nome"), scopes (repo:read, repo:write, issues, pulls, webhooks, statuses…; nunca admin), expires_days (7|30|90|365), save_as (padrão GITMOON_API_KEY). Cofre precisa de GITMOON_ADMIN_TOKEN.\n` +
+  `  · gitmoon_key: repo ("dono/nome"), scopes (repo:read, repo:write, issues, pulls, webhooks, statuses…; nunca admin), expires_days (7|30|90|365), save_as (padrão GITMOON_API_KEY). Cofre precisa de GITMOON_ADMIN_TOKEN (chave GitMoon com escopo keys:write).\n` +
   `  · gitmoon_webhook: repo, url (https público), events (padrão ["push"]), save_as (padrão GITMOON_WEBHOOK_SECRET). Cofre: GITMOON_ADMIN_TOKEN ou GITMOON_TOKEN.\n` +
   `  · cloudflare_token: permissions (nomes da Cloudflare, ex.: ["Workers Scripts Write","Account Settings Read"]), expires_days (≤365), save_as (padrão CLOUDFLARE_API_TOKEN). Cofre: CLOUDFLARE_TOKEN_CREATOR + CLOUDFLARE_ACCOUNT_ID.\n` +
   `  · railway_variables: project_id, environment_id, service_id (UUIDs), variables [{"name":"X","from_cofre":"COFRE_KEY"} ou {"name":"X","value":"valor comum, nunca segredo"}], skip_deploys. Cofre: RAILWAY_API_TOKEN (ou RAILWAY_PROJECT_TOKEN).\n` +

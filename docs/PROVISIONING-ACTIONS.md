@@ -24,7 +24,7 @@ Status: **ligado só para a conta do Laércio** (padrão). Abrir para mais gente
 
 | Ação | O que faz | Credencial no Cofre (a 1ª que existir) | Salva como (padrão) |
 |---|---|---|---|
-| `gitmoon_key` | Chave GitMoon com escopos (nunca `admin`), só para 1 repositório, validade 7/30/90/365 dias | `GITMOON_ADMIN_TOKEN`, `GITMOON_TOKEN` | `GITMOON_API_KEY` |
+| `gitmoon_key` | Chave GitMoon com escopos (nunca `admin`), só para 1 repositório, validade 7/30/90/365 dias | `GITMOON_ADMIN_TOKEN`, `GITMOON_TOKEN` (com escopo `keys:write`) | `GITMOON_API_KEY` |
 | `gitmoon_webhook` | Webhook de repositório (padrão `push`) com segredo HMAC novo | `GITMOON_ADMIN_TOKEN`, `GITMOON_TOKEN`, `GITMOON_API_KEY` | `GITMOON_WEBHOOK_SECRET` |
 | `cloudflare_token` | Token Cloudflare com as permissões pedidas por nome, validade ≤ 365 dias. Recusa permissões que criam tokens ou mexem na conta | `CLOUDFLARE_TOKEN_CREATOR` + `CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_API_TOKEN` |
 | `railway_variables` | Grava até 20 variáveis num serviço (`variableCollectionUpsert`, sem apagar as outras). Segredo só via `from_cofre` | `RAILWAY_API_TOKEN`, `RAILWAY_TOKEN` (Bearer) ou `RAILWAY_PROJECT_TOKEN` (`Project-Access-Token`) | — (não cria segredo) |
@@ -39,10 +39,14 @@ Detalhes:
   tabelas que existem hoje; tabelas novas precisam rodar de novo (rotate). RLS continua valendo para o papel.
 - `cloudflare_token`: tenta primeiro token da conta (`/accounts/{id}/tokens`); se o criador for token de usuário (403/404),
   usa `/user/tokens`. Permissões de zona valem para todas as zonas da conta.
-- `gitmoon_key`: chama `POST /api/v1/tools/create_api_key` com `{name, scopes, repositories:[repo], expiresInDays}` e espera
-  `{key: "gitmoon_…", apiKey: {id, expiresAt}}`. **Hoje o GitMoon ainda não tem essa ferramenta** (resposta `unknown_tool`
-  → o agente diz "ainda não disponível pela API" e nada é salvo). Falta no GitMoon: a ferramenta, com escopos ⊆ escopos da
-  chave que chama, repositórios ⊆ os dela, validade ≤ a dela e o mesmo limite de chaves do plano do site.
+- `gitmoon_key`: chama `POST /api/v1/user/keys` (ferramenta `create_api_key` do GitMoon, gitmoom PR #89) com
+  `{name, scopes, repositories:[repo], expiresInDays}` e recebe `{key: "gitmoon_…", apiKey: {id, expiresAt}}` (a chave
+  aparece só nessa resposta e vai direto para o Cofre). A credencial do Cofre (`GITMOON_ADMIN_TOKEN`/`GITMOON_TOKEN`)
+  precisa ter o escopo **`keys:write`**, que nunca vem implícito (chaves antigas "todas as permissões" e OAuth não têm).
+  O GitMoon garante: escopos ⊆ os da chave que chama, repositórios ⊆ os dela, validade ≤ a dela, mesmo limite de chaves
+  ativas do plano do site (STARTER 1, PRO 5). `dono/nome` vira `nome` (repos do próprio dono; id UUID também vale).
+  Erros: `plan_limit` → `provider_plan_limit`; `insufficient_scope`/`oauth_not_allowed` → `provider_missing_scope`;
+  `*_escalation` → `provider_escalation`. Revogar: `DELETE /api/v1/user/keys/{id}` (a chave do Cofre só revoga as que criou).
 
 ## Onde está o código
 

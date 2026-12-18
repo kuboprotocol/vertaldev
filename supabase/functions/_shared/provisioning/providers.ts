@@ -65,14 +65,24 @@ export async function runProvider(input: ProviderInput): Promise<ProviderResult>
     case "gitmoon_key": {
       const cred = first(input.creds, ["GITMOON_ADMIN_TOKEN", "GITMOON_TOKEN"]);
       if (!cred) return fail("missing_credentials");
-      const res = await f(`${urls.gitmoonApiUrl}/tools/create_api_key`, {
+      // GitMoon (gitmoom PR #89): POST /api/v1/user/keys = ferramenta create_api_key. A chave do Cofre precisa do
+      // escopo keys:write; o GitMoon recusa escopo/repositório/validade acima dos dela e aplica o limite do plano.
+      // Nome de repo vale só para repositórios do próprio dono: "dono/nome" vira "nome" (id UUID vai como está).
+      const repoRef = p.repo.includes("/") ? p.repo.slice(p.repo.lastIndexOf("/") + 1) : p.repo;
+      const res = await f(`${urls.gitmoonApiUrl}/user/keys`, {
         method: "POST",
         headers: { Authorization: `Bearer ${cred.value}`, "Content-Type": "application/json", "User-Agent": "VertalDev-Provisioning" },
-        body: JSON.stringify({ name: p.name, scopes: p.scopes, repositories: [p.repo], expiresInDays: p.expires_days }),
+        body: JSON.stringify({ name: p.name, scopes: p.scopes, repositories: [repoRef], expiresInDays: p.expires_days }),
       });
       const body = await readJson(res);
-      if (res.status === 404 && /unknown_tool|unknown route/i.test(`${body?.error?.code ?? ""} ${body?.error?.message ?? ""}`)) return fail("provider_unsupported", "GitMoon: create_api_key");
-      if (!res.ok) return fail(providerErrorCode(res.status), errDetail(body));
+      const gmCode = String(body?.error?.code ?? "");
+      if (res.status === 404 && /unknown_tool|unknown route|not_found/i.test(`${gmCode} ${body?.error?.message ?? ""}`) && gmCode !== "repository_not_found") return fail("provider_unsupported", "GitMoon: create_api_key");
+      if (!res.ok) {
+        if (gmCode === "plan_limit") return fail("provider_plan_limit", errDetail(body));
+        if (gmCode === "insufficient_scope" || gmCode === "oauth_not_allowed") return fail("provider_missing_scope", errDetail(body));
+        if (/_escalation$/.test(gmCode)) return fail("provider_escalation", errDetail(body));
+        return fail(providerErrorCode(res.status), errDetail(body));
+      }
       const value = String(body?.key ?? body?.token ?? "");
       if (!/^gitmo[o]?[nm]_[A-Za-z0-9]{16,}$/.test(value)) return fail("provider_error", "GitMoon não devolveu a chave");
       const k = body?.apiKey ?? body?.api_key ?? {};

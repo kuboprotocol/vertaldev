@@ -148,15 +148,26 @@ describe('runProvider', () => {
     expect((f.calls[0].init?.headers as Record<string, string>).Authorization).toBe('Bearer gitmoon_admin');
   });
   it('gitmoon_key: GitMoon sem a ferramenta → provider_unsupported (nada é salvo)', async () => {
-    const f = fakeFetch([[/tools\/create_api_key/, () => ({ status: 404, body: { error: { code: 'unknown_tool', message: 'Unknown tool: create_api_key' } } })]]);
+    const f = fakeFetch([[/POST .*\/user\/keys$/, () => ({ status: 404, body: { error: { code: 'not_found', message: 'Unknown route. See https://gitmoon.dev/openapi.json' } } })]]);
     const out = await runProvider({ params: P({ action: 'gitmoon_key', repo: 'vertal-dev', scopes: ['statuses'] }), creds: { GITMOON_ADMIN_TOKEN: 't' }, cofre: {}, fetch: f.fetch });
     expect(out).toMatchObject({ ok: false, code: 'provider_unsupported' });
   });
-  it('gitmoon_key: com a ferramenta, manda escopos/repo/validade e guarda a chave', async () => {
-    const f = fakeFetch([[/tools\/create_api_key/, () => ({ body: { key: `gitmoon_${'c'.repeat(64)}`, apiKey: { id: 'k1', expiresAt: '2027-03-18' } } })]]);
-    const out = await runProvider({ params: P({ action: 'gitmoon_key', repo: 'vertal-dev', scopes: ['statuses'], expires_days: 90 }), creds: { GITMOON_ADMIN_TOKEN: 't' }, cofre: {}, fetch: f.fetch });
-    expect(bodyOf(f.calls[0])).toEqual({ name: 'Vertal · vertal-dev', scopes: ['repo:read', 'statuses'], repositories: ['vertal-dev'], expiresInDays: 90 });
+  it('gitmoon_key: POST /user/keys com escopos/repo/validade e guarda a chave', async () => {
+    const f = fakeFetch([[/POST .*\/api\/v1\/user\/keys$/, () => ({ status: 201, body: { created: true, key: `gitmoon_${'c'.repeat(64)}`, apiKey: { id: 'k1', expiresAt: '2027-03-18' } } })]]);
+    const out = await runProvider({ params: P({ action: 'gitmoon_key', repo: 'kuboprotocol/vertal-dev', scopes: ['statuses'], expires_days: 90 }), creds: { GITMOON_ADMIN_TOKEN: 't' }, cofre: {}, fetch: f.fetch });
+    expect(bodyOf(f.calls[0])).toEqual({ name: 'Vertal · kuboprotocol/vertal-dev', scopes: ['repo:read', 'statuses'], repositories: ['vertal-dev'], expiresInDays: 90 });
     expect(out).toMatchObject({ ok: true, info: { key_id: 'k1' }, secret: { env_key: 'GITMOON_API_KEY' } });
+  });
+  it('gitmoon_key: limite do plano, falta keys:write, escalada e repo inexistente viram códigos claros', async () => {
+    const run = async (status: number, code: string) => {
+      const f = fakeFetch([[/POST .*\/user\/keys$/, () => ({ status, body: { error: { code, message: code } } })]]);
+      return runProvider({ params: P({ action: 'gitmoon_key', repo: 'vertal-dev', scopes: ['statuses'] }), creds: { GITMOON_ADMIN_TOKEN: 't' }, cofre: {}, fetch: f.fetch });
+    };
+    expect(await run(403, 'plan_limit')).toMatchObject({ ok: false, code: 'provider_plan_limit' });
+    expect(await run(403, 'insufficient_scope')).toMatchObject({ ok: false, code: 'provider_missing_scope' });
+    expect(await run(403, 'oauth_not_allowed')).toMatchObject({ ok: false, code: 'provider_missing_scope' });
+    expect(await run(403, 'scope_escalation')).toMatchObject({ ok: false, code: 'provider_escalation' });
+    expect(await run(404, 'repository_not_found')).toMatchObject({ ok: false, code: 'provider_not_found' });
   });
   it('cloudflare_token: resolve permissões por nome, conta da Cofre, cai para /user se precisar', async () => {
     const acct = 'a'.repeat(32);
