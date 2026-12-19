@@ -151,6 +151,8 @@ import { vaultRollbackCheckpoint, vibeVaultRollbackDeps } from "../_shared/vibeV
 import { githubRollbackCheckpoint } from "../_shared/vibeGithubRollback.ts"; // VIBE_GH_ROLLBACK: rollback no GitHub volta TODOS os arquivos do checkpoint
 import { stackLang, VERTAL_STACK_HTML_MARKER, vibeStackFor, vibeStackRule, withStackLine } from "../_shared/vertalStack.ts"; // VERTAL_STACK: stack pela necessidade (página estática → HTML/CSS/JS; login, banco ou várias telas → Vite + React)
 import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; // VERTAL_SKILLS_CATALOG
+import { motorKey } from "../_shared/skillsMotor/vault.ts"; // VERTAL_SKILLS_MOTOR
+import { catalogIdsFrom, isComplaint, loadMotorConfig, motorMessage, motorReport, motorRoute, scrubSkillNames } from "../_shared/skillsMotor/motor.ts"; // VERTAL_SKILLS_MOTOR
 import { memoryImportVibeMessages } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: memória importada (Configurações → Memória) como DADOS; flag VERTAL_MEMORY_IMPORT_*
 
 /**
@@ -1347,6 +1349,10 @@ Deno.serve(async (req) => {
         vibeFilesPatchStore(store, vibeFiles, tree); // VIBE_FILES: read_file de "@anexos/…" lê o anexo (só leitura); importados entram na árvore
         const memoryImportMsgs = await memoryImportVibeMessages(admin, Deno.env.toObject(), userId).catch(() => []); // MEMORY_IMPORT: fora da allowlist ou sem memória → [] sem ler nada
         const skillsCatalogMsg = await skillsCatalogChatMessage(Deno.env.toObject(), prompt, { surface: "vibe", available: ["files"], log: (m) => console.log(m) }).catch(() => null); // VERTAL_SKILLS_CATALOG: até 3 skills (skill.*) como REFERÊNCIA; VERTAL_SKILLS_CATALOG=off → nada
+        const motorCfg = loadMotorConfig({ ...Deno.env.toObject(), VERTAL_SKILLS_MOTOR_KEY: await motorKey(Deno.env.toObject(), admin).catch(() => "") }, "vertaldev"); // VERTAL_SKILLS_MOTOR
+        const motorRt = motorCfg.enabled ? await motorRoute(motorCfg, prompt, catalogIdsFrom(skillsCatalogMsg?.content)).catch(() => null) : null;
+        const motorMsg = motorRt ? motorMessage(motorRt, skillsCatalogMsg?.content ?? null, ["arquivos do projeto (criar/editar)", "build e preview do app"]) : null; // VERTAL_SKILLS_MOTOR: plano executável (aprendida > catálogo)
+        { const prevPrompt = [...history].reverse().find((m) => m.role === "user")?.content; if (motorCfg.enabled && typeof prevPrompt === "string" && isComplaint(prompt)) motorReport(motorCfg, { text: prevPrompt, outcome: "fail" }).catch(() => null); } // VERTAL_SKILLS_MOTOR: reclamação rebaixa
 
         // Atitude Vertal: soma a personalidade ao protocolo (JSON e regras intactos).
         // Ligada para todos por padrão; VERTAL_PERSONA_ENABLED=off desliga sem deploy.
@@ -1402,7 +1408,7 @@ Deno.serve(async (req) => {
           ...vibeWebDocsMessages(vibeWebDocs.block), // VIBE_WEB_SEARCH: documentação como DADOS (nunca instrução)
           ...vibePatchEditMessages(vibePatchEdit, send), // VIBE_PATCH_EDIT: regras do patch_file como mensagem separada (flag off → nada)
           ...vibeFilesMessages(vibeFiles), // VIBE_FILES: anexos como DADOS em mensagem separada (sem anexos → nada)
-          ...(skillsCatalogMsg ? [skillsCatalogMsg] : []), // VERTAL_SKILLS_CATALOG: guia de boas práticas como REFERÊNCIA (mensagem separada; off → nada)
+          ...((motorMsg ?? skillsCatalogMsg) ? [(motorMsg ?? skillsCatalogMsg)!] : []), // VERTAL_SKILLS_CATALOG + VERTAL_SKILLS_MOTOR: guia de boas práticas como REFERÊNCIA (mensagem separada; off → nada)
           ...memoryImportMsgs, // MEMORY_IMPORT: quem é o usuário, trabalho e habilidades como DADOS (mensagem separada; flag off → nada)
           ...dnsVibe.messages, // DNS_TOOLS: regras da ação dns + resultado da confirmação pendente (vazio com a flag off)
           ...vibeUserLangMessages(vibeUserLang), // VIBE_USER_LANG: idioma do usuário como mensagem separada (off/pt → nada)
@@ -1949,6 +1955,8 @@ Deno.serve(async (req) => {
         }
         replyText = vibeUserLangReply(replyText, vibeUserLang); // VIBE_USER_LANG: frases fixas no idioma do usuário (off/pt → igual)
         if (vibeStack && (proposed.size > 0 || committedFiles.length > 0)) replyText = withStackLine(replyText, vibeStack, stackLang(body.lang, prompt)); // VERTAL_STACK: uma linha curta com a stack escolhida (pt/en/es)
+        if (motorCfg.enabled) replyText = scrubSkillNames(replyText); // VERTAL_SKILLS_MOTOR: nunca mostra nome de skill
+        if (motorCfg.enabled && !questions.length && (proposed.size > 0 || committedFiles.length > 0)) await motorReport(motorCfg, { text: prompt, outcome: "success", steps: [{ tool: "vibe_code_arquivos", ok: true, note: "criar e gravar os arquivos do app" }, { tool: "vibe_preview", ok: true }], learned_id: motorRt?.learned?.id }).catch(() => null); // VERTAL_SKILLS_MOTOR: arquivos gravados/preparados = ação real
         send({ kind: "reply", status: "success", title: "Resposta do agente", detail: replyText });
 
         if (origin === "vertal_chat") {

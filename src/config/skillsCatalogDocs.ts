@@ -75,8 +75,19 @@ export const SKILLS_DOCS: SkillsDocsCopy[] = [
         items: [
           'On every message, the agent searches the catalog by name, description and topic. It understands requests in Portuguese and in English.',
           'It uses at most 3 skills per request, never the whole catalog. Small talk like “hi” brings in none.',
-          'A skill is reference material, not an order. The agent keeps its own rules, your language and the way you like answers.',
+          'The agent turns the skill into actions with the app’s tools, without naming it. It keeps its own rules, your language and the way you like answers.',
           'In Vertal Chat, skills about music, voice, video and images stay out. Those jobs go to Vertal’s own creative tools.',
+        ],
+      },
+      {
+        id: 'learns-on-its-own',
+        h2: 'Learns on its own',
+        items: [
+          'You never have to know skills exist. Ask for what you want, like “build me an app” or “set up a cash-flow sheet”, and the agent picks the method and does the work with the app’s real tools.',
+          'When a task is really done and you don’t complain, the agent saves the method as a skill of its own. After it works twice, it becomes the first choice for similar requests in every Vertal app. If people complain, it gets demoted.',
+          'Learned skills keep only the type of request and the steps that worked: no names, emails, links or anything else of yours.',
+          'Every day the agent looks for new public skills (open source repositories and videos about agents). A new one only joins after the same checks as the catalog: open license, security, no paid key, no duplicates.',
+          'Some things it will not learn or do: get around captchas or site blocks, trade or move money without your OK at that moment, or post anywhere other than your own account through the official route.',
         ],
       },
       {
@@ -172,8 +183,19 @@ export const SKILLS_DOCS: SkillsDocsCopy[] = [
         items: [
           'A cada mensagem, o agente procura no catálogo pelo nome, pela descrição e pelo assunto. Ele entende pedidos em português e em inglês.',
           'Usa no máximo 3 skills por pedido, nunca o catálogo inteiro. Conversa solta, como “oi”, não puxa nenhuma.',
-          'A skill é material de consulta, não uma ordem. O agente mantém as regras dele, o seu idioma e o jeito que você gosta das respostas.',
+          'O agente transforma a skill em ações com as ferramentas do app, sem citar o nome dela. Ele mantém as regras dele, o seu idioma e o jeito que você gosta das respostas.',
           'No Vertal Chat, skills de música, voz, vídeo e imagem ficam de fora. Esses pedidos vão para as ferramentas criativas da própria Vertal.',
+        ],
+      },
+      {
+        id: 'aprende-sozinho',
+        h2: 'Aprende sozinho',
+        items: [
+          'Você não precisa saber que skills existem. Peça o que quer, como “faz um app” ou “monta uma planilha de fluxo de caixa”, e o agente escolhe o método e faz o trabalho com as ferramentas de verdade do app.',
+          'Quando uma tarefa fica pronta de verdade e você não reclama, o agente guarda o método como uma skill própria. Depois de funcionar duas vezes, ela vira a primeira escolha para pedidos parecidos em todos os apps da Vertal. Se houver reclamação, ela perde prioridade.',
+          'A skill aprendida guarda só o tipo de pedido e os passos que funcionaram: nada de nomes, e-mails, links ou outros dados seus.',
+          'Todo dia o agente procura skills novas públicas (repositórios de código aberto e vídeos sobre agentes). Uma skill nova só entra depois de passar pelas mesmas checagens do catálogo: licença aberta, segurança, sem chave paga e sem repetição.',
+          'Tem coisa que ele não aprende nem faz: burlar captcha ou bloqueio de site, comprar, vender ou mexer em dinheiro sem o seu OK na hora, ou postar fora da sua própria conta pela via oficial.',
         ],
       },
       {

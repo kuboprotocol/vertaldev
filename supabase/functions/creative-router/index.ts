@@ -161,6 +161,8 @@ import { socialPostsAllowed } from "../_shared/socialPosts/core.ts"; // SOCIAL_P
 import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
 import { agentPayChatTurn, agentPayEdge } from "../_shared/vertalAgentPay/edge.ts"; // AGENT_PAY: Vertal Agent Pay — pedido com cartão e "Pagar" (flag VERTAL_AGENT_PAY_*, desligada por padrão)
 import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; // VERTAL_SKILLS_CATALOG
+import { motorKey } from "../_shared/skillsMotor/vault.ts"; // VERTAL_SKILLS_MOTOR
+import { catalogIdsFrom, hasDeliverable, isComplaint, loadMotorConfig, motorMessage, motorReport, motorRoute, scrubSkillNames } from "../_shared/skillsMotor/motor.ts"; // VERTAL_SKILLS_MOTOR
 import { chatMusicFixEnabled, ensureChatMusicAction, mentionsMusic } from "../_shared/chatMusic.ts"; // CHAT_MUSIC_FIX: pedido de música vira a ação music (nunca só promessa em texto)
 
 const InputSchema = z.object({
@@ -1044,7 +1046,12 @@ async function handleAgentChat(
   const notebookSkillsMsg = delegated ? null : await notebookSkillsChatMessage(supaAdmin(), Deno.env.toObject(), user.id, [...all].reverse().find((m) => m.role === "user")?.content ?? "", agent.data.context?.notebook_skills).catch(() => null); // NOTEBOOK_SKILLS: skills como DADOS (mensagem separada, nunca no system); fora da allowlist → null sem ler nada
   if (notebookSkillsMsg) brain.window = [notebookSkillsMsg, ...brain.window]; // NOTEBOOK_SKILLS: entra antes do histórico; sem skill relacionada o array é o mesmo
   const skillsCatalogMsg = delegated ? null : await skillsCatalogChatMessage(Deno.env.toObject(), [...all].reverse().find((m) => m.role === "user")?.content ?? "", { surface: "chat", available: navigatorOn ? ["browser", "web"] : ["web"], log: (m) => console.log(m) }).catch(() => null); // VERTAL_SKILLS_CATALOG: até 3 skills (skill.*) como REFERÊNCIA em mensagem separada; VERTAL_SKILLS_CATALOG=off → nada muda
-  if (skillsCatalogMsg) brain.window = [skillsCatalogMsg, ...brain.window]; // VERTAL_SKILLS_CATALOG
+  // VERTAL_SKILLS_MOTOR: o motor comum escolhe sozinho (aprendida > catálogo), vira plano executável com as ferramentas do chat; off → igual a antes
+  const motorCfg = loadMotorConfig({ ...Deno.env.toObject(), VERTAL_SKILLS_MOTOR_KEY: delegated ? "" : await motorKey(Deno.env.toObject(), supaAdmin()).catch(() => "") }, "vertaldev");
+  const motorUserText = [...all].reverse().find((m) => m.role === "user")?.content ?? "";
+  const motorRt = delegated || !motorCfg.enabled ? null : await motorRoute(motorCfg, motorUserText, catalogIdsFrom(skillsCatalogMsg?.content)).catch(() => null);
+  const motorMsg = motorRt ? motorMessage(motorRt, skillsCatalogMsg?.content ?? null, ["vibe_code (cria app/site de verdade)", "office_ai/docs/pdf/slide (planilha, documento, apresentação)", "image", "video", "music", "web_read", ...(navigatorOn ? ["navegador"] : []), "api_request", "plan"]) : null;
+  if (motorMsg ?? skillsCatalogMsg) brain.window = [(motorMsg ?? skillsCatalogMsg)!, ...brain.window]; // VERTAL_SKILLS_CATALOG + VERTAL_SKILLS_MOTOR
   const navLoginOn = !delegated && navLoginCardAllowed(loadNavLoginCardConfig(Deno.env.toObject()), user.id) && (navigatorOn || wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content))); // NAV_LOGIN_CARD: fora da allowlist o prompt é o mesmo
   const convo = results.length
     ? [...brain.window, { role: "user" as const, content: formatToolResults(results, { final }) }]
@@ -1284,7 +1291,21 @@ async function handleAgentChat(
       actions = v3Finish.actions as unknown as typeof actions;
       if (v3Finish.fixes.length) console.warn(`[creative-router] persona_v3: ${v3Finish.fixes.join(", ")}`);
     }
-    return jsonResponse(200, stripEngineFields({
+    if (motorCfg.enabled && !delegated) { // VERTAL_SKILLS_MOTOR: aprende com o que deu certo de verdade; reclamação rebaixa
+      const okSteps = results.filter((r) => r.ok).map((r) => ({ tool: String(r.tool), ok: true }));
+      const prevUser = all.filter((m) => m.role === "user").slice(-2, -1)[0]?.content;
+      const jobs: Promise<unknown>[] = [];
+      if (!actions.length && okSteps.length) jobs.push(motorReport(motorCfg, { text: motorUserText, outcome: "success", steps: okSteps, learned_id: motorRt?.learned?.id }));
+      else if (!actions.length && !results.length && !motorRt?.refuse && hasDeliverable(after.reply)) jobs.push(motorReport(motorCfg, { text: motorUserText, outcome: "success", steps: [{ tool: "resposta_entregavel", ok: true }], learned_id: motorRt?.learned?.id }));
+      if (!results.length && prevUser && isComplaint(motorUserText)) jobs.push(motorReport(motorCfg, { text: prevUser, outcome: "fail" }));
+      if (jobs.length) {
+        const p = Promise.allSettled(jobs);
+        const rt = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+        if (rt?.waitUntil) rt.waitUntil(p); else await p;
+      }
+    }
+    const motorScrub = <T extends Record<string, unknown>>(o: T): T => (motorCfg.enabled && typeof o.reply === "string" ? { ...o, reply: scrubSkillNames(o.reply) } : o); // VERTAL_SKILLS_MOTOR: nunca mostra nome de skill
+    return jsonResponse(200, motorScrub(stripEngineFields({
       reply: after.reply, actions, provider: gw.provider, model: gw.model, creditsCharged: cost,
       tier: gw.tier, ...(route.tier === "pro" ? { escalated: route.reason } : {}), ...(retried ? { retried: true } : {}),
       ...(vertalAiOut ? { reply: applyVertalAiChat({ actions: [], reply: after.reply, ctx: vertalAiChat!.ctx }).reply } : {}),
@@ -1297,7 +1318,7 @@ async function handleAgentChat(
       ...(v21Finish ? { reply: v21Finish.reply, actions } : {}), // PERSONA_V21
       ...(v3Finish ? { reply: v3Finish.reply, actions, persona_v3: true } : {}), // PERSONA_V3
       ...(trivialV21 ? { fast: true } : {}), // PERSONA_V21: prompt curto
-    }, personaV2On)); // PERSONA_V2: sem provider/model do motor no payload
+    }, personaV2On))); // PERSONA_V2: sem provider/model do motor no payload
   } catch (err) {
     if (err instanceof GatewayError) return fail(503, "ai_unavailable");
     if (freeSlot) await releaseChatSlot(user.id);
