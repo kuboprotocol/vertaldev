@@ -97,6 +97,7 @@ export function motorMessage(route: MotorRoute | null, catalogContent: string | 
     "- Transforme os passos abaixo em AÇÕES com essas ferramentas e execute agora; não descreva o que faria. O cliente não sabe que skills existem: nunca cite nome, id ou a palavra skill.",
     "- Precedência: ferramenta interna do app > MCP da Vertal (vertal.*) > método aprendido pela Vertal > guia do catálogo. Use UM guia como principal; se outro divergir num passo, siga o principal.",
     "- Se nenhuma ferramenta executa o pedido de verdade, entregue o conteúdo pronto (código, tabela, texto) e diga com honestidade o próximo passo; nunca prometa ação que não fez.",
+    "- Pedido de planilha, documento ou código sem ferramenta de arquivo: entregue o resultado PRONTO na resposta (tabela Markdown com linhas de exemplo e fórmulas, ou CSV/código completo), não um tutorial.",
     "- Limites: nada de burlar captcha/bloqueio de site; dinheiro (compra, venda, trade) só com confirmação do cliente na hora; postar só na conta dele pela via oficial.",
   ].join("\n");
   const parts = [head];
