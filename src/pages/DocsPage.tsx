@@ -508,7 +508,7 @@ testimonials and a waitlist form.`}</Pre>
         <UL>
           <li>Vertal Chat and Vibe Code: all 5,000 skills, up to 3 per request.</li>
           <li>LOUCA and MABUX (early access): the 1,000 most useful, up to 2 per message.</li>
-          <li>Picucho (early access): catalog loaded; skills in the chat arrive with the next app update.</li>
+          <li>Picucho (early access): skills reach the chat with the next app update.</li>
         </UL>
         <P>
           Every skill comes from a public project under MIT (3,515) or Apache-2.0 (1,485), unchanged, with its author
