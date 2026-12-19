@@ -109,7 +109,7 @@ export function motorMessage(route: MotorRoute | null, catalogContent: string | 
 
 /** Ids `skill.*` citados numa mensagem do catálogo (`### skill.autor.nome`). */
 export function catalogIdsFrom(content: string | null | undefined): string[] {
-  return [...String(content ?? "").matchAll(/^###\s+(skill\.[\w.-]+)/gm)].map((m) => m[1]).slice(0, 5);
+  return [...String(content ?? "").matchAll(/^###\s+(skill\.[\w.-]+)/gm)].map((m) => m[1] ?? "").filter(Boolean).slice(0, 5);
 }
 
 /** Entregável concreto numa resposta só-texto (tabela, bloco de código, CSV): conta como "resposta_entregavel". */
