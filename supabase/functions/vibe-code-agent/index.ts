@@ -151,6 +151,7 @@ import { vaultRollbackCheckpoint, vibeVaultRollbackDeps } from "../_shared/vibeV
 import { githubRollbackCheckpoint } from "../_shared/vibeGithubRollback.ts"; // VIBE_GH_ROLLBACK: rollback no GitHub volta TODOS os arquivos do checkpoint
 import { stackLang, VERTAL_STACK_HTML_MARKER, vibeStackFor, vibeStackRule, withStackLine } from "../_shared/vertalStack.ts"; // VERTAL_STACK: stack pela necessidade (página estática → HTML/CSS/JS; login, banco ou várias telas → Vite + React)
 import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; // VERTAL_SKILLS_CATALOG
+import { motorKey } from "../_shared/skillsMotor/vault.ts"; // VERTAL_SKILLS_MOTOR
 import { catalogIdsFrom, isComplaint, loadMotorConfig, motorMessage, motorReport, motorRoute, scrubSkillNames } from "../_shared/skillsMotor/motor.ts"; // VERTAL_SKILLS_MOTOR
 import { memoryImportVibeMessages } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: memória importada (Configurações → Memória) como DADOS; flag VERTAL_MEMORY_IMPORT_*
 
@@ -1348,7 +1349,7 @@ Deno.serve(async (req) => {
         vibeFilesPatchStore(store, vibeFiles, tree); // VIBE_FILES: read_file de "@anexos/…" lê o anexo (só leitura); importados entram na árvore
         const memoryImportMsgs = await memoryImportVibeMessages(admin, Deno.env.toObject(), userId).catch(() => []); // MEMORY_IMPORT: fora da allowlist ou sem memória → [] sem ler nada
         const skillsCatalogMsg = await skillsCatalogChatMessage(Deno.env.toObject(), prompt, { surface: "vibe", available: ["files"], log: (m) => console.log(m) }).catch(() => null); // VERTAL_SKILLS_CATALOG: até 3 skills (skill.*) como REFERÊNCIA; VERTAL_SKILLS_CATALOG=off → nada
-        const motorCfg = loadMotorConfig(Deno.env.toObject(), "vertaldev"); // VERTAL_SKILLS_MOTOR
+        const motorCfg = loadMotorConfig({ ...Deno.env.toObject(), VERTAL_SKILLS_MOTOR_KEY: await motorKey(Deno.env.toObject(), admin).catch(() => "") }, "vertaldev"); // VERTAL_SKILLS_MOTOR
         const motorRt = motorCfg.enabled ? await motorRoute(motorCfg, prompt, catalogIdsFrom(skillsCatalogMsg?.content)).catch(() => null) : null;
         const motorMsg = motorRt ? motorMessage(motorRt, skillsCatalogMsg?.content ?? null, ["arquivos do projeto (criar/editar)", "build e preview do app"]) : null; // VERTAL_SKILLS_MOTOR: plano executável (aprendida > catálogo)
         { const prevPrompt = [...history].reverse().find((m) => m.role === "user")?.content; if (motorCfg.enabled && typeof prevPrompt === "string" && isComplaint(prompt)) motorReport(motorCfg, { text: prevPrompt, outcome: "fail" }).catch(() => null); } // VERTAL_SKILLS_MOTOR: reclamação rebaixa

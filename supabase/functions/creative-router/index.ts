@@ -161,6 +161,7 @@ import { socialPostsAllowed } from "../_shared/socialPosts/core.ts"; // SOCIAL_P
 import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
 import { agentPayChatTurn, agentPayEdge } from "../_shared/vertalAgentPay/edge.ts"; // AGENT_PAY: Vertal Agent Pay — pedido com cartão e "Pagar" (flag VERTAL_AGENT_PAY_*, desligada por padrão)
 import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; // VERTAL_SKILLS_CATALOG
+import { motorKey } from "../_shared/skillsMotor/vault.ts"; // VERTAL_SKILLS_MOTOR
 import { catalogIdsFrom, hasDeliverable, isComplaint, loadMotorConfig, motorMessage, motorReport, motorRoute, scrubSkillNames } from "../_shared/skillsMotor/motor.ts"; // VERTAL_SKILLS_MOTOR
 import { chatMusicFixEnabled, ensureChatMusicAction, mentionsMusic } from "../_shared/chatMusic.ts"; // CHAT_MUSIC_FIX: pedido de música vira a ação music (nunca só promessa em texto)
 
@@ -1046,7 +1047,7 @@ async function handleAgentChat(
   if (notebookSkillsMsg) brain.window = [notebookSkillsMsg, ...brain.window]; // NOTEBOOK_SKILLS: entra antes do histórico; sem skill relacionada o array é o mesmo
   const skillsCatalogMsg = delegated ? null : await skillsCatalogChatMessage(Deno.env.toObject(), [...all].reverse().find((m) => m.role === "user")?.content ?? "", { surface: "chat", available: navigatorOn ? ["browser", "web"] : ["web"], log: (m) => console.log(m) }).catch(() => null); // VERTAL_SKILLS_CATALOG: até 3 skills (skill.*) como REFERÊNCIA em mensagem separada; VERTAL_SKILLS_CATALOG=off → nada muda
   // VERTAL_SKILLS_MOTOR: o motor comum escolhe sozinho (aprendida > catálogo), vira plano executável com as ferramentas do chat; off → igual a antes
-  const motorCfg = loadMotorConfig(Deno.env.toObject(), "vertaldev");
+  const motorCfg = loadMotorConfig({ ...Deno.env.toObject(), VERTAL_SKILLS_MOTOR_KEY: delegated ? "" : await motorKey(Deno.env.toObject(), supaAdmin()).catch(() => "") }, "vertaldev");
   const motorUserText = [...all].reverse().find((m) => m.role === "user")?.content ?? "";
   const motorRt = delegated || !motorCfg.enabled ? null : await motorRoute(motorCfg, motorUserText, catalogIdsFrom(skillsCatalogMsg?.content)).catch(() => null);
   const motorMsg = motorRt ? motorMessage(motorRt, skillsCatalogMsg?.content ?? null, ["vibe_code (cria app/site de verdade)", "office_ai/docs/pdf/slide (planilha, documento, apresentação)", "image", "video", "music", "web_read", ...(navigatorOn ? ["navegador"] : []), "api_request", "plan"]) : null;

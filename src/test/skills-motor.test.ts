@@ -70,3 +70,17 @@ describe('VERTAL_SKILLS_MOTOR', () => {
     expect(catalogIdsFrom('x\n### skill.obra.tdd\nz\n### skill.a.b')).toEqual(['skill.obra.tdd', 'skill.a.b']);
   });
 });
+
+import { motorKey, resetMotorKeyCache } from '../../supabase/functions/_shared/skillsMotor/vault.ts';
+describe('VERTAL_SKILLS_MOTOR vault', () => {
+  it('ambiente vence; off não lê o banco; RPC com cache', async () => {
+    resetMotorKeyCache();
+    const rpc = vi.fn(async () => ({ data: 'k'.repeat(30) }));
+    expect(await motorKey({ VERTAL_SKILLS_MOTOR_KEY: 'env' }, { rpc })).toBe('env');
+    expect(await motorKey({ VERTAL_SKILLS_MOTOR: 'off' }, { rpc })).toBe('');
+    expect(rpc).not.toHaveBeenCalled();
+    expect(await motorKey({}, { rpc })).toBe('k'.repeat(30));
+    expect(await motorKey({}, { rpc })).toBe('k'.repeat(30));
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+});
