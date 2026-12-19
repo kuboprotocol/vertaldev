@@ -143,6 +143,8 @@ export function rankCatalog(s: CatalogSearch, query: string, max: number = SKILL
   const scored: { entry: CatalogEntry; score: number; hits: number }[] = [];
   for (let i = 0; i < N; i++) {
     const tf = s.docs[i];
+    const entry = s.entries[i];
+    if (!tf || !entry) continue;
     let score = 0;
     let hits = 0;
     for (const t of q) {
@@ -151,11 +153,11 @@ export function rankCatalog(s: CatalogSearch, query: string, max: number = SKILL
       hits++;
       const n = s.df.get(t) ?? 0;
       const idf = Math.log(1 + (N - n + 0.5) / (n + 0.5));
-      score += idf * (f * 2.2) / (f + 1.2 * (1 - 0.75 + 0.75 * s.lens[i] / s.avgLen));
+      score += idf * (f * 2.2) / (f + 1.2 * (1 - 0.75 + 0.75 * (s.lens[i] ?? s.avgLen) / s.avgLen));
     }
-    if (hits < 2 || score < minScore || skip?.(s.entries[i])) continue;
+    if (hits < 2 || score < minScore || skip?.(entry)) continue;
     score += 1.5 * (1 - i / N); // o índice já vem ordenado por qualidade (estrelas, completude)
-    scored.push({ entry: s.entries[i], score, hits });
+    scored.push({ entry, score, hits });
   }
   scored.sort((a, b) => b.score - a.score);
   return scored.slice(0, Math.max(0, Math.min(max, SKILLS_CATALOG_LIMITS.maxSkills))).map(({ entry, score }) => ({ entry, score: Math.round(score * 100) / 100 }));
