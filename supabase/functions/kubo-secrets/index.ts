@@ -47,7 +47,17 @@ import { audit, listVisibleSecrets, resolveEnvForRun, SECRET_COLUMNS, type Secre
 import { PUBLIC_ENV_RE } from "../_shared/vibeContinuity.ts";
 import { isTotpSecretName, parseTotpSeed, totpNow } from "../_shared/totp.ts";
 import { secretMatchesHost } from "../_shared/navigatorCore.ts";
-import { provisionCatalog, provisionExecute, provisionPrepare, type ProvisionDeps } from "../_shared/provisioning/server.ts"; // PROVISIONING
+import { provisionCatalog, provisionCheck, provisionExecute, provisionPrepare, type ProvisionDeps } from "../_shared/provisioning/server.ts"; // PROVISIONING
+
+/**
+ * Valor do segredo: do corpo (padrão) ou, com value_from_header:true, do cabeçalho X-Kubo-Secret-Value.
+ * O cabeçalho serve a ferramentas que injetam o valor na rede (cofre de credenciais do dono), para o
+ * valor nunca passar por arquivo, log ou chat. Mesmas regras do corpo: só create/rotate do próprio dono.
+ */
+function secretValueFrom(req: Request, body: Body): unknown {
+  if ((body as Record<string, unknown>).value_from_header === true) return req.headers.get("x-kubo-secret-value") ?? undefined;
+  return body.value;
+}
 
 function json(body: unknown, status = 200, extra: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), {
@@ -253,7 +263,7 @@ Deno.serve(async (req) => {
       case "create": {
         const parsed = parseSecretFields(body, { partial: false });
         if (!parsed.ok) return fail(parsed.error);
-        const value = validateValue(body.value);
+        const value = validateValue(secretValueFrom(req, body));
         if (!value.ok) return fail(value.error);
 
         const enc = await encryptSecret(value.data);
@@ -294,7 +304,7 @@ Deno.serve(async (req) => {
         if (idErr) return fail(idErr);
         if (!row) return fail("Segredo não encontrado", 404);
         if (row.owner_id !== userId) return fail("Só o dono pode trocar o valor", 403);
-        const value = validateValue(body.value);
+        const value = validateValue(secretValueFrom(req, body));
         if (!value.ok) return fail(value.error);
 
         const enc = await encryptSecret(value.data);
@@ -553,6 +563,7 @@ Deno.serve(async (req) => {
 
       // PROVISIONING: fora da flag/allowlist responde 404 not_enabled (nada muda para as outras ações).
       case "provision_catalog":
+      case "provision_check":
       case "provision_prepare":
       case "provision_execute": {
         const deps: ProvisionDeps = {
@@ -562,6 +573,7 @@ Deno.serve(async (req) => {
           providerEnv: Deno.env.get("GITMOON_API_V1_URL") ? { gitmoonApiUrl: Deno.env.get("GITMOON_API_V1_URL") } : undefined,
         };
         const out = action === "provision_catalog" ? await provisionCatalog(deps)
+          : action === "provision_check" ? await provisionCheck(deps)
           : action === "provision_prepare" ? await provisionPrepare(deps, body.params)
           : await provisionExecute(deps, { params: body.params, token: body.token });
         return json(out.body, out.status);

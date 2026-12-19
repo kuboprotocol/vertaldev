@@ -9,7 +9,7 @@ import {
   allCredentialKeys, cofreReads, cofreWrite, describeProvision, parseProvisionParams, pickCredentialKeys,
   provisioningAllowed, provisioningConfig, signConfirmToken, verifyConfirmToken, CREDENTIAL_KEYS, DEFAULT_SAVE_AS,
 } from "./core.ts";
-import { type Fetch, type ProviderInput, runProvider } from "./providers.ts";
+import { type CheckResult, type Fetch, type ProviderInput, checkCredential, runProvider } from "./providers.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -148,6 +148,31 @@ export async function provisionExecute(d: ProvisionDeps, raw: { params?: unknown
     saved = { env_key: s.env_key, masked_hint: row.masked_hint, replaced: Boolean(prev?.id) };
   }
   return res(200, { ok: true, status: "done", action: p.action, saved, info: out.info });
+}
+
+/**
+ * Testa as credenciais de provisionamento que o usuário tem no Cofre (só leitura, nada é criado).
+ * Resposta: por variável, ok/status e dados não secretos. Auditoria registra o uso, sem valor.
+ */
+export async function provisionCheck(d: ProvisionDeps): Promise<ProvisionResponse> {
+  const cfg = provisioningConfig(d.env);
+  if (!provisioningAllowed(cfg, d.userId)) return err(404, "not_enabled");
+  const keys = ["SUPABASE_ACCESS_TOKEN", "CLOUDFLARE_TOKEN_CREATOR", "GITMOON_ADMIN_TOKEN", "GITMOON_TOKEN", "CLOUDFLARE_ACCOUNT_ID"];
+  const { data: rows, error } = await d.admin.from("kubo_secrets").select("id,env_key,ciphertext,iv,tag").eq("owner_id", d.userId).in("env_key", keys);
+  if (error) throw new Error(error.message);
+  const vals: Record<string, { id: string; value: string }> = {};
+  for (const r of (rows ?? []) as Array<{ id: string; env_key: string; ciphertext: string; iv: string; tag: string }>) {
+    vals[r.env_key] = { id: r.id, value: await d.cipher.decrypt(r) };
+  }
+  const checks: CheckResult[] = [];
+  for (const k of keys) {
+    if (k === "CLOUDFLARE_ACCOUNT_ID" || !vals[k]) continue;
+    const c = await checkCredential(k, vals[k].value, d.fetch, d.providerEnv, vals.CLOUDFLARE_ACCOUNT_ID?.value);
+    if (!c) continue;
+    checks.push(c);
+    await audit(d.admin, { secretId: vals[k].id, userId: d.userId, action: "inject", envKey: k, meta: { provision: "check", ok: c.ok, status: c.status } });
+  }
+  return res(200, { ok: true, checks, missing: keys.filter((k) => k !== "GITMOON_TOKEN" && !vals[k]) });
 }
 
 export { CREDENTIAL_KEYS };

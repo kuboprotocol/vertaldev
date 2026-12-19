@@ -126,7 +126,24 @@ export function pickCredentialKeys(action: ProvisionActionName, available: Itera
 // ─── Parâmetros de cada ação ───────────────────────────────────────────────
 
 export const GITMOON_KEY_SCOPES = ["repo:read", "repo:write", "issues", "pulls", "forum", "ai", "webhooks", "mirrors", "notifications", "statuses"] as const;
-export const GITMOON_EXPIRY_DAYS = [7, 30, 90, 365] as const;
+/** 0 = sem validade (padrão, pedido do Laércio 2026-12-19: "Tem que ser validade eterna"). O GitMoon só aceita 0
+ *  quando a chave do Cofre também não vence; senão responde *_escalation e nada é criado. */
+export const GITMOON_EXPIRY_DAYS = [0, 7, 30, 90, 365] as const;
+export const DEFAULT_EXPIRY_DAYS = 0;
+const NEVER_RE = /^(0|never|nunca|none|no|sem( validade)?|eterna?|eterno|permanente|infinit[ao])$/i;
+
+/** expires_days → número: ausente/null/"never"/"nunca"/"sem validade" = 0 (sem validade). NaN se inválido. */
+export function parseExpiryDays(raw: unknown): number {
+  if (raw === undefined || raw === null || raw === "" || raw === false) return DEFAULT_EXPIRY_DAYS;
+  if (typeof raw === "string" && NEVER_RE.test(raw.trim())) return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+/** Texto da validade para cartão e Cofre. */
+export function expiryLabel(days: number): string {
+  return days === 0 ? "sem validade" : `${days} dias`;
+}
 export const GITMOON_WEBHOOK_EVENTS = ["*", "push", "create", "delete", "issues", "issue_comment", "pull_request", "pull_request_review", "release", "status", "repository", "ping"] as const;
 
 export type ProvisionParams =
@@ -199,8 +216,8 @@ export function parseProvisionParams(raw: unknown): Parsed<ProvisionParams> {
       const scopes = [...new Set(["repo:read", ...list(a.scopes).map((s) => s.toLowerCase())])];
       const bad = scopes.find((s) => !(GITMOON_KEY_SCOPES as readonly string[]).includes(s));
       if (bad) return { ok: false, error: bad === "admin" ? "Chave com escopo admin não é criada pelo agente." : `Escopo desconhecido: ${bad}.` };
-      const days = Number(a.expires_days ?? 90);
-      if (!(GITMOON_EXPIRY_DAYS as readonly number[]).includes(days)) return { ok: false, error: "Validade: 7, 30, 90 ou 365 dias." };
+      const days = parseExpiryDays(a.expires_days);
+      if (!(GITMOON_EXPIRY_DAYS as readonly number[]).includes(days)) return { ok: false, error: "Validade: sem validade (0), 7, 30, 90 ou 365 dias." };
       const sv = saveAs(a.save_as, action);
       if (!sv.ok) return sv;
       const name = str(a.name, 80) || `Vertal · ${repo}`;
@@ -225,8 +242,8 @@ export function parseProvisionParams(raw: unknown): Parsed<ProvisionParams> {
       if (permissions.length > 10) return { ok: false, error: "No máximo 10 permissões por token." };
       const blocked = permissions.find((p) => CF_BLOCKED_PERMISSION.test(p));
       if (blocked) return { ok: false, error: `A permissão "${blocked}" não é criada pelo agente (daria poder de criar tokens ou mexer na conta).` };
-      const days = Number(a.expires_days ?? 90);
-      if (!Number.isInteger(days) || days < 1 || days > 365) return { ok: false, error: "Validade do token: de 1 a 365 dias." };
+      const days = parseExpiryDays(a.expires_days);
+      if (!Number.isInteger(days) || days < 0 || days > 365) return { ok: false, error: "Validade do token: sem validade (0) ou de 1 a 365 dias." };
       const accountId = str(a.account_id, 40);
       if (accountId && !CF_ACCOUNT_RE.test(accountId)) return { ok: false, error: "Id da conta Cloudflare inválido." };
       const sv = saveAs(a.save_as, action);
@@ -302,11 +319,11 @@ export function describeProvision(p: ProvisionParams, ctx: { credentialKeys: str
   const save = (k: string) => ctx.overwrites ? ` O valor novo SUBSTITUI o atual de ${k} no seu Cofre.` : ` O valor vai direto para o seu Cofre como ${k} e não aparece no chat.`;
   switch (p.action) {
     case "gitmoon_key":
-      return `Criar uma chave do GitMoon "${p.name}" só para ${p.repo}, escopos ${p.scopes.join(", ")}, validade ${p.expires_days} dias.${save(p.save_as)}${cred}`;
+      return `Criar uma chave do GitMoon "${p.name}" só para ${p.repo}, escopos ${p.scopes.join(", ")}, validade: ${expiryLabel(p.expires_days)}.${save(p.save_as)}${cred}`;
     case "gitmoon_webhook":
       return `Criar um webhook no GitMoon em ${p.repo} → ${p.url} (eventos: ${p.events.join(", ")}), com segredo de assinatura novo (HMAC).${save(p.save_as)}${cred}`;
     case "cloudflare_token":
-      return `Criar um token da Cloudflare "${p.name}" com: ${p.permissions.join(", ")}; validade ${p.expires_days} dias${p.account_id ? `, conta ${p.account_id.slice(0, 8)}…` : ""}.${save(p.save_as)}${cred}`;
+      return `Criar um token da Cloudflare "${p.name}" com: ${p.permissions.join(", ")}; validade: ${expiryLabel(p.expires_days)}${p.account_id ? `, conta ${p.account_id.slice(0, 8)}…` : ""}.${save(p.save_as)}${cred}`;
     case "railway_variables": {
       const lines = p.variables.map((v) => ("from_cofre" in v ? `${v.name} = (do Cofre: ${v.from_cofre})` : `${v.name} = ${v.value.length > 60 ? `${v.value.slice(0, 60)}…` : v.value}`));
       return `Gravar ${p.variables.length} variável(is) no Railway (serviço ${p.service_id.slice(0, 8)}…, ambiente ${p.environment_id.slice(0, 8)}…): ${lines.join("; ")}.${p.skip_deploys ? " Sem redeploy agora." : " O Railway faz um redeploy do serviço."} Valores do Cofre vão direto, sem passar pelo chat.${cred}`;
@@ -446,9 +463,9 @@ export function wantsProvisioning(userTexts: string[]): boolean {
 
 export const PROVISION_TOOL_PROMPT =
   `- {"tool":"provision","params":{"action":"gitmoon_key|gitmoon_webhook|cloudflare_token|railway_variables|supabase_readonly_db", ...}} → cria credenciais e configura serviços DO PRÓPRIO usuário com a credencial que ELE guardou no Cofre. O usuário confirma num cartão antes; o segredo criado vai direto para o Cofre dele e você NUNCA vê o valor (só o nome da variável). Campos por ação:\n` +
-  `  · gitmoon_key: repo ("dono/nome"), scopes (repo:read, repo:write, issues, pulls, webhooks, statuses…; nunca admin), expires_days (7|30|90|365), save_as (padrão GITMOON_API_KEY). Cofre precisa de GITMOON_ADMIN_TOKEN (chave GitMoon com escopo keys:write).\n` +
+  `  · gitmoon_key: repo ("dono/nome"), scopes (repo:read, repo:write, issues, pulls, webhooks, statuses…; nunca admin), expires_days (0 = sem validade, o padrão | 7|30|90|365), save_as (padrão GITMOON_API_KEY). Cofre precisa de GITMOON_ADMIN_TOKEN (chave GitMoon com escopo keys:write).\n` +
   `  · gitmoon_webhook: repo, url (https público), events (padrão ["push"]), save_as (padrão GITMOON_WEBHOOK_SECRET). Cofre: GITMOON_ADMIN_TOKEN ou GITMOON_TOKEN.\n` +
-  `  · cloudflare_token: permissions (nomes da Cloudflare, ex.: ["Workers Scripts Write","Account Settings Read"]), expires_days (≤365), save_as (padrão CLOUDFLARE_API_TOKEN). Cofre: CLOUDFLARE_TOKEN_CREATOR + CLOUDFLARE_ACCOUNT_ID.\n` +
+  `  · cloudflare_token: permissions (nomes da Cloudflare, ex.: ["Workers Scripts Write","Account Settings Read"]), expires_days (0 = sem validade, o padrão | 1–365), save_as (padrão CLOUDFLARE_API_TOKEN). Cofre: CLOUDFLARE_TOKEN_CREATOR + CLOUDFLARE_ACCOUNT_ID.\n` +
   `  · railway_variables: project_id, environment_id, service_id (UUIDs), variables [{"name":"X","from_cofre":"COFRE_KEY"} ou {"name":"X","value":"valor comum, nunca segredo"}], skip_deploys. Cofre: RAILWAY_API_TOKEN (ou RAILWAY_PROJECT_TOKEN).\n` +
   `  · supabase_readonly_db: project_ref, role (padrão vertal_readonly), schemas (padrão ["public"]), save_as (padrão SUPABASE_DB_URL_RO). Cofre: SUPABASE_ACCESS_TOKEN.`;
 

@@ -2,7 +2,7 @@
 // Puro: o fetch entra por parâmetro (os testes passam um falso). Nunca loga valor de segredo.
 // O segredo criado volta SÓ em `secret.value`, que a camada do servidor grava no Cofre e descarta;
 // `info` tem apenas dados não secretos (ids, nomes, datas) e é o que pode ir para o chat.
-import { type ProvisionParams, providerErrorCode } from "./core.ts";
+import { type ProvisionParams, expiryLabel, providerErrorCode } from "./core.ts";
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
@@ -88,7 +88,7 @@ export async function runProvider(input: ProviderInput): Promise<ProviderResult>
       const k = body?.apiKey ?? body?.api_key ?? {};
       return {
         ok: true,
-        secret: { env_key: p.save_as, name: `GitMoon · ${p.name}`, description: `Chave GitMoon (${p.scopes.join(", ")}) só para ${p.repo}; criada pelo agente em ${today}, vence em ${p.expires_days} dias.`, value },
+        secret: { env_key: p.save_as, name: `GitMoon · ${p.name}`, description: `Chave GitMoon (${p.scopes.join(", ")}) só para ${p.repo}; criada pelo agente em ${today}, ${p.expires_days === 0 ? "sem validade" : `vence em ${p.expires_days} dias`}.`, value },
         info: { key_id: k.id ?? null, repo: p.repo, scopes: p.scopes, expires_at: k.expiresAt ?? k.expires_at ?? null },
       };
     }
@@ -143,15 +143,16 @@ export async function runProvider(input: ProviderInput): Promise<ProviderResult>
         ...(acctGroups.length ? [{ effect: "allow", resources: { [accountRes]: "*" }, permission_groups: acctGroups.map((g) => ({ id: g.id })) }] : []),
         ...(zoneGroups.length ? [{ effect: "allow", resources: { [accountRes]: { "com.cloudflare.api.account.zone.*": "*" } }, permission_groups: zoneGroups.map((g) => ({ id: g.id })) }] : []),
       ];
-      const expires = new Date(now().getTime() + p.expires_days * 86400_000).toISOString().replace(/\.\d{3}Z$/, "Z");
-      const res = await f(base, { method: "POST", headers: h, body: JSON.stringify({ name: p.name, policies, expires_on: expires }) });
+      // 0 = sem validade: não manda expires_on (a Cloudflare cria o token sem vencimento).
+      const expires = p.expires_days === 0 ? null : new Date(now().getTime() + p.expires_days * 86400_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+      const res = await f(base, { method: "POST", headers: h, body: JSON.stringify({ name: p.name, policies, ...(expires ? { expires_on: expires } : {}) }) });
       const body = await readJson(res);
       if (!res.ok || body?.success === false) return fail(providerErrorCode(res.ok ? 400 : res.status), errDetail(body));
       const value = String(body?.result?.value ?? "");
       if (value.length < 20) return fail("provider_error", "Cloudflare não devolveu o token");
       return {
         ok: true,
-        secret: { env_key: p.save_as, name: `Cloudflare · ${p.name}`, description: `Token Cloudflare (${p.permissions.join(", ")}), conta ${acct.slice(0, 8)}…, vence ${expires.slice(0, 10)}; criado pelo agente em ${today}.`, value },
+        secret: { env_key: p.save_as, name: `Cloudflare · ${p.name}`, description: `Token Cloudflare (${p.permissions.join(", ")}), conta ${acct.slice(0, 8)}…, ${expires ? `vence ${expires.slice(0, 10)}` : expiryLabel(0)}; criado pelo agente em ${today}.`, value },
         info: { token_id: body?.result?.id ?? null, owner: base.includes("/user/") ? "user" : "account", permissions: p.permissions, expires_on: expires },
       };
     }
@@ -237,5 +238,45 @@ export async function runProvider(input: ProviderInput): Promise<ProviderResult>
         info: { role: p.role, host, port: 5432, schemas: p.schemas, rotated: Boolean(row) },
       };
     }
+  }
+}
+
+// ─── Teste de credencial (só leitura; nada é criado) ─────────────────────
+export type CheckResult = { env_key: string; ok: boolean; status: number; detail?: Record<string, unknown> };
+
+/**
+ * Confere se a credencial do Cofre funciona com uma chamada SÓ DE LEITURA. Nunca devolve o valor:
+ * só status e dados não secretos (quantos projetos, situação e validade do token).
+ */
+export async function checkCredential(envKey: string, value: string, f: Fetch, env: ProviderInput["env"] = {}, acct?: string): Promise<CheckResult | null> {
+  const urls = { ...DEFAULT_URLS, ...(env ?? {}) };
+  const auth = { Authorization: `Bearer ${value}`, "User-Agent": "VertalDev-Provisioning" };
+  switch (envKey) {
+    case "SUPABASE_ACCESS_TOKEN": {
+      const r = await f(`${urls.supabaseApiUrl}/projects`, { headers: auth });
+      const b = await readJson(r);
+      return { env_key: envKey, ok: r.ok && Array.isArray(b), status: r.status, detail: r.ok && Array.isArray(b) ? { projects: b.length } : { error: errDetail(b) } };
+    }
+    case "CLOUDFLARE_TOKEN_CREATOR": {
+      // Token de usuário: /user/tokens/verify. Token da conta: /accounts/{id}/tokens/verify.
+      let r = await f(`${urls.cloudflareApiUrl}/user/tokens/verify`, { headers: auth });
+      let b = await readJson(r);
+      let owner = "user";
+      if ((!r.ok || b?.success === false) && acct && /^[0-9a-f]{32}$/i.test(acct)) {
+        r = await f(`${urls.cloudflareApiUrl}/accounts/${acct.toLowerCase()}/tokens/verify`, { headers: auth });
+        b = await readJson(r);
+        owner = "account";
+      }
+      const good = r.ok && b?.success !== false && b?.result?.status === "active";
+      return { env_key: envKey, ok: good, status: r.status, detail: good ? { owner, token_status: b.result.status, expires_on: b.result.expires_on ?? null } : { error: errDetail(b) } };
+    }
+    case "GITMOON_ADMIN_TOKEN":
+    case "GITMOON_TOKEN": {
+      const r = await f(`${urls.gitmoonApiUrl}/user/keys`, { headers: auth });
+      const b = await readJson(r);
+      return { env_key: envKey, ok: r.ok, status: r.status, detail: r.ok ? {} : { error: errDetail(b) } };
+    }
+    default:
+      return null;
   }
 }

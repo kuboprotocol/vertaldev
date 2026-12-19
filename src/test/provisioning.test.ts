@@ -8,7 +8,7 @@ import {
   wantsProvisioning, type ProvisionParams,
 } from '../../supabase/functions/_shared/provisioning/core';
 import { runProvider, type Fetch } from '../../supabase/functions/_shared/provisioning/providers';
-import { provisionCatalog, provisionExecute, provisionPrepare, type ProvisionDeps } from '../../supabase/functions/_shared/provisioning/server';
+import { provisionCatalog, provisionCheck, provisionExecute, provisionPrepare, type ProvisionDeps } from '../../supabase/functions/_shared/provisioning/server';
 import { runProvision } from '@/lib/provisioning/runProvision';
 import { maskSecret } from '../../supabase/functions/_shared/kuboSecretsCore';
 
@@ -47,9 +47,15 @@ describe('provisioning flag', () => {
 
 // ─── validação ───────────────────────────────────────────────────────────
 describe('parseProvisionParams', () => {
-  it('gitmoon_key: sempre repo:read, nunca admin, validade fixa, save_as não pode ser a credencial', () => {
+  it('gitmoon_key: sempre repo:read, nunca admin, validade fixa (padrão sem validade), save_as não pode ser a credencial', () => {
     const p = P({ action: 'gitmoon_key', repo: 'vertal-dev', scopes: ['statuses'] });
-    expect(p).toMatchObject({ scopes: ['repo:read', 'statuses'], expires_days: 90, save_as: 'GITMOON_API_KEY' });
+    expect(p).toMatchObject({ scopes: ['repo:read', 'statuses'], expires_days: 0, save_as: 'GITMOON_API_KEY' });
+    for (const never of [0, '0', 'never', 'nunca', 'sem validade', null]) {
+      expect(P({ action: 'gitmoon_key', repo: 'x1', expires_days: never }).expires_days, String(never)).toBe(0);
+    }
+    expect(P({ action: 'gitmoon_key', repo: 'x1', expires_days: 90 }).expires_days).toBe(90);
+    expect(parseProvisionParams({ action: 'gitmoon_key', repo: 'x1', expires_days: 45 }).ok).toBe(false);
+    expect(parseProvisionParams({ action: 'gitmoon_key', repo: 'x1', expires_days: -1 }).ok).toBe(false);
     expect(parseProvisionParams({ action: 'gitmoon_key', repo: 'x1', scopes: ['admin'] }).ok).toBe(false);
     expect(parseProvisionParams({ action: 'gitmoon_key', repo: 'x1', expires_days: 1000 }).ok).toBe(false);
     expect(parseProvisionParams({ action: 'gitmoon_key', repo: 'x1', save_as: 'GITMOON_ADMIN_TOKEN' }).ok).toBe(false);
@@ -61,7 +67,10 @@ describe('parseProvisionParams', () => {
     }
   });
   it('cloudflare_token: recusa permissões que criam tokens ou mexem na conta', () => {
-    expect(P({ action: 'cloudflare_token', permissions: ['Workers Scripts Write', 'Account Settings Read'] })).toMatchObject({ save_as: 'CLOUDFLARE_API_TOKEN', expires_days: 90 });
+    expect(P({ action: 'cloudflare_token', permissions: ['Workers Scripts Write', 'Account Settings Read'] })).toMatchObject({ save_as: 'CLOUDFLARE_API_TOKEN', expires_days: 0 });
+    expect(P({ action: 'cloudflare_token', permissions: ['Workers Scripts Write'], expires_days: 'never' }).expires_days).toBe(0);
+    expect(P({ action: 'cloudflare_token', permissions: ['Workers Scripts Write'], expires_days: 30 }).expires_days).toBe(30);
+    expect(parseProvisionParams({ action: 'cloudflare_token', permissions: ['Workers Scripts Write'], expires_days: 366 }).ok).toBe(false);
     expect(parseProvisionParams({ action: 'cloudflare_token', permissions: ['API Tokens Write'] }).ok).toBe(false);
     expect(parseProvisionParams({ action: 'cloudflare_token', permissions: ['Account API Tokens Write'] }).ok).toBe(false);
     expect(parseProvisionParams({ action: 'cloudflare_token', permissions: ['Workers Scripts Write'], save_as: 'CLOUDFLARE_TOKEN_CREATOR' }).ok).toBe(false);
@@ -183,6 +192,30 @@ describe('runProvider', () => {
       { effect: 'allow', resources: { [`com.cloudflare.api.account.${acct}`]: '*' }, permission_groups: [{ id: 'pg-w' }] },
       { effect: 'allow', resources: { [`com.cloudflare.api.account.${acct}`]: { 'com.cloudflare.api.account.zone.*': '*' } }, permission_groups: [{ id: 'pg-z' }] },
     ]);
+  });
+  it('sem validade: GitMoon recebe expiresInDays 0, Cloudflare não recebe expires_on, cartão diz "sem validade"', async () => {
+    const g = fakeFetch([[/POST .*\/user\/keys$/, () => ({ status: 201, body: { created: true, key: `gitmoon_${'d'.repeat(64)}`, apiKey: { id: 'k2', expiresAt: null } } })]]);
+    const gp = P({ action: 'gitmoon_key', repo: 'vertal-dev', scopes: ['statuses'] });
+    const go = await runProvider({ params: gp, creds: { GITMOON_ADMIN_TOKEN: 't' }, cofre: {}, fetch: g.fetch });
+    expect(bodyOf(g.calls[0]).expiresInDays).toBe(0);
+    expect(go).toMatchObject({ ok: true, info: { expires_at: null } });
+    expect(go.ok && go.secret?.description).toContain('sem validade');
+    expect(describeProvision(gp, { credentialKeys: ['GITMOON_ADMIN_TOKEN'], overwrites: false })).toContain('validade: sem validade');
+    const c = fakeFetch([
+      [/GET .*\/permission_groups/, () => ({ body: { success: true, result: [{ id: 'pg-w', name: 'Workers Scripts Write', scopes: ['com.cloudflare.api.account'] }] } })],
+      [/POST .*\/tokens$/, () => ({ body: { success: true, result: { id: 'tok-2', value: 'cf_'.padEnd(40, 'y') } } })],
+    ]);
+    const cp = P({ action: 'cloudflare_token', permissions: ['Workers Scripts Write'] });
+    const co = await runProvider({ params: cp, creds: { CLOUDFLARE_TOKEN_CREATOR: 'c', CLOUDFLARE_ACCOUNT_ID: 'e'.repeat(32) }, cofre: {}, fetch: c.fetch });
+    expect('expires_on' in bodyOf(c.calls[1])).toBe(false);
+    expect(co).toMatchObject({ ok: true, info: { expires_on: null } });
+    expect(co.ok && co.secret?.description).toContain('sem validade');
+    expect(describeProvision(cp, { credentialKeys: ['CLOUDFLARE_TOKEN_CREATOR'], overwrites: false })).toContain('validade: sem validade');
+  });
+  it('escalada de validade do GitMoon (chave do Cofre vence) vira provider_escalation', async () => {
+    const f = fakeFetch([[/POST .*\/user\/keys$/, () => ({ status: 403, body: { error: { code: 'expiry_escalation', message: 'This key expires' } } })]]);
+    const out = await runProvider({ params: P({ action: 'gitmoon_key', repo: 'vertal-dev' }), creds: { GITMOON_ADMIN_TOKEN: 't' }, cofre: {}, fetch: f.fetch });
+    expect(out).toMatchObject({ ok: false, code: 'provider_escalation' });
   });
   it('cloudflare_token: permissão inexistente não cria nada', async () => {
     const f = fakeFetch([[/permission_groups/, () => ({ body: { success: true, result: [] } })]]);
@@ -337,6 +370,26 @@ describe('servidor: prepare → execute', () => {
     const off = await provisionExecute(deps(db, f.fetch, LAERCIO, { VERTAL_PROVISIONING_ENABLED: 'false' }), prep.body.pending as never);
     expect(off.status).toBe(404);
     expect(f.calls.length).toBe(0);
+  });
+  it('teste de credencial: só leitura, sem valor na resposta; conta fora da lista não testa nada', async () => {
+    const db = fakeDb({ kubo_secrets: [secretRow(LAERCIO, 'SUPABASE_ACCESS_TOKEN', 'sbp_secretvalue'), secretRow(LAERCIO, 'CLOUDFLARE_TOKEN_CREATOR', 'cf_creatorvalue'), secretRow(LAERCIO, 'CLOUDFLARE_ACCOUNT_ID', 'f'.repeat(32))], kubo_secret_audit: [] });
+    const f = fakeFetch([
+      [/GET .*api\.supabase\.com\/v1\/projects$/, () => ({ body: [{ id: 'a' }, { id: 'b' }] })],
+      [/GET .*\/user\/tokens\/verify$/, () => ({ status: 401, body: { success: false, errors: [{ message: 'Invalid API Token' }] } })],
+      [/GET .*\/accounts\/f+\/tokens\/verify$/, () => ({ body: { success: true, result: { id: 't', status: 'active', expires_on: null } } })],
+    ]);
+    const r = await provisionCheck(deps(db, f.fetch));
+    expect(r.body).toMatchObject({ ok: true, checks: [
+      { env_key: 'SUPABASE_ACCESS_TOKEN', ok: true, detail: { projects: 2 } },
+      { env_key: 'CLOUDFLARE_TOKEN_CREATOR', ok: true, detail: { owner: 'account', expires_on: null } },
+    ], missing: ['GITMOON_ADMIN_TOKEN'] });
+    expect(f.calls.every((c) => (c.init?.method ?? 'GET') === 'GET')).toBe(true);
+    const txt = JSON.stringify(r.body) + JSON.stringify(db.tables.kubo_secret_audit);
+    expect(txt).not.toContain('sbp_secretvalue');
+    expect(txt).not.toContain('cf_creatorvalue');
+    const other = fakeFetch([]);
+    expect((await provisionCheck(deps(db, other.fetch, OTHER))).status).toBe(404);
+    expect(other.calls.length).toBe(0);
   });
   it('catálogo: só nomes do que está pronto/faltando', async () => {
     const db = fakeDb({ kubo_secrets: [secretRow(LAERCIO, 'SUPABASE_ACCESS_TOKEN', 'sbp_v')] });

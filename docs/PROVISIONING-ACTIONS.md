@@ -24,9 +24,9 @@ Status: **ligado só para a conta do Laércio** (padrão). Abrir para mais gente
 
 | Ação | O que faz | Credencial no Cofre (a 1ª que existir) | Salva como (padrão) |
 |---|---|---|---|
-| `gitmoon_key` | Chave GitMoon com escopos (nunca `admin`), só para 1 repositório, validade 7/30/90/365 dias | `GITMOON_ADMIN_TOKEN`, `GITMOON_TOKEN` (com escopo `keys:write`) | `GITMOON_API_KEY` |
+| `gitmoon_key` | Chave GitMoon com escopos (nunca `admin`), só para 1 repositório, validade sem validade (0, padrão) ou 7/30/90/365 dias (sem validade só se a chave do Cofre também não vence) | `GITMOON_ADMIN_TOKEN`, `GITMOON_TOKEN` (com escopo `keys:write`) | `GITMOON_API_KEY` |
 | `gitmoon_webhook` | Webhook de repositório (padrão `push`) com segredo HMAC novo | `GITMOON_ADMIN_TOKEN`, `GITMOON_TOKEN`, `GITMOON_API_KEY` | `GITMOON_WEBHOOK_SECRET` |
-| `cloudflare_token` | Token Cloudflare com as permissões pedidas por nome, validade ≤ 365 dias. Recusa permissões que criam tokens ou mexem na conta | `CLOUDFLARE_TOKEN_CREATOR` + `CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_API_TOKEN` |
+| `cloudflare_token` | Token Cloudflare com as permissões pedidas por nome, sem validade (0, padrão: não manda `expires_on`) ou 1–365 dias. Recusa permissões que criam tokens ou mexem na conta | `CLOUDFLARE_TOKEN_CREATOR` + `CLOUDFLARE_ACCOUNT_ID` | `CLOUDFLARE_API_TOKEN` |
 | `railway_variables` | Grava até 20 variáveis num serviço (`variableCollectionUpsert`, sem apagar as outras). Segredo só via `from_cofre` | `RAILWAY_API_TOKEN`, `RAILWAY_TOKEN` (Bearer) ou `RAILWAY_PROJECT_TOKEN` (`Project-Access-Token`) | — (não cria segredo) |
 | `supabase_readonly_db` | Papel Postgres somente leitura (`default_transaction_read_only`, `NOINHERIT`, `NOBYPASSRLS`, limite de conexões, timeout) + URL do **session pooler** (porta 5432) | `SUPABASE_ACCESS_TOKEN` (personal access token) | `SUPABASE_DB_URL_RO` |
 
@@ -96,3 +96,24 @@ Ordem sugerida: Picucho (já tem Cofre + cartão) → LOUCA (Cofre + navegador) 
    → lista as ações e o que falta no Cofre (só nomes).
 2. No Vertal Chat: "crie um webhook de push no repositório X do GitMoon apontando para https://…" → cartão → Confirmar
    → resposta com `GITMOON_WEBHOOK_SECRET (abcd••••wxyz)` e o id do webhook.
+
+
+## Sem validade (2026-12-19)
+
+Pedido do Laércio: "Tem que ser validade eterna". `expires_days` aceita `0` (também `"never"`, `"nunca"`,
+`"sem validade"`), e 0 é o padrão em `gitmoon_key` e `cloudflare_token`. O GitMoon só cria chave sem validade
+quando a chave do Cofre também não vence (senão `expiry_escalation` → `provider_escalation`, nada é criado).
+A Cloudflare recebe o pedido sem `expires_on`. Cartão e descrição no Cofre dizem "sem validade".
+
+## Testar credenciais (`provision_check`)
+
+`kubo-secrets` `{action:"provision_check"}` (mesma flag/allowlist) testa SÓ COM LEITURA as credenciais do Cofre do
+próprio usuário: `SUPABASE_ACCESS_TOKEN` → `GET /v1/projects` (quantos projetos), `CLOUDFLARE_TOKEN_CREATOR` →
+`/user/tokens/verify` ou `/accounts/{id}/tokens/verify` (situação e validade), `GITMOON_ADMIN_TOKEN` → `GET /user/keys`.
+A resposta nunca leva valor; a auditoria registra o uso.
+
+## Valor pelo cabeçalho (`value_from_header`)
+
+`create`/`rotate` do Cofre aceitam `value_from_header: true` e leem o valor de `X-Kubo-Secret-Value` em vez do corpo.
+Mesmas regras (só o dono, mesmas validações). Serve a ferramentas que injetam o valor na rede, para ele nunca passar
+por arquivo, log ou chat.
