@@ -1956,7 +1956,7 @@ Deno.serve(async (req) => {
         replyText = vibeUserLangReply(replyText, vibeUserLang); // VIBE_USER_LANG: frases fixas no idioma do usuário (off/pt → igual)
         if (vibeStack && (proposed.size > 0 || committedFiles.length > 0)) replyText = withStackLine(replyText, vibeStack, stackLang(body.lang, prompt)); // VERTAL_STACK: uma linha curta com a stack escolhida (pt/en/es)
         if (motorCfg.enabled) replyText = scrubSkillNames(replyText); // VERTAL_SKILLS_MOTOR: nunca mostra nome de skill
-        if (motorCfg.enabled && !questions.length && (proposed.size > 0 || committedFiles.length > 0)) await motorReport(motorCfg, { text: prompt, outcome: "success", steps: [{ tool: "vibe_files", ok: true, note: "criar e gravar os arquivos do app" }, { tool: "vibe_preview", ok: true }], learned_id: motorRt?.learned?.id }).catch(() => null); // VERTAL_SKILLS_MOTOR: arquivos gravados/preparados = ação real
+        if (motorCfg.enabled && !questions.length && (proposed.size > 0 || committedFiles.length > 0)) await motorReport(motorCfg, { text: prompt, outcome: "success", steps: [{ tool: "vibe_code_arquivos", ok: true, note: "criar e gravar os arquivos do app" }, { tool: "vibe_preview", ok: true }], learned_id: motorRt?.learned?.id }).catch(() => null); // VERTAL_SKILLS_MOTOR: arquivos gravados/preparados = ação real
         send({ kind: "reply", status: "success", title: "Resposta do agente", detail: replyText });
 
         if (origin === "vertal_chat") {
