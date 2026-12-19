@@ -389,6 +389,12 @@ describe('servidor: prepare → execute', () => {
     expect(txt).not.toContain('cf_creatorvalue');
     const other = fakeFetch([]);
     expect((await provisionCheck(deps(db, other.fetch, OTHER))).status).toBe(404);
+    const scoped = fakeFetch([[/GET .*\/v1\/projects$/, () => ({ status: 403, body: { message: 'Missing required permission(s): projects_read' } })]]);
+    const sc = await provisionCheck(deps(fakeDb({ kubo_secrets: [secretRow(LAERCIO, 'SUPABASE_ACCESS_TOKEN', 'sbp_x')], kubo_secret_audit: [] }), scoped.fetch));
+    expect(sc.body).toMatchObject({ checks: [{ env_key: 'SUPABASE_ACCESS_TOKEN', ok: true, detail: { scoped: true } }] });
+    const bad = fakeFetch([[/GET .*\/v1\/projects$/, () => ({ status: 401, body: { message: 'Unauthorized' } })]]);
+    const bd = await provisionCheck(deps(fakeDb({ kubo_secrets: [secretRow(LAERCIO, 'SUPABASE_ACCESS_TOKEN', 'sbp_x')], kubo_secret_audit: [] }), bad.fetch));
+    expect(bd.body).toMatchObject({ checks: [{ env_key: 'SUPABASE_ACCESS_TOKEN', ok: false, status: 401 }] });
     expect(other.calls.length).toBe(0);
   });
   it('catálogo: só nomes do que está pronto/faltando', async () => {

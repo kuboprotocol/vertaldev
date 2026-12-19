@@ -255,7 +255,12 @@ export async function checkCredential(envKey: string, value: string, f: Fetch, e
     case "SUPABASE_ACCESS_TOKEN": {
       const r = await f(`${urls.supabaseApiUrl}/projects`, { headers: auth });
       const b = await readJson(r);
-      return { env_key: envKey, ok: r.ok && Array.isArray(b), status: r.status, detail: r.ok && Array.isArray(b) ? { projects: b.length } : { error: errDetail(b) } };
+      if (r.ok && Array.isArray(b)) return { env_key: envKey, ok: true, status: r.status, detail: { projects: b.length } };
+      // Token com escopo (sem projects_read): a Supabase responde 403 "Missing required permission(s)" só para token
+      // VÁLIDO (inválido = 401). Serve para o provisionamento, que usa pooler + database/query.
+      const msg = errDetail(b);
+      if (r.status === 403 && /missing required permission/i.test(msg)) return { env_key: envKey, ok: true, status: r.status, detail: { scoped: true, note: msg } };
+      return { env_key: envKey, ok: false, status: r.status, detail: { error: msg } };
     }
     case "CLOUDFLARE_TOKEN_CREATOR": {
       // Token de usuário: /user/tokens/verify. Token da conta: /accounts/{id}/tokens/verify.
