@@ -68,6 +68,9 @@ import { memoryImportDocsUrls, renderMemoryImportDocsPages, setMemoryImportDocsL
 // Vertal Trade AI (en x-default, pt-BR, es; HTML estático, selo "beta privado"). Interruptor: VERTAL_TRADE_AI_SEO=false.
 import { isTradeAiSeoEnabled, TRADE_AI_DOCS_PATHS } from "../src/config/tradeAiDocs";
 import { renderTradeAiDocsPages, tradeAiDocsUrls } from "./tradeAiDocs";
+// Skills Vertal (catálogo vertal-skills), en + pt-BR em HTML estático. Interruptor: VERTAL_SKILLS_DOCS_SEO=false.
+import { isSkillsDocsSeoEnabled, SKILLS_DOCS_PATHS } from "../src/config/skillsCatalogDocs";
+import { renderSkillsDocsPages, skillsDocsUrls } from "./skillsCatalogDocs";
 
 /** Rotas públicas indexáveis (sem login). */
 const PUBLIC_ROUTES = [
@@ -96,6 +99,7 @@ export function sitemapUrls(origin: string = SITE_ORIGIN): string[] {
     ...(isVertalChatSeoEnabled() ? vertalChatSeoUrls(origin) : []),
     ...(isMemoryImportSeoEnabled() ? memoryImportDocsUrls(origin) : []), // Importar memória
     ...(isTradeAiSeoEnabled() ? tradeAiDocsUrls(origin) : []), // Vertal Trade AI
+    ...(isSkillsDocsSeoEnabled() ? skillsDocsUrls(origin) : []), // Skills Vertal
   ];
 }
 
@@ -293,7 +297,9 @@ function renderDocsBody(origin: string): string {
         ? `${origin}/docs/ai-agent-commands`
         : d.id === "trade-ai" && isTradeAiSeoEnabled()
           ? `${origin}${TRADE_AI_DOCS_PATHS.en}`
-          : `/docs#${d.id}`;
+          : d.id === "vertal-skills" && isSkillsDocsSeoEnabled()
+            ? `${origin}${SKILLS_DOCS_PATHS.en}`
+            : `/docs#${d.id}`;
     return `<li><a style="${LINK}" href="${href}">${esc(d.title)}</a> — <span style="${MUTED}">${esc(d.summary)}</span></li>`;
   }).join("");
   return `<main style="${PAGE_STYLE}">
@@ -408,6 +414,7 @@ export function renderAllStaticPages(
     ...(isVertalChatSeoEnabled() ? renderVertalChatSeoPages() : []),
     ...(isMemoryImportSeoEnabled() ? renderMemoryImportDocsPages() : []), // Importar memória
     ...(isTradeAiSeoEnabled() ? renderTradeAiDocsPages() : []), // Vertal Trade AI
+    ...(isSkillsDocsSeoEnabled() ? renderSkillsDocsPages() : []), // Skills Vertal
   ]);
 }
 
