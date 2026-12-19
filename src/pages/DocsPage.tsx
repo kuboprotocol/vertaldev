@@ -4,6 +4,7 @@ import { INTEGRATIONS, INTEGRATIONS_PATH, integrationGroups, integrationPath } f
 import SitePage from '@/components/site/SitePage'
 import { AGENT_DOCS_PATHS, agentCommandsLive } from '@/config/agentCommandsDocs'
 import { TRADE_AI_DOCS_PATHS } from '@/config/tradeAiDocs'
+import { SKILLS_CATALOG_NOTICE_URL, SKILLS_CATALOG_REPO_URL, SKILLS_DOCS_PATHS } from '@/config/skillsCatalogDocs'
 import { useState, useMemo, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -468,6 +469,57 @@ testimonials and a waitlist form.`}</Pre>
           <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS.en}>English</a>,{' '}
           <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS['pt-BR']} hrefLang="pt-BR" lang="pt-BR">Português</a>,{' '}
           <a className="text-primary hover:underline" href={AGENT_DOCS_PATHS.es} hrefLang="es" lang="es">Español</a>
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'vertal-skills',
+    title: 'Vertal Skills',
+    icon: Layers,
+    group: 'Core Features',
+    content: (
+      <>
+        <H2>Vertal Skills</H2>
+        <P>
+          A skill is a short guide, written by people who know the subject, that teaches the agent how to do one job
+          well: a cash flow spreadsheet, a contract review, unit tests, a database migration plan. Vertal Chat and
+          Vibe Code read from 5,000 of them. You don&rsquo;t install or pick anything: ask the way you always do and the
+          agent reads the ones that match. On for every account, and free.
+        </P>
+        <H3>How the agent picks</H3>
+        <UL>
+          <li>It searches the catalog by name, description and topic, in Portuguese or English, on every message.</li>
+          <li>At most 3 skills per request, never the whole catalog. Small talk brings in none.</li>
+          <li>A skill is reference material, not an order. The agent keeps its rules, your language and your preferences.</li>
+          <li>In Vertal Chat, music, voice, video and image skills stay out: those go to Vertal&rsquo;s own creative tools.</li>
+        </UL>
+        <H3>Names and the Vertal MCP</H3>
+        <P>
+          Built-in tools have no prefix, Vertal MCP tools are <Code>vertal.*</Code> and catalog skills are{' '}
+          <Code>skill.&lt;author&gt;.&lt;name&gt;</Code>. When two cover the same job, built-in comes first, then{' '}
+          <Code>vertal.*</Code>, then <Code>skill.*</Code>.
+        </P>
+        <Callout type="tip">
+          If a skill needs to run a script or a program the app doesn&rsquo;t have, the agent explains the steps or
+          gives you the code and says it didn&rsquo;t run it. It never claims to have done something it didn&rsquo;t.
+        </Callout>
+        <H3>Apps</H3>
+        <UL>
+          <li>Vertal Chat and Vibe Code: all 5,000 skills, up to 3 per request.</li>
+          <li>LOUCA and MABUX (early access): the 1,000 most useful, up to 2 per message.</li>
+          <li>Picucho (early access): catalog loaded; skills in the chat arrive with the next app update.</li>
+        </UL>
+        <P>
+          Every skill comes from a public project under MIT (3,515) or Apache-2.0 (1,485), unchanged, with its author
+          and source credited in the{' '}
+          <a className="text-primary hover:underline" href={SKILLS_CATALOG_NOTICE_URL} rel="noopener">NOTICE</a> of the{' '}
+          <a className="text-primary hover:underline" href={SKILLS_CATALOG_REPO_URL} rel="noopener">vertal-skills catalog on GitMoon</a>.
+        </P>
+        <P>
+          Full guide:{' '}
+          <a className="text-primary hover:underline" href={SKILLS_DOCS_PATHS.en}>English</a>,{' '}
+          <a className="text-primary hover:underline" href={SKILLS_DOCS_PATHS['pt-BR']} hrefLang="pt-BR" lang="pt-BR">Português</a>
         </P>
       </>
     ),
