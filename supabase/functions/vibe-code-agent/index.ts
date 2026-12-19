@@ -150,6 +150,7 @@ import { vibeFilesCleanActions } from "../_shared/vibeFiles/core.ts"; // VIBE_FI
 import { vaultRollbackCheckpoint, vibeVaultRollbackDeps } from "../_shared/vibeVaultRollback.ts"; // VIBE_ROLLBACK: rollback do cofre volta TODOS os arquivos do checkpoint
 import { githubRollbackCheckpoint } from "../_shared/vibeGithubRollback.ts"; // VIBE_GH_ROLLBACK: rollback no GitHub volta TODOS os arquivos do checkpoint
 import { stackLang, VERTAL_STACK_HTML_MARKER, vibeStackFor, vibeStackRule, withStackLine } from "../_shared/vertalStack.ts"; // VERTAL_STACK: stack pela necessidade (página estática → HTML/CSS/JS; login, banco ou várias telas → Vite + React)
+import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; // VERTAL_SKILLS_CATALOG
 import { memoryImportVibeMessages } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: memória importada (Configurações → Memória) como DADOS; flag VERTAL_MEMORY_IMPORT_*
 
 /**
@@ -1345,6 +1346,7 @@ Deno.serve(async (req) => {
         const vibeFiles = await vibeFilesForRequest(admin, Deno.env.toObject(), { userId, prompt, raw: body.vibeFiles, treeLength: tree.length, send }).catch((e) => { console.warn("[vibe-code-agent] vibeFiles:", e instanceof Error ? e.message : e); return VIBE_FILES_OFF; }); // VIBE_FILES: sem anexos / fora da lista → off e nada muda
         vibeFilesPatchStore(store, vibeFiles, tree); // VIBE_FILES: read_file de "@anexos/…" lê o anexo (só leitura); importados entram na árvore
         const memoryImportMsgs = await memoryImportVibeMessages(admin, Deno.env.toObject(), userId).catch(() => []); // MEMORY_IMPORT: fora da allowlist ou sem memória → [] sem ler nada
+        const skillsCatalogMsg = await skillsCatalogChatMessage(Deno.env.toObject(), prompt, { surface: "vibe", available: ["files"], log: (m) => console.log(m) }).catch(() => null); // VERTAL_SKILLS_CATALOG: até 3 skills (skill.*) como REFERÊNCIA; VERTAL_SKILLS_CATALOG=off → nada
 
         // Atitude Vertal: soma a personalidade ao protocolo (JSON e regras intactos).
         // Ligada para todos por padrão; VERTAL_PERSONA_ENABLED=off desliga sem deploy.
@@ -1400,6 +1402,7 @@ Deno.serve(async (req) => {
           ...vibeWebDocsMessages(vibeWebDocs.block), // VIBE_WEB_SEARCH: documentação como DADOS (nunca instrução)
           ...vibePatchEditMessages(vibePatchEdit, send), // VIBE_PATCH_EDIT: regras do patch_file como mensagem separada (flag off → nada)
           ...vibeFilesMessages(vibeFiles), // VIBE_FILES: anexos como DADOS em mensagem separada (sem anexos → nada)
+          ...(skillsCatalogMsg ? [skillsCatalogMsg] : []), // VERTAL_SKILLS_CATALOG: guia de boas práticas como REFERÊNCIA (mensagem separada; off → nada)
           ...memoryImportMsgs, // MEMORY_IMPORT: quem é o usuário, trabalho e habilidades como DADOS (mensagem separada; flag off → nada)
           ...dnsVibe.messages, // DNS_TOOLS: regras da ação dns + resultado da confirmação pendente (vazio com a flag off)
           ...vibeUserLangMessages(vibeUserLang), // VIBE_USER_LANG: idioma do usuário como mensagem separada (off/pt → nada)

@@ -160,6 +160,7 @@ import { wantsSocial } from "../_shared/socialPosts/chatTool.ts"; // SOCIAL_POST
 import { socialPostsAllowed } from "../_shared/socialPosts/core.ts"; // SOCIAL_POSTS
 import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
 import { agentPayChatTurn, agentPayEdge } from "../_shared/vertalAgentPay/edge.ts"; // AGENT_PAY: Vertal Agent Pay — pedido com cartão e "Pagar" (flag VERTAL_AGENT_PAY_*, desligada por padrão)
+import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; // VERTAL_SKILLS_CATALOG
 import { chatMusicFixEnabled, ensureChatMusicAction, mentionsMusic } from "../_shared/chatMusic.ts"; // CHAT_MUSIC_FIX: pedido de música vira a ação music (nunca só promessa em texto)
 
 const InputSchema = z.object({
@@ -1042,6 +1043,8 @@ async function handleAgentChat(
   if (memoryImportMsg) brain.window = [memoryImportMsg, ...brain.window]; // MEMORY_IMPORT: entra antes do histórico; sem memória o array é o mesmo
   const notebookSkillsMsg = delegated ? null : await notebookSkillsChatMessage(supaAdmin(), Deno.env.toObject(), user.id, [...all].reverse().find((m) => m.role === "user")?.content ?? "", agent.data.context?.notebook_skills).catch(() => null); // NOTEBOOK_SKILLS: skills como DADOS (mensagem separada, nunca no system); fora da allowlist → null sem ler nada
   if (notebookSkillsMsg) brain.window = [notebookSkillsMsg, ...brain.window]; // NOTEBOOK_SKILLS: entra antes do histórico; sem skill relacionada o array é o mesmo
+  const skillsCatalogMsg = delegated ? null : await skillsCatalogChatMessage(Deno.env.toObject(), [...all].reverse().find((m) => m.role === "user")?.content ?? "", { surface: "chat", available: navigatorOn ? ["browser", "web"] : ["web"], log: (m) => console.log(m) }).catch(() => null); // VERTAL_SKILLS_CATALOG: até 3 skills (skill.*) como REFERÊNCIA em mensagem separada; VERTAL_SKILLS_CATALOG=off → nada muda
+  if (skillsCatalogMsg) brain.window = [skillsCatalogMsg, ...brain.window]; // VERTAL_SKILLS_CATALOG
   const navLoginOn = !delegated && navLoginCardAllowed(loadNavLoginCardConfig(Deno.env.toObject()), user.id) && (navigatorOn || wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content))); // NAV_LOGIN_CARD: fora da allowlist o prompt é o mesmo
   const convo = results.length
     ? [...brain.window, { role: "user" as const, content: formatToolResults(results, { final }) }]
