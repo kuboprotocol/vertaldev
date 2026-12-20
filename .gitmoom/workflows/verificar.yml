@@ -17,6 +17,6 @@ jobs:
       - name: Typecheck (tsc --noEmit)
         run: npx tsc --noEmit
       - name: Testes do fluxo de redirecionamento
-        run: npx vitest run src/test/redirect-flow.test.tsx
+        run: npx vitest run src/test/redirect-flow.test.tsx --reporter=verbose
       - name: Todos os testes (Vitest)
-        run: npx vitest run
+        run: npx vitest run --reporter=verbose
