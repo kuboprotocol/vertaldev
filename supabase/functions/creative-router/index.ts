@@ -166,6 +166,7 @@ import { catalogIdsFrom, hasDeliverable, isComplaint, loadMotorConfig, motorMess
 import { agentBudgetFor, loadLongRunConfig, longRunAllowed } from "../_shared/agentLongRun.ts"; // LONG_RUN: até 2000 passos por pedido (flag VERTAL_AGENT_LONG_RUN_*)
 import { chatLangLockEnabled, langLockLine, replyOffLanguage, translateInstruction, userLang } from "../_shared/chatLangLock.ts"; // CHAT_LANG_LOCK: tudo no idioma do usuário
 import { chatGitmoonRouteEnabled, ensureGitmoonCreateAction, gitmoonCreateAlreadyTried } from "../_shared/chatGitmoonRoute.ts"; // GITMOON_REPOS: "crie um repositório no GitMoon" vira gitmoon_create_repo
+import { gitmoonReplyFix } from "../_shared/chatGitmoonRoute.ts"; // GITMOON_REPOS: ação certa + frase "não consigo" → aviso neutro
 import { chatMusicFixEnabled, ensureChatMusicAction, mentionsMusic } from "../_shared/chatMusic.ts"; // CHAT_MUSIC_FIX: pedido de música vira a ação music (nunca só promessa em texto)
 
 const InputSchema = z.object({
@@ -1259,6 +1260,7 @@ async function handleAgentChat(
     { const vertalSingFix = ensureVertalSingAction({ enabled: vertalSingOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (vertalSingFix.forced) { actions = vertalSingFix.actions as typeof actions; console.warn("[creative-router] VERTAL_SING: pedido de cantar virou a ação sing"); } } // VERTAL_SING
     { const musicFix = ensureChatMusicAction({ enabled: chatMusicFixOn && !final, firstRound: results.length === 0, lastUserText, reply: turn.reply ?? "", actions: actions as never, voiceOk: voiceCloneOk }); actions = musicFix.actions as typeof actions; if (musicFix.forced || musicFix.merged) console.warn(`[creative-router] CHAT_MUSIC_FIX: ${musicFix.forced ? "pedido/promessa de música virou a ação music" : "music + voice_clone sing viraram music com voice"}`); } // CHAT_MUSIC_FIX
     { const gmFix = ensureGitmoonCreateAction({ enabled: !delegated && gitmoonMirrorOn && chatGitmoonRouteEnabled(Deno.env.toObject()), lastUserText, actions: actions as never, final, firstRound: results.length === 0, alreadyTried: gitmoonCreateAlreadyTried(results as never) }); if (gmFix.forced) { actions = gmFix.actions as typeof actions; console.warn(`[creative-router] GITMOON_REPOS: pedido de repositório no GitMoon virou gitmoon_create_repo (${gmFix.replaced} ação(ões) trocada(s))`); } } // GITMOON_REPOS (fix 2026-12-20)
+    { const gmReply = gitmoonReplyFix(String(turn.reply ?? ""), actions as never, chatUserLang); if (gmReply) { turn = { ...turn, reply: gmReply }; console.warn("[creative-router] GITMOON_REPOS: frase de recusa trocada (a ação gitmoon_create_repo está na rodada)"); } } // GITMOON_REPOS
     if (!chatFilesOk) actions = actions.filter((a) => a.tool !== "files"); // CHAT_FILES
     if (!marketingSquadOk) actions = actions.filter((a) => a.tool !== "squad"); // MARKETING_SQUAD: conta fora da lista nunca recebe a ação
     if (!webGrowthOk) actions = actions.filter((a) => a.tool !== "web_growth"); // WEB_GROWTH: conta fora da lista nunca recebe a ação

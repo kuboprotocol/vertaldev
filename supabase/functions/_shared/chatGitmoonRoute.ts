@@ -79,6 +79,21 @@ export function ensureGitmoonCreateAction(input: {
   return out;
 }
 
+/**
+ * GITMOON_REPOS (2026-12-20, teste ao vivo): o modelo mandou a ação gitmoon_create_repo mas escreveu "não consigo / não tenho
+ * ferramenta, crie no painel". Com a ação na rodada, a frase visível vira um aviso neutro do que vai acontecer.
+ */
+const DENIAL_RE = /n[aã]o (consigo|tenho (como|ferramenta|acesso)|d[aá] pra|posso)|can'?t|cannot|no (puedo|tengo)|crie (voc[eê]|no painel)|create it (yourself|in the dashboard)/i;
+export function gitmoonReplyFix(reply: string, actions: Action[], lang: string): string | null {
+  const a = actions.find((x) => x.tool === "github" && x.op === "gitmoon_create_repo");
+  if (!a || !DENIAL_RE.test(String(reply ?? ""))) return null;
+  const name = String(a.name ?? "");
+  const pub = a.private === false;
+  if (lang === "en") return `Creating the ${pub ? "public" : "private"} repository **${name}** in your GitMoon (you confirm on the card).`;
+  if (lang === "es") return `Creando el repositorio ${pub ? "público" : "privado"} **${name}** en tu GitMoon (confirmas en la tarjeta).`;
+  return `Criando o repositório ${pub ? "público" : "privado"} **${name}** no seu GitMoon (você confirma no cartão).`;
+}
+
 /** O pedido já teve a operação rodando (sucesso ou falha) nos resultados desta rodada. */
 export function gitmoonCreateAlreadyTried(results: Array<{ tool?: unknown; summary?: unknown }>): boolean {
   return results.some((r) => r?.tool === "github" && /GitMoon/i.test(String(r.summary ?? "")));

@@ -200,3 +200,14 @@ describe('LONG_RUN · passos na tela', () => {
     expect(v.stepsHidden).toBe(0);
   });
 });
+
+describe('GITMOON_REPOS · frase de recusa com a ação na rodada', () => {
+  it('troca "não consigo" por aviso neutro no idioma', async () => {
+    const { gitmoonReplyFix } = await import('../../supabase/functions/_shared/chatGitmoonRoute');
+    const acts = [{ tool: 'github', op: 'gitmoon_create_repo', name: 'teste', private: false, readme: true }];
+    expect(gitmoonReplyFix('Não consigo criar o repositório direto no GitMoon por aqui — não tenho ferramenta.', acts as never, 'pt')).toBe('Criando o repositório público **teste** no seu GitMoon (você confirma no cartão).');
+    expect(gitmoonReplyFix('Vou criar o repositório teste.', acts as never, 'pt')).toBeNull();
+    expect(gitmoonReplyFix('Não consigo.', [] as never, 'pt')).toBeNull();
+    expect(gitmoonReplyFix("I can't do that", acts as never, 'en')).toMatch(/^Creating the public repository/);
+  });
+});
