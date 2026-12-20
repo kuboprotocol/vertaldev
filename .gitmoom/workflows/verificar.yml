@@ -1,0 +1,22 @@
+# Verificação do vertaldev no GitMoon Action (motor do GitMoon), depois de cada push na main.
+# Equivale ao "CI" (typecheck + testes) e ao "Vitest" do .github/workflows, sem GitHub Actions.
+# Roda depois do publicar.yml (ordem alfabética), então não atrasa a publicação.
+# Ainda não substitui a checagem de pull request: o motor roda em push e disparo manual.
+name: Verificar vertaldev
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  verificar:
+    name: Typecheck e testes
+    timeout-minutes: 40
+    steps:
+      - name: Instalar dependências
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck (tsc --noEmit)
+        run: npx tsc --noEmit
+      - name: Testes do fluxo de redirecionamento
+        run: npx vitest run src/test/redirect-flow.test.tsx
+      - name: Todos os testes (Vitest)
+        run: npx vitest run
