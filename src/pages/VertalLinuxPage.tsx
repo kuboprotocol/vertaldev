@@ -261,7 +261,7 @@ function AgentPane({ t, p, st, onCredit, onOff }: { t: T; p: LProject; st: LStat
   const [bill, setBill] = useState<string | null>(null)
   const alive = useRef(true)
   useEffect(() => () => { alive.current = false }, [])
-  const DEADLINE = 15 * 60_000
+  const DEADLINE = 6 * 60 * 60_000 // LONG_RUN (2026-12-20): era 15 min; tarefa de até 2000 passos segue enquanto a aba estiver aberta
 
   const finish = (d: { charged?: number; refunded?: number }) => {
     setState('done'); setRun(null)
@@ -273,7 +273,7 @@ function AgentPane({ t, p, st, onCredit, onOff }: { t: T; p: LProject; st: LStat
     while (alive.current && Date.now() - t0 < DEADLINE) {
       const r = await agentStep(id, extra); extra = {}
       const evs = r.data?.events
-      if (evs?.length) setEvents((e) => [...e, ...evs])
+      if (evs?.length) setEvents((e) => [...e, ...evs].slice(-300)) // LONG_RUN: tela guarda os últimos 300 eventos
       if (r.status === 402) { onCredit(r.data ?? {}); finish(r.data ?? {}); return }
       if (!r.ok || !r.data) { toast.error(r.error?.startsWith('ai_') ? t.slow : t.generic); finish(r.data ?? {}); return }
       const s = r.data.status

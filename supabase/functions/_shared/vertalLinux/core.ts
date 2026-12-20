@@ -61,7 +61,7 @@ export interface Prices {
   cloudBlockMin: number; // minutos por bloco
   maxSteps: number;
 }
-export const DEFAULT_PRICES: Prices = { agentHold: 5, agentMin: 1, retailMarkup: 1.69, wholesaleMarkup: 1.2, cloudStart: 1, cloudBlock: 1, cloudBlockMin: 5, maxSteps: 14 };
+export const DEFAULT_PRICES: Prices = { agentHold: 5, agentMin: 1, retailMarkup: 1.69, wholesaleMarkup: 1.2, cloudStart: 1, cloudBlock: 1, cloudBlockMin: 5, maxSteps: 2000 }; // LONG_RUN (2026-12-20): era 14; mesmo teto dos agentes Vertal (VERTAL_AGENT_MAX_STEPS)
 
 export interface LinuxConfig {
   enabled: boolean;
@@ -78,7 +78,7 @@ function pricesFrom(raw: string | undefined): Prices {
     const o = JSON.parse(raw) as Record<string, unknown>;
     for (const k of Object.keys(out) as Array<keyof Prices>) {
       const n = Number(o?.[k]);
-      if (o && k in o && Number.isFinite(n) && n >= 0 && n <= 1000) out[k] = n;
+      if (o && k in o && Number.isFinite(n) && n >= 0 && n <= (k === "maxSteps" ? 2000 : 1000)) out[k] = n; // LONG_RUN: passos até 2000
     }
   } catch { /* JSON ruim = padrões */ }
   return out;
@@ -119,6 +119,12 @@ export function wholesaleFromUsd(costUsd: number, p: Prices = DEFAULT_PRICES): n
 export function agentCharge(wholesale: number, ok: boolean, p: Prices = DEFAULT_PRICES): number {
   if (!ok) return 0;
   return Math.min(p.agentHold, Math.max(p.agentMin, retailFromWholesale(wholesale, p)));
+}
+/** LONG_RUN: mesma conta de agentCharge, mas o teto é o total reservado no pedido (a reserva é renovada de agentHold em
+ * agentHold enquanto há saldo). Com uma reserva só, dá exatamente o mesmo valor de antes. */
+export function agentChargeUpTo(wholesale: number, ok: boolean, held: number, p: Prices = DEFAULT_PRICES): number {
+  if (!ok) return 0;
+  return Math.min(Math.max(held, 0), Math.max(p.agentMin, retailFromWholesale(wholesale, p)));
 }
 export const cloudStartCost = (p: Prices = DEFAULT_PRICES) => p.cloudStart + p.cloudBlock;
 
@@ -289,5 +295,7 @@ export function compactHist(h: Array<{ role: string; content: string }>): Array<
 export const STEP_LINES = {
   maxSteps: { pt: "Cheguei no limite de passos deste pedido. Peça de novo que eu continuo.", en: "I reached the step limit for this request. Ask again to continue.", es: "Llegué al límite de pasos de este pedido. Pide de nuevo para seguir." },
   reserve: { pt: "Este pedido usou a reserva inteira. Peça de novo que eu continuo de onde parei.", en: "This request used its whole reserve. Ask again to continue.", es: "Este pedido usó toda su reserva. Pide de nuevo para seguir." },
+  credits: { pt: "Parei aqui: seus créditos acabaram. Recarregue e peça de novo que eu continuo de onde parei.", en: "I stopped here: your credits ran out. Top up and ask again to continue from here.", es: "Me detuve aquí: se acabaron tus créditos. Recarga y pide de nuevo para seguir desde aquí." },
+  loop: { pt: "Parei: a mesma ação falhou várias vezes seguidas. Veja os resultados acima e me diga como seguir.", en: "I stopped: the same action kept failing. Check the results above and tell me how to continue.", es: "Me detuve: la misma acción falló varias veces. Mira los resultados arriba y dime cómo seguir." },
   badFormat: { pt: "O agente se enrolou no formato. Parei e devolvi os créditos. Tente de novo com um pedido mais simples.", en: "The agent got confused with the format. I stopped and gave back the credits. Try again with a simpler request.", es: "El agente se confundió con el formato. Paré y devolví los créditos. Intenta de nuevo con un pedido más simple." },
 } as const;

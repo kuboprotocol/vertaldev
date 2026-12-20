@@ -4,10 +4,11 @@
 // o tempo de Linux. Mesmo extrato do Vertal (execute_atomic_credit_deduction / _topup), categoria vertal_linux,
 // idempotência em toda cobrança/devolução. Conta admin (is_admin) nunca paga.
 import {
-  type Action, type ActResult, actionCommand, agentCharge, agentSystem, checkCommand, cloudStartCost, compactHist, type Ev, judge, type Lang, lang,
+  type Action, type ActResult, actionCommand, agentChargeUpTo, agentSystem, checkCommand, cloudStartCost, compactHist, type Ev, judge, type Lang, lang,
   LEDGER_CATEGORY, linuxAllowed, type LinuxConfig, MAX_ACTIVE_RUNS, MAX_PROJECTS, type Mode, noCreditBody, parseAgent, RECHARGE_URL, resultText,
   retailFromWholesale, RUN_STALE_MS, STEP_LINES, wholesaleFromUsd,
 } from "./core.ts";
+import { LONG_RUN_LIMITS, loopNudgeSummary, newLoopState, recordStep, type LoopState } from "../agentLongRun.ts"; // LONG_RUN
 
 export interface Project { id: string; user_id: string; name: string; mode: Mode; created_at: number; updated_at: number }
 export interface Sess { id: string; user_id: string; project_id: string; sandbox: string | null; status: string; started_at: number; last_at: number; paid_until: number; charged: number }
@@ -150,7 +151,7 @@ async function cloudExec(d: LinuxDeps, userId: string, admin: boolean, p: Projec
 /** Fecha um pedido: cobra o usado (mín. 1, máx. a reserva) e devolve o resto. Falha do cérebro = devolve tudo. */
 export async function settle(d: LinuxDeps, run: Run, okRun: boolean, final: string): Promise<{ charged: number; refunded: number }> {
   if (["done", "failed", "cancelled"].includes(run.status)) return { charged: run.charged ?? 0, refunded: run.refunded ?? 0 };
-  const c = run.held > 0 ? Math.min(run.held, agentCharge(run.wholesale, okRun && run.steps > 0, d.cfg.prices)) : 0;
+  const c = run.held > 0 ? agentChargeUpTo(run.wholesale, okRun && run.steps > 0, run.held, d.cfg.prices) : 0;
   const back = run.held - c;
   const refunded = await giveBack(d, run.user_id, back, "vertal_linux:agent", `vertal-linux-run-${run.id}`);
   const status = okRun ? "done" : "failed";
@@ -158,6 +159,10 @@ export async function settle(d: LinuxDeps, run: Run, okRun: boolean, final: stri
   run.status = status; run.charged = c; run.refunded = refunded;
   return { charged: c, refunded };
 }
+
+/** LONG_RUN: estado do detector de laço por pedido (vive na instância da função; corte = recomeça a contagem). */
+const loopStates = new Map<string, LoopState>();
+void LONG_RUN_LIMITS;
 
 type StepBody = { results?: Array<{ id: string } & ActResult>; approve?: boolean };
 
@@ -168,7 +173,7 @@ async function agentStep(d: LinuxDeps, userId: string, admin: boolean, run: Run,
   const t0 = d.now();
   let pending: Action[] = run.pending ?? [];
   const save = async (status: string) => {
-    await d.store.updateRun(run.id, { history: hist, pending: pending.length ? pending : null, wholesale: run.wholesale, steps: run.steps, status, updated_at: d.now() });
+    await d.store.updateRun(run.id, { history: hist, pending: pending.length ? pending : null, wholesale: run.wholesale, steps: run.steps, held: run.held, status, updated_at: d.now() });
     run.status = status;
   };
   const reply = (status: string, extra: Record<string, unknown> = {}) => ok({ run: run.id, status, events, pending: pending.length ? pending : undefined, steps: run.steps, hold: run.held, ...extra });
@@ -177,6 +182,18 @@ async function agentStep(d: LinuxDeps, userId: string, admin: boolean, run: Run,
     await save("running");
     const s = await settle(d, run, run.steps > 0, "insufficient_credits");
     return { status: 402, body: noCreditBody(r.needed ?? 1, r.balance ?? 0, l, { run: run.id, events, ...s }) } as Out;
+  };
+  // LONG_RUN: detector de laço (mesma ação falhando 3x → aviso ao cérebro; 5x, ou 8 falhas seguidas → para).
+  const loop = loopStates.get(run.id) ?? newLoopState();
+  const track = (a: Action, okAct: boolean, lines: string[]): boolean => {
+    const { verdict, repeats, state } = recordStep(loopStates.get(run.id) ?? loop, { tool: a.tool, cmd: a.cmd, path: a.path }, okAct);
+    loopStates.set(run.id, state);
+    if (verdict === "nudge") lines.push(loopNudgeSummary(a.tool, repeats, l));
+    return verdict === "stop";
+  };
+  const loopStop = async (): Promise<Out> => {
+    pending = []; loopStates.delete(run.id);
+    events.push({ type: "say", text: STEP_LINES.loop[l] }); await save("running"); const s = await settle(d, run, true, STEP_LINES.loop[l]); return reply("done", s);
   };
   const runCloud = async (acts: Action[], lines: string[]): Promise<Out | null> => {
     for (const a of acts) {
@@ -187,10 +204,12 @@ async function agentStep(d: LinuxDeps, userId: string, admin: boolean, run: Run,
         if (r.error === "insufficient_credits") return credit402(r);
         const rr = { skipped: r.error }; events.push({ type: "action", action: a, result: rr }); lines.push(resultText(a, rr));
         if (r.error === "linux_off") { pending = []; await save("paused"); return reply("linux_off"); }
+        if (track(a, false, lines)) return loopStop(); // LONG_RUN
         continue;
       }
       const rr = { code: r.code, out: r.out, err: r.err };
       events.push({ type: "action", action: a, result: rr }); lines.push(resultText(a, rr));
+      if (track(a, rr.code === 0, lines)) return loopStop();
     }
     return null;
   };
@@ -206,6 +225,7 @@ async function agentStep(d: LinuxDeps, userId: string, admin: boolean, run: Run,
         if (!r) return reply("local", { need: "results" });
         const rr = r.skipped ? { skipped: String(r.skipped).slice(0, 200) } : { code: r.code, out: String(r.out ?? "").slice(0, 30_000), err: String(r.err ?? "").slice(0, 10_000) };
         events.push({ type: "action", action: a, result: rr }); lines.push(resultText(a, rr));
+        if (track(a, !r.skipped && r.code === 0, lines)) return loopStop();
       }
     } else {
       const stop = await runCloud(pending, lines);
@@ -220,6 +240,14 @@ async function agentStep(d: LinuxDeps, userId: string, admin: boolean, run: Run,
   while (true) {
     if (run.steps >= P.maxSteps) {
       const msg = STEP_LINES.maxSteps[l];
+      events.push({ type: "say", text: msg }); await save("running"); const s = await settle(d, run, true, msg); return reply("done", s);
+    }
+    if (run.held > 0 && retailFromWholesale(run.wholesale, P) >= run.held && P.agentHold > 0) {
+      // LONG_RUN: renova a reserva (mesmo valor de antes, agentHold) enquanto há saldo; sem saldo → para e avisa.
+      const n = Math.round(run.held / P.agentHold);
+      const c = await charge(d, userId, admin, P.agentHold, "vertal_linux:agent", `vertal-linux-run-hold-${run.id}-${n}`, { project: p.id, mode: run.mode, renew: n });
+      if (c.ok && c.charged > 0) { run.held += c.charged; await save("running"); continue; }
+      const msg = c.error === "insufficient_credits" ? STEP_LINES.credits[l] : STEP_LINES.reserve[l];
       events.push({ type: "say", text: msg }); await save("running"); const s = await settle(d, run, true, msg); return reply("done", s);
     }
     if (run.held > 0 && retailFromWholesale(run.wholesale, P) >= run.held) {
