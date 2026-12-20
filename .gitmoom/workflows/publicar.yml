@@ -2,7 +2,7 @@
 #
 # Modo, pela variável VAR_VERTAL_PUBLISH_MODE do motor (vars.VERTAL_PUBLISH_MODE):
 #   vazio ou "teste"  só confere: migrações em --dry-run e uma versão do site enviada SEM tráfego (o site no ar não muda)
-#   "publicar"        põe o site no ar (wrangler deploy)
+#   "publicar"        põe o site no ar (wrangler versions upload + versions deploy 100%, sem mexer nas rotas)
 #
 # Migrações, pela variável VAR_VERTAL_MIGRATIONS do motor (vars.VERTAL_MIGRATIONS):
 #   vazio             só confere (--dry-run), em qualquer modo. O banco do kubovibe recebe as migrações
@@ -56,7 +56,13 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "Falta o segredo CLOUDFLARE_API_TOKEN no motor."; exit 1; }
           if [ "$PUBLISH_MODE" = "publicar" ]; then
-            npx --yes wrangler deploy
+            # Envia a versão e põe 100% do tráfego nela. Não usa "wrangler deploy" porque ele também
+            # regrava as rotas da zona vertal.dev, e o token do motor só edita Workers (sem acesso à zona).
+            # As rotas (vertal.dev/*, www.vertal.dev/*) já existem e não mudam.
+            npx --yes wrangler versions upload --message "GitMoon $GITMOON_SHA" | tee /tmp/vertal-upload.log
+            VERSION_ID=$(grep -oE 'Worker Version ID: [0-9a-f-]{36}' /tmp/vertal-upload.log | grep -oE '[0-9a-f-]{36}' | tail -1)
+            test -n "$VERSION_ID" || { echo "Não achei o ID da versão enviada."; exit 1; }
+            npx --yes wrangler versions deploy "$VERSION_ID@100%" --yes --message "GitMoon $GITMOON_SHA"
           else
             echo "Modo teste: versão enviada sem tráfego."
             npx --yes wrangler versions upload --message "GitMoon $GITMOON_SHA (teste)"
