@@ -1,0 +1,63 @@
+# Publica o vertal.dev a partir do GitMoon. Quem roda é o GitMoon Action (motor do GitMoon, docs/ACTIONS.md lá).
+#
+# Modo, pela variável VAR_VERTAL_PUBLISH_MODE do motor (vars.VERTAL_PUBLISH_MODE):
+#   vazio ou "teste"  só confere: migrações em --dry-run e uma versão do site enviada SEM tráfego (o site no ar não muda)
+#   "publicar"        põe o site no ar (wrangler deploy)
+#
+# Migrações, pela variável VAR_VERTAL_MIGRATIONS do motor (vars.VERTAL_MIGRATIONS):
+#   vazio             só confere (--dry-run), em qualquer modo. O banco do kubovibe recebe as migrações
+#                     pela integração Supabase do GitHub; a conexão do motor é só leitura (gitmoon_action_ro).
+#   "aplicar"         com o modo "publicar", aplica as migrações (precisa de uma conexão com escrita)
+#
+# Segredos do motor (SECRET_<NOME>, criados pelo dono no painel do serviço, nunca neste arquivo):
+#   SUPABASE_DB_URL        conexão do banco (Session pooler do projeto kubovibe)
+#   CLOUDFLARE_API_TOKEN   token com permissão de editar Workers
+#   CLOUDFLARE_ACCOUNT_ID  conta Cloudflare do vertal.dev
+#
+# Enquanto o Cloudflare Workers Builds continuar publicando a partir do GitHub, deixe o modo em "teste":
+# duas origens publicando ao mesmo tempo podem pôr versões diferentes no ar.
+name: Publicar vertal.dev
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+env:
+  PUBLISH_MODE: ${{ vars.VERTAL_PUBLISH_MODE }}
+  MIGRATIONS_MODE: ${{ vars.VERTAL_MIGRATIONS }}
+jobs:
+  banco:
+    name: Banco de dados (migrações)
+    timeout-minutes: 15
+    steps:
+      - name: Migrações do Supabase
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          test -n "$SUPABASE_DB_URL" || { echo "Falta o segredo SUPABASE_DB_URL no motor."; exit 1; }
+          if [ "$PUBLISH_MODE" = "publicar" ] && [ "$MIGRATIONS_MODE" = "aplicar" ]; then
+            printf 'y\n' | npx --yes supabase@2 db push --db-url "$SUPABASE_DB_URL"
+          else
+            echo "Migrações só conferidas: mostra o que seria aplicado (--dry-run)."
+            npx --yes supabase@2 db push --db-url "$SUPABASE_DB_URL" --dry-run
+          fi
+  site:
+    name: Site (Cloudflare Worker vertaldev)
+    needs: banco
+    timeout-minutes: 45
+    steps:
+      - name: Instalar dependências
+        run: npm ci --no-audit --no-fund
+      - name: Build
+        run: npm run build:cloudflare
+      - name: Enviar ao Cloudflare
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "Falta o segredo CLOUDFLARE_API_TOKEN no motor."; exit 1; }
+          if [ "$PUBLISH_MODE" = "publicar" ]; then
+            npx --yes wrangler deploy
+          else
+            echo "Modo teste: versão enviada sem tráfego."
+            npx --yes wrangler versions upload --message "GitMoon $GITMOON_SHA (teste)"
+          fi
