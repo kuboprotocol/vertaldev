@@ -105,7 +105,7 @@ describe('flags (VERTAL_GPU_CONFIG)', () => {
 })
 
 // ── servidor com dependências falsas ─────────────────────────────────────────────────────────────────────
-function fake(opts: { balance?: number; admin?: boolean; startFails?: boolean; brain?: string[] } = {}) {
+function fake(opts: { balance?: number; admin?: boolean; startFails?: boolean; brain?: string[]; cost?: number; execCode?: number } = {}) {
   const projects = new Map<string, Project>(), sessions = new Map<string, Sess>(), runs = new Map<string, Run>()
   const ledger: Array<{ kind: 'debit' | 'refund'; amount: number; key: string }> = []
   let bal = opts.balance ?? 100, n = 0, clock = 1_000_000
@@ -145,10 +145,10 @@ function fake(opts: { balance?: number; admin?: boolean; startFails?: boolean; b
     refund: async (_u, amount, _r, key) => { if (!ledger.some((l) => l.key === key)) { bal += amount; ledger.push({ kind: 'refund', amount, key }) } return true },
     sandbox: async <T,>(path: string) => {
       if (path === '/start') return { status: opts.startFails ? 500 : 200, data: (opts.startFails ? null : { ok: true, sandbox: 'sb-1' }) as T | null }
-      if (path === '/exec') return { status: 200, data: { code: 0, out: 'ok', err: '' } as T }
+      if (path === '/exec') return { status: 200, data: { code: opts.execCode ?? 0, out: 'ok', err: '' } as T }
       return { status: 200, data: { ok: true, alive: false } as T }
     },
-    brain: async () => { const c = brainQueue.shift(); return c === undefined ? { error: 'ai_empty' } : { content: c, costUsd: 0.0004 } },
+    brain: async () => { const c = brainQueue.shift(); return c === undefined ? { error: 'ai_empty' } : { content: c, costUsd: opts.cost ?? 0.0004 } },
   }
   return { d, ledger, balance: () => bal }
 }
@@ -226,6 +226,55 @@ describe('servidor: acesso, escolha do modo e créditos', () => {
     expect((await call(f.d, TEST, { op: 'cloud_exec', project: p.id, cmd: 'hydra -l a 1.2.3.4 ssh' })).status).toBe(403)
     expect((await call(f.d, TEST, { op: 'cloud_exec', project: p.id, cmd: 'rm -rf x' })).status).toBe(409)
     expect((await call(f.d, TEST, { op: 'cloud_exec', project: p.id, cmd: 'ls' })).body).toMatchObject({ ok: true, code: 0, charged: 0 })
+  })
+})
+
+
+describe('LONG_RUN: tarefa longa no Linux (até 2000 passos)', () => {
+  const step = (i: number) => `{"say":"passo ${i}","actions":[{"tool":"run","cmd":"echo ${i}"}],"done":false}`
+  it('padrão 2000 passos; config aceita até 2000', () => {
+    expect(DEFAULT_PRICES.maxSteps).toBe(2000)
+    expect(linuxConfig({ VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_LINUX_AGENT_PRICES: '{"maxSteps":1500}' }) }).prices.maxSteps).toBe(1500)
+  })
+  it('passa de 14 passos e renova a reserva de 5 em 5 (mesmo preço)', async () => {
+    // cada chamada custa ~US$0,02 → ~2 créditos de varejo; 20 passos ≈ 40 créditos
+    const brain = [...Array.from({ length: 20 }, (_, i) => step(i)), '{"say":"feito","actions":[],"done":true}']
+    const f = fake({ brain, cost: 0.02 })
+    const p = (await call(f.d, TEST, { op: 'project_create', name: 'n', mode: 'cloud' })).body.project as Project
+    await call(f.d, TEST, { op: 'cloud_start', project: p.id })
+    const s = await call(f.d, TEST, { op: 'agent_start', project: p.id, prompt: 'tarefa longa' })
+    let r = await call(f.d, TEST, { op: 'agent_step', run: s.body.run })
+    for (let i = 0; i < 30 && r.body.status === 'running'; i++) r = await call(f.d, TEST, { op: 'agent_step', run: s.body.run })
+    expect(r.body.status).toBe('done')
+    expect(Number(r.body.steps)).toBeGreaterThan(14)
+    const holds = f.ledger.filter((l) => l.kind === 'debit' && l.key.startsWith('vertal-linux-run-hold-')).map((l) => l.amount)
+    expect(holds.length).toBeGreaterThan(1)
+    expect(holds.every((a) => a === 5)).toBe(true)
+    expect(Number(r.body.charged) + Number(r.body.refunded)).toBe(holds.reduce((a, b) => a + b, 0))
+  })
+  it('sem saldo para renovar: para, avisa e cobra só a reserva já feita', async () => {
+    const brain = Array.from({ length: 30 }, (_, i) => step(i))
+    const f = fake({ brain, cost: 0.02, balance: 12 })
+    const p = (await call(f.d, TEST, { op: 'project_create', name: 'n', mode: 'cloud' })).body.project as Project
+    await call(f.d, TEST, { op: 'cloud_start', project: p.id })
+    const s = await call(f.d, TEST, { op: 'agent_start', project: p.id, prompt: 'tarefa longa' })
+    let r = await call(f.d, TEST, { op: 'agent_step', run: s.body.run })
+    for (let i = 0; i < 30 && r.body.status === 'running'; i++) r = await call(f.d, TEST, { op: 'agent_step', run: s.body.run })
+    expect(r.body.status).toBe('done')
+    expect(JSON.stringify(r.body.events)).toMatch(/créditos acabaram/)
+    expect(f.balance()).toBeGreaterThanOrEqual(0)
+  })
+  it('mesma ação falhando 5 vezes: para sozinho', async () => {
+    const same = '{"say":"de novo","actions":[{"tool":"run","cmd":"npm run build"}],"done":false}'
+    const f = fake({ brain: Array.from({ length: 12 }, () => same), execCode: 1 })
+    const p = (await call(f.d, TEST, { op: 'project_create', name: 'n', mode: 'cloud' })).body.project as Project
+    await call(f.d, TEST, { op: 'cloud_start', project: p.id })
+    const s = await call(f.d, TEST, { op: 'agent_start', project: p.id, prompt: 'build' })
+    let r = await call(f.d, TEST, { op: 'agent_step', run: s.body.run })
+    for (let i = 0; i < 10 && r.body.status === 'running'; i++) r = await call(f.d, TEST, { op: 'agent_step', run: s.body.run })
+    expect(r.body.status).toBe('done')
+    expect(Number(r.body.steps)).toBe(5)
+    expect(JSON.stringify(r.body.events)).toMatch(/mesma ação falhou/)
   })
 })
 
