@@ -261,7 +261,13 @@ export const EDITOR_ERRORS: Record<string, string> = {
 
 /** Motor fora (Modal pausado por limite de gasto/workspace desativado) pelo texto da resposta. */
 export function enginePausedText(status: number, txt: string): boolean {
-  return status >= 500 && /spend limit|is disabled|workspace|billing|budget|stopped|app .* not found/i.test(txt) || status === 503;
+  if (status >= 200 && status < 300) return false;
+  if (status === 503) return true;
+  const t = String(txt ?? "").slice(0, 2000);
+  // O Modal parado responde 404/402/429 "modal-http: workspace … is disabled" (visto 20/12/2026) — não só 5xx.
+  if (/^\s*modal-http:/i.test(t) && /disabled|stopped|spend|limit|billing|budget|suspended|not found/i.test(t)) return true;
+  if (/workspace\s+\S+\s+(?:is|has been)\s+disabled|spend(?:ing)?[\s_-]*limit|billing\s+(?:limit|hold|suspended)/i.test(t)) return true;
+  return status >= 500 && /is disabled|workspace|billing|budget|stopped|app .* not found/i.test(t);
 }
 
 const STAT_KEYS = ["duration", "source", "removed_s", "cuts", "size", "format", "frame_mode", "captions", "hook", "numbers", "broll", "pace", "label"] as const;

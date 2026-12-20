@@ -77,6 +77,10 @@ describe('Vertal AI Editor · id assinado e respostas', () => {
     expect(enginePausedText(500, 'workspace is disabled: spend limit reached')).toBe(true);
     expect(enginePausedText(503, '')).toBe(true);
     expect(enginePausedText(400, 'bad')).toBe(false);
+    expect(enginePausedText(404, 'modal-http: workspace ac-0RsMXWIOO0ffwKqRwTvm5i is disabled')).toBe(true);
+    expect(enginePausedText(402, 'Workspace exceeded its spend limit')).toBe(true);
+    expect(enginePausedText(404, 'job not found')).toBe(false);
+    expect(enginePausedText(200, 'workspace is disabled')).toBe(false);
     expect(publicVariants({ variants: [{ label: 'A', duration: 35, uploaded: true, secret_path: '/out/x' }] })).toEqual([{ label: 'A', duration: 35, uploaded: true }]);
     expect(proposedCredits(0.0046)).toBe(1);
     expect(proposedCredits(0.03)).toBe(2);
