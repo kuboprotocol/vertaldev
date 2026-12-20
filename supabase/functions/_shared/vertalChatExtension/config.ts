@@ -8,7 +8,10 @@
 //   VERTAL_CHAT_EXTENSION_AGENT      "true" liga o agente que age nas abas do próprio usuário (padrão: desligado)
 //   VERTAL_CHAT_EXTENSION_TRADE      "true" mostra a aba Trade na extensão. Quem decide de verdade continua sendo o
 //                                    Vertal Trade AI (VERTAL_TRADE_ENABLED + VERTAL_TRADE_USER_IDS, só testnet/paper).
-//   VERTAL_CHAT_EXTENSION_MAX_STEPS  máximo de passos por tarefa do agente (padrão 25, teto 40)
+//   VERTAL_CHAT_EXTENSION_MAX_STEPS  máximo de passos por tarefa do agente (padrão = VERTAL_AGENT_MAX_STEPS, 2000, com a
+//                                    tarefa longa ligada; 25 com ela desligada; teto 2000 — LONG_RUN 2026-12-20, antes teto 40)
+
+import { LONG_RUN_LIMITS, loadLongRunConfig } from "../agentLongRun.ts"; // LONG_RUN
 
 export type ChatExtEnv = Record<string, string | undefined>;
 
@@ -47,11 +50,13 @@ export function isChatExtEnabled(env: ChatExtEnv, userId: string): boolean {
 export interface ChatExtFlags { agent: boolean; trade: boolean; maxSteps: number }
 
 export function chatExtFlags(env: ChatExtEnv): ChatExtFlags {
-  const n = Math.floor(Number(env.VERTAL_CHAT_EXTENSION_MAX_STEPS ?? 25));
+  const longRun = loadLongRunConfig(env); // LONG_RUN: mesma regra de 2000 passos dos outros agentes (kill switch volta a 25)
+  const fallback = longRun.enabled ? longRun.maxSteps : 25;
+  const n = Math.floor(Number(env.VERTAL_CHAT_EXTENSION_MAX_STEPS ?? fallback));
   return {
     agent: truthy(env.VERTAL_CHAT_EXTENSION_AGENT),
     trade: truthy(env.VERTAL_CHAT_EXTENSION_TRADE),
-    maxSteps: Number.isFinite(n) && n > 0 ? Math.min(n, 40) : 25,
+    maxSteps: Number.isFinite(n) && n > 0 ? Math.min(n, LONG_RUN_LIMITS.maxSteps) : fallback,
   };
 }
 

@@ -60,6 +60,13 @@ import { bindAttachments, hasAttachments, takeAttachments, waitAttachments } fro
 import { autosaveChatArtifacts } from '@/lib/chatFiles/autosave';
 import { setChatFilesConversation } from '@/components/vertal-chat/files/events';
 import { callWithOneRetry, deniedAgain, isDenialResult, personaV3ClientAllowed } from '@/lib/chatAgent/personaV3Client'; // PERSONA_V3
+// LONG_RUN (2026-12-20): tarefa longa até 2000 passos, detecção de laço, parada por créditos e checkpoint no aparelho.
+import {
+  LONG_RUN_LIMITS, creditsStopLine, loopNudgeSummary, loopStopSummary, newLoopState, parseAgentBudget, recordStep,
+  type AgentBudget, type LongRunLang,
+} from '../../supabase/functions/_shared/agentLongRun';
+import { appendStep, updateStep } from '@/lib/longRun/steps';
+import { clearLongRunCheckpoint, longRunLangOf, longRunResumeText, readLongRunCheckpoint, saveLongRunCheckpoint } from '@/lib/longRun/checkpoint';
 
 export interface ChatStep {
   label: string;
@@ -73,6 +80,8 @@ export interface VertalMessage {
   extras: MessageExtras;
   /** Só na mensagem em andamento: o que o agente está fazendo agora. */
   steps?: ChatStep[];
+  /** LONG_RUN: passos antigos que saíram da tela (a lista mostra só os últimos ~30). */
+  stepsHidden?: number;
   pending?: boolean;
   /** O chat guardou ou esqueceu algo da memória neste turno (aviso discreto, não vai para o histórico). */
   memory?: { saved: number; forgotten: number };
@@ -127,6 +136,23 @@ interface AgentResponse {
   vertal_ai_offer?: { video?: boolean };
   /** Auto-continue (flag no servidor): no fim de um ciclo o agente devolve as próximas ações e o chat segue sozinho, até "max" ciclos extras. */
   auto_continue?: { max?: number };
+  /** LONG_RUN (flag no servidor): orçamento de passos do pedido (até 2000). */
+  agent_budget?: AgentBudget;
+}
+
+/** LONG_RUN: créditos acabaram no meio da tarefa (o chat para e avisa, sem erro vermelho). */
+class CreditsOut extends Error {
+  constructor() {
+    super('credits_out');
+    this.name = 'CreditsOut';
+  }
+}
+/** LONG_RUN: limite de mensagens por minuto (o chat espera e segue sozinho). */
+class RateLimited extends Error {
+  constructor() {
+    super('rate_limited');
+    this.name = 'RateLimited';
+  }
 }
 
 interface AgentCallOptions {
@@ -139,6 +165,8 @@ interface AgentCallOptions {
   signal?: AbortSignal;
   /** Contexto extra de um preset do chat (ex.: Dona Maria Pix: persona e conector escolhido). Nunca leva chaves. */
   extraContext?: Record<string, unknown>;
+  /** LONG_RUN: tarefa longa em andamento (créditos/limite viram parada/espera, não erro). */
+  longRun?: boolean;
 }
 
 async function callAgent(
@@ -157,6 +185,7 @@ async function callAgent(
         ...(options.final ? { final: true } : {}),
         // Este cliente sabe continuar sozinho; o servidor só usa isso com a flag ligada para a conta.
         auto_continue: true,
+        long_run: true, // LONG_RUN: o servidor devolve agent_budget quando a flag vale para a conta
         ...(options.plan ? { plan: options.plan } : {}),
         context: {
           ...(options.extraContext ?? {}),
@@ -171,6 +200,8 @@ async function callAgent(
   if (options.signal?.aborted) throw new TurnStopped();
   if (error) {
     const code = await functionErrorCode(error);
+    if (options.longRun && (code === 'deduction_failed' || code === 'insufficient_credits')) throw new CreditsOut(); // LONG_RUN
+    if (options.longRun && code?.startsWith('rate_limit_exceeded')) throw new RateLimited(); // LONG_RUN
     if (code?.startsWith('rate_limit_exceeded')) throw new Error('Muitas mensagens em pouco tempo. Aguarde um minuto.');
     throw new Error((code && AGENT_ERRORS[code]) || 'Não foi possível responder agora. Tente de novo.');
   }
@@ -209,6 +240,8 @@ export function useVertalChat(options: {
   const [livePreview, setLivePreview] = useState<string | null>(null);
   /** Cartão "Ativar Vertal AI" pendente (some ao mandar a próxima mensagem). */
   const [vertalAiOffer, setVertalAiOffer] = useState<{ video: boolean } | null>(null);
+  /** LONG_RUN: tarefa longa cortada nesta conversa (aba fechou, rede caiu): oferece retomar. */
+  const [longRunResume, setLongRunResume] = useState<{ steps: number; maxSteps: number } | null>(null);
 
   // Refs: o turno do agente é longo e não pode ler estado velho de um render anterior.
   const messagesRef = useRef(messages);
@@ -400,6 +433,7 @@ export function useVertalChat(options: {
     formApprovalRef.current?.resolve({ action: 'cancel' });
   }, []);
 
+  const sendRef = useRef<((raw: string) => Promise<void>) | null>(null); // LONG_RUN: retomar usa o send atual
   const send = useCallback(async (raw: string) => {
     const text = raw.trim();
     if (!text || busy || !user?.id) return;
@@ -464,7 +498,7 @@ export function useVertalChat(options: {
     const finish = async (finalText: string) => {
       const extras: MessageExtras = { artifacts: [...made], panels: [...panels], errors: [...errors] };
       patchDraft((m) => ({
-        ...m, text: finalText, extras, steps: undefined, pending: false,
+        ...m, text: finalText, extras, steps: undefined, stepsHidden: undefined, pending: false,
         ...(memory.saved || memory.forgotten ? { memory: { ...memory } } : {}),
       }));
       await checkpointing.catch(() => undefined);
@@ -520,11 +554,13 @@ export function useVertalChat(options: {
         return id;
       };
 
-      const addStep = (label: string) => patchDraft((m) => ({ ...m, steps: [...(m.steps ?? []), { label, state: 'running' }] }));
+      // LONG_RUN: a lista na tela guarda só os últimos ~30 passos (stepsHidden conta os que saíram); índices continuam absolutos.
+      const viewOf = (m: VertalMessage) => ({ steps: m.steps ?? [], stepsHidden: m.stepsHidden ?? 0 });
+      const addStep = (label: string) => patchDraft((m) => ({ ...m, ...appendStep<ChatStep>(viewOf(m), { label, state: 'running' }) }));
       const finishStep = (index: number, state: ChatStep['state']) =>
-        patchDraft((m) => ({ ...m, steps: (m.steps ?? []).map((s, i) => (i === index ? { ...s, state } : s)) }));
+        patchDraft((m) => ({ ...m, ...updateStep<ChatStep>(viewOf(m), index, (s) => ({ ...s, state })) }));
       const relabelStep = (index: number, label: string) => // PERSONA_V3: progresso do Vibe Code no próprio passo
-        patchDraft((m) => ({ ...m, steps: (m.steps ?? []).map((s, i) => (i === index && s.state === 'running' ? { ...s, label } : s)) }));
+        patchDraft((m) => ({ ...m, ...updateStep<ChatStep>(viewOf(m), index, (s) => (s.state === 'running' ? { ...s, label } : s)) }));
       let stepCount = 0;
       const pushStep = (label: string) => {
         addStep(label);
@@ -597,6 +633,10 @@ export function useVertalChat(options: {
        * Laço do agente: pergunta → ações → resultados → nova rodada, até o agente
        * responder sem ações ou acabar o limite de rodadas (aí ele responde com o que tem).
        */
+      /** LONG_RUN: estado da tarefa longa deste pedido (orçamento vem do servidor na 1ª resposta). */
+      const longRun: { budget: AgentBudget | null; loop: ReturnType<typeof newLoopState>; lang: LongRunLang; progress: string[]; creditsOut: boolean; rateWaits: number } = {
+        budget: null, loop: newLoopState(), lang: longRunLangOf(text), progress: [], creditsOut: false, rateWaits: 0,
+      };
       const runLoop = async (opts: { plan?: ChatPlanState; show: boolean }) => {
         const replies: string[] = [];
         let toolResults: ToolResult[] = [];
@@ -604,17 +644,54 @@ export function useVertalChat(options: {
         let repairs = 0;
         // Auto-continue: cada ciclo extra ganha um novo orçamento de rodadas/chamadas (o teto vem do servidor).
         let segment = 0;
-        let callsCap = MAX_AGENT_CALLS;
-        for (let round = 0; round <= MAX_TOOL_ROUNDS && calls < callsCap; round++) {
+        let callsCap: number = MAX_AGENT_CALLS;
+        // LONG_RUN: com orçamento do servidor, o laço segue até o agente terminar, o teto de passos, o detector de laço
+        // ou o saldo. Sem orçamento (flag desligada), tudo fica exatamente como antes.
+        let roundsCap: number = MAX_TOOL_ROUNDS;
+        let forceFinal = false;
+        for (let round = 0; round <= roundsCap && calls < callsCap; round++) {
           checkStop();
-          const last = round === MAX_TOOL_ROUNDS || calls >= callsCap - 1;
+          const budgetOn = !!longRun.budget && !opts.plan;
+          const last = budgetOn
+            ? forceFinal || longRun.loop.steps >= longRun.budget!.max_steps || calls >= callsCap - 1
+            : round === MAX_TOOL_ROUNDS || calls >= callsCap - 1;
           calls++;
+          const sentReplies = budgetOn ? replies.slice(-LONG_RUN_LIMITS.repliesKept) : replies; // LONG_RUN: contexto não cresce sem fim
           const ask = () => callAgent(
-            round === 0 ? history : [...history, { role: 'assistant' as const, content: replies.join('\n\n') || '(executando ferramentas)' }],
+            round === 0 ? history : [...history, { role: 'assistant' as const, content: sentReplies.join('\n\n') || '(executando ferramentas)' }],
             round === 0 ? [] : toolResults,
-            { conversationId: conversationForAgent, final: round > 0 && last, plan: opts.plan, signal, extraContext: optionsRef.current.agentContext?.() },
+            { conversationId: conversationForAgent, final: round > 0 && last, plan: opts.plan, signal, extraContext: optionsRef.current.agentContext?.(), longRun: !!longRun.budget },
           );
-          const turn = await guard(v3 ? callWithOneRetry(ask, { isStop: (e) => e instanceof TurnStopped || signal.aborted }) : ask()); // PERSONA_V3: 1 nova tentativa sozinha
+          let turn: AgentResponse;
+          try {
+            turn = await guard(v3 ? callWithOneRetry(ask, { isStop: (e) => e instanceof TurnStopped || signal.aborted || e instanceof CreditsOut || e instanceof RateLimited }) : ask()); // PERSONA_V3: 1 nova tentativa sozinha
+          } catch (e) {
+            if (e instanceof CreditsOut) {
+              // LONG_RUN: saldo acabou → para aqui, guarda o que saiu e avisa (sem erro vermelho).
+              replies.push(creditsStopLine(longRun.loop.steps, longRun.lang));
+              longRun.creditsOut = true;
+              if (opts.show) { shownText = replies.join('\n\n'); patchDraft((m) => ({ ...m, text: shownText })); }
+              break;
+            }
+            if (e instanceof RateLimited && longRun.rateWaits < 5) {
+              // LONG_RUN: limite por minuto → espera e tenta a mesma rodada de novo.
+              longRun.rateWaits++;
+              const waitStep = pushStep(longRun.lang === 'en' ? 'Waiting a minute (message limit)' : longRun.lang === 'es' ? 'Esperando un minuto (límite de mensajes)' : 'Esperando um minuto (limite de mensagens)');
+              await guard(new Promise((r) => setTimeout(r, 30_000)));
+              finishStep(waitStep, 'done');
+              calls--;
+              round--;
+              continue;
+            }
+            throw e;
+          }
+          if (!longRun.budget && turn.agent_budget) {
+            longRun.budget = parseAgentBudget(turn.agent_budget);
+            if (longRun.budget) {
+              roundsCap = longRun.budget.max_calls;
+              callsCap = Math.max(callsCap, longRun.budget.max_calls);
+            }
+          }
           if (turn.memory) {
             memory.saved += turn.memory.saved;
             memory.forgotten += turn.memory.forgotten;
@@ -632,6 +709,7 @@ export function useVertalChat(options: {
           }
           const actions = turn.actions.filter((a) => a.tool !== 'plan');
           if (actions.length === 0) break;
+          if (last && longRun.budget && !opts.plan) break; // LONG_RUN: rodada final (teto/laço/saldo) não executa mais nada
           if (last) {
             // Ciclo no limite com trabalho pendente: segue sozinho (nunca pede "continue"), até o teto do servidor.
             const max = Math.min(Math.max(Number(turn.auto_continue?.max ?? 0), 0), 5);
@@ -661,6 +739,29 @@ export function useVertalChat(options: {
           // Resultados acumulam entre rodadas (ex.: a busca continua visível quando o agente lê uma página).
           toolResults = [...toolResults, ...outcomes.map((o) => o.result)].slice(-MAX_TOOL_RESULTS);
           let followUp = outcomes.some((o) => o.needsFollowUp);
+          if (longRun.budget && !opts.plan) {
+            // LONG_RUN: conta os passos e vigia laço (mesma ação falhando de novo e de novo).
+            for (let i = 0; i < outcomes.length; i++) {
+              const ok = !outcomes[i].error && outcomes[i].result.ok !== false;
+              const rec = recordStep(longRun.loop, (actions[i] ?? { tool: outcomes[i].result.tool }) as unknown as Record<string, unknown>, ok);
+              longRun.loop = rec.state;
+              if (rec.verdict === 'nudge') toolResults = [...toolResults, { tool: 'vertal_loop_guard', ok: false, summary: loopNudgeSummary(String(outcomes[i].result.tool), rec.repeats, longRun.lang) }].slice(-MAX_TOOL_RESULTS);
+              if (rec.verdict === 'stop' && !forceFinal) {
+                forceFinal = true;
+                toolResults = [...toolResults, { tool: 'vertal_loop_guard', ok: false, summary: loopStopSummary(rec.state.stopReason, rec.state.steps, longRun.lang) }].slice(-MAX_TOOL_RESULTS);
+              }
+            }
+            if (longRun.loop.steps >= longRun.budget.max_steps && !forceFinal) {
+              forceFinal = true;
+              toolResults = [...toolResults, { tool: 'vertal_loop_guard', ok: false, summary: loopStopSummary('budget', longRun.loop.steps, longRun.lang) }].slice(-MAX_TOOL_RESULTS);
+            }
+            longRun.progress.push(...outcomes.filter((o) => !o.error && o.result.ok !== false).map((o) => String(o.result.summary ?? o.result.tool).split('\n')[0].slice(0, 140)));
+            longRun.progress = longRun.progress.slice(-12);
+            saveLongRunCheckpoint({ conversationId: conversationForAgent, request: text, steps: longRun.loop.steps, maxSteps: longRun.budget.max_steps, progress: longRun.progress });
+            // Falha que o agente pode corrigir: segue (o detector de laço é quem para), em vez de 1 só correção.
+            if (!followUp && outcomes.some((o) => isRetryableFailure(o.result))) followUp = true;
+            if (forceFinal) followUp = true; // uma rodada final para dizer o que foi feito e o que falta
+          }
           // Autocorreção: uma ferramenta falhou por algo que o agente pode ajustar → ele ganha uma rodada.
           if (!followUp && repairs < MAX_REPAIR_ROUNDS && outcomes.some((o) => isRetryableFailure(o.result))) {
             repairs++;
@@ -735,8 +836,10 @@ export function useVertalChat(options: {
 
       const finalText = replies.join('\n\n') || (made.length ? 'Pronto.' : errors.length ? 'Não consegui concluir.' : '…');
       await finish(finalText);
+      if (!longRun.creditsOut) clearLongRunCheckpoint(conversationForAgent); // LONG_RUN: terminou (sem saldo, fica para retomar)
     } catch (e) {
       if (e instanceof TurnStopped || signal.aborted) {
+        clearLongRunCheckpoint(convId); // LONG_RUN: parado pelo usuário não vira "retomar"
         // Parado pelo usuário: guarda o que já tinha saído; sem nada, tira o rascunho.
         const partial = [shownText, ...planNotes].filter(Boolean).join('\n\n');
         if (partial || made.length > 0) {
@@ -752,7 +855,7 @@ export function useVertalChat(options: {
         // KYC no celular: o turno já estava guardado; fecha com o que saiu (o cartão "em andamento" não fica para sempre).
         if (savedRowId) await finish([shownText, 'Não consegui concluir.'].filter(Boolean).join('\n\n')).catch(() => undefined);
         // Sem resposta: tira o rascunho; a mensagem do usuário fica para ele tentar de novo.
-        setMessages((list) => list.filter((m) => m.id !== draftId || m.text || m.extras.artifacts.length > 0).map((m) => (m.id === draftId ? { ...m, steps: undefined, pending: false } : m)));
+        setMessages((list) => list.filter((m) => m.id !== draftId || m.text || m.extras.artifacts.length > 0).map((m) => (m.id === draftId ? { ...m, steps: undefined, stepsHidden: undefined, pending: false } : m)));
       }
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
@@ -760,6 +863,7 @@ export function useVertalChat(options: {
       setBusy(false);
     }
   }, [approveApi, approveForm, busy, refetchCredits, refreshConversations, user?.id]);
+  sendRef.current = send;
 
   /** Troca um artefato já entregue (ex.: imagem com URL renovada). */
   const replaceArtifact = useCallback((artifact: Artifact) => {
@@ -796,8 +900,27 @@ export function useVertalChat(options: {
     if (outcome.artifact) void syncArtifactToNotebook(outcome.artifact, conversationRef.current); // NOTEBOOK_SKILLS
   }, [approveApi, approveForm, user?.id]);
 
+  // LONG_RUN: ao abrir a conversa (sem turno em andamento), vê se ficou tarefa longa pela metade.
+  useEffect(() => {
+    if (busy) return;
+    const c = readLongRunCheckpoint(conversationId);
+    setLongRunResume(c ? { steps: c.steps, maxSteps: c.maxSteps } : null);
+  }, [conversationId, busy]);
+  const resumeLongRun = useCallback(() => {
+    const c = readLongRunCheckpoint(conversationRef.current);
+    setLongRunResume(null);
+    if (!c) return;
+    clearLongRunCheckpoint(c.conversationId);
+    void sendRef.current?.(longRunResumeText(c));
+  }, []);
+  const dismissLongRunResume = useCallback(() => {
+    clearLongRunCheckpoint(conversationRef.current);
+    setLongRunResume(null);
+  }, []);
+
   return {
     messages, busy, error, clearError: () => setError(null),
+    longRunResume, resumeLongRun, dismissLongRunResume, // LONG_RUN
     conversationId, conversations, loadingConversation,
     newConversation, openConversation, removeConversation, renameConversation, pinConversation,
     send, stop, approval, formApproval, livePreview, replaceArtifact, execute,

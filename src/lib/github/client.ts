@@ -41,6 +41,18 @@ export function summarizeGithubResult(op: GithubOp, data: Record<string, unknown
     case 'export_project': return `${String(data.files ?? '?')} arquivo(s) do app enviados para ${String(data.full_name ?? op.repo ?? op.name)}${data.created ? ` (repositório novo, ${data.private ? 'privado' : 'público'})` : ''}, branch ${String(data.branch ?? '?')}: ${String(data.html_url ?? '')}`;
     case 'mirror_to_gitmoon':
     case 'gitmoon_import_status': return summarizeGitmoonMirror(data);
+    case 'gitmoon_create_repo': {
+      const link = String(data.public_url ?? data.gitmoon_url ?? '');
+      const vis = data.private ? 'privado' : 'público';
+      if (data.already_existed) return `O repositório ${String(data.name ?? op.name)} já existia no seu GitMoon (${vis}); nada foi alterado${data.visibility_mismatch ? ` (ele continua ${vis})` : ''}: ${link}`;
+      return `Repositório ${String(data.name ?? op.name)} criado no seu GitMoon (${vis})${data.readme ? ', com README inicial' : ''}: ${link}${data.public_url && data.gitmoon_url ? `\nPainel: ${String(data.gitmoon_url)}` : ''}`;
+    }
+    case 'gitmoon_list_repos': {
+      const repos = Array.isArray(data.repos) ? (data.repos as Array<Record<string, unknown>>) : [];
+      return repos.length
+        ? `${String(data.total ?? repos.length)} repositório(s) no GitMoon:\n${repos.map((r) => `- ${String(r.name)} (${String(r.visibility ?? '').toLowerCase() === 'public' ? 'público' : 'privado'}): ${String(r.public_url ?? r.gitmoon_url ?? '')}`).join('\n')}`
+        : 'Nenhum repositório no seu GitMoon ainda.';
+    }
   }
 }
 
@@ -65,7 +77,7 @@ export async function callGithubOp(op: GithubOp, opts: { confirmed?: boolean } =
     const extra = typeof d.import_error === 'string' && d.import_error ? ` (${d.import_error})` : '';
     return { ok: false, code, message: `${GITHUB_ERROR_MESSAGES[code] ?? 'Falha no GitHub.'}${extra}`, data: d };
   }
-  const url = typeof d.html_url === 'string' ? d.html_url : typeof d.gitmoon_url === 'string' ? d.gitmoon_url : undefined;
+  const url = typeof d.html_url === 'string' ? d.html_url : typeof d.public_url === 'string' ? d.public_url : typeof d.gitmoon_url === 'string' ? d.gitmoon_url : undefined;
   return { ok: true, message: summarizeGithubResult(op, d), url, data: d };
 }
 
