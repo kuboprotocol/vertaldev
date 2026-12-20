@@ -7,10 +7,14 @@
 // chat e pelo comando /github do Vibe Code. Ações de escrita SEMPRE pedem
 // confirmação do usuário no chat antes de chegar na função.
 
-export const GITHUB_OPS = ["list_repos", "create_repo", "create_issue", "create_branch", "create_pr", "export_project", "mirror_to_gitmoon", "gitmoon_import_status"] as const;
+export const GITHUB_OPS = ["list_repos", "create_repo", "create_issue", "create_branch", "create_pr", "export_project", "mirror_to_gitmoon", "gitmoon_import_status", "gitmoon_create_repo", "gitmoon_list_repos"] as const;
 export type GithubOpName = (typeof GITHUB_OPS)[number];
 
-export const GITHUB_WRITE_OPS: ReadonlySet<GithubOpName> = new Set(["create_repo", "create_issue", "create_branch", "create_pr", "export_project", "mirror_to_gitmoon"]);
+export const GITHUB_WRITE_OPS: ReadonlySet<GithubOpName> = new Set(["create_repo", "create_issue", "create_branch", "create_pr", "export_project", "mirror_to_gitmoon", "gitmoon_create_repo"]);
+
+/** Ops só do GitMoon (não precisam do GitHub conectado; github-repos trata antes da conexão do GitHub). */
+export const GITMOON_ONLY_OPS: ReadonlySet<GithubOpName> = new Set(["gitmoon_create_repo", "gitmoon_list_repos"]);
+export const isGitmoonOnlyOp = (op: unknown): boolean => typeof op === "string" && GITMOON_ONLY_OPS.has(op as GithubOpName);
 
 export type GithubOp =
   | { op: "list_repos"; max: number }
@@ -24,7 +28,11 @@ export type GithubOp =
   // Vertal Chat → GitMoon (fix 2026-12-07; gate vertal_ecosystem_config 'gitmoon_connector'): importa um repositório
   // do GitHub na conta GitMoon da pessoa (privado) e, com mirror, o GitMoon segue o GitHub. O GitHub não muda.
   | { op: "mirror_to_gitmoon"; repo: string; mirror: boolean }
-  | { op: "gitmoon_import_status"; importId?: string; repo?: string };
+  | { op: "gitmoon_import_status"; importId?: string; repo?: string }
+  // Vertal Chat → GitMoon (fix 2026-12-20): repositório novo na conta GitMoon da própria pessoa (Service API,
+  // tenant vd_<user_id>). Privado por padrão; público só se pedirem. README inicial por padrão.
+  | { op: "gitmoon_create_repo"; name: string; description?: string; private: boolean; readme: boolean }
+  | { op: "gitmoon_list_repos"; max: number };
 
 export const GITHUB_LIMITS = { maxTitle: 256, maxBody: 20_000, maxDescription: 350, maxList: 50 } as const;
 
@@ -127,6 +135,20 @@ export function parseGithubOp(raw: unknown): GithubOp | null {
       if (!okId && !repo) return null;
       return { op: "gitmoon_import_status", ...(okId ? { importId: id } : {}), ...(repo ? { repo } : {}) };
     }
+    case "gitmoon_create_repo": {
+      // Aceita "dono/nome" ou URL do GitMoon: fica só o nome (o dono é sempre a própria pessoa).
+      let name = text(a.name ?? a.repo, 140);
+      name = name.replace(/^https?:\/\/(?:www\.)?gitmoon\.dev\/\S*?([^/\s]+)\/?$/i, "$1").split("/").pop() ?? "";
+      name = name.replace(/\.git$/i, "");
+      if (!REPO_NAME_RE.test(name) || name === "." || name === "..") return null;
+      const description = text(a.description, GITHUB_LIMITS.maxDescription);
+      const isPrivate = a.private === false || String(a.visibility ?? "").toLowerCase() === "public" || a.public === true ? false : true;
+      return { op: "gitmoon_create_repo", name, private: isPrivate, readme: a.readme === false ? false : true, ...(description ? { description } : {}) };
+    }
+    case "gitmoon_list_repos": {
+      const n = Number(a.max ?? 20);
+      return { op: "gitmoon_list_repos", max: Number.isFinite(n) ? Math.max(1, Math.min(Math.round(n), GITHUB_LIMITS.maxList)) : 20 };
+    }
     default:
       return null;
   }
@@ -149,6 +171,8 @@ export function describeGithubOp(op: GithubOp): string {
       : `Criar o repositório ${op.private ? "privado" : "PÚBLICO"} "${op.name}" (ou usar o que já existe com esse nome) e enviar os arquivos do app (projeto ${op.projectId.slice(0, 8)})`;
     case "mirror_to_gitmoon": return `Copiar ${op.repo} do GitHub para o seu GitMoon (repositório privado, todas as branches e tags)${op.mirror ? " e manter espelhado: o GitMoon puxa as mudanças do GitHub a cada hora" : ""}. O GitHub não muda.`;
     case "gitmoon_import_status": return "Ver o andamento da cópia para o GitMoon";
+    case "gitmoon_create_repo": return `Criar no seu GitMoon o repositório ${op.private ? "privado" : "PÚBLICO"} "${op.name}"${op.description ? ` — ${op.description}` : ""}${op.readme ? " (com README inicial)" : ""}`;
+    case "gitmoon_list_repos": return "Listar seus repositórios no GitMoon";
   }
 }
 
@@ -172,6 +196,7 @@ export const GITHUB_ERROR_MESSAGES: Record<string, string> = {
   gitmoon_import_failed: "A importação no GitMoon falhou.",
   gitmoon_import_not_found: "Não encontrei essa importação no GitMoon.",
   gitmoon_error: "O GitMoon não respondeu como esperado. Nada foi confirmado.",
+  gitmoon_tenant_not_found: "Sua conta GitMoon ainda não está ligada ao Vertal Dev. Entre uma vez em gitmoon.dev com \"Entrar com Vertal\".",
 };
 
 /** Classifica a resposta HTTP do GitHub. */

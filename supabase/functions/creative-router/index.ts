@@ -163,6 +163,9 @@ import { agentPayChatTurn, agentPayEdge } from "../_shared/vertalAgentPay/edge.t
 import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; // VERTAL_SKILLS_CATALOG
 import { motorKey } from "../_shared/skillsMotor/vault.ts"; // VERTAL_SKILLS_MOTOR
 import { catalogIdsFrom, hasDeliverable, isComplaint, loadMotorConfig, motorMessage, motorReport, motorRoute, scrubSkillNames } from "../_shared/skillsMotor/motor.ts"; // VERTAL_SKILLS_MOTOR
+import { agentBudgetFor, loadLongRunConfig, longRunAllowed } from "../_shared/agentLongRun.ts"; // LONG_RUN: até 2000 passos por pedido (flag VERTAL_AGENT_LONG_RUN_*)
+import { chatLangLockEnabled, langLockLine, replyOffLanguage, translateInstruction, userLang } from "../_shared/chatLangLock.ts"; // CHAT_LANG_LOCK: tudo no idioma do usuário
+import { chatGitmoonRouteEnabled, ensureGitmoonCreateAction, gitmoonCreateAlreadyTried } from "../_shared/chatGitmoonRoute.ts"; // GITMOON_REPOS: "crie um repositório no GitMoon" vira gitmoon_create_repo
 import { chatMusicFixEnabled, ensureChatMusicAction, mentionsMusic } from "../_shared/chatMusic.ts"; // CHAT_MUSIC_FIX: pedido de música vira a ação music (nunca só promessa em texto)
 
 const InputSchema = z.object({
@@ -790,6 +793,7 @@ const AgentInput = z.object({
   // pelo Vibe Code (só leitura/pesquisa/imagem, sem vibe_code: profundidade 1).
   origin: z.string().max(20).optional(),
   auto_continue: z.boolean().optional(), // AUTO_CONTINUE: o cliente sabe abrir um novo ciclo de ferramentas sozinho
+  long_run: z.boolean().optional(), // LONG_RUN: o cliente sabe tocar tarefa longa (até VERTAL_AGENT_MAX_STEPS passos) com detecção de laço
 });
 
 /** Data e hora no fuso do usuário, por extenso. Fuso inválido cai para UTC. */
@@ -1062,6 +1066,9 @@ async function handleAgentChat(
     if (langLine) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n${langLine}` };
   }
 
+  const langLockOn = !delegated && chatLangLockEnabled(Deno.env.toObject()); // CHAT_LANG_LOCK (kill switch VERTAL_CHAT_LANG_LOCK=false)
+  const chatUserLang = userLang(all.filter((m) => m.role === "user").map((m) => m.content)); // CHAT_LANG_LOCK
+  if (langLockOn && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n${langLockLine(chatUserLang)}` }; // CHAT_LANG_LOCK: frases entre ferramentas também
   if (navLoginOn && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${NAV_LOGIN_CARD_CHAT_RULE}` }; // NAV_LOGIN_CARD: regra perto do pedido (não escrever "pare no login"; lembrete ≠ postagem)
   // Orquestrador v2: flash por padrão; "pro" na síntese do plano e na 1ª rodada de pedido complexo.
   const lastUserText = [...all].reverse().find((m) => m.role === "user")?.content ?? "";
@@ -1251,6 +1258,7 @@ async function handleAgentChat(
     { const g = guardVertalDanceActions({ actions: actions as never, userTexts: vertalDanceUserTexts }); if (g.reply) { actions = g.actions as typeof actions; turn = { ...turn, reply: g.reply }; console.warn("[creative-router] VERTAL_DANCE_CHAT: ação segurada (consentimento/segurança)"); } else actions = g.actions as typeof actions; } // VERTAL_DANCE_CHAT: consentimento escrito + sem menores/celebridades/sexual
     { const vertalSingFix = ensureVertalSingAction({ enabled: vertalSingOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (vertalSingFix.forced) { actions = vertalSingFix.actions as typeof actions; console.warn("[creative-router] VERTAL_SING: pedido de cantar virou a ação sing"); } } // VERTAL_SING
     { const musicFix = ensureChatMusicAction({ enabled: chatMusicFixOn && !final, firstRound: results.length === 0, lastUserText, reply: turn.reply ?? "", actions: actions as never, voiceOk: voiceCloneOk }); actions = musicFix.actions as typeof actions; if (musicFix.forced || musicFix.merged) console.warn(`[creative-router] CHAT_MUSIC_FIX: ${musicFix.forced ? "pedido/promessa de música virou a ação music" : "music + voice_clone sing viraram music com voice"}`); } // CHAT_MUSIC_FIX
+    { const gmFix = ensureGitmoonCreateAction({ enabled: !delegated && gitmoonMirrorOn && chatGitmoonRouteEnabled(Deno.env.toObject()), lastUserText, actions: actions as never, final, firstRound: results.length === 0, alreadyTried: gitmoonCreateAlreadyTried(results as never) }); if (gmFix.forced) { actions = gmFix.actions as typeof actions; console.warn(`[creative-router] GITMOON_REPOS: pedido de repositório no GitMoon virou gitmoon_create_repo (${gmFix.replaced} ação(ões) trocada(s))`); } } // GITMOON_REPOS (fix 2026-12-20)
     if (!chatFilesOk) actions = actions.filter((a) => a.tool !== "files"); // CHAT_FILES
     if (!marketingSquadOk) actions = actions.filter((a) => a.tool !== "squad"); // MARKETING_SQUAD: conta fora da lista nunca recebe a ação
     if (!webGrowthOk) actions = actions.filter((a) => a.tool !== "web_growth"); // WEB_GROWTH: conta fora da lista nunca recebe a ação
@@ -1305,6 +1313,9 @@ async function handleAgentChat(
       }
     }
     const motorScrub = <T extends Record<string, unknown>>(o: T): T => (motorCfg.enabled && typeof o.reply === "string" ? { ...o, reply: scrubSkillNames(o.reply) } : o); // VERTAL_SKILLS_MOTOR: nunca mostra nome de skill
+    const longRunCfg = loadLongRunConfig(Deno.env.toObject()); // LONG_RUN
+    const longRunOn = !delegated && agent.data.long_run === true && longRunAllowed(longRunCfg, user.id); // LONG_RUN
+    if (langLockOn) { const langVisible = v3Finish?.reply ?? v21Finish?.reply ?? v2Guard?.reply ?? after.reply; if (typeof langVisible === "string" && replyOffLanguage(langVisible, chatUserLang)) { try { const langTr = await runGateway({ messages: [{ role: "system", content: translateInstruction(chatUserLang) }, { role: "user", content: langVisible }], kind: "chat", tier: "flash", json: false, temperature: 0, maxTokens: 1_500, contextChars: 12_000, noCache: true }); const langFixed = String(langTr.content ?? "").trim(); if (langFixed && !replyOffLanguage(langFixed, chatUserLang)) { for (const langObj of [after, v2Guard, v21Finish, v3Finish]) if (langObj && typeof (langObj as { reply?: unknown }).reply === "string") (langObj as { reply: string }).reply = langFixed; console.warn(`[creative-router] CHAT_LANG_LOCK: resposta reescrita em ${chatUserLang}`); } } catch (langErr) { console.warn("[creative-router] CHAT_LANG_LOCK: reescrita falhou:", sanitizeError(langErr)); } } } // CHAT_LANG_LOCK: texto visível no idioma do usuário (1 chamada curta, mesma cota)
     return jsonResponse(200, motorScrub(stripEngineFields({
       reply: after.reply, actions, provider: gw.provider, model: gw.model, creditsCharged: cost,
       tier: gw.tier, ...(route.tier === "pro" ? { escalated: route.reason } : {}), ...(retried ? { retried: true } : {}),
@@ -1318,6 +1329,7 @@ async function handleAgentChat(
       ...(v21Finish ? { reply: v21Finish.reply, actions } : {}), // PERSONA_V21
       ...(v3Finish ? { reply: v3Finish.reply, actions, persona_v3: true } : {}), // PERSONA_V3
       ...(trivialV21 ? { fast: true } : {}), // PERSONA_V21: prompt curto
+      ...(longRunOn ? { agent_budget: agentBudgetFor(longRunCfg) } : {}), // LONG_RUN: o cliente segue até max_steps (sem preço novo: cada rodada cobra como hoje)
     }, personaV2On))); // PERSONA_V2: sem provider/model do motor no payload
   } catch (err) {
     if (err instanceof GatewayError) return fail(503, "ai_unavailable");
@@ -1402,6 +1414,7 @@ async function handleApiRequest(user: { id: string; email?: string | null }, raw
     });
   } catch (e) {
     const timedOut = e instanceof DOMException && e.name === "TimeoutError";
+    if (!timedOut && /dns|lookup|name or service not known|no such host|failed to resolve|getaddrinfo/i.test(String((e as Error)?.message ?? e))) return jsonResponse(200, { ok: false, status: 0, error: "host_not_found", body: "" }); // API_HOST_FIX: host que não existe (ex.: api.gitmoon.dev)
     return jsonResponse(200, { ok: false, status: 0, error: timedOut ? "timeout" : "network_error", body: "" });
   }
 

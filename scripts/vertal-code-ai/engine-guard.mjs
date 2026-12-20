@@ -218,6 +218,7 @@ export function checkEngine(base = 'origin/main') {
   universalInputAllow(violations); // UNIVERSAL_INPUT: rota /admin/conectores do Input Universal, só as próprias linhas novas (ver abaixo)
   provisioningAllow(violations); // PROVISIONING: ferramenta provision do Vertal Chat (cartão antes; Cofre do usuário), só as próprias linhas novas (ver abaixo)
   chatMusicFixAllow(violations, mergeBase); // CHAT_MUSIC_FIX: pedido de música vira a ação music (nunca só promessa), só as próprias linhas novas (ver abaixo)
+  agentLongRunAllow(violations, mergeBase); // LONG_RUN/GITMOON_REPOS/CHAT_LANG_LOCK/API_HOST_FIX: agente até 2000 passos + repo no GitMoon + idioma, só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -1394,6 +1395,40 @@ export function chatMusicFixAllow(violations, mergeBase) {
       violations.splice(i, 1, ...out);
       continue;
     }
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * LONG_RUN + GITMOON_REPOS + CHAT_LANG_LOCK + API_HOST_FIX (20/12/2026, pedido do Laércio: "deixe o agente fazer até 2000 passos"
+ * e o Vertal Chat criar repositório público no GitMoon de verdade, falando português). A lógica fica fora do motor
+ * (_shared/agentLongRun.ts, _shared/chatGitmoonRoute.ts, _shared/chatLangLock.ts, _shared/gitmoonRepos.ts, src/lib/longRun,
+ * src/lib/gitmoon); nestes arquivos do motor entram só linhas NOVAS com um dos marcadores.
+ * Coberta por src/test/agent-long-run.test.ts ("engine guard"). Kill switches: VERTAL_AGENT_LONG_RUN_ENABLED=false,
+ * VERTAL_CHAT_GITMOON_ROUTE=false, VERTAL_CHAT_LANG_LOCK=false.
+ */
+export const AGENT_LONG_RUN_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/chatAgent.ts',
+  'src/lib/chatAgent/runAction.ts',
+  'src/components/vertal-chat/VertalChat.tsx',
+];
+export const AGENT_LONG_RUN_LINE = /LONG_RUN|GITMOON_REPOS|CHAT_LANG_LOCK|API_HOST_FIX/;
+export function agentLongRunAllow(violations, mergeBase) {
+  if (!mergeBase) return violations;
+  const own = new Map();
+  for (const f of AGENT_LONG_RUN_FLAGGED) {
+    const set = new Set();
+    let diff = '';
+    try { diff = git(['diff', '-U0', mergeBase, '--', f]); } catch { diff = ''; }
+    for (const l of diff.split('\n')) {
+      if (l.startsWith('+') && !l.startsWith('+++') && AGENT_LONG_RUN_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+    }
+    own.set(f, set);
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
     if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
   }

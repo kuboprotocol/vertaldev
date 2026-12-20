@@ -2,6 +2,8 @@
 // Barra lateral (conversas e painéis), conversa no centro e, ao lado, o que o agente
 // criou ou o painel aberto (Office, Design Premium, Canvas, Notebook…).
 import { useMediaV2MakeVideo } from '@/lib/media/useMediaV2MakeVideo'; // MEDIA_V2
+import { LongRunResumeBanner } from './LongRunResumeBanner'; // LONG_RUN: retomar tarefa longa cortada
+import { hiddenStepsLine } from '@/lib/longRun/steps'; // LONG_RUN: contador de passos fora da tela
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { takeBuilderAsk } from '@/lib/builderAsk'; // BUILDER_ASK
@@ -530,6 +532,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
                     onOpenMemory={() => setMemoryOpen(true)}
                   />
                 ))}
+                <LongRunResumeBanner info={chat.longRunResume} busy={chat.busy} onResume={chat.resumeLongRun} onDismiss={chat.dismissLongRunResume} /> {/* LONG_RUN: tarefa longa cortada → Retomar */}
                 {chat.vertalAiOffer && <VertalAiOfferCard projectId={null} needsVideo={chat.vertalAiOffer.video} disabled={chat.busy} onActivated={(vertalAiPrompt) => void chat.send(vertalAiPrompt)} />}
                 <DomainBuyChatSlot onFollowUp={(domainBuyText) => void chat.send(domainBuyText)} /> {/* DOMAIN_BUY: só aparece com a ação domain_buy (flag no servidor) ou ?buy_domain= */}
                 <AgentPayChatSlot userTurns={chat.messages.filter((m) => m.role === 'user').length} /> {/* AGENT_PAY: só com a ação agent_pay (flag no servidor), só no turno do pedido */}
@@ -867,6 +870,7 @@ function MessageRow({
       {message.text && <ChatMarkdown text={message.text} />}
       {message.text && <ChatVoiceReplyButton messageId={message.id} text={message.text} pending={message.pending} />} {/* CHAT_VOICE */}
       <VertalNavigatorInline pending={message.pending} turnStartedAt={message.turnStartedAt} />
+      {(message.stepsHidden ?? 0) > 0 && <p className="text-xs text-muted-foreground">{hiddenStepsLine(message.stepsHidden ?? 0, (message.stepsHidden ?? 0) + (message.steps?.length ?? 0))}</p>} {/* LONG_RUN: lista mostra os últimos ~30 */}
       {message.steps && message.steps.length > 0 && (
         <ul className="space-y-1.5" role="status" aria-live="polite">
           {message.steps.map((s, i) => (

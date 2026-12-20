@@ -24,8 +24,11 @@ describe('config', () => {
     expect(isChatExtEnabled({ VERTAL_CHAT_EXTENSION_ENABLED: 'true', VERTAL_CHAT_EXTENSION_USER_IDS: ME }, ME)).toBe(true)
     expect(isChatExtEnabled({ VERTAL_CHAT_EXTENSION_ENABLED: 'true', VERTAL_CHAT_EXTENSION_USER_IDS: ME }, 'outro')).toBe(false)
     expect(isChatExtEnabled({ VERTAL_CHAT_EXTENSION_ENABLED: 'true', VERTAL_CHAT_EXTENSION_USER_IDS: '*' }, 'outro')).toBe(true)
-    expect(chatExtFlags({})).toEqual({ agent: false, trade: false, maxSteps: 25 })
-    expect(chatExtFlags({ VERTAL_CHAT_EXTENSION_MAX_STEPS: '999' }).maxSteps).toBe(40)
+    // LONG_RUN (2026-12-20): padrão 2000 passos como os outros agentes; kill switch volta aos 25 antigos; teto 2000.
+    expect(chatExtFlags({})).toEqual({ agent: false, trade: false, maxSteps: 2000 })
+    expect(chatExtFlags({ VERTAL_AGENT_LONG_RUN_ENABLED: 'false' })).toEqual({ agent: false, trade: false, maxSteps: 25 })
+    expect(chatExtFlags({ VERTAL_CHAT_EXTENSION_MAX_STEPS: '99999' }).maxSteps).toBe(2000)
+    expect(chatExtFlags({ VERTAL_CHAT_EXTENSION_MAX_STEPS: '999' }).maxSteps).toBe(999)
   })
   it('lê as chaves de dentro do VERTAL_GPU_CONFIG sem mexer no resto (segredo avulso vence)', () => {
     const env = expandChatExtEnv({ VERTAL_GPU_CONFIG: JSON.stringify({ ...on, VERTAL_TRADE_ENABLED: 'true', OUTRA: 'x' }), VERTAL_CHAT_EXTENSION_AGENT: 'false' })
@@ -42,7 +45,7 @@ describe('handler', () => {
   })
   it('status diz o que está ligado; trade depende também do Trade AI', async () => {
     const r = await handleChatExtension({ op: 'status' }, { env: on, userId: ME, tradeAllowed: () => false })
-    expect(r.body).toMatchObject({ enabled: true, agent: true, trade: false, maxSteps: 25 })
+    expect(r.body).toMatchObject({ enabled: true, agent: true, trade: false, maxSteps: 2000 })
     const r2 = await handleChatExtension({ op: 'status' }, { env: on, userId: ME, tradeAllowed: () => true })
     expect(r2.body.trade).toBe(true)
   })
@@ -77,8 +80,11 @@ describe('handler', () => {
   })
   it('agent_step: limite de passos', async () => {
     const history = Array.from({ length: 25 }, () => ({ action: 'a', result: 'b' }))
-    const r = await handleChatExtension({ op: 'agent_step', goal: 'x', page, history }, { env: on, userId: ME, callModel: vi.fn() })
+    const r = await handleChatExtension({ op: 'agent_step', goal: 'x', page, history }, { env: { ...on, VERTAL_CHAT_EXTENSION_MAX_STEPS: '25' }, userId: ME, callModel: vi.fn() })
     expect(r.status).toBe(429)
+    // LONG_RUN: padrão 2000; o contador "step" vale mesmo com o histórico cortado em 30.
+    const r2 = await handleChatExtension({ op: 'agent_step', goal: 'x', page, history, step: 2000 }, { env: on, userId: ME, callModel: vi.fn() })
+    expect(r2.status).toBe(429)
   })
   it('sanitizeSnapshot descarta refs estranhas e valor de senha', () => {
     const s = sanitizeSnapshot(page)!

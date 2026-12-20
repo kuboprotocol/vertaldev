@@ -14,6 +14,7 @@ import {
   FIGCRAFT_MAX_COMMANDS, FIGCRAFT_TEMPLATE_IDS, designTitleFromFileName, isDesignId, isFigcraftTemplate,
   parseFigcraftCommands, type FigcraftCommandInput,
 } from "./figcraft.ts";
+import { GITMOON_REPO_TOOL } from "./chatGitmoonRoute.ts"; // GITMOON_REPOS (fix 2026-12-20): criar/listar repositório no GitMoon da própria pessoa
 import { parseMemoryOps, type MemoryOps } from "./chatMemory.ts";
 import { CAD_LIMITS } from "./cad.ts";
 import { VERTAL_PERSONA_MARKER, vertalPersonaBlock } from "./vertalPersona.ts";
@@ -659,6 +660,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.navigator ? NAVIGATOR_TOOL : "",
     ctx.github ? GITHUB_TOOL : "",
     ctx.github && ctx.gitmoonMirror ? GITMOON_MIRROR_TOOL : "",
+    ctx.github && ctx.gitmoonMirror ? GITMOON_REPO_TOOL : "", // GITMOON_REPOS (fix 2026-12-20)
     ctx.github && ctx.autoContinue ? AUTO_CONTINUE_GITHUB_EXPORT_TOOL : "",
     ctx.media ? YOUTUBE_TOOL : "",
     ctx.automatisch ? AUTOMATISCH_TOOL : "",

@@ -120,7 +120,7 @@ export async function runAgent(
       const scan = scanForInjection(`${page.title}\n${page.text}\n${page.elements.map((e) => `${e.label ?? ""} ${e.text ?? ""}`).join("\n")}`);
       if (scan.suspicious && !suspicious) { suspicious = true; hooks.onSuspicious(scan.matches); }
 
-      const r = await deps.step({ goal: input.goal, page, history, lang: input.lang, suspicious }, signal);
+      const r = await deps.step({ goal: input.goal, page, history, step: n, lang: input.lang, suspicious }, signal);
       if (signal.aborted) return done({ kind: "stopped" });
       if (!r.ok) return done({ kind: "error", code: r.error ?? `http_${r.status}` });
       if (r.data.suspicious === true && !suspicious) { suspicious = true; hooks.onSuspicious((r.data.injection as string[]) ?? []); }

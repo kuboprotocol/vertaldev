@@ -79,7 +79,9 @@ export async function handleChatExtension(body: Record<string, unknown>, deps: C
     const page = sanitizeSnapshot(body.page);
     if (!page) return err(400, "invalid_page");
     const history = sanitizeHistory(body.history);
-    if (history.length >= flags.maxSteps) return err(429, "max_steps_reached", { maxSteps: flags.maxSteps });
+    // LONG_RUN: o histórico enviado é cortado (últimos 30), então o cliente também manda quantos passos já deu ("step").
+    const stepsDone = Math.max(history.length, Math.floor(Number(body.step ?? 0)) || 0);
+    if (stepsDone >= flags.maxSteps) return err(429, "max_steps_reached", { maxSteps: flags.maxSteps });
     const lang = langOf(body.lang);
     const scan = scanForInjection(`${page.title}\n${page.text}\n${page.elements.map((e) => `${e.label ?? ""} ${e.text ?? ""}`).join("\n")}`);
     const suspicious = body.suspicious === true || scan.suspicious;

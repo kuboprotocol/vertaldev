@@ -45,6 +45,7 @@ import { isKycStopText, type KycStopReason } from '../../../supabase/functions/_
 import { maskSecretLike } from '../../../supabase/functions/_shared/secretMask';
 import { callGithubOp, describeGithubOp, isGithubWrite } from '@/lib/github/client';
 import type { GithubOp } from '../../../supabase/functions/_shared/githubOps';
+import { gitmoonActionLabel, hostNotFoundSummary, isGitmoonOnlyOp, runGitmoonOp } from '@/lib/gitmoon/chatGitmoonOps'; // GITMOON_REPOS + API_HOST_FIX (fix 2026-12-20)
 import { searchYoutube, youtubeVideoId } from '@/lib/media/youtube';
 import { callAutomatischOp } from '@/lib/automatisch/client';
 import { runDns } from '@/lib/vertalDns/runDns'; // DNS_TOOLS
@@ -570,6 +571,7 @@ async function runApi(action: Extract<AgentAction, { tool: 'api_request' }>, ctx
   }
   const status = Number(data?.status ?? 0);
   const body = String(data?.body ?? '');
+  if (data?.error === 'host_not_found') return { artifact: { id: ctx.newId(), kind: 'api', title: `${action.method} ${host}`, method: action.method, host, status: 0, ok: false, body: hostNotFoundSummary(host) }, result: { tool: 'api_request', ok: false, summary: hostNotFoundSummary(host) }, needsFollowUp: true }; // API_HOST_FIX: host que não existe (ex.: api.gitmoon.dev)
   const note = data?.error === 'timeout' ? 'A API não respondeu em 20 segundos.' : data?.error ? 'Falha de rede ao chamar a API.' : '';
   return {
     artifact: { id: ctx.newId(), kind: 'api', title: `${action.method} ${host}`, method: action.method, host, status, ok: !!data?.ok, body: body || note },
@@ -773,6 +775,7 @@ function receiptsSummary(receipts: Array<{ kind: string; store?: string; total?:
 export async function runGithub(action: Extract<AgentAction, { tool: 'github' }>, ctx: ActionContext): Promise<ActionOutcome> {
   const { tool: _tool, ...op } = action;
   const ghOp = op as GithubOp;
+  if (isGitmoonOnlyOp(ghOp.op)) return runGitmoonOp(ghOp, ctx.approveApi); // GITMOON_REPOS: repositório no GitMoon da própria pessoa (sem GitHub, sem chave no modelo)
   if (isGithubWrite(ghOp)) {
     const ok = await ctx.approveApi({
       method: 'GITHUB', url: describeGithubOp(ghOp), host: 'GitHub (sua conta conectada)',
@@ -1717,6 +1720,7 @@ async function runFigcraft(action: Extract<AgentAction, { tool: 'figcraft' }>, c
 
 /** Texto curto do que o agente está fazendo (cartão de progresso). */
 export function actionLabel(action: AgentAction): string {
+  if (action.tool === 'github' && isGitmoonOnlyOp(action.op)) return gitmoonActionLabel(action.op); // GITMOON_REPOS
   if ((action as { tool: string }).tool === 'domain_buy') return domainBuyActionLabel(action as unknown as DomainBuyAction, navUiLang()); // DOMAIN_BUY (flag: idioma da conversa)
   if ((action as { tool: string }).tool === 'agent_pay') return agentPayActionLabel(action as unknown as AgentPayAction); // AGENT_PAY (idioma do pedido)
   if (action.tool === 'music' && 'voice' in action && action.voice) return chatMusicActionLabel(chatMusicLang()); // CHAT_MUSIC_FIX
