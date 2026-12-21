@@ -1160,6 +1160,7 @@ async function gmailFailure(tool: AgentAction['tool'], error: unknown, fallback:
   const code = await functionErrorCode(error);
   if (code === 'insufficient_credits' || code === 'deduction_failed') return followUp(tool, false, GMAIL_NO_CREDITS, GMAIL_NO_CREDITS);
   if (code?.startsWith('rate_limit_exceeded')) return followUp(tool, false, 'Muitos pedidos em pouco tempo. Aguarde um minuto e tente de novo.');
+  if (code === 'gmail_ecosystem_off') return followUp(tool, false, GMAIL_ECO_OFF, GMAIL_ECO_OFF);
   if (code === 'gmail_needs_reconsent') return { ...followUp(tool, false, GMAIL_RECONSENT), panel: 'connectors' };
   if (code === 'label_not_found') return followUp(tool, false, 'Esse rótulo não existe no Gmail.');
   if (code === 'attachment_not_found') return followUp(tool, false, 'Esse anexo não está nesse e-mail.');
@@ -1224,6 +1225,34 @@ async function runGmailModify(action: Extract<AgentAction, { tool: 'gmail_modify
   if (error) return gmailFailure('gmail_modify', error, 'Não foi possível organizar no Gmail agora.');
   const labels = action.labels?.length ? ` "${action.labels.join('", "')}"` : '';
   return followUp('gmail_modify', true, `Pronto: ${what} ficou ${GMAIL_MODIFY_DONE[action.op]}${labels}.`);
+}
+
+/** Ecossistema Gmail (VERTAL_GMAIL_ECOSYSTEM_*, só allowlist): resposta 403 gmail_ecosystem_off fora dela. */
+const GMAIL_ECO_OFF = 'Essa função do Gmail ainda não está liberada para esta conta.';
+
+async function runGmailLabels(): Promise<ActionOutcome> {
+  const account = await gmailAccount();
+  if (!account) return { ...followUp('gmail_labels', false, NOT_CONNECTED('O Gmail')), panel: 'connectors' };
+  const { data, error } = await supabase.functions.invoke('gmail-list-messages', { body: { accountId: account.id, chatCharge: crypto.randomUUID(), labels: true } });
+  if (error) return gmailFailure('gmail_labels', error, 'Não foi possível ler os rótulos do Gmail agora.');
+  const labels = ((data?.labels ?? []) as Array<{ name: string; type: string }>);
+  const user = labels.filter((l) => l.type !== 'system').map((l) => l.name);
+  return followUp('gmail_labels', true, `Conta ${account.email}. Rótulos seus (${user.length}): ${user.join(', ') || '(nenhum)'}. Do sistema: INBOX, STARRED, IMPORTANT, SENT, DRAFT, SPAM, TRASH.`);
+}
+
+async function runGmailWaitCode(action: Extract<AgentAction, { tool: 'gmail_wait_code' }>): Promise<ActionOutcome> {
+  const account = await gmailAccount();
+  if (!account) return { ...followUp('gmail_wait_code', false, NOT_CONNECTED('O Gmail')), panel: 'connectors' };
+  const { data, error } = await supabase.functions.invoke('gmail-list-messages', {
+    body: {
+      accountId: account.id, chatCharge: crypto.randomUUID(),
+      waitCode: { from: action.from, domain: action.domain, subject: action.subject, kind: action.kind ?? 'any', timeoutSec: action.seconds ?? 40, sinceMs: Date.now() - 15 * 60_000 },
+    },
+  });
+  if (error) return gmailFailure('gmail_wait_code', error, 'Não foi possível ler o Gmail agora.');
+  const d = (data ?? {}) as { found?: boolean; code?: string | null; link?: string | null; from?: string; subject?: string; threadId?: string };
+  if (!d.found) return followUp('gmail_wait_code', true, `Nenhum e-mail de confirmação chegou ainda em ${account.email}. Peça ao site para reenviar e tente de novo.`);
+  return followUp('gmail_wait_code', true, `E-mail de ${d.from ?? '?'} ("${d.subject ?? ''}", thread: ${d.threadId ?? '?'}). ${d.code ? `Código: ${d.code}. ` : ''}${d.link ? `Link de confirmação: ${d.link}` : ''}`.trim());
 }
 
 async function runGmailAttachment(action: Extract<AgentAction, { tool: 'gmail_attachment' }>): Promise<ActionOutcome> {
@@ -1584,6 +1613,10 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
         return await runGmailModify(action, ctx);
       case 'gmail_attachment':
         return await runGmailAttachment(action);
+      case 'gmail_labels':
+        return await runGmailLabels();
+      case 'gmail_wait_code':
+        return await runGmailWaitCode(action);
       case 'slack_send':
         return await runSlackSend(action, ctx);
       case 'channel_send':
@@ -1784,6 +1817,8 @@ export function actionLabel(action: AgentAction): string {
     case 'gmail_forward': return 'Encaminhando e-mail pelo Gmail (você confirma antes)';
     case 'gmail_modify': return action.op === 'trash' ? 'Movendo para a lixeira do Gmail (você confirma antes)' : 'Organizando o Gmail';
     case 'gmail_attachment': return 'Lendo o anexo no Gmail';
+    case 'gmail_labels': return 'Lendo os rótulos do Gmail';
+    case 'gmail_wait_code': return 'Esperando o e-mail de confirmação no Gmail';
     case 'slack_send': return 'Enviando mensagem no Slack';
     case 'channel_send': return `Enviando mensagem pelo ${CHANNEL_NAME[action.channel]}`;
     case 'channel_inbox': return 'Lendo as mensagens dos canais';

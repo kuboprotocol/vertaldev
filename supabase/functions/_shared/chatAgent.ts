@@ -177,6 +177,9 @@ export type AgentAction =
   | { tool: "gmail_forward"; message: string; to: string; note: string; cc?: string }
   | { tool: "gmail_modify"; op: GmailChatModifyOp; thread?: string; message?: string; labels?: string[] }
   | { tool: "gmail_attachment"; message: string; attachment: string; thread: string }
+  // Ecossistema Gmail (VERTAL_GMAIL_ECOSYSTEM_*): rótulos da conta e esperar o e-mail de confirmação de um cadastro.
+  | { tool: "gmail_labels" }
+  | { tool: "gmail_wait_code"; from?: string; domain?: string; subject?: string; kind?: "code" | "link" | "any"; seconds?: number }
   | { tool: "spotify"; op: SpotifyChatOp; query?: string; max?: number }
   | { tool: "slack_send"; channel: string; text: string }
   | { tool: "channel_send"; channel: "instagram" | "whatsapp"; to: string; text: string }
@@ -303,6 +306,8 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   gmail_forward: "2 créditos (você confirma o envio)",
   gmail_modify: "2 créditos (lixeira pede sua confirmação)",
   gmail_attachment: "2 créditos",
+  gmail_labels: "2 créditos",
+  gmail_wait_code: "2 créditos",
   spotify: "grátis",
   slack_send: "grátis",
   channel_send: "grátis (você confirma cada envio)",
@@ -472,7 +477,7 @@ const NAVIGATOR_TOOL =
   `- {"tool":"navigator","op":"run|open|stop","task":"o que fazer","url":"https://... (opcional)"} → agente opera um navegador real na nuvem com login salvo: sites, área logada, várias telas (${TOOL_COSTS.navigator}). "open" só abre ao vivo (login à mão); "stop" fecha e salva. Pediu automatizar tudo: "automate":true (+"auto_pay_max_brl" só se ele disse o teto).`;
 
 const NAVIGATOR_RULES =
-  "Navegador: cartão ao vivo na conversa; login, senha, 2FA, telefone e pagamento o usuário preenche/aprova num cartão seguro ali (nunca peça no chat, nunca aprove por ele). Publicar app em hospedagem (Hostinger etc.: logar, contratar VPS): navigator run; a contratação passa pela aprovação.";
+  "Navegador: cartão ao vivo; login, senha, 2FA, telefone e pagamento o usuário preenche/aprova num cartão seguro ali (nunca peça no chat, nunca aprove por ele). Hostinger (logar, contratar VPS): navigator run, contratação com aprovação. Cadastro: código/link do e-mail vem do Gmail (gmail_wait_code).";
 
 /**
  * Vertal Chat → GitMoon (fix 2026-12-07): espelhar/copiar/importar/levar um repositório do GitHub para o GitMoon.
@@ -1062,6 +1067,19 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
       return GMAIL_THREAD_RE.test(message) && GMAIL_THREAD_RE.test(thread) && GMAIL_ATTACHMENT_RE.test(attachment)
         ? { tool: "gmail_attachment", message, thread, attachment }
         : null;
+    }
+    case "gmail_labels":
+      return { tool: "gmail_labels" };
+    case "gmail_wait_code": {
+      const from = str(a.from, 200).replace(/["\r\n]/g, "");
+      const domain = str(a.domain, 200);
+      const subject = str(a.subject, 200).replace(/["\r\n]/g, "");
+      const kind = a.kind === "code" || a.kind === "link" ? a.kind : "any";
+      const out: Extract<AgentAction, { tool: "gmail_wait_code" }> = { tool: "gmail_wait_code", kind, seconds: num(a.seconds, 5, 45, 40) };
+      if (from) out.from = from;
+      if (domain) out.domain = domain;
+      if (subject) out.subject = subject;
+      return out;
     }
     case "slack_send": {
       const channel = str(a.channel, 64);

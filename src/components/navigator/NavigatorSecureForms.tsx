@@ -2,7 +2,7 @@
 // conversa quando o site pede login, senha, código 2FA/autenticador ou telefone.
 // Os valores vão do cartão direto ao Worker (answerNavigatorAuth) e o estado local é
 // limpo no envio: nada passa pelo modelo, pelo histórico do chat ou pela auditoria.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CreditCard, KeyRound, Loader2, Lock, Mail, Phone, ShieldCheck, Smartphone } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import type { NavigatorPending } from '@/lib/navigator/navigatorCore';
@@ -200,6 +200,38 @@ function NavigatorLoginFields({ pending, compact = false }: { pending: Navigator
   );
 }
 
+/**
+ * Ecossistema Gmail (VERTAL_GMAIL_ECOSYSTEM_*, só allowlist): código pedido por e-mail → lê do Gmail conectado
+ * (gmail-list-messages waitCode, até 40 s) e envia sozinho, como o usuário faria. Fora da allowlist a função
+ * responde 403 e o cartão fica como sempre (o usuário digita).
+ */
+function useGmailCode(pending: NavigatorPending, enabled: boolean, onCode: (code: string, from: string) => void) {
+  const [state, setState] = useState<'idle' | 'waiting' | 'none' | 'off'>('idle');
+  const started = useRef(false);
+  useEffect(() => {
+    if (!enabled || started.current) return;
+    started.current = true;
+    let alive = true;
+    (async () => {
+      const { data: acc } = await supabase.from('gmail_accounts').select('id').limit(1);
+      const accountId = (acc?.[0] as { id?: string } | undefined)?.id;
+      if (!accountId) { if (alive) setState('off'); return; }
+      if (alive) setState('waiting');
+      const { data, error } = await supabase.functions.invoke('gmail-list-messages', {
+        body: { accountId, waitCode: { domain: pending.domain || pending.host || undefined, kind: 'code', timeoutSec: 40, sinceMs: Date.now() - 5 * 60_000 } },
+      });
+      if (!alive) return;
+      if (error) { setState('off'); return; }
+      const d = (data ?? {}) as { found?: boolean; code?: string | null; from?: string };
+      if (d.found && d.code) onCode(d.code, d.from ?? '');
+      else setState('none');
+    })().catch(() => { if (alive) setState('off'); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, pending.id]);
+  return state;
+}
+
 export function NavigatorCodeForm({ pending, compact = false }: { pending: NavigatorPending; compact?: boolean }) {
   const kind = pending.otpKind ?? 'unknown';
   const [code, setCode] = useState('');
@@ -213,9 +245,21 @@ export function NavigatorCodeForm({ pending, compact = false }: { pending: Navig
   const send = () => submit(pending, {
     kind: 'code', ...(code.trim() ? { value: code.trim() } : {}), ...(useSeed ? { totpSeed: seed.trim(), confirmed: true } : {}),
   }, () => { setCode(''); setSeed(''); });
+  const [gmailFrom, setGmailFrom] = useState<string | null>(null);
+  const gmail = useGmailCode(pending, kind === 'email' || kind === 'unknown', (value, from) => {
+    setGmailFrom(from || 'Gmail');
+    void submit(pending, { kind: 'code', value });
+  });
   return (
     <Shell icon={kind === 'sms' ? <Smartphone className="h-4 w-4" aria-hidden /> : <ShieldCheck className="h-4 w-4" aria-hidden />} title={OTP_TITLE[kind] ?? OTP_TITLE.unknown} subtitle={pending.question || domain} compact={compact}>
       <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (ready) void send(); }}>
+        {gmail === 'waiting' && !gmailFrom && (
+          <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground" data-testid="navigator-gmail-code">
+            <Mail className="h-3.5 w-3.5" aria-hidden /> Procurando o código no seu Gmail…
+          </p>
+        )}
+        {gmailFrom && <p className="text-[11px] text-emerald-500" data-testid="navigator-gmail-code">Código lido do seu Gmail ({gmailFrom}) e enviado.</p>}
+        {gmail === 'none' && !gmailFrom && <p className="text-[11px] text-muted-foreground">O código ainda não chegou no Gmail: digite aqui quando chegar.</p>}
         <input className={navInput} value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" placeholder="123456" aria-label="Código de verificação" maxLength={32} autoFocus />
         {kind === 'totp' && (
           <div className="space-y-1.5">
