@@ -30,23 +30,25 @@ Enquanto durar a etapa A, os pull requests continuam no GitHub; o que entra na `
    Precisa de um token do GitHub com escrita só neste repositório.
 3. **Portar o que ainda roda no GitHub Actions** (abaixo) para `.gitmoom/workflows`, um por vez, e desligar o do
    GitHub só depois que o do GitMoon passar uma vez.
-4. **Checagem de pull request no motor**: o GitMoon Action hoje roda em push e disparo manual. Para substituir as
-   checagens de PR do GitHub, o motor precisa do evento `pull_request` (o GitMoon já emite esse evento no webhook).
-5. **Agendamentos**: o motor ainda não tem `schedule` (cron). Os workflows agendados ficam no GitHub até isso existir.
+4. **Checagem de pull request no motor**: pronto desde 21/12 (gitmoom PR #97). O motor roda `on: pull_request` dos
+   PRs do GitMoon (sem segredos). Vale quando os PRs do vertaldev passarem a ser abertos no GitMoon (passo 1);
+   enquanto os PRs forem no GitHub, as checagens de PR de lá continuam.
+5. **Agendamentos**: pronto desde 21/12 (gitmoom PR #97). `on: schedule` com cron em UTC, lido da `main`.
 
 ### Workflows do vertaldev no GitHub Actions (28)
 
 | Workflow | Situação |
 | --- | --- |
-| `ci.yml` (typecheck, testes) | Portado: `verificar.yml` (em push na main). Checagem de PR fica no GitHub até o passo 4. |
+| `ci.yml` (typecheck, testes, preview-health) | Portado: `verificar.yml` (typecheck + Vitest) e `verificar-e2e.yml` (redirect-loop no Chromium e Firefox), em push na main. Checagem de PR fica no GitHub enquanto os PRs forem lá. |
 | `vitest.yml` | Portado: `verificar.yml`. Idem. |
+| `e2e.yml` (job playwright) | Portado: `verificar-e2e.yml` (suíte principal no Chromium). Os jobs redirect-hash/fuzz/cross-browser ficam no GitHub por enquanto. |
 | Cloudflare Workers Builds (fora do Actions) | Substituído por `publicar.yml`. |
 | `deploy.yml` (Edge Functions do Supabase) | A portar: precisa de um token do Supabase com deploy de funções no motor. |
-| `game-publish.yml` (agendado, ~10 min) | A portar depois do `schedule` no motor. |
-| `secret-scan.yml` (TruffleHog, também agendado) | A portar (binário via curl). |
-| `indexnow.yml` | A portar: precisa do segredo `BING_WEBMASTER_API_KEY` no motor. |
+| `game-publish.yml` (agendado, ~10 min) | A portar: o executor se autentica na fila do Vertal com o token OIDC do GitHub Actions; precisa de outra forma de autenticação no `creative-router` (ex.: token do motor) e deploy da função. |
+| `secret-scan.yml` (TruffleHog, também agendado) | Portado: `secret-scan.yml` (push na main + segunda 06:23 UTC, histórico inteiro). |
+| `indexnow.yml` | Portado: `sitemap-indexnow.yml`. A API do Bing (opcional) só roda com `SECRET_BING_WEBMASTER_API_KEY` no motor. |
 | `post-migration-security.yml`, `env-check.yml`, `rerun-concurrency.yml` | A portar: usam segredos do Supabase. |
-| `e2e.yml`, `preflight-fuzz.yml`, `wgsl-sanitizer.yml`, `redirect-loop-ci.yml` | A portar: precisam de navegadores Playwright e Deno na imagem do motor. |
+| `preflight-fuzz.yml`, `wgsl-sanitizer.yml`, `redirect-loop-ci.yml` | A portar: a imagem do motor já tem Deno e as bibliotecas do Playwright (21/12). |
 | `bullets-ci.yml`, `verify-deploy-configs.yml`, `verify-fc-summary.yml`, `chain-studio.yml`, `trade-ai-security.yml`, `vertal-chat-extension.yml`, `vertal-code-ai-guard.yml`, `regression-test-note.yml` | A portar (scripts de verificação). |
 | `vertal-dev-android.yml`, `vertal-node-android.yml`, `vertal-node-capacitor.yml`, `vertal-node-emulator-test.yml` | A portar: precisam de Android SDK/emulador (imagem própria). |
 | `kubo-agent-release.yml` | A portar: assinatura Apple/Windows; provavelmente fica num executor próprio. |
@@ -65,6 +67,13 @@ Enquanto durar a etapa A, os pull requests continuam no GitHub; o que entra na `
 | `kuboprotocol/vertal-ai-grid` | 2 | Privado. |
 | `kuboprotocol/gitmoon-contracts` | 2 | Público. |
 | `kuboprotocol/MusKAI`, `dona-maria`, `VERTAL-COMPANY`, `vertaldephin.Knowledge-API`, `dona-maria-pix` | 1 cada | |
+
+Ordem no motor: os workflows de um push rodam em ordem alfabética do arquivo, um por vez. Por isso
+`publicar.yml` vem primeiro e os outros têm nomes que caem depois dele (`secret-scan`, `sitemap-indexnow`,
+`verificar-e2e`, `verificar`).
+
+Custo: o vertaldev é público, e o GitHub Actions não cobra minutos de repositório público. O que gasta orçamento
+são os privados (gitmoom, vertal, Vertal2Kubo, splittpecas, vertal-ai-grid...), que vêm antes na fila.
 
 Regras que valem em todas as etapas: nenhum segredo em arquivo do repositório (o motor lê `SECRET_<NOME>` do
 Railway); a conexão do banco do motor é só leitura; nada é apagado no GitHub.
