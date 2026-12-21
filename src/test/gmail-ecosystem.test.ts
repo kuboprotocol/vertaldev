@@ -55,6 +55,24 @@ describe('gmailEcosystem: extração', () => {
   it('sem código → null (não chuta valores e anos soltos)', () => {
     expect(extractCode('Newsletter', 'Promoção de dezembro 2026, até 50% off em R$ 1.299')).toBeNull();
   });
+  it('não lê código de dentro de URL (%2F673 num e-mail do GitHub)', () => {
+    const gh = 'Merged #673 into main.\n\nReply to this email directly, view it on GitHub:\nhttps://github.com/kuboprotocol/vertaldev/pull/673#event-123?redirect=%2Fkuboprotocol%2Fvertaldev%2Fpull%2F673\nYou are receiving this because you authored the thread. Code review requested.\nhttps://github.com/notifications/unsubscribe-auth/AB12CD%2F673XYZ';
+    expect(extractCode('Re: [kuboprotocol/vertaldev] feat(gmail) (PR #673)', gh)).toBeNull();
+    expect(extractCode('Your code', 'Code: see https://x.com/a?c=%2F673&t=AB12CD www.site.com/code/99887766 noreply@site123456.com')).toBeNull();
+    // com código de verdade e URL perto, devolve o código e não o pedaço da URL
+    expect(extractCode('[GitHub] Please verify your device', 'Verification code: 482913\nhttps://github.com/sessions/verified-device?return_to=%2F673')).toBe('482913');
+  });
+  it('código normal em português', () => {
+    expect(extractCode('', 'Seu código é 482913')).toBe('482913');
+  });
+  it('código no HTML (ignora atributos e links)', () => {
+    const html = '<div style="padding:12px" data-id="AB12CD"><p>Use o código abaixo para verificar:</p><a href="https://site.com/v?x=%2F673&amp;id=998877">Verificar</a><h1 class="otp">K7P2Q9</h1></div>';
+    const v = extractVerification({ subject: 'Confirme seu e-mail', bodyHtml: html });
+    expect(v.code).toBe('K7P2Q9');
+    expect(v.link).toBe('https://site.com/v?x=%2F673&id=998877');
+    // texto com HTML cru também
+    expect(extractCode('OTP', '<td width="4823" title="code 9911">Seu OTP: <b>5530</b></td>')).toBe('5530');
+  });
   it('link de confirmação (pula descadastro e imagens)', () => {
     const html = '<a href="https://x.com/foo">X</a><a href="https://site.com/unsubscribe?u=1">Sair</a><a href="https://site.com/img/logo.png">logo</a><a href="https://site.com/account/confirm?token=abc&amp;u=9">Confirmar e-mail</a>';
     expect(extractLink('', html)).toBe('https://site.com/account/confirm?token=abc&u=9');

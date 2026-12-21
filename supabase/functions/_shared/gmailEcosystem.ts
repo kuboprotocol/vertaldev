@@ -111,29 +111,53 @@ function htmlToText(html: string): string {
     .replace(/[ \t]{2,}/g, " ");
 }
 
-const CODE_HINT = /(c[oó]digo|code|c[oó]d\.?|otp|pin|token|verifica|verification|confirma|confirmation|one[- ]time|senha tempor[aá]ria|security|seguran[cç]a|login|sign[- ]?in|acesso)/i;
+const CODE_HINT = /(c[oó]digo|code|c[oó]d\.?|otp|pin|token|verif|confirma|confirmation|one[- ]time|senha tempor[aá]ria|security|seguran[cç]a|login|sign[- ]?in|acesso)/i;
 const LINK_HINT = /(verif|confirm|activat|ativ|valid|magic|login|signin|sign-in|auth|token|registration|cadastro|email)/i;
 const LINK_SKIP = /(unsubscribe|descadastr|cancelar-inscri|privacy|privacidade|terms|termos|help|ajuda|support|suporte|facebook\.com|twitter\.com|x\.com\/|instagram\.com|linkedin\.com|youtube\.com|\.(png|jpe?g|gif|svg|webp)(\?|$))/i;
 
-/** Acha o código (4–8 dígitos, ou alfanumérico curto com dígito) mais provável perto das palavras de código. */
+/**
+ * Tira do texto o que nunca é código: URLs (http, www, caminhos), sequências codificadas de URL (%2F…),
+ * query strings, e-mails e atributos/tags de HTML. Sem isso, "%2F673" num link do GitHub virava o código "2F673".
+ * Preserva as quebras de linha (a busca usa a linha vizinha).
+ */
+export function stripCodeNoise(s: string): string {
+  return s
+    .replace(/<[^>\n]*>/g, " ")                                         // tag de HTML que sobrou (com atributos)
+    .replace(/[\w:-]+\s*=\s*("[^"\n]*"|'[^'\n]*')/g, " ")                // atributo href="…", style='…'
+    .replace(/\b(?:https?|ftp):\/\/[^\s<>"')\]]*/gi, " ")             // URL completa
+    .replace(/\bwww\.[^\s<>"')\]]*/gi, " ")
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, " ")                        // e-mail
+    .replace(/[^\s]*%[0-9A-Fa-f]{2}[^\s]*/g, " ")                        // pedaço codificado (%2F673)
+    .replace(/[^\s]*[?&][\w.-]+=[^\s]*/g, " ")                          // query string solta
+    .replace(/(^|[ \t(])\/[\w./%-]+/gm, "$1 ")                             // caminho /a/b/123
+    .replace(/\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|dev|io|app|br|co|me|ai)(?:\/[^\s]*)?/gi, " "); // domínio/caminho sem http
+}
+
+/**
+ * Acha o código mais provável: 4–8 caracteres, só dígitos ou maiúsculas+dígitos (com pelo menos um dígito),
+ * preferindo os que estão perto de código/code/verification/verify/OTP. URLs e HTML são removidos antes.
+ */
 export function extractCode(subject: string, text: string): string | null {
-  const hay = `${subject}\n${text}`.slice(0, 20_000);
+  const hay = stripCodeNoise(`${subject}\n${text}`.slice(0, 20_000));
   const lines = hay.split(/\n+/);
   type C = { code: string; score: number };
   const cands: C[] = [];
   lines.forEach((line, i) => {
-    const near = CODE_HINT.test(line) || CODE_HINT.test(lines[i - 1] ?? "") || CODE_HINT.test(lines[i + 1] ?? "");
+    const hint = line.match(CODE_HINT);
+    const near = !!hint || CODE_HINT.test(lines[i - 1] ?? "") || CODE_HINT.test(lines[i + 1] ?? "");
+    // código logo depois da palavra na mesma linha ("Seu código é 482913") ganha um ponto a mais
+    const after = (idx: number) => (hint && hint.index !== undefined && idx > hint.index ? 1 : 0);
     // números com espaço/hífen no meio ("123 456", "123-456")
-    for (const m of line.matchAll(/(?<![\w.,/:#-])(\d{3})[ -](\d{3})(?![\w,/-]|[.,]\d)/g)) cands.push({ code: m[1] + m[2], score: near ? 5 : 1 });
-    for (const m of line.matchAll(/(?<![\w.,/:#$€£-])(\d{4,8})(?![\w,/%-]|[.,]\d)/g)) {
+    for (const m of line.matchAll(/(?<![\w.,/:#%-])(\d{3})[ -](\d{3})(?![\w,/%-]|[.,]\d)/g)) cands.push({ code: m[1] + m[2], score: (near ? 5 : 1) + after(m.index ?? 0) });
+    for (const m of line.matchAll(/(?<![\w.,/:#$€£%=&?-])(\d{4,8})(?![\w,/%=&-]|[.,]\d)/g)) {
       const c = m[1];
       if (/^(19|20)\d{2}$/.test(c) && c.length === 4 && !near) continue; // ano
-      cands.push({ code: c, score: (near ? 6 : 1) + (c.length === 6 ? 2 : 0) });
+      cands.push({ code: c, score: (near ? 6 : 1) + (c.length === 6 ? 2 : 0) + after(m.index ?? 0) });
     }
     if (near) {
-      for (const m of line.matchAll(/(?<![\w-])([A-Z0-9]{5,10})(?![\w-])/g)) {
+      for (const m of line.matchAll(/(?<![\w%=&?\/.-])([A-Z0-9]{4,8})(?![\w%=&\/-])/g)) {
         const c = m[1];
-        if (/\d/.test(c) && /[A-Z]/.test(c)) cands.push({ code: c, score: 4 });
+        if (/\d/.test(c) && /[A-Z]/.test(c)) cands.push({ code: c, score: 4 + after(m.index ?? 0) });
       }
     }
   });
