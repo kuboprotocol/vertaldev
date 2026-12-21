@@ -1,0 +1,29 @@
+# IndexNow (Bing, Yandex, Naver, Seznam) no GitMoon Action, sem GitHub Actions.
+# O nome do arquivo faz ele rodar depois do publicar.yml (o motor roda os workflows em ordem alfabética).
+# Equivale ao .github/workflows/indexnow.yml: depois de cada push na main monta o sitemap, espera o site novo
+# e avisa o IndexNow. A API do Bing só roda se o motor tiver SECRET_BING_WEBMASTER_API_KEY (opcional).
+name: IndexNow
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  submit:
+    name: Enviar URLs ao IndexNow
+    timeout-minutes: 30
+    steps:
+      - name: Instalar dependências
+        run: npm ci --no-audit --no-fund
+      - name: Montar o site (sitemap)
+        run: npx vite build
+      - name: Esperar o deploy e enviar ao IndexNow
+        env:
+          BING_WEBMASTER_API_KEY: ${{ secrets.BING_WEBMASTER_API_KEY }}
+          SITEMAP_FILE: dist/sitemap.xml
+        run: |
+          for i in $(seq 1 20); do
+            if node scripts/indexnow.mjs; then exit 0; fi
+            echo "Tentativa $i falhou; nova tentativa em 60 s"
+            sleep 60
+          done
+          exit 1

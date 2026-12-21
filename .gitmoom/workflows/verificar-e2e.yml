@@ -1,0 +1,47 @@
+# Testes de ponta a ponta (Playwright) do vertaldev no GitMoon Action, sem GitHub Actions.
+# O nome do arquivo faz ele rodar depois do publicar.yml (o motor roda os workflows em ordem alfabética).
+# Equivale ao job "playwright" do .github/workflows/e2e.yml (suíte principal no Chromium) e ao "preview-health"
+# do .github/workflows/ci.yml (e2e/redirect-loop.spec.ts no Chromium e no Firefox).
+# O motor já escuta na porta 8080 (a do playwright.config.ts), então o servidor de teste sobe noutra porta
+# com uma configuração gerada aqui, sem mudar o playwright.config.ts.
+# As bibliotecas de sistema dos navegadores vêm na imagem do motor; os navegadores ficam no cache do repositório.
+name: E2E vertaldev (Playwright)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  e2e:
+    name: Playwright (Chromium + redirect-loop no Firefox)
+    timeout-minutes: 60
+    env:
+      E2E_PORT: "4317"
+    steps:
+      - name: Instalar dependências
+        run: npm ci --no-audit --no-fund
+      - name: Instalar navegadores do Playwright (Chromium e Firefox)
+        run: npx playwright install chromium firefox
+      - name: Configuração do Playwright para o motor (porta própria)
+        run: |
+          cat > playwright.gitmoon.config.ts <<'TS'
+          import { defineConfig } from '@playwright/test'
+          import base from './playwright.config'
+          const PORT = Number(process.env.E2E_PORT || 4317)
+          const baseURL = `http://127.0.0.1:${PORT}`
+          export default defineConfig({
+            ...base,
+            reporter: [['list']],
+            use: { ...base.use, baseURL },
+            webServer: {
+              command: `npx vite --host 127.0.0.1 --port ${PORT} --strictPort`,
+              url: baseURL,
+              reuseExistingServer: false,
+              timeout: 180_000,
+            },
+          })
+          TS
+      - name: Suíte principal (Chromium)
+        run: npx playwright test --config playwright.gitmoon.config.ts --project=chromium --grep-invert "(hash preservation across cached 301|fuzz #)"
+      - name: Redirect loop (Chromium e Firefox)
+        if: always()
+        run: npx playwright test --config playwright.gitmoon.config.ts e2e/redirect-loop.spec.ts --project=chromium --project=firefox
