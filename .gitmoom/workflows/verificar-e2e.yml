@@ -41,7 +41,8 @@ jobs:
           })
           TS
       - name: Suíte principal (Chromium)
-        run: npx playwright test --config playwright.gitmoon.config.ts --project=chromium --grep-invert "(hash preservation across cached 301|fuzz #)"
+        run: |
+          npx playwright test --config playwright.gitmoon.config.ts --project=chromium --grep-invert "(hash preservation across cached 301|fuzz #)"
       - name: Redirect loop (Chromium e Firefox)
         if: always()
         run: npx playwright test --config playwright.gitmoon.config.ts e2e/redirect-loop.spec.ts --project=chromium --project=firefox
