@@ -415,12 +415,12 @@ export default function ConnectorGmailPage() {
         </div>
       </header>
 
-      {/* Vertal Webmail: Gmail direto do navegador (client-side, sem servidor da Vertal). Aberto para todos. */}
+      {/* Vertal Webmail: client-side Gmail, open to everyone */}
       <div className="max-w-6xl mx-auto px-4 pt-5">
         <a href="/webmail/" data-testid="gmail-webmail-link" className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm hover:bg-white/[0.06] transition-colors">
           <Mail className="h-4 w-4 shrink-0" />
-          <span className="flex-1"><b className="font-semibold">Vertal Webmail</b> · seu Gmail direto do navegador — os e-mails vão do Google para o seu aparelho, sem passar pelos servidores da Vertal.</span>
-          <span className="font-medium whitespace-nowrap">Abrir →</span>
+          <span className="flex-1"><b className="font-semibold">Vertal Webmail</b>. Your Gmail right in your browser. Email goes from Google straight to your device and never touches Vertal servers.</span>
+          <span className="font-medium whitespace-nowrap">Open</span>
         </a>
       </div>
 
