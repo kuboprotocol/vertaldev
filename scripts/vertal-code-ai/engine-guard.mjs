@@ -219,6 +219,7 @@ export function checkEngine(base = 'origin/main') {
   provisioningAllow(violations); // PROVISIONING: ferramenta provision do Vertal Chat (cartão antes; Cofre do usuário), só as próprias linhas novas (ver abaixo)
   chatMusicFixAllow(violations, mergeBase); // CHAT_MUSIC_FIX: pedido de música vira a ação music (nunca só promessa), só as próprias linhas novas (ver abaixo)
   agentLongRunAllow(violations, mergeBase); // LONG_RUN/GITMOON_REPOS/CHAT_LANG_LOCK/API_HOST_FIX: agente até 2000 passos + repo no GitMoon + idioma, só as próprias linhas novas (ver abaixo)
+  universalInputAgentAllow(violations); // UNIVERSAL_INPUT_AGENT: Input Universal como ferramenta do agente Vertal AI (Chat + Vibe Code), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -1431,6 +1432,23 @@ export function agentLongRunAllow(violations, mergeBase) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
     if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Input Universal como ferramenta do agente da Vertal AI (UNIVERSAL_INPUT_AGENT; ver docs/VERTAL-INPUT-UNIVERSAL-AGENTE.md):
+ * o agente do Vertal Chat e do Vibe Code recebe o pedido lido pelo Input Universal (passos com a ação exata, pendentes,
+ * desligados pela admin e skills ligadas a cada passo) como DADOS. A lógica fica em supabase/functions/_shared/universalInput;
+ * no motor entram só linhas NOVAS marcadas UNIVERSAL_INPUT_AGENT (import, a mensagem e o lugar dela na janela). Flag
+ * VERTAL_UNIVERSAL_INPUT_AGENT (off desliga). Lista fechada; coberta por src/test/universal-input-agent.test.ts ("engine guard").
+ */
+export const UNIVERSAL_INPUT_AGENT_FLAGGED = ['supabase/functions/creative-router/index.ts', 'supabase/functions/vibe-code-agent/index.ts'];
+export const UNIVERSAL_INPUT_AGENT_LINE = /UNIVERSAL_INPUT_AGENT|universalInputAgent/;
+export function universalInputAgentAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && UNIVERSAL_INPUT_AGENT_FLAGGED.includes(m[1]) && UNIVERSAL_INPUT_AGENT_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }
