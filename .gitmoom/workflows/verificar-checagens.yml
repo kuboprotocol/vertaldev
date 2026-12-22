@@ -407,6 +407,10 @@ jobs:
       run: |
         if [ "$GITMOON_REF_NAME" = "main" ]; then echo "Na main: nada a comparar."; exit 0; fi
         git rev-parse -q --verify origin/main >/dev/null || { echo "origin/main não veio no checkout; pulei."; exit 0; }
+        # Como o `paths` do vertal-code-ai-guard.yml do GitHub: só roda se o branch mexe no Vertal Code AI.
+        if ! git diff --name-only origin/main...HEAD | grep -Eq '^(supabase/functions/vertal-code-ai/|supabase/functions/_shared/vertalCodeAi/|src/lib/vertalCodeAi/|src/components/vertal-code-ai/|src/pages/VertalCodeAIPage\.tsx$|scripts/vertal-code-ai/|infra/vertal-ollama/)'; then
+          echo "O branch não mexe no Vertal Code AI; guarda não se aplica (paths do GitHub)."; exit 0
+        fi
         node scripts/vertal-code-ai/engine-guard.mjs --base origin/main
     - name: Nota de teste de regressão (não bloqueia)
       run: |
