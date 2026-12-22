@@ -1,14 +1,14 @@
 # Testes de ponta a ponta (Playwright) do vertaldev no GitMoon Action, sem GitHub Actions.
 # O nome do arquivo faz ele rodar depois do publicar.yml (o motor roda os workflows em ordem alfabética).
-# Equivale ao job "playwright" do .github/workflows/e2e.yml (suíte principal no Chromium) e ao "preview-health"
-# do .github/workflows/ci.yml (e2e/redirect-loop.spec.ts no Chromium e no Firefox).
+# Equivale ao .github/workflows/e2e.yml (suíte principal, hash-preservation, fuzz e redirect-cache no Firefox; WebKit
+# não está na imagem do motor), ao "preview-health" do ci.yml e ao redirect-loop-ci.yml (redirect-loop no Chromium
+# e no Firefox). Roda na main e nos branches de trabalho (docs/CHECAGENS-GITMOON.md).
 # O motor já escuta na porta 8080 (a do playwright.config.ts), então o servidor de teste sobe noutra porta
 # com uma configuração gerada aqui, sem mudar o playwright.config.ts.
 # As bibliotecas de sistema dos navegadores vêm na imagem do motor; os navegadores ficam no cache do repositório.
 name: E2E vertaldev (Playwright)
 on:
   push:
-    branches: [main]
   workflow_dispatch:
 jobs:
   e2e:
@@ -46,3 +46,15 @@ jobs:
       - name: Redirect loop (Chromium e Firefox)
         if: always()
         run: npx playwright test --config playwright.gitmoon.config.ts e2e/redirect-loop.spec.ts --project=chromium --project=firefox
+      - name: Redirect cache — preservação do hash (Chromium)
+        if: always()
+        run: npx playwright test --config playwright.gitmoon.config.ts --project=chromium e2e/canonical-domain-redirect-cache.spec.ts --grep "hash preservation across cached 301"
+      - name: Redirect cache — fuzz com sementes fixas (Chromium)
+        if: always()
+        env:
+          FUZZ_SEED_BASE: "12648430"
+          FUZZ_COUNT: "12"
+        run: npx playwright test --config playwright.gitmoon.config.ts --project=chromium e2e/canonical-domain-redirect-cache.spec.ts --grep "fuzz #"
+      - name: Redirect cache no Firefox (sem o fuzz)
+        if: always()
+        run: npx playwright test --config playwright.gitmoon.config.ts --project=firefox-redirect-cache e2e/canonical-domain-redirect-cache.spec.ts --grep-invert "fuzz #"
