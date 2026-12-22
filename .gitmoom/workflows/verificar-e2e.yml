@@ -54,7 +54,10 @@ jobs:
         env:
           FUZZ_SEED_BASE: "12648430"
           FUZZ_COUNT: "12"
-        run: npx playwright test --config playwright.gitmoon.config.ts --project=chromium e2e/canonical-domain-redirect-cache.spec.ts --grep "fuzz #"
+        # Bloco (|): numa linha simples o " #" viraria comentário do YAML.
+        run: |
+          npx playwright test --config playwright.gitmoon.config.ts --project=chromium e2e/canonical-domain-redirect-cache.spec.ts --grep "fuzz #"
       - name: Redirect cache no Firefox (sem o fuzz)
         if: always()
-        run: npx playwright test --config playwright.gitmoon.config.ts --project=firefox-redirect-cache e2e/canonical-domain-redirect-cache.spec.ts --grep-invert "fuzz #"
+        run: |
+          npx playwright test --config playwright.gitmoon.config.ts --project=firefox-redirect-cache e2e/canonical-domain-redirect-cache.spec.ts --grep-invert "fuzz #"
