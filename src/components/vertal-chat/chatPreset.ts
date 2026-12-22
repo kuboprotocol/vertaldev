@@ -18,6 +18,8 @@ export interface VertalChatPreset {
   suggestions?: Array<{ title: string; text: string }>;
   /** Faixa logo abaixo do topo (ex.: conectores de pagamento). */
   topSlot?: ReactNode;
+  /** VERTAL_APP_SHELL: barra do layout novo (Início · Chat · Projetos + perfil) acima do topo da conversa. */
+  shellBar?: ReactNode;
   /** Contexto extra que vai ao agente em cada rodada. NUNCA coloque chaves aqui. */
   agentContext?: () => Record<string, unknown> | undefined;
   /** Roda antes de cada ação do agente. */

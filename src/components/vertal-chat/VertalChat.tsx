@@ -421,6 +421,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
           sideOpen && (focus ? 'hidden' : side?.type === 'panel' ? 'hidden xl:flex xl:w-[420px] xl:shrink-0' : 'hidden lg:flex lg:flex-1'),
         )}
       >
+        {preset?.shellBar}{/* VERTAL_APP_SHELL: barra do layout novo do Vertal Dev (só com o preset da tela principal) */}
         <header data-testid="vertal-chat-header" className="flex h-14 shrink-0 items-center gap-2 overflow-x-auto overscroll-x-contain px-3 [scrollbar-width:none] sm:px-4 [&::-webkit-scrollbar]:hidden">{/* CHAT_MOBILE_HEADER: no celular a barra rola (antes "Só no chat" e créditos ficavam fora da tela) */}
           <button
             type="button"

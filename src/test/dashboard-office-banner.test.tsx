@@ -20,7 +20,7 @@ import DashboardPage from '@/pages/DashboardPage'
 describe('banner Vertal Office no dashboard', () => {
   it('mostra o banner grátis e abre o Office ao clicar', () => {
     render(
-      <MemoryRouter initialEntries={['/dashboard']}>
+      <MemoryRouter initialEntries={['/dashboard?classico=1']}>
         <Routes>
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/creative/office" element={<p>office aberto</p>} />
