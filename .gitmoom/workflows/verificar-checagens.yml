@@ -59,6 +59,7 @@ jobs:
     timeout-minutes: 20
     env:
       FUZZ_STATE_DIR: ${{ github.workspace }}/.rls-test-fuzz-state
+      DENO_NO_PACKAGE_JSON: '1'
     steps:
     - name: .env de teste
       run: |
