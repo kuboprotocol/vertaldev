@@ -1,0 +1,158 @@
+# Publica as Edge Functions do Supabase (projeto kubovibe) a partir do GitMoon, no lugar do
+# ".github/workflows/deploy.yml" do GitHub. Quem roda é o GitMoon Action (docs/ACTIONS.md no repositório do GitMoon).
+#
+# O nome do arquivo começa com "supabase-" de propósito: o motor roda os workflows de um push em ordem alfabética,
+# então "publicar.yml" (o site vertal.dev) sai antes e as funções não seguram a publicação do site.
+#
+# Modo:
+#   push na main      variável do motor VAR_VERTAL_FUNCTIONS_MODE (vars.VERTAL_FUNCTIONS_MODE):
+#                       vazio ou "teste"  só confere: lista o que seria atualizado. Nada é publicado.
+#                       "publicar"        atualiza as funções que MUDARAM desde a última publicação feita por aqui
+#                                         (marcador no cache do motor); sem marcador, ou se mudou supabase/functions/_*,
+#                                         supabase/config.toml ou os arquivos da raiz de supabase/functions, todas.
+#   disparo manual    input "modo": teste | uma (só a função do input "funcao") | publicar | todas
+#
+# Só atualiza funções que já existem no projeto (o plano tem limite de funções; criar uma nova dá 402).
+# Nunca aplica migrations (elas continuam indo pela integração do Supabase com o GitHub).
+#
+# Segredo (página Secrets do GitMoon, nunca neste arquivo): VERTALDEV_SUPABASE_ACCESS_TOKEN, token pessoal do Supabase.
+# No motor ele está preso a este repositório e à main (ENGINE_SECRET_SCOPES): em outro branch chega vazio.
+#
+# Antes de publicar, a lista de funções com a versão de cada uma vai para o log e para o artefato
+# funcoes-antes.json (para saber o que voltar). Voltar = publicar de novo o commit anterior (modo "todas" ou "uma").
+name: Funções do Supabase
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      modo:
+        description: teste | uma | publicar | todas
+        default: ''
+      funcao:
+        description: nome da função (modo "uma")
+        default: ''
+env:
+  VAR_MODE: ${{ vars.VERTAL_FUNCTIONS_MODE }}
+  INPUT_MODO: ${{ inputs.modo }}
+  INPUT_FUNCAO: ${{ inputs.funcao }}
+  SUPABASE_PROJECT_REF: sccizjlpwezsgaxkclot
+  SUPABASE_CLI: supabase@3.2.0
+jobs:
+  funcoes:
+    name: Edge Functions (kubovibe)
+    timeout-minutes: 90
+    steps:
+      - name: Conferir ou publicar
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.VERTALDEV_SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          mode="${INPUT_MODO:-${VAR_MODE:-teste}}"
+          case "$mode" in teste|uma|publicar|todas) ;; *) echo "Modo desconhecido: $mode"; exit 1;; esac
+          echo "Modo: $mode · commit $(git rev-parse --short HEAD)"
+          repo_fns=()
+          for dir in supabase/functions/*/; do
+            name=$(basename "$dir")
+            [[ "$name" == _* ]] && continue
+            [[ -f "$dir/index.ts" ]] || continue
+            repo_fns+=("$name")
+          done
+          echo "${#repo_fns[@]} função(ões) com index.ts em supabase/functions."
+          test "${#repo_fns[@]}" -gt 0 || { echo "Nenhuma função encontrada."; exit 1; }
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then
+            if [ "$mode" = "teste" ]; then
+              echo "Modo teste sem o segredo VERTALDEV_SUPABASE_ACCESS_TOKEN (fora da main ele chega vazio): só a lista do repositório foi conferida."
+              exit 0
+            fi
+            echo "Falta o segredo VERTALDEV_SUPABASE_ACCESS_TOKEN (ele só chega na main)."; exit 1
+          fi
+          supa() { npx --yes "$SUPABASE_CLI" "$@"; }
+
+          # Estado atual no Supabase (versões, para voltar se precisar).
+          api() { curl -fsS --retry 3 -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/$1"; }
+          api functions > /tmp/funcoes-antes.json
+          if [ -n "${GITMOON_ARTIFACTS:-}" ]; then cp /tmp/funcoes-antes.json "$GITMOON_ARTIFACTS/funcoes-antes.json"; fi
+          existing=$(jq -r '.[].slug' /tmp/funcoes-antes.json)
+          echo "$(wc -l <<< "$existing" | tr -d ' ') função(ões) no projeto."
+
+          # O que publicar.
+          marker_dir="${GITMOON_CACHE_DIR:-/tmp}/supabase-funcoes"
+          marker="$marker_dir/ultimo-sha-$SUPABASE_PROJECT_REF"
+          mkdir -p "$marker_dir"
+          candidates=()
+          if [ "$mode" = "uma" ]; then
+            [ -n "$INPUT_FUNCAO" ] || { echo "Modo uma precisa do input funcao."; exit 1; }
+            candidates=("$INPUT_FUNCAO")
+          elif [ "$mode" = "todas" ]; then
+            candidates=("${repo_fns[@]}")
+          else
+            last=$(cat "$marker" 2>/dev/null || true)
+            if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null && git merge-base --is-ancestor "$last" HEAD; then
+              changed=$(git diff --name-only "$last" HEAD -- supabase/functions supabase/config.toml)
+              echo "Última publicação por aqui: ${last:0:7}. Arquivos mudados em supabase/functions: $(grep -c . <<< "$changed" || true)."
+              if grep -qE '^supabase/(functions/_[^/]*/|functions/[^/]+$|config\.toml$)' <<< "$changed"; then
+                echo "Mudou código compartilhado ou configuração: todas as funções."
+                candidates=("${repo_fns[@]}")
+              else
+                while read -r n; do
+                  [ -n "$n" ] && [ -f "supabase/functions/$n/index.ts" ] && candidates+=("$n")
+                done < <(sed -nE 's#^supabase/functions/([^/_][^/]*)/.*#\1#p' <<< "$changed" | sort -u)
+              fi
+            else
+              echo "Sem marcador da última publicação por aqui: todas as funções."
+              candidates=("${repo_fns[@]}")
+            fi
+          fi
+          to_deploy=()
+          for n in "${candidates[@]}"; do
+            if grep -qxF "$n" <<< "$existing"; then to_deploy+=("$n")
+            else echo "Aviso: a função '$n' não existe no projeto e não será criada (limite de funções do plano)."; fi
+          done
+          priority=(vibe-code-agent generate-code)
+          ordered=()
+          for p in "${priority[@]}"; do [[ " ${to_deploy[*]-} " == *" $p "* ]] && ordered+=("$p"); done
+          for n in "${to_deploy[@]}"; do [[ " ${priority[*]} " == *" $n "* ]] || ordered+=("$n"); done
+          echo "${#ordered[@]} função(ões) a atualizar. Versão atual de cada uma:"
+          for n in "${ordered[@]}"; do jq -r --arg s "$n" '.[] | select(.slug==$s) | "  \(.slug) v\(.version)"' /tmp/funcoes-antes.json; done
+
+          if [ "$mode" = "teste" ]; then
+            echo "Modo teste: nada publicado."
+            supa functions deploy --help | grep -E -- '--(use-api|use-docker|jobs|prune)' || true
+            exit 0
+          fi
+          if [ "${#ordered[@]}" -eq 0 ]; then
+            echo "Nada mudou nas funções."; git rev-parse HEAD > "$marker"; exit 0
+          fi
+          failed=()
+          for n in "${ordered[@]}"; do
+            ok=0
+            for attempt in 1 2 3; do
+              if supa functions deploy "$n" --project-ref "$SUPABASE_PROJECT_REF" --use-api --yes; then ok=1; break; fi
+              if (( attempt < 3 )); then
+                echo "Falha ao publicar $n (tentativa $attempt); tentando de novo em $((attempt * 30)) s"
+                sleep $((attempt * 30))
+              fi
+            done
+            (( ok )) || { echo "Falha ao publicar $n"; failed+=("$n"); }
+          done
+          api functions > /tmp/funcoes-depois.json || true
+          echo "Versões depois:"
+          for n in "${ordered[@]}"; do jq -r --arg s "$n" '.[] | select(.slug==$s) | "  \(.slug) v\(.version)"' /tmp/funcoes-depois.json 2>/dev/null || true; done
+          if (( ${#failed[@]} )); then
+            echo "${#failed[@]} função(ões) falharam: ${failed[*]}"; exit 1
+          fi
+          # Marcador só avança numa publicação da main que deu certo.
+          if [ "$mode" = "publicar" ] || [ "$mode" = "todas" ]; then git rev-parse HEAD > "$marker"; fi
+          echo "Publicado: ${#ordered[@]} função(ões)."
+      - name: Conferir no ar
+        run: |
+          set -u
+          ua='Mozilla/5.0 (GitMoon Action)'
+          fail=0
+          for url in https://vertal.dev/api/health "https://$SUPABASE_PROJECT_REF.supabase.co/functions/v1/deploy-healthcheck" "https://$SUPABASE_PROJECT_REF.supabase.co/functions/v1/api-health-check"; do
+            code=$(curl -sS -A "$ua" -o /dev/null -w '%{http_code}' --max-time 60 "$url" || echo 000)
+            echo "$url → $code"
+            case "$code" in 2*) ;; *) fail=1;; esac
+          done
+          exit $fail
