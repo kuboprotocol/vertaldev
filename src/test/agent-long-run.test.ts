@@ -99,6 +99,8 @@ describe('GitMoon create repository (fix 2026-12-20)', () => {
     expect(parseGitmoonCreateRequest("Crie um novo repositório público 'vertal-industrial-skills' no GitMoon (conta @kuboprotocol)")).toEqual({ name: 'vertal-industrial-skills', private: false });
     expect(parseGitmoonCreateRequest('crie um repositório público teste no GitMoon')).toEqual({ name: 'teste', private: false });
     expect(parseGitmoonCreateRequest('crie um repositório privado chamado meu-app no gitmoon')).toEqual({ name: 'meu-app', private: true });
+    expect(parseGitmoonCreateRequest('crie um repositório público teste no GitMoon chamado teste-hark-20261220')).toEqual({ name: 'teste-hark-20261220', private: false });
+    expect(parseGitmoonCreateRequest('create a public repo on GitMoon named my-lib')).toEqual({ name: 'my-lib', private: false });
     expect(parseGitmoonCreateRequest('crie um repositório no GitHub')).toBeNull();
     expect(parseGitmoonCreateRequest('crie um repositório no GitMoon')).toBeNull(); // sem nome: o modelo pergunta
   });
