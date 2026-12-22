@@ -28,11 +28,14 @@ const API_KEY = process.env.VERTAL_SUPABASE_KEY || envVal('VITE_SUPABASE_PUBLISH
 const API = `${SUPABASE_URL}/functions/v1/creative-router`
 const secrets = []
 
+// No GitHub Actions o ::add-mask:: esconde o valor nos logs. Fora dele (GitMoon Action) essa linha mostraria o próprio
+// segredo, então só guardamos o valor para o scrub(), que troca tudo por *** antes de qualquer saída.
+const ON_GITHUB = process.env.GITHUB_ACTIONS === 'true' && !process.env.GITMOON_RUN_ID
 function mask(v) {
   const s = String(v ?? '')
   if (s.length < 3 || secrets.includes(s)) return
   secrets.push(s)
-  process.stdout.write(`::add-mask::${s}\n`)
+  if (ON_GITHUB) process.stdout.write(`::add-mask::${s}\n`)
 }
 const scrub = (s) => secrets.reduce((acc, x) => acc.split(x).join('***'), String(s ?? ''))
 const log = (m) => process.stdout.write(`${scrub(m)}\n`)
@@ -47,10 +50,17 @@ async function oidc() {
   return j.value
 }
 
+// GitMoon Action: chave GAME_PUBLISH_RUNNER_KEY (segredo do motor). GitHub Actions: token OIDC do workflow.
+async function runnerAuth() {
+  const key = process.env.GAME_PUBLISH_RUNNER_KEY
+  if (key) return { 'x-vertal-game-runner-key': key, 'x-vertal-game-run-id': String(process.env.GITMOON_RUN_ID ?? '') }
+  return { 'x-vertal-game-runner': await oidc() }
+}
+
 async function call(op, body = {}) {
   const r = await fetch(API, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', apikey: API_KEY, 'x-vertal-game-runner': await oidc() },
+    headers: { 'content-type': 'application/json', apikey: API_KEY, ...(await runnerAuth()) },
     body: JSON.stringify({ op, ...body }),
   })
   const j = await r.json().catch(() => ({}))

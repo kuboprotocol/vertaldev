@@ -235,6 +235,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
   if (req.headers.get("x-vertal-social-service")) return await socialPostsServiceEdge(req);
   // GAME_PUBLISH: o executor (GitHub Actions, workflow game-publish.yml da main) se autentica com o token OIDC do GitHub.
   if (req.headers.get("x-vertal-game-runner")) return await gamePublishRunnerEdge(req, { admin: supaAdmin(), json: jsonResponse }); // GAME_PUBLISH
+  if (req.headers.get("x-vertal-game-runner-key")) return await gamePublishRunnerEdge(req, { admin: supaAdmin(), json: jsonResponse }); // VIBE_GAME_KIT · GAME_PUBLISH: executor no GitMoon Action (chave x-vertal-game-runner-key)
 
   const user = await getUser(req.headers.get("Authorization"));
   if (!user) {

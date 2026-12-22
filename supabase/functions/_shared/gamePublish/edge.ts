@@ -10,7 +10,7 @@ import {
   itchTargetFrom, type JobStatus, runnerTransitionOk, steamLaunchPaths, steamSettingsFrom, steamVdfs,
   STEAM_PLATFORMS, type SteamPlatform, validItchChannel, validItchKey, validVersion,
 } from "./core.ts";
-import { verifyRunnerToken } from "./oidc.ts";
+import { verifyEngineRunnerKey, verifyRunnerToken } from "./oidc.ts";
 import { vgkCheckCleanup, vgkOnlineCheck } from "../vibeGameKit/online.ts";
 import { publishQuotaFor, vgkKilled, vgkQuotaRefund, vgkQuotaTake } from "../vibeGameKit/quota.ts";
 
@@ -25,7 +25,7 @@ const ITCH_API = "https://itch.io/api/1";
 const SECRET_TTL_MS = 30 * 60_000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function vaultConfig(admin: any): Promise<{ enabled?: string | null; user_ids?: string | null; github_token?: string | null }> {
+async function vaultConfig(admin: any): Promise<{ enabled?: string | null; user_ids?: string | null; github_token?: string | null; runner_key?: string | null }> {
   try {
     const { data, error } = await admin.rpc("get_game_publish_config");
     if (error || !data || typeof data !== "object") return {};
@@ -288,12 +288,17 @@ async function sweep(admin: any) {
     .eq("status", "queued").eq("provider", "steam").lt("created_at", old);
 }
 
-/** Executor (GitHub Actions). Autenticado só pelo token OIDC do workflow game-publish.yml da main. */
+/** Executor: GitMoon Action (chave GAME_PUBLISH_RUNNER_KEY) ou GitHub Actions (token OIDC do game-publish.yml da main). */
 export async function gamePublishRunnerEdge(req: Request, ctx: { admin: any; json: Json }): Promise<Response> {
   const { admin, json } = ctx;
-  const v = await verifyRunnerToken(req.headers.get("x-vertal-game-runner") ?? "");
+  // GitMoon Action: chave compartilhada (GAME_PUBLISH_RUNNER_KEY). GitHub Actions: token OIDC do workflow da main.
+  const engineKey = req.headers.get("x-vertal-game-runner-key");
+  const v = engineKey
+    ? verifyEngineRunnerKey(engineKey, Deno.env.get("GAME_PUBLISH_RUNNER_KEY") || (await vaultConfig(admin)).runner_key)
+    : await verifyRunnerToken(req.headers.get("x-vertal-game-runner") ?? "");
   if (!v.ok) return json(401, { error: "runner_unauthorized", reason: v.reason });
-  const runId = String(v.claims.run_id ?? "");
+  const engineRun = String(req.headers.get("x-vertal-game-run-id") ?? "").replace(/[^\w-]/g, "").slice(0, 64);
+  const runId = engineKey ? `gitmoon:${engineRun || "run"}` : String(v.claims.run_id ?? "");
   const b = (await req.json().catch(() => ({}))) as Record<string, any>;
   const op = String(b.op ?? "");
 
