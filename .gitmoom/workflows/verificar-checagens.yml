@@ -192,10 +192,6 @@ jobs:
     - name: Unit tests for setup-env.sh
       run: |
         bash scripts/setup-env.test.sh
-    - name: Limpar .env de teste
-      run: |
-        rm -f .env supabase/functions/.env
-      if: always()
   seguranca-migrations:
     name: Segurança das migrations e edge functions (lint estático)
     timeout-minutes: 10
@@ -425,3 +421,15 @@ jobs:
           echo "AVISO (teste de regressão): parece correção de bug, mas nenhum arquivo de teste mudou. Adicione um teste que reproduz o bug ou explique no PR (docs/REGRESSION-TESTS.md)."
         fi
       continue-on-error: true
+  limpar:
+    name: Devolver o checkout como veio (os próximos workflows usam a mesma pasta)
+    if: always()
+    timeout-minutes: 5
+    steps:
+    - name: Desfazer arquivos de teste
+      run: |
+        # preflight e env-check reescrevem .env (versionado); a extensão e o fuzz deixam arquivos novos.
+        git checkout -q -- .
+        git clean -qfd
+        git status --short | head -20
+        echo "checkout limpo
