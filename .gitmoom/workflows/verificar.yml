@@ -1,11 +1,11 @@
-# Verificação do vertaldev no GitMoon Action (motor do GitMoon), depois de cada push na main.
+# Verificação do vertaldev no GitMoon Action (motor do GitMoon), em cada push na main e nos branches de trabalho
+# (os branches dos PRs, que o espelho traz do GitHub; ver docs/CHECAGENS-GITMOON.md).
 # Equivale ao "CI" (typecheck + testes) e ao "Vitest" do .github/workflows, sem GitHub Actions.
 # Roda depois do publicar.yml (ordem alfabética), então não atrasa a publicação.
-# Ainda não substitui a checagem de pull request: o motor roda em push e disparo manual.
+# Nos branches de trabalho faz o papel da checagem de PR do GitHub (ci.yml typecheck/test, vitest.yml, bullets-ci).
 name: Verificar vertaldev
 on:
   push:
-    branches: [main]
   workflow_dispatch:
 jobs:
   verificar:
