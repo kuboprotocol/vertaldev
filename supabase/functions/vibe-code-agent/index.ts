@@ -153,6 +153,7 @@ import { stackLang, VERTAL_STACK_HTML_MARKER, vibeStackFor, vibeStackRule, withS
 import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; // VERTAL_SKILLS_CATALOG
 import { motorKey } from "../_shared/skillsMotor/vault.ts"; // VERTAL_SKILLS_MOTOR
 import { catalogIdsFrom, isComplaint, loadMotorConfig, motorMessage, motorReport, motorRoute, scrubSkillNames } from "../_shared/skillsMotor/motor.ts"; // VERTAL_SKILLS_MOTOR
+import { universalInputAgentMessage } from "../_shared/universalInput/server.ts"; // UNIVERSAL_INPUT_AGENT: Input Universal como ferramenta do agente (VERTAL_UNIVERSAL_INPUT_AGENT=off desliga)
 import { memoryImportVibeMessages } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: memória importada (Configurações → Memória) como DADOS; flag VERTAL_MEMORY_IMPORT_*
 
 /**
@@ -1352,6 +1353,7 @@ Deno.serve(async (req) => {
         const motorCfg = loadMotorConfig({ ...Deno.env.toObject(), VERTAL_SKILLS_MOTOR_KEY: await motorKey(Deno.env.toObject(), admin).catch(() => "") }, "vertaldev"); // VERTAL_SKILLS_MOTOR
         const motorRt = motorCfg.enabled ? await motorRoute(motorCfg, prompt, catalogIdsFrom(skillsCatalogMsg?.content)).catch(() => null) : null;
         const motorMsg = motorRt ? motorMessage(motorRt, skillsCatalogMsg?.content ?? null, ["arquivos do projeto (criar/editar)", "build e preview do app"]) : null; // VERTAL_SKILLS_MOTOR: plano executável (aprendida > catálogo)
+        const universalInputAgentMsg = await universalInputAgentMessage(admin, Deno.env.toObject(), userId, prompt, { surface: "vibe", catalogContent: skillsCatalogMsg?.content, learnedId: motorRt?.learned?.id, log: (m) => console.log(m) }).catch(() => null); // UNIVERSAL_INPUT_AGENT: o que do pedido vira código, o que é do Vertal Chat, o que está pendente + skills ligadas a cada passo (off → null)
         { const prevPrompt = [...history].reverse().find((m) => m.role === "user")?.content; if (motorCfg.enabled && typeof prevPrompt === "string" && isComplaint(prompt)) motorReport(motorCfg, { text: prevPrompt, outcome: "fail" }).catch(() => null); } // VERTAL_SKILLS_MOTOR: reclamação rebaixa
 
         // Atitude Vertal: soma a personalidade ao protocolo (JSON e regras intactos).
@@ -1409,6 +1411,7 @@ Deno.serve(async (req) => {
           ...vibePatchEditMessages(vibePatchEdit, send), // VIBE_PATCH_EDIT: regras do patch_file como mensagem separada (flag off → nada)
           ...vibeFilesMessages(vibeFiles), // VIBE_FILES: anexos como DADOS em mensagem separada (sem anexos → nada)
           ...((motorMsg ?? skillsCatalogMsg) ? [(motorMsg ?? skillsCatalogMsg)!] : []), // VERTAL_SKILLS_CATALOG + VERTAL_SKILLS_MOTOR: guia de boas práticas como REFERÊNCIA (mensagem separada; off → nada)
+          ...(universalInputAgentMsg ? [universalInputAgentMsg] : []), // UNIVERSAL_INPUT_AGENT: passos do Input Universal como DADOS (mensagem separada; pedido só de app ou off → nada)
           ...memoryImportMsgs, // MEMORY_IMPORT: quem é o usuário, trabalho e habilidades como DADOS (mensagem separada; flag off → nada)
           ...dnsVibe.messages, // DNS_TOOLS: regras da ação dns + resultado da confirmação pendente (vazio com a flag off)
           ...vibeUserLangMessages(vibeUserLang), // VIBE_USER_LANG: idioma do usuário como mensagem separada (off/pt → nada)

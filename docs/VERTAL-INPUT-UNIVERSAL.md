@@ -136,3 +136,8 @@ Nenhum arquivo do motor (creative-router, creative-design, chatAgent) mudou.
   transferência).
 - Interpretação com IA no servidor para pedidos ambíguos (hoje é por regras, grátis e previsível).
 - Ligar os conectores pendentes quando as funções forem publicadas.
+
+## Etapa 2: ferramenta do agente da Vertal AI (Vertal Chat + Vibe Code)
+
+O agente do Vertal Chat e do Vibe Code agora consulta o Input Universal antes de responder. Detalhes em
+[VERTAL-INPUT-UNIVERSAL-AGENTE.md](./VERTAL-INPUT-UNIVERSAL-AGENTE.md).

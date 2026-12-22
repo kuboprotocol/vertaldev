@@ -6,34 +6,9 @@
  * visão administrativa (connectors.ts → AdminConnectorInfo), nunca na tela do cliente.
  */
 
-/** Capacidades que o cliente pode pedir em linguagem natural. */
-export type CapabilityId =
-  | 'text'
-  | 'image'
-  | 'design'
-  | 'brand_identity'
-  | 'marketing'
-  | 'music'
-  | 'video_short'
-  | 'video_ai'
-  | 'video_photos'
-  | 'presentation'
-  | 'image_edit'
-  | 'document'
-  | 'spreadsheet'
-  | 'ebook'
-  | 'avatar'
-  | 'clips'
-  | 'downloader'
-  | 'research'
-  | 'alarm'
-  | 'site_app'
-  | 'code'
-  | 'technical_drawing'
-  | 'prototype'
-  | 'voice_transcription';
-
-export type AgentId = 'creative' | 'image' | 'video' | 'audio' | 'design' | 'marketing' | 'content' | 'production';
+// Tipos puros compartilhados com o agente da Vertal AI no servidor (UNIVERSAL_INPUT_AGENT): uma fonte só.
+import type { AgentId, AttachmentKind, CapabilityId, Interpretation, Lang, Need } from '../../../supabase/functions/_shared/universalInput/types';
+export type { AgentId, AttachmentKind, CapabilityId, Interpretation, Lang, Need } from '../../../supabase/functions/_shared/universalInput/types';
 
 /**
  * Como o conector entrega:
@@ -69,11 +44,9 @@ export type ToolTarget =
   | 'clock'
   | 'chat';
 
-export type Lang = 'pt' | 'en' | 'es';
 export type Localized = Record<Lang, string>;
 
 /** O que o cliente anexou ao pedido. */
-export type AttachmentKind = 'image' | 'audio' | 'video' | 'document';
 export interface Attachment {
   id: string;
   name: string;
@@ -82,28 +55,6 @@ export interface Attachment {
   file?: File;
   /** URL local (object URL) para pré-visualizar. */
   previewUrl?: string;
-}
-
-/** Um pedido interpretado: o que fazer, quantas vezes e com quais detalhes. */
-export interface Need {
-  capability: CapabilityId;
-  quantity: number;
-  /** Trecho do pedido que gerou esta necessidade (para o cliente entender o plano). */
-  evidence?: string;
-  options?: Record<string, string | number | boolean>;
-}
-
-export interface Interpretation {
-  lang: Lang;
-  /** Pedido original, sem alteração. */
-  request: string;
-  needs: Need[];
-  /** Assunto principal (empresa, produto, tema), usado como contexto comum entre os agentes. */
-  subject: string;
-  /** Pede várias peças que formam uma entrega única (campanha, lançamento, projeto). */
-  isCampaign: boolean;
-  /** Referências encontradas no texto (links). */
-  links: string[];
 }
 
 export type StepState = 'waiting' | 'running' | 'done' | 'failed' | 'skipped' | 'ready_to_open';
