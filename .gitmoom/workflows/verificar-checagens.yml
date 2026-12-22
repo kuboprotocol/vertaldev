@@ -432,4 +432,4 @@ jobs:
         git checkout -q -- .
         git clean -qfd
         git status --short | head -20
-        echo "checkout limpo
+        echo checkout limpo
