@@ -31,6 +31,8 @@ import { isVertalCrmEnabled, VERTAL_CRM_ROUTE } from "@/lib/vertalCrm/client";
 import { kycHandoffBuildEnabled } from "@/lib/kyc/flags"; // KYC no celular
 import { isMemoryImportEnabled, MEMORY_IMPORT_ROUTE, MEMORY_IMPORT_ROUTE_EN } from "@/lib/memoryImport/client"; // MEMORY_IMPORT: Configurações → Memória (VITE_VERTAL_MEMORY_IMPORT)
 const VertalCrmPage = lazy(() => import("./pages/VertalCrmPage"));
+const VertalHomePage = lazy(() => import("./pages/VertalHomePage")); // VERTAL_APP_SHELL: layout novo (Início · Chat · Projetos)
+import { vertalShellEnabled, SHELL_ROUTES } from "@/lib/vertalShell/flags"; // VERTAL_APP_SHELL (VITE_VERTAL_APP_SHELL=false desliga)
 
 // Lazy loading all pages
 const Index = lazy(() => import("./pages/Index"));
@@ -293,6 +295,9 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/m" element={<ProtectedRoute><MobileAgentPage /></ProtectedRoute>} />
                 <Route path="/mobile" element={<ProtectedRoute><MobileAgentPage /></ProtectedRoute>} />
                 <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
+                {vertalShellEnabled() && <Route path={SHELL_ROUTES.inicio} element={<ProtectedRoute><VertalHomePage tab="inicio" /></ProtectedRoute>} />}{/* VERTAL_APP_SHELL */}
+                {vertalShellEnabled() && <Route path={SHELL_ROUTES.chat} element={<ProtectedRoute><VertalHomePage tab="chat" /></ProtectedRoute>} />}{/* VERTAL_APP_SHELL: o Vertal Chat como tela principal */}
+                {vertalShellEnabled() && <Route path={SHELL_ROUTES.projetos} element={<ProtectedRoute><VertalHomePage tab="projetos" /></ProtectedRoute>} />}{/* VERTAL_APP_SHELL */}
                 <Route path="/builder" element={<ProtectedRoute><BuilderPage /></ProtectedRoute>} />
                 <Route path="/builder/:projectId" element={<ProtectedRoute><BuilderPage /></ProtectedRoute>} />
                 <Route path="/canvas" element={<ProtectedRoute><CanvasPage /></ProtectedRoute>} />

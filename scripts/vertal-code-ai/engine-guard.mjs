@@ -220,6 +220,7 @@ export function checkEngine(base = 'origin/main') {
   chatMusicFixAllow(violations, mergeBase); // CHAT_MUSIC_FIX: pedido de música vira a ação music (nunca só promessa), só as próprias linhas novas (ver abaixo)
   agentLongRunAllow(violations, mergeBase); // LONG_RUN/GITMOON_REPOS/CHAT_LANG_LOCK/API_HOST_FIX: agente até 2000 passos + repo no GitMoon + idioma, só as próprias linhas novas (ver abaixo)
   universalInputAgentAllow(violations); // UNIVERSAL_INPUT_AGENT: Input Universal como ferramenta do agente Vertal AI (Chat + Vibe Code), só as próprias linhas novas (ver abaixo)
+  vertalAppShellAllow(violations); // VERTAL_APP_SHELL: layout novo do Vertal Dev (Chat como tela principal + menu do perfil), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -1449,6 +1450,24 @@ export function universalInputAgentAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
     if (m && UNIVERSAL_INPUT_AGENT_FLAGGED.includes(m[1]) && UNIVERSAL_INPUT_AGENT_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Layout novo do Vertal Dev (VERTAL_APP_SHELL; ver docs/VERTAL-APP-SHELL.md): Início · Chat · Projetos em pílula, o Vertal
+ * Chat como tela principal e o menu do perfil com todas as ferramentas. A lógica fica em src/lib/vertalShell,
+ * src/components/vertal-shell e src/pages/VertalHomePage.tsx; no App.tsx entram só linhas NOVAS marcadas VERTAL_APP_SHELL
+ * (import preguiçoso, interruptor e as rotas /inicio) e no VertalChat.tsx uma linha NOVA (a barra do layout, só com o
+ * preset da tela principal). Flag VITE_VERTAL_APP_SHELL (false desliga). Lista fechada; coberta por
+ * src/test/vertal-app-shell.test.ts ("engine guard").
+ */
+export const VERTAL_APP_SHELL_FLAGGED = ['src/App.tsx', 'src/components/vertal-chat/VertalChat.tsx'];
+export const VERTAL_APP_SHELL_LINE = /VERTAL_APP_SHELL|vertalShell|VertalHomePage/;
+export function vertalAppShellAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VERTAL_APP_SHELL_FLAGGED.includes(m[1]) && VERTAL_APP_SHELL_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }
