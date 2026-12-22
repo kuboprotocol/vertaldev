@@ -22,6 +22,23 @@ async function jwks(force = false, fetcher: typeof fetch = fetch): Promise<Array
   return cache.keys;
 }
 
+/**
+ * Executor no GitMoon Action (motor do GitMoon, .gitmoom/workflows/game-publish.yml): chave compartilhada
+ * (segredo GAME_PUBLISH_RUNNER_KEY do motor = game_publish_runner_key no Supabase Vault; 32+ caracteres), comparada
+ * em tempo constante. Sem a chave do lado do Vertal, nada passa por aqui.
+ */
+export function verifyEngineRunnerKey(header: string | null | undefined, expected: string | null | undefined): { ok: true; claims: Record<string, unknown> } | { ok: false; reason: string } {
+  const want = String(expected ?? "").trim();
+  const got = String(header ?? "").trim();
+  if (want.length < 32) return { ok: false, reason: "engine_key_unset" };
+  const a = new TextEncoder().encode(got);
+  const b = new TextEncoder().encode(want);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < b.length; i++) diff |= (a[i] ?? 0) ^ b[i];
+  if (diff !== 0) return { ok: false, reason: "engine_key" };
+  return { ok: true, claims: { run_id: "gitmoon", runner: "gitmoon-action" } };
+}
+
 export async function verifyRunnerToken(token: string, fetcher: typeof fetch = fetch): Promise<{ ok: true; claims: Record<string, unknown> } | { ok: false; reason: string }> {
   const parts = String(token ?? "").trim().split(".");
   if (parts.length !== 3) return { ok: false, reason: "format" };

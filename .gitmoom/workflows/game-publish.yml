@@ -1,0 +1,26 @@
+# Publicar jogo (itch.io + Steam + versão para PC + Android) · executor no GitMoon Action, no lugar do
+# .github/workflows/game-publish.yml. Ver docs/PUBLICAR-JOGO.md.
+# Pega o próximo envio na fila do Vertal (creative-router) autenticado pela chave GAME_PUBLISH_RUNNER_KEY
+# (segredo do motor e da função; nunca neste arquivo), monta e envia. Sem envio na fila, termina em segundos.
+# O executor troca todo segredo e nome do usuário por *** antes de qualquer saída.
+name: Publicar jogo (executor)
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Id do envio (opcional; vazio = próximo da fila)"
+        default: ""
+jobs:
+  run:
+    name: Executor
+    timeout-minutes: 70
+    steps:
+      - name: Executor
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          GAME_PUBLISH_RUNNER_KEY: ${{ secrets.GAME_PUBLISH_RUNNER_KEY }}
+        run: |
+          test -n "$GAME_PUBLISH_RUNNER_KEY" || { echo "Falta o segredo GAME_PUBLISH_RUNNER_KEY no motor."; exit 1; }
+          node scripts/game-publish/runner.mjs

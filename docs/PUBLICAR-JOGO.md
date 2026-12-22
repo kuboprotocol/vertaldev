@@ -124,3 +124,11 @@ O mesmo botão **Exportar Android** e a aba **Versão para PC** servem para qual
 projeto é jogo (`isGame`); se não for, manda `app_kind: "app"` e o executor monta um app comum: Android sem tela cheia, gira com o
 aparelho, voltar do sistema = histórico do app (`dev.vertal.apps.*`); no PC, janela de app 1280×800 com fundo branco. Mesmas cotas
 (`build_android`, `build_desktop`) e interruptores. Ver docs/TECNOLOGIAS-ABSORVIDAS.md.
+
+## Executor no GitMoon Action (2026-12-22)
+
+O executor também roda no motor do GitMoon (`.gitmoom/workflows/game-publish.yml`, a cada 10 min), no lugar do
+GitHub Actions. Ele se autentica no creative-router com o cabeçalho `x-vertal-game-runner-key`: a chave é o segredo
+`GAME_PUBLISH_RUNNER_KEY` do motor e fica no Supabase Vault como `game_publish_runner_key` (lida por
+`get_game_publish_config`). Fora do GitHub o executor não escreve `::add-mask::` (a linha mostraria o segredo);
+todo segredo e nome do usuário vira `***` pelo próprio executor antes de qualquer saída.

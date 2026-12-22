@@ -233,8 +233,8 @@ Deno.serve(withRefundOnFailure(async (req) => {
   if (req.headers.get("x-vertal-social-key")) return await socialPostsTickEdge(req);
   // Posts automáticos · ponte para a Dona Maria (mesmas conexões do Vertal Fluxos; chave de serviço; flag própria).
   if (req.headers.get("x-vertal-social-service")) return await socialPostsServiceEdge(req);
-  // GAME_PUBLISH: o executor (GitHub Actions, workflow game-publish.yml da main) se autentica com o token OIDC do GitHub.
-  if (req.headers.get("x-vertal-game-runner")) return await gamePublishRunnerEdge(req, { admin: supaAdmin(), json: jsonResponse }); // GAME_PUBLISH
+  // GAME_PUBLISH: o executor se autentica com a chave do GitMoon Action (x-vertal-game-runner-key) ou com o token OIDC do GitHub.
+  if (req.headers.get("x-vertal-game-runner") || req.headers.get("x-vertal-game-runner-key")) return await gamePublishRunnerEdge(req, { admin: supaAdmin(), json: jsonResponse }); // GAME_PUBLISH (GitHub OIDC ou chave do GitMoon Action)
 
   const user = await getUser(req.headers.get("Authorization"));
   if (!user) {
