@@ -93,6 +93,10 @@ describe('catálogo de ferramentas', () => {
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ['creative', 'canvas', 'vibe-code', 'wallet', 'sniperpay', 'trade', 'notebook']) expect(ids).toContain(id);
   });
+  it('o nome da Louca vai sem cedilha (pedido do Laércio)', () => {
+    expect(SHELL_FUNCTIONS.find((f) => f.id === 'louca')?.label).toBe('Louca');
+    expect(SHELL_FUNCTIONS.some((f) => /ç/i.test(f.label) && /lou/i.test(f.label))).toBe(false);
+  });
   it('todo painel aberto no chat existe no contrato do chat', () => {
     for (const f of SHELL_FUNCTIONS) {
       const m = /\?tool=([^&]+)/.exec(f.href);
