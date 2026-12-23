@@ -73,7 +73,7 @@ export const SHELL_FUNCTIONS: ShellFunction[] = [
   { id: 'crm', label: 'Vertal CRM', hint: 'Clientes, contatos e funil', icon: Briefcase, href: '/crm', group: 'crescer', gate: 'crm' },
   { id: 'prospector', label: 'Prospector', hint: 'Encontre clientes para o seu negócio', icon: Search, href: '/vertal-code-ai/prospector', group: 'crescer', gate: 'prospector' },
   { id: 'growth', label: 'Growth Team', hint: 'Equipe de crescimento para o seu app', icon: Megaphone, href: '/vertal-code-ai/growth', group: 'crescer', gate: 'growth' },
-  { id: 'louca', label: 'LOUÇA', hint: 'Do pedido ao app pronto', icon: Wand2, href: '/louca', group: 'crescer', gate: 'louca' },
+  { id: 'louca', label: 'Louca', hint: 'Do pedido ao app pronto', icon: Wand2, href: '/louca', group: 'crescer', gate: 'louca' },
   { id: 'picucho', label: 'Picucho', hint: 'Assistente Picucho', icon: Users, href: '/picucho', group: 'crescer', gate: 'picucho' },
   { id: 'agent-kit', label: 'Criar agente', hint: 'Monte agentes próprios', icon: Bot, href: '/agentes', group: 'crescer', gate: 'agentKit' },
   { id: 'connectors', label: 'Conectores', hint: 'Gmail, Slack, GitMoon, WhatsApp…', icon: Plug, href: '/connectors', group: 'crescer' },
