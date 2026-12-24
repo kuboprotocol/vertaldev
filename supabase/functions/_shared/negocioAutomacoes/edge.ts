@@ -2,6 +2,7 @@
 // Arquivo leve de propósito: o creative-router importa só isto, não o resto das automações.
 import { channelAdminClient } from "../virtualChat/adminClient.ts";
 import { AUTOMACOES_TABLE, automacoesAllowed, automacoesChatRule, BOOKINGS_TABLE, TELEGRAM_TABLE } from "./core.ts";
+import { flagEnvReady } from "../vertalFlags/db.ts"; // VERTAL_FLAGS
 
 type MetaState = "connected" | "pending" | "missing";
 
@@ -13,7 +14,7 @@ function stateOf(rows: Array<{ app_key: string; status: string | null }>, app: s
 
 /** Erro ou flag desligada → null (o prompt fica como antes). */
 export async function automacoesChatRuleEdge(user: { id: string }): Promise<string | null> {
-  if (!automacoesAllowed((k) => Deno.env.get(k), user.id)) return null;
+  if (!automacoesAllowed(await flagEnvReady(), user.id)) return null;
   try {
     const admin = channelAdminClient();
     const [{ data: s }, { data: bot }, { count }, { data: conns }] = await Promise.all([

@@ -44,3 +44,21 @@ Instagram/Facebook) quando a conversa fala de automações ou desses canais.
 - `supabase/functions/vertal-chat-scheduler/engine.ts` — ferramenta `channel_inbox` das tarefas agendadas.
 - `src/components/connectors/AutomacoesPanel.tsx`, `src/lib/negocioAutomacoes/ui.ts`.
 - Testes: `src/lib/negocioAutomacoes/*.test.ts(x)`.
+
+## Ligar sem gastar chave (tabela `vertal_flags`)
+
+O projeto do Supabase aceita no máximo 100 chaves (Edge Function Secrets) e já chegou lá. Por isso os botões de liga e
+desliga também podem ficar na tabela `public.vertal_flags` (nome, valor). A chave do Supabase, se existir, vale primeiro;
+sem ela, vale a tabela. Só nomes `VERTAL_*` sem cara de segredo (KEY, TOKEN, SECRET, PASSWORD) são lidos do banco.
+As funções releem a tabela a cada 30 segundos. Exemplo (SQL Editor, como admin):
+
+```sql
+insert into public.vertal_flags (name, value) values
+  ('VERTAL_AUTOMACOES', 'on'),
+  ('VERTAL_AUTOMACOES_USER_IDS', '<id da conta>'),
+  ('VERTAL_WHATSAPP_NEGOCIO', 'on'),
+  ('VERTAL_WHATSAPP_NEGOCIO_USER_IDS', '<id da conta>')
+on conflict (name) do update set value = excluded.value;
+```
+
+Para desligar: `delete from public.vertal_flags where name = 'VERTAL_AUTOMACOES';` (ou valor `off`).

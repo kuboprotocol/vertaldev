@@ -12,6 +12,7 @@ import { lastInboundAt, storeChannelMessage } from "../_shared/virtualChat/messa
 import { channelAdminClient } from "../_shared/virtualChat/adminClient.ts";
 import { negocioCaller, sendOwnText } from "../_shared/whatsappNegocio/edge.ts"; // WHATSAPP_NEGOCIO
 import { whatsappNegocioFlagOn } from "../_shared/whatsappNegocio/core.ts"; // WHATSAPP_NEGOCIO
+import { flagEnvReady } from "../_shared/vertalFlags/db.ts"; // VERTAL_FLAGS
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -50,7 +51,7 @@ Deno.serve(async (req) => {
     const admin = channelAdminClient();
     if (negocio && channel === "whatsapp") return await sendNegocio(admin, negocio.user, to, text);
     if (negocio && channel !== "whatsapp") await requireChannelOwner(req); // Instagram segue só do operador
-    const last = await lastInboundAt(admin, channel, to, whatsappNegocioFlagOn((k) => Deno.env.get(k)) ? { userId: null } : undefined);
+    const last = await lastInboundAt(admin, channel, to, whatsappNegocioFlagOn(await flagEnvReady()) ? { userId: null } : undefined);
     const now = Date.now();
     const windowOpen = channel === "instagram" ? isInstagramWindowOpen(last, now) : isFreeformWindowOpen(last, now);
     if (!windowOpen) return json(409, { error: "outside_window" });

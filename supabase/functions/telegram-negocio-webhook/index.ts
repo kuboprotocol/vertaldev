@@ -8,13 +8,13 @@ import { storeChannelMessage } from "../_shared/virtualChat/messageRepo.ts";
 import { channelAdminClient } from "../_shared/virtualChat/adminClient.ts";
 import { automacoesAllowed, parseTelegram, sameSecret, telegramSecret } from "../_shared/negocioAutomacoes/core.ts";
 import { onInbound, telegramBotByHook } from "../_shared/negocioAutomacoes/server.ts";
-
-const env = (k: string) => Deno.env.get(k);
+import { flagEnv as env, primeDbFlags } from "../_shared/vertalFlags/db.ts"; // VERTAL_FLAGS: chave do Supabase ou tabela vertal_flags
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
   const hookId = new URL(req.url).searchParams.get("h") ?? "";
   const admin = channelAdminClient();
+  await primeDbFlags(); // VERTAL_FLAGS
   const bot = await telegramBotByHook(admin, hookId).catch(() => null);
   if (!bot || !automacoesAllowed(env, bot.user_id)) return new Response("not found", { status: 404 });
 

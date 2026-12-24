@@ -5,8 +5,7 @@ import { channelAdminClient } from "../virtualChat/adminClient.ts";
 import { handleFluxosApps } from "../fluxosAppsHandler.ts";
 import { negocioReadinessLine, tokenStateOf, WHATSAPP_NEGOCIO_APP, whatsappNegocioAllowed, whatsappNegocioFlagOn } from "./core.ts";
 import { hookByUser, type HookRow } from "./store.ts";
-
-const env = (k: string) => Deno.env.get(k);
+import { flagEnv as env, primeDbFlags } from "../vertalFlags/db.ts"; // VERTAL_FLAGS: chave do Supabase ou tabela vertal_flags
 
 export interface CallerUser { id: string; email: string | null }
 
@@ -26,6 +25,7 @@ export async function callerUser(req: Request): Promise<CallerUser | null> {
 
 /** Flag ligada para a conta E webhook salvo → a caixa e o envio de WhatsApp são os do próprio cliente. */
 export async function negocioCaller(req: Request): Promise<{ user: CallerUser; hook: HookRow } | null> {
+  await primeDbFlags();
   if (!whatsappNegocioFlagOn(env)) return null; // flag desligada: nenhuma chamada a mais
   const user = await callerUser(req);
   if (!user || !whatsappNegocioAllowed(env, user.id)) return null;
@@ -49,6 +49,7 @@ export async function sendOwnText(user: CallerUser, to: string, text: string): P
 
 /** Regra do Vertal Chat quando a conversa fala de WhatsApp (só com a flag ligada para a conta; erro → null). */
 export async function whatsappNegocioReadinessEdge(user: { id: string }): Promise<string | null> {
+  await primeDbFlags();
   if (!whatsappNegocioAllowed(env, user.id)) return null;
   try {
     const admin = channelAdminClient();

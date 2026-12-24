@@ -14,13 +14,13 @@ import { deriveVerifyToken, onlyPhone, whatsappNegocioAllowed } from "../_shared
 import { hookAppSecret, hookById, touchHook } from "../_shared/whatsappNegocio/store.ts";
 import { automacoesAllowed } from "../_shared/negocioAutomacoes/core.ts"; // NEGOCIO_AUTOMACOES
 import { onInbound } from "../_shared/negocioAutomacoes/server.ts"; // NEGOCIO_AUTOMACOES
-
-const env = (k: string) => Deno.env.get(k);
+import { flagEnv as env, primeDbFlags } from "../_shared/vertalFlags/db.ts"; // VERTAL_FLAGS: chave do Supabase ou tabela vertal_flags
 
 Deno.serve(async (req) => {
   const url = new URL(req.url);
   const hookId = url.searchParams.get("h") ?? "";
   const admin = channelAdminClient();
+  await primeDbFlags(); // VERTAL_FLAGS
 
   let hook;
   try {
