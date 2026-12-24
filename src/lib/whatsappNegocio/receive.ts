@@ -8,7 +8,13 @@ export interface NegocioStatus { token: 'connected' | 'pending' | 'missing'; hoo
 export type NegocioCall<T> = { ok: true; data: T } | { ok: false; code: string; fields?: string[] }
 
 export async function callWhatsAppNegocio<T>(body: Record<string, unknown>): Promise<NegocioCall<T>> {
-  const { data, error } = await supabase.functions.invoke('whatsapp-negocio', { body })
+  let res: { data: unknown; error: unknown }
+  try {
+    res = await supabase.functions.invoke('whatsapp-negocio', { body })
+  } catch {
+    return { ok: false, code: 'unreachable' }
+  }
+  const { data, error } = res ?? { data: null, error: { context: null } }
   if (!error) return { ok: true, data: data as T }
   const ctx = (error as { context?: unknown }).context
   const parsed = ctx && typeof (ctx as Response).json === 'function'

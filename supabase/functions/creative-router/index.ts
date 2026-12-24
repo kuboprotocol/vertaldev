@@ -160,6 +160,7 @@ import { wantsSocial } from "../_shared/socialPosts/chatTool.ts"; // SOCIAL_POST
 import { socialPostsAllowed } from "../_shared/socialPosts/core.ts"; // SOCIAL_POSTS
 import { socialReadinessEdge } from "../_shared/socialPosts/edge.ts"; // SOCIAL_READY: estado real da postagem automática no X (flag + conexão) vira regra do chat; VERTAL_SOCIAL_READY=off desliga
 import { whatsappNegocioReadinessEdge } from "../_shared/whatsappNegocio/edge.ts"; import { wantsWhatsApp } from "../_shared/whatsappNegocio/core.ts"; // WHATSAPP_NEGOCIO: WhatsApp Business do próprio cliente (API oficial) como regra do chat; flag VERTAL_WHATSAPP_NEGOCIO_*, desligada por padrão
+import { automacoesChatRuleEdge } from "../_shared/negocioAutomacoes/edge.ts"; import { wantsAutomacoes } from "../_shared/negocioAutomacoes/core.ts"; // NEGOCIO_AUTOMACOES: estado das automações do negócio como regra do chat; flag VERTAL_AUTOMACOES_*, desligada por padrão
 import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
 import { agentPayChatTurn, agentPayEdge } from "../_shared/vertalAgentPay/edge.ts"; // AGENT_PAY: Vertal Agent Pay — pedido com cartão e "Pagar" (flag VERTAL_AGENT_PAY_*, desligada por padrão)
 import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; // VERTAL_SKILLS_CATALOG
@@ -1084,6 +1085,8 @@ async function handleAgentChat(
   if (socialReadyLine && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${socialReadyLine}` }; // SOCIAL_READY: pronta → série com aprovação única (nada de lembrete); faltando → lista do que falta
   const whatsappNegocioLine = !delegated && wantsWhatsApp(all.filter((m) => m.role === "user").map((m) => m.content)) ? await whatsappNegocioReadinessEdge(user) : null; // WHATSAPP_NEGOCIO: só quando a conversa fala de WhatsApp e a flag está ligada para a conta; erro/off → null
   if (whatsappNegocioLine && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${whatsappNegocioLine}` }; // WHATSAPP_NEGOCIO: o que já funciona, o que falta e nunca WhatsApp Web por script
+  const automacoesLine = !delegated && wantsAutomacoes(all.filter((m) => m.role === "user").map((m) => m.content)) ? await automacoesChatRuleEdge(user) : null; // NEGOCIO_AUTOMACOES: só quando a conversa fala de automações/canais e a flag está ligada; erro/off → null
+  if (automacoesLine && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${automacoesLine}` }; // NEGOCIO_AUTOMACOES: o que está ligado, pedidos de horário e resumo diário pelo Agendador
   // Orquestrador v2: flash por padrão; "pro" na síntese do plano e na 1ª rodada de pedido complexo.
   const lastUserText = [...all].reverse().find((m) => m.role === "user")?.content ?? "";
   const route = chooseAgentTier({

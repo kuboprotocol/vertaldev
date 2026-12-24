@@ -4,6 +4,8 @@
 // POST { op: "save", phoneNumberId, appSecret }           → liga/troca o webhook do número do cliente
 // POST { op: "remove" }                                   → desliga o webhook (as mensagens já gravadas ficam)
 // Fora da flag (VERTAL_WHATSAPP_NEGOCIO + _USER_IDS) → 404 not_enabled. O App Secret nunca volta para o navegador.
+// NEGOCIO_AUTOMACOES (flag VERTAL_AUTOMACOES + _USER_IDS): automacoes_status | automacoes_save | telegram_connect |
+// telegram_disconnect | booking_decide. O token do bot do Telegram nunca volta para o navegador.
 import { callerUser } from "../_shared/whatsappNegocio/edge.ts";
 import { channelAdminClient } from "../_shared/virtualChat/adminClient.ts";
 import { encryptionReady } from "../_shared/connectorCrypto.ts";
@@ -11,6 +13,8 @@ import {
   deriveVerifyToken, tokenStateOf, validateHookInput, WHATSAPP_NEGOCIO_APP, webhookUrl, whatsappNegocioAllowed,
 } from "../_shared/whatsappNegocio/core.ts";
 import { hookByUser, removeHook, saveHook, type HookRow } from "../_shared/whatsappNegocio/store.ts";
+import { automacoesAllowed, TELEGRAM_TOKEN_RE, validateSettings } from "../_shared/negocioAutomacoes/core.ts"; // NEGOCIO_AUTOMACOES
+import { connectTelegram, decideBooking, disconnectTelegram, listBookings, loadAutomacoes, saveAutomacoes, telegramBotByUser } from "../_shared/negocioAutomacoes/server.ts"; // NEGOCIO_AUTOMACOES
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -37,7 +41,10 @@ Deno.serve(async (req) => {
 
   const user = await callerUser(req);
   if (!user) return json(401, { error: "unauthorized" });
-  if (!whatsappNegocioAllowed((k) => Deno.env.get(k), user.id)) return json(404, { error: "not_enabled" });
+  const envGet = (k: string) => Deno.env.get(k);
+  const waOn = whatsappNegocioAllowed(envGet, user.id);
+  const autoOn = automacoesAllowed(envGet, user.id); // NEGOCIO_AUTOMACOES
+  if (!waOn && !autoOn) return json(404, { error: "not_enabled" });
   if (!encryptionReady()) return json(503, { error: "encryption_not_configured" });
 
   let body: Record<string, unknown> = {};
@@ -49,6 +56,11 @@ Deno.serve(async (req) => {
 
   try {
     const admin = channelAdminClient();
+    if (typeof body.op === "string" && /^(automacoes_|telegram_|booking_)/.test(body.op)) {
+      if (!autoOn) return json(404, { error: "not_enabled" });
+      return await automacoesOp(admin, { id: user.id, email: user.email }, body);
+    }
+    if (!waOn) return json(404, { error: "not_enabled" });
     if (body.op === "status") {
       const { data } = await admin.from("fluxos_connections").select("app_key,status").eq("user_id", user.id).eq("app_key", WHATSAPP_NEGOCIO_APP);
       return json(200, {
@@ -73,3 +85,48 @@ Deno.serve(async (req) => {
     return json(500, { error: "internal" });
   }
 });
+
+// NEGOCIO_AUTOMACOES: configuração das automações, bot do Telegram e pedidos de horário.
+// deno-lint-ignore no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function automacoesOp(admin: any, user: { id: string; email: string | null }, body: Record<string, unknown>): Promise<Response> {
+  if (body.op === "automacoes_status") {
+    const settings = await loadAutomacoes(admin, user.id);
+    const bot = await telegramBotByUser(admin, user.id);
+    const { data: conns } = await admin.from("fluxos_connections").select("app_key,status").eq("user_id", user.id)
+      .in("app_key", ["google-sheets", "instagram", "facebook", "whatsapp-cloud"]);
+    const { day: _d, day_count, ...rest } = settings;
+    return json(200, {
+      ok: true,
+      settings: rest,
+      usedToday: _d === new Intl.DateTimeFormat("en-CA", { timeZone: settings.timezone }).format(new Date()) ? day_count : 0,
+      telegram: bot ? { username: bot.bot_username, lastEventAt: bot.last_event_at } : null,
+      connections: conns ?? [],
+      bookings: await listBookings(admin, user.id),
+    });
+  }
+  if (body.op === "automacoes_save") {
+    const current = await loadAutomacoes(admin, user.id);
+    const v = validateSettings(body.settings, current);
+    if (!v.ok) return json(400, { error: "invalid_input", fields: v.errors });
+    await saveAutomacoes(admin, user.id, v.value);
+    return json(200, { ok: true, settings: v.value });
+  }
+  if (body.op === "telegram_connect") {
+    const token = typeof body.token === "string" ? body.token.trim() : "";
+    if (!TELEGRAM_TOKEN_RE.test(token)) return json(400, { error: "invalid_input", fields: ["token"] });
+    const r = await connectTelegram(admin, user.id, token);
+    return r.ok ? json(200, { ok: true, telegram: { username: r.username, lastEventAt: null } }) : json(400, { error: r.error });
+  }
+  if (body.op === "telegram_disconnect") {
+    await disconnectTelegram(admin, user.id);
+    return json(200, { ok: true, telegram: null });
+  }
+  if (body.op === "booking_decide") {
+    const decision = body.decision === "confirmed" ? "confirmed" : body.decision === "declined" ? "declined" : null;
+    if (!decision || typeof body.id !== "string") return json(400, { error: "invalid_input" });
+    const r = await decideBooking(admin, user, body.id, decision);
+    return r.ok ? json(200, r) : json(r.error === "not_found" ? 404 : 409, { error: r.error });
+  }
+  return json(400, { error: "invalid_input" });
+}

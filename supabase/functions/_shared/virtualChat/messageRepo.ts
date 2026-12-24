@@ -12,7 +12,7 @@ export const CHANNEL_TABLE = "virtual_chat_channel_messages";
 export const STORED_BODY_LIMIT = 8000;
 
 export interface ChannelMessageRow {
-  channel: Extract<ChannelId, "instagram" | "whatsapp">;
+  channel: Extract<ChannelId, "instagram" | "whatsapp" | "telegram">; // NEGOCIO_AUTOMACOES: telegram (bot do próprio cliente)
   direction: "in" | "out";
   contact_id: string;
   display_name: string | null;

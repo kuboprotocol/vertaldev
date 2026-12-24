@@ -222,6 +222,7 @@ export function checkEngine(base = 'origin/main') {
   agentLongRunAllow(violations, mergeBase); // LONG_RUN/GITMOON_REPOS/CHAT_LANG_LOCK/API_HOST_FIX: agente até 2000 passos + repo no GitMoon + idioma, só as próprias linhas novas (ver abaixo)
   universalInputAgentAllow(violations); // UNIVERSAL_INPUT_AGENT: Input Universal como ferramenta do agente Vertal AI (Chat + Vibe Code), só as próprias linhas novas (ver abaixo)
   socialReadyAllow(violations); // SOCIAL_READY: estado real da postagem automática no X como regra do Vertal Chat, só as próprias linhas novas (ver abaixo)
+  automacoesAllow(violations); // NEGOCIO_AUTOMACOES: automações do negócio como regra do Vertal Chat, só as próprias linhas novas (ver abaixo)
   whatsappNegocioAllow(violations); // WHATSAPP_NEGOCIO: WhatsApp Business do próprio cliente como regra do Vertal Chat, só as próprias linhas novas (ver abaixo)
   vertalAppShellAllow(violations); // VERTAL_APP_SHELL: layout novo do Vertal Dev (Chat como tela principal + menu do perfil), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
@@ -1521,6 +1522,21 @@ export function whatsappNegocioAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
     if (m && WHATSAPP_NEGOCIO_FLAGGED.includes(m[1]) && WHATSAPP_NEGOCIO_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Automações do negócio (NEGOCIO_AUTOMACOES; ver docs/AUTOMACOES-NEGOCIO.md): com a flag VERTAL_AUTOMACOES_* ligada para a
+ * conta e a conversa falando de automações/canais, o Vertal Chat recebe UMA regra com o estado real. No creative-router
+ * entram só linhas NOVAS marcadas NEGOCIO_AUTOMACOES. Coberta por src/lib/negocioAutomacoes/core.test.ts ("engine guard").
+ */
+export const AUTOMACOES_FLAGGED = ['supabase/functions/creative-router/index.ts'];
+export const AUTOMACOES_LINE = /NEGOCIO_AUTOMACOES|automacoesChatRule|automacoesLine|wantsAutomacoes/;
+export function automacoesAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && AUTOMACOES_FLAGGED.includes(m[1]) && AUTOMACOES_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }
