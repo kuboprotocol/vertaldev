@@ -215,6 +215,7 @@ export function checkEngine(base = 'origin/main') {
   vertalAutocutAllow(violations, mergeBase); // VERTAL_AUTOCUT: ferramenta video_autocut dos agentes, só as próprias linhas novas (ver abaixo)
   gameAgentsAllow(violations, mergeBase); // GAME_AGENTS: agente de jogos compartilhado (tool gamekit + ferramenta game_agent), só as próprias linhas novas (ver abaixo)
   notebookSkillsAllow(violations); // NOTEBOOK_SKILLS: chat → Notebook → skills, só as próprias linhas novas (ver abaixo)
+  projectRecipesAllow(violations); // PROJECT_RECIPES: 20 receitas de projeto como DADOS do agente (Chat + Vibe Code), só as próprias linhas novas (ver abaixo)
   universalInputAllow(violations); // UNIVERSAL_INPUT: rota /admin/conectores do Input Universal, só as próprias linhas novas (ver abaixo)
   provisioningAllow(violations); // PROVISIONING: ferramenta provision do Vertal Chat (cartão antes; Cofre do usuário), só as próprias linhas novas (ver abaixo)
   chatMusicFixAllow(violations, mergeBase); // CHAT_MUSIC_FIX: pedido de música vira a ação music (nunca só promessa), só as próprias linhas novas (ver abaixo)
@@ -1434,6 +1435,23 @@ export function agentLongRunAllow(violations, mergeBase) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
     if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Receitas de projeto (PROJECT_RECIPES; ver docs/VERTAL-RECEITAS-DE-PROJETO.md): os 20 projetos do vídeo "TOP 20 FREE GitHub
+ * Projects That EXPLODED at the End of 2026" viram receitas (o que montar + limites) que o agente do Vertal Chat e do Vibe Code
+ * recebem como DADOS, ao lado do Input Universal (que continua mandando na ferramenta de cada peça). A lógica fica em
+ * supabase/functions/_shared/projectRecipes; no motor entram só linhas NOVAS marcadas PROJECT_RECIPES. Flag
+ * VERTAL_PROJECT_RECIPES (off desliga). Lista fechada; coberta por src/test/project-recipes.test.ts ("engine guard").
+ */
+export const PROJECT_RECIPES_FLAGGED = ['supabase/functions/creative-router/index.ts', 'supabase/functions/vibe-code-agent/index.ts'];
+export const PROJECT_RECIPES_LINE = /PROJECT_RECIPES|projectRecipes/;
+export function projectRecipesAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && PROJECT_RECIPES_FLAGGED.includes(m[1]) && PROJECT_RECIPES_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }
