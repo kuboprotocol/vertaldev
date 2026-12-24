@@ -45,6 +45,13 @@ Fluxo do clique:
 
 ## 2. Vertal Node — SDKs de compartilhamento de banda (multi-provedor)
 
+**A banda dos parceiros roda dentro do Dephin (Vertal DePIN).** O Vertal Node é o app do aparelho no
+Dephin: quem instala o app entra na rede Vertal DePIN, e é dentro dele que cada parceiro de banda
+(Cash Raven, EarnFM, Bright, Honeygain…) roda, sempre depois do consentimento. Cada parceiro entra uma
+vez, aqui em `native/node-sdks/`, e vale para todo o Dephin. O gateway, o vertal.js e o agente Go do
+Dephin (repositório `vertal-ai-grid` no GitMoon) não carregam SDK de parceiro: assim nunca há dois SDKs
+disputando a mesma conexão do aparelho. A matriz por plataforma fica em `docs/VERTAL-JS.md` do Dephin.
+
 O Vertal Node é **um app só** (desktop Electron e Android) com uma **camada de provedores** em
 `native/node-sdks/`. Cada SDK de banda é um *adapter* com a mesma interface
 (`init(apiKey)`, `requestConsent`, `isOptedIn`, `start`, `stop`, `optOut`, `isRunning`):
