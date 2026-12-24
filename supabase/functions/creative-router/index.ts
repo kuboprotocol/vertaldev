@@ -158,6 +158,7 @@ import { domainBuyCountryFromHeaders } from "../_shared/vertalDomainBuy/edge.ts"
 import { socialPostsEdge, socialPostsServiceEdge, socialPostsTickEdge } from "../_shared/socialPosts/edge.ts"; // SOCIAL_POSTS: posts automáticos (flag SOCIAL_POSTS_*, desligada por padrão)
 import { wantsSocial } from "../_shared/socialPosts/chatTool.ts"; // SOCIAL_POSTS
 import { socialPostsAllowed } from "../_shared/socialPosts/core.ts"; // SOCIAL_POSTS
+import { socialReadinessEdge } from "../_shared/socialPosts/edge.ts"; // SOCIAL_READY: estado real da postagem automática no X (flag + conexão) vira regra do chat; VERTAL_SOCIAL_READY=off desliga
 import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
 import { agentPayChatTurn, agentPayEdge } from "../_shared/vertalAgentPay/edge.ts"; // AGENT_PAY: Vertal Agent Pay — pedido com cartão e "Pagar" (flag VERTAL_AGENT_PAY_*, desligada por padrão)
 import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; // VERTAL_SKILLS_CATALOG
@@ -1075,6 +1076,8 @@ async function handleAgentChat(
   const chatUserLang = userLang(all.filter((m) => m.role === "user").map((m) => m.content)); // CHAT_LANG_LOCK
   if (langLockOn && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n${langLockLine(chatUserLang)}` }; // CHAT_LANG_LOCK: frases entre ferramentas também
   if (navLoginOn && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${NAV_LOGIN_CARD_CHAT_RULE}` }; // NAV_LOGIN_CARD: regra perto do pedido (não escrever "pare no login"; lembrete ≠ postagem)
+  const socialReadyLine = !delegated && wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content)) ? await socialReadinessEdge(user) : null; // SOCIAL_READY: só quando a conversa fala de postar nas redes; erro/off → null
+  if (socialReadyLine && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${socialReadyLine}` }; // SOCIAL_READY: pronta → série com aprovação única (nada de lembrete); faltando → lista do que falta
   // Orquestrador v2: flash por padrão; "pro" na síntese do plano e na 1ª rodada de pedido complexo.
   const lastUserText = [...all].reverse().find((m) => m.role === "user")?.content ?? "";
   const route = chooseAgentTier({

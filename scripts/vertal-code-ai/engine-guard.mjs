@@ -220,6 +220,7 @@ export function checkEngine(base = 'origin/main') {
   chatMusicFixAllow(violations, mergeBase); // CHAT_MUSIC_FIX: pedido de música vira a ação music (nunca só promessa), só as próprias linhas novas (ver abaixo)
   agentLongRunAllow(violations, mergeBase); // LONG_RUN/GITMOON_REPOS/CHAT_LANG_LOCK/API_HOST_FIX: agente até 2000 passos + repo no GitMoon + idioma, só as próprias linhas novas (ver abaixo)
   universalInputAgentAllow(violations); // UNIVERSAL_INPUT_AGENT: Input Universal como ferramenta do agente Vertal AI (Chat + Vibe Code), só as próprias linhas novas (ver abaixo)
+  socialReadyAllow(violations); // SOCIAL_READY: estado real da postagem automática no X como regra do Vertal Chat, só as próprias linhas novas (ver abaixo)
   vertalAppShellAllow(violations); // VERTAL_APP_SHELL: layout novo do Vertal Dev (Chat como tela principal + menu do perfil), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
@@ -1472,6 +1473,23 @@ export function vertalAppShellAllow(violations) {
   return violations;
 }
 
+/**
+ * Postagem automática no X (SOCIAL_READY; ver docs/POSTS-AUTOMATICOS-REDES.md → "O que o Vertal Chat diz"): o Vertal Chat
+ * recebe o estado REAL da conta (flag dos posts automáticos + conexão do X em Conectores) como regra perto do pedido:
+ * pronta → série com aprovação única; faltando → lista do que falta. A lógica fica em supabase/functions/_shared/socialPosts/readiness.ts;
+ * no creative-router entram só linhas NOVAS marcadas SOCIAL_READY (import, a linha e o lugar dela). Kill switch VERTAL_SOCIAL_READY=off.
+ * Lista fechada; coberta por src/lib/socialPosts/readiness.test.ts ("engine guard").
+ */
+export const SOCIAL_READY_FLAGGED = ['supabase/functions/creative-router/index.ts'];
+export const SOCIAL_READY_LINE = /SOCIAL_READY|socialReady/;
+export function socialReadyAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && SOCIAL_READY_FLAGGED.includes(m[1]) && SOCIAL_READY_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const i = process.argv.indexOf('--base');
   const base = i > -1 ? process.argv[i + 1] : 'origin/main';
@@ -1482,4 +1500,5 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   console.log(`motor intacto: ${changed.length} arquivo(s) mudados desde ${mergeBase.slice(0, 8)}, nenhum do motor (exceto linhas do VERTAL Code AI atrás do interruptor)`);
 }
+
 
