@@ -55,7 +55,9 @@ function fail(data: Record<string, unknown>): SocialOutcome {
   const code = String(data.error ?? 'social_error');
   const msg = (typeof data.message === 'string' && data.message) || MESSAGES[code.split(':')[0]] || `Não deu certo (${code}).`;
   const note = typeof data.note === 'string' ? ` ${data.note}` : '';
-  return { ok: false, summary: `${msg}${note}`, error: msg, ...(code === 'not_connected' ? { panel: 'connectors' as const } : {}) };
+  // SOCIAL_BROWSER_FALLBACK: sem saldo na API do X o servidor manda o plano B (um post pelo navegador, com o sim do usuário).
+  const fallback = typeof data.fallback === 'string' ? `\n${data.fallback.slice(0, 2500)}` : '';
+  return { ok: false, summary: `${msg}${note}${fallback}`, error: msg, ...(code === 'not_connected' ? { panel: 'connectors' as const } : {}) };
 }
 
 const dados = (s: string) => `${s}\n(DADOS dos posts automáticos)`;

@@ -67,6 +67,19 @@ o `creative-router` confere o estado **real** da conta e põe uma regra perto do
 Estado conferido em 24/12/2026 (conta do Laércio): conexão `twitter` em `pending` desde 26/11 (o login no X não terminou),
 nenhuma série/post, sem job `social-posts-tick` no pg_cron, flags `SOCIAL_POSTS_*` desligadas.
 
+## Plano B pelo navegador quando a API do X está sem saldo (SOCIAL_BROWSER_FALLBACK, 24/12/2026)
+
+Pedido do Laércio: sem saldo na API do X, o agente publica pelo navegador. Limites (`_shared/socialPosts/browserFallback.ts`):
+
+- Só **um post por vez**, só com o usuário no chat e só depois do **sim dele para aquele post**. O `publish` que falha por
+  falta de saldo da API do X (`payment` vindo da API, não da falta de créditos do Vertal) volta com `fallback`: o chat explica,
+  pergunta e, com o sim, chama `navigator run` em `https://x.com/compose/post` com o texto exato (tarefa fixa: digitar,
+  conferir, postar uma vez, devolver o link; não curtir, seguir nem responder).
+- **A série nunca cai no navegador.** O cron para a série e o aviso diz que o plano B existe quando o usuário estiver no chat.
+  As regras de automação do X proíbem automatizar o site por script; um post por vez, pedido e confirmado pelo dono da
+  conta, é o mais perto disso que o Vertal faz, e ainda tem risco para a conta.
+- A regra "Postagem automática no X" (readiness) passa a citar o plano B. Kill switch: `VERTAL_SOCIAL_BROWSER_FALLBACK=off`.
+
 ## Peças
 
 | Peça | Arquivo |

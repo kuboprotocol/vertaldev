@@ -166,6 +166,7 @@ import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; /
 import { motorKey } from "../_shared/skillsMotor/vault.ts"; // VERTAL_SKILLS_MOTOR
 import { catalogIdsFrom, hasDeliverable, isComplaint, loadMotorConfig, motorMessage, motorReport, motorRoute, scrubSkillNames } from "../_shared/skillsMotor/motor.ts"; // VERTAL_SKILLS_MOTOR
 import { universalInputAgentMessage } from "../_shared/universalInput/server.ts"; // UNIVERSAL_INPUT_AGENT: Input Universal como ferramenta do agente (passos com a ação exata + skills ligadas; VERTAL_UNIVERSAL_INPUT_AGENT=off desliga)
+import { projectRecipesMessage } from "../_shared/projectRecipes/server.ts"; // PROJECT_RECIPES: 20 receitas de projeto (o que montar + limites) como DADOS ao lado do Input Universal; VERTAL_PROJECT_RECIPES=off desliga
 import { agentBudgetFor, loadLongRunConfig, longRunAllowed } from "../_shared/agentLongRun.ts"; // LONG_RUN: até 2000 passos por pedido (flag VERTAL_AGENT_LONG_RUN_*)
 import { chatLangLockEnabled, langLockLine, replyOffLanguage, translateInstruction, userLang } from "../_shared/chatLangLock.ts"; // CHAT_LANG_LOCK: tudo no idioma do usuário
 import { chatGitmoonRouteEnabled, ensureGitmoonCreateAction, gitmoonCreateAlreadyTried } from "../_shared/chatGitmoonRoute.ts"; // GITMOON_REPOS: "crie um repositório no GitMoon" vira gitmoon_create_repo
@@ -1063,6 +1064,8 @@ async function handleAgentChat(
   if (motorMsg ?? skillsCatalogMsg) brain.window = [(motorMsg ?? skillsCatalogMsg)!, ...brain.window]; // VERTAL_SKILLS_CATALOG + VERTAL_SKILLS_MOTOR
   const universalInputAgentMsg = delegated || results.length ? null : await universalInputAgentMessage(supaAdmin(), Deno.env.toObject(), user.id, motorUserText, { surface: "chat", catalogContent: skillsCatalogMsg?.content, window: brain.window, learnedId: motorRt?.learned?.id, log: (m) => console.log(m) }).catch(() => null); // UNIVERSAL_INPUT_AGENT: o pedido lido pelo Input Universal vira passos com a ação exata de cada ferramenta + skills já escolhidas ligadas a cada passo (DADOS, mensagem separada; só na 1ª rodada do turno; off → null)
   if (universalInputAgentMsg) brain.window = [universalInputAgentMsg, ...brain.window]; // UNIVERSAL_INPUT_AGENT: entra antes do histórico; pedido sem peça → null e o array é o mesmo
+  const projectRecipesMsg = delegated || results.length ? null : projectRecipesMessage(Deno.env.toObject(), user.id, motorUserText, { surface: "chat", context: all.filter((m) => m.role === "user").slice(-4, -1).map((m) => (typeof m.content === "string" ? m.content : "")).join("\n"), log: (m) => console.log(m) }); // PROJECT_RECIPES: pedido de um dos 20 projetos (ex.: tela limpa da TV + modelo) vira o que montar e os limites (DADOS; só na 1ª rodada do turno; off → null)
+  if (projectRecipesMsg) brain.window = [projectRecipesMsg, ...brain.window]; // PROJECT_RECIPES: entra antes do histórico, depois do Input Universal (que manda na ferramenta de cada peça)
   const navLoginOn = !delegated && navLoginCardAllowed(loadNavLoginCardConfig(Deno.env.toObject()), user.id) && (navigatorOn || wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content))); // NAV_LOGIN_CARD: fora da allowlist o prompt é o mesmo
   const convo = results.length
     ? [...brain.window, { role: "user" as const, content: formatToolResults(results, { final }) }]
