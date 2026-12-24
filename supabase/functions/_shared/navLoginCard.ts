@@ -134,8 +134,9 @@ export const NAV_LOGIN_CARD_CHAT_RULE = [
   "Navegador e login (regra dura): ao escrever a tarefa do navigator, NUNCA mande parar/aguardar/devolver o controle quando aparecer tela de login, senha ou código 2FA. " +
     "O próprio Navigator mostra o cartão seguro de login (usuário/senha, guardados no Cofre por site) e depois o de código 2FA; o usuário preenche ali e a tarefa continua. " +
     "Escreva só o objetivo (ex.: \"entre na conta do X e publique …\"). Captcha que só pessoa resolve: o Navigator avisa sozinho.",
-  "Postar sozinho a cada N horas: só existe com a ferramenta social ligada para esta conta. Sem ela, diga com todas as letras que hoje não consigo publicar sozinho nesse intervalo, " +
-    "e ofereça (a) publicar agora pelo navegador com aprovação, ou (b) um LEMBRETE no Agendador que NÃO publica nada. Nunca chame de \"postagem automática\" um lembrete.",
+  "Postar sozinho a cada N horas: siga a regra \"Postagem automática no X\" desta conversa (ela traz o estado real da conta e o que falta). " +
+    "Sem essa regra, diga o que falta (ferramenta social liberada para a conta + X conectado em Conectores) e ofereça publicar agora com aprovação; " +
+    "um LEMBRETE no Agendador NÃO publica nada e nunca pode ser chamado de \"postagem automática\".",
 ].join("\n");
 
 // ─── Agendador: lembrete que parece postagem ─────────────────────────────

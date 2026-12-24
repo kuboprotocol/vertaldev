@@ -14,6 +14,7 @@ import {
   META_APPS,
   parseFluxosOp,
   platformOAuthData,
+  fluxosOAuthUrlFor,
   tokenModeFields,
   userAuthFields,
   whatsappErrorHint,
@@ -172,7 +173,7 @@ export async function handleFluxosApps(
         return json(400, { error: "auth_url_failed", message: engineMessage(r.data, "Não foi possível abrir o login do app.") });
       }
       log(user, op.app, "start", true, `OAuth iniciado: ${def.name}`);
-      return json(200, { ok: true, mode: "oauth", url: r.data.url });
+      return json(200, { ok: true, mode: "oauth", url: fluxosOAuthUrlFor(op.app, r.data.url) });
     }
 
     const v = await engine.call("POST", `/connections/${connId}/verify`);
@@ -194,7 +195,11 @@ export async function handleFluxosApps(
 
   if (op.op === "complete") {
     const fresh = row && Date.now() - new Date(row.updated_at).getTime() < FLUXOS_PENDING_TTL_MS;
-    if (!row || row.status !== "pending" || !fresh) return json(400, { error: "no_pending_connection" });
+    if (!row || row.status !== "pending" || !fresh) {
+      // Registra a volta sem conexão pendente (antes sumia sem rastro e o "não conecta" não tinha pista).
+      log(user, op.app, "complete", false, !row ? "volta do login sem conexão" : row.status !== "pending" ? `volta do login com conexão ${row.status}` : "volta do login depois de 20 min");
+      return json(400, { error: "no_pending_connection", message: "O login demorou ou foi aberto em outra aba. Toque em Conectar de novo e termine o login na mesma aba." });
+    }
     if (op.params.error) {
       await engine.call("DELETE", `/connections/${row.fluxos_connection_id}`);
       await admin.from("fluxos_connections").delete().eq("user_id", user.id).eq("app_key", op.app);

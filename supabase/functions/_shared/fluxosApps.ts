@@ -224,6 +224,20 @@ export const PUBLIC_OAUTH_CLIENT_IDS: Record<string, string> = {
  * Credenciais do cliente OAuth do Vertal para o app (segredos FLUXOS_OAUTH_*),
  * já com os nomes de campo do motor. null quando o Vertal não tem cliente registrado.
  */
+/**
+ * X (Twitter): o motor (Automatisch) monta o login em https://twitter.com/oauth/authorize. Esse endereço vira x.com, que no
+ * celular abre o APP do X (App Links) — o app não faz o login OAuth 1.0a, o usuário cai no feed e nunca volta para
+ * vertal.dev/fluxos/oauth/twitter (caso real 24/12/2026: conexão "pendente" desde 26/11, nenhum "complete" no servidor).
+ * A doc do X manda usar https://api.x.com/oauth/authorize, que abre no navegador. Só troca host+caminho desse login;
+ * o resto do endereço (oauth_token) fica igual. Outros apps: o endereço volta como veio.
+ */
+export function fluxosOAuthUrlFor(app: string, url: string): string {
+  if (app !== "twitter") return url;
+  const m = /^https:\/\/(?:www\.|mobile\.)?(?:twitter|x)\.com\/oauth\/(?:authorize|authenticate)(\?.*)?$/i.exec(url.trim());
+  if (!m) return url;
+  return `https://api.x.com/oauth/authorize${m[1] ?? ""}`;
+}
+
 export function platformOAuthData(app: string, env: (k: string) => string | undefined): Record<string, string> | null {
   if (app === "ebay") return ebayOAuthData(env);
   const g = oauthSecretGroup(app);

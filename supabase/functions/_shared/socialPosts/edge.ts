@@ -10,6 +10,7 @@ import { deductCredits, enforceRateLimit, refundCharge, sanitizeError, supaAdmin
 import { handleFluxosApps } from "../fluxosAppsHandler.ts";
 import { NETWORKS, socialPostsAllowed, type SocialNetwork } from "./core.ts";
 import { handleSocialOp, socialTick, type PublishResult, type SeriesRow, type SocialDeps, type SocialStore } from "./handler.ts";
+import { socialReadiness, socialReadinessLine, socialReadyEnabled } from "./readiness.ts";
 
 // deno-lint-ignore no-explicit-any
 type Admin = any;
@@ -234,5 +235,21 @@ export async function socialPostsServiceEdge(req: Request): Promise<Response> {
   } catch (e) {
     console.error("[social] serviço falhou:", sanitizeError(e));
     return json(500, { error: "social_failed" });
+  }
+}
+
+/**
+ * SOCIAL_READY: regra do Vertal Chat para "posta no X a cada N horas", com o estado REAL desta conta
+ * (flag dos posts automáticos + conexão do X em Conectores). null = kill switch VERTAL_SOCIAL_READY=off ou erro.
+ */
+export async function socialReadinessEdge(user: User): Promise<string | null> {
+  const env = (k: string) => Deno.env.get(k);
+  if (!socialReadyEnabled(env)) return null;
+  try {
+    const rows = await supabaseSocialStore(supaAdmin()).connections(user.id);
+    return socialReadinessLine(socialReadiness(env, user, rows), env);
+  } catch (e) {
+    console.warn("[social] readiness falhou:", sanitizeError(e));
+    return null;
   }
 }
