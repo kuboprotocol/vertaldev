@@ -221,6 +221,7 @@ export function checkEngine(base = 'origin/main') {
   agentLongRunAllow(violations, mergeBase); // LONG_RUN/GITMOON_REPOS/CHAT_LANG_LOCK/API_HOST_FIX: agente até 2000 passos + repo no GitMoon + idioma, só as próprias linhas novas (ver abaixo)
   universalInputAgentAllow(violations); // UNIVERSAL_INPUT_AGENT: Input Universal como ferramenta do agente Vertal AI (Chat + Vibe Code), só as próprias linhas novas (ver abaixo)
   socialReadyAllow(violations); // SOCIAL_READY: estado real da postagem automática no X como regra do Vertal Chat, só as próprias linhas novas (ver abaixo)
+  whatsappNegocioAllow(violations); // WHATSAPP_NEGOCIO: WhatsApp Business do próprio cliente como regra do Vertal Chat, só as próprias linhas novas (ver abaixo)
   vertalAppShellAllow(violations); // VERTAL_APP_SHELL: layout novo do Vertal Dev (Chat como tela principal + menu do perfil), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
@@ -1486,6 +1487,22 @@ export function socialReadyAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
     if (m && SOCIAL_READY_FLAGGED.includes(m[1]) && SOCIAL_READY_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * WhatsApp Business do próprio cliente (WHATSAPP_NEGOCIO; ver docs/WHATSAPP-NEGOCIO.md): quando a conversa fala de WhatsApp
+ * e a flag VERTAL_WHATSAPP_NEGOCIO_* está ligada para a conta, o Vertal Chat recebe UMA regra com o estado real (token,
+ * webhook) e a proibição de automatizar o WhatsApp Web. No creative-router entram só linhas NOVAS marcadas WHATSAPP_NEGOCIO.
+ * Coberta por src/lib/whatsappNegocio/core.test.ts ("engine guard").
+ */
+export const WHATSAPP_NEGOCIO_FLAGGED = ['supabase/functions/creative-router/index.ts'];
+export const WHATSAPP_NEGOCIO_LINE = /WHATSAPP_NEGOCIO|whatsappNegocio/;
+export function whatsappNegocioAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && WHATSAPP_NEGOCIO_FLAGGED.includes(m[1]) && WHATSAPP_NEGOCIO_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }

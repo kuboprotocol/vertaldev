@@ -21,6 +21,8 @@ export interface ChannelMessageRow {
   body: string | null;
   /** ISO 8601 da mensagem no provedor (entrada) ou do envio (saída). */
   occurred_at: string;
+  /** WHATSAPP_NEGOCIO: dono do número (WhatsApp do próprio cliente). Ausente = canal do operador. */
+  owner_user_id?: string;
 }
 
 /** Grava uma mensagem. Devolve false se já existia (mesmo canal e mesmo message_id): é reenvio da Meta. */
@@ -38,15 +40,26 @@ export async function storeChannelMessage(
   return Array.isArray(data) && data.length > 0;
 }
 
-/** Epoch em ms da última mensagem recebida deste contato, ou null se nunca escreveu. */
-// deno-lint-ignore no-explicit-any
-export async function lastInboundAt(admin: any, channel: string, contactId: string): Promise<number | null> {
-  const { data, error } = await admin
+/**
+ * Epoch em ms da última mensagem recebida deste contato, ou null se nunca escreveu.
+ * owner (WHATSAPP_NEGOCIO): { userId } = caixa do número desse cliente; { userId: null } = só a do operador;
+ * ausente = consulta de antes (sem a coluna owner_user_id).
+ */
+export async function lastInboundAt(
+  // deno-lint-ignore no-explicit-any
+  admin: any,
+  channel: string,
+  contactId: string,
+  owner?: { userId: string | null },
+): Promise<number | null> {
+  let query = admin
     .from(CHANNEL_TABLE)
     .select("occurred_at")
     .eq("channel", channel)
     .eq("contact_id", contactId)
-    .eq("direction", "in")
+    .eq("direction", "in");
+  if (owner) query = owner.userId ? query.eq("owner_user_id", owner.userId) : query.is("owner_user_id", null);
+  const { data, error } = await query
     .order("occurred_at", { ascending: false })
     .limit(1);
   if (error) throw new Error(`lookup ${error.code ?? "error"}`);
