@@ -3,14 +3,17 @@
 // Endereço: /functions/v1/whatsapp-negocio-webhook?h=<hook_id> (o cliente cola na Meta, com o token de verificação).
 // GET  → handshake (hub.challenge) com o token derivado do hook_id.
 // POST → valida X-Hub-Signature-256 com o App Secret do cliente, guarda só as mensagens do número dele na caixa
-//        (virtual_chat_channel_messages.owner_user_id) e responde 200 logo. Não responde sozinho ao contato:
-//        quem responde é o Vertal Chat, com a aprovação do cliente no cartão.
+//        (virtual_chat_channel_messages.owner_user_id) e responde 200 logo. Sem as automações ligadas, não responde
+//        sozinho: quem responde é o Vertal Chat, com a aprovação do cliente no cartão. Com NEGOCIO_AUTOMACOES ligada e
+//        a resposta automática ligada pelo dono, responde sozinho (limite diário, 1 crédito por resposta).
 // Flag desligada para a conta (VERTAL_WHATSAPP_NEGOCIO + _USER_IDS) → 404. verify_jwt = false (a Meta não manda JWT).
 import { parseWhatsAppWebhook, verifyWhatsAppSignature, verifyWhatsAppSubscription } from "../_shared/virtualChat/whatsapp.ts";
 import { storeChannelMessage } from "../_shared/virtualChat/messageRepo.ts";
 import { channelAdminClient } from "../_shared/virtualChat/adminClient.ts";
 import { deriveVerifyToken, onlyPhone, whatsappNegocioAllowed } from "../_shared/whatsappNegocio/core.ts";
 import { hookAppSecret, hookById, touchHook } from "../_shared/whatsappNegocio/store.ts";
+import { automacoesAllowed } from "../_shared/negocioAutomacoes/core.ts"; // NEGOCIO_AUTOMACOES
+import { onInbound } from "../_shared/negocioAutomacoes/server.ts"; // NEGOCIO_AUTOMACOES
 
 const env = (k: string) => Deno.env.get(k);
 
@@ -52,7 +55,7 @@ Deno.serve(async (req) => {
   const work = (async () => {
     for (const m of messages) {
       try {
-        await storeChannelMessage(admin, {
+        const fresh = await storeChannelMessage(admin, {
           channel: "whatsapp",
           direction: "in",
           contact_id: m.externalUserId,
@@ -63,6 +66,13 @@ Deno.serve(async (req) => {
           occurred_at: new Date(m.receivedAt).toISOString(),
           owner_user_id: hook.user_id,
         });
+        // NEGOCIO_AUTOMACOES: planilha, resposta automática e pedido de horário (flag própria; reenvio da Meta não roda de novo).
+        if (fresh && automacoesAllowed(env, hook.user_id)) {
+          await onInbound(admin, hook.user_id, {
+            channel: "whatsapp", contact: m.externalUserId, displayName: m.displayName, messageId: m.messageId,
+            kind: m.kind, text: m.text, receivedAt: m.receivedAt,
+          });
+        }
       } catch (e) {
         // Sem corpo nos logs: pode ter dado do cliente.
         console.error(`whatsapp-negocio-webhook store: ${e instanceof Error ? e.message : "unknown"}`);

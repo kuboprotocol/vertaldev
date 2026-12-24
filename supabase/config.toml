@@ -27,6 +27,9 @@ project_id = "sccizjlpwezsgaxkclot"
     verify_jwt = true
   [functions.channel-inbox]
     verify_jwt = true
+  # NEGOCIO_AUTOMACOES: webhook do bot do Telegram do cliente (o Telegram não manda JWT; a função confere o segredo).
+  [functions.telegram-negocio-webhook]
+    verify_jwt = false
   [functions.virtual-chat-instagram-webhook]
     verify_jwt = false
   [functions.github-signin-callback]
