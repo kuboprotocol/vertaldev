@@ -11,6 +11,7 @@
 // Puro (sem Deno, sem rede): roda no creative-router (edge.ts → socialReadinessEdge) e nos testes.
 // Kill switch: VERTAL_SOCIAL_READY=off → null (o prompt fica como antes).
 import { NAV_LOGIN_CARD_OWNER_IDS } from "../navLoginCard.ts";
+import { BROWSER_FALLBACK_RULE, browserFallbackEnabled } from "./browserFallback.ts";
 import { NETWORKS, SOCIAL_LIMITS, X_API_COST_USD, socialPostsAllowed } from "./core.ts";
 
 type Env = (k: string) => string | undefined;
@@ -99,6 +100,7 @@ export function socialReadinessLine(r: SocialReadiness, env: Env): string | null
       "O cartão mostra o 1º post e o plano; o Permitir do usuário nesse cartão é a aprovação única e depois a série publica SOZINHA no servidor, com texto novo a cada vez, sem pedir OK de novo (o usuário pode pausar/cancelar quando quiser).",
       "NÃO crie lembrete no Agendador para isso e NÃO diga que não consegue publicar sozinho.",
       r.owner ? `A API do X cobra da conta de desenvolvedor do Vertal Dev (${COST}); sem saldo o post falha e a série para com aviso no chat.` : "",
+      browserFallbackEnabled(env) ? BROWSER_FALLBACK_RULE : "",
       SOCIAL_ALWAYS_RULES,
     ].filter(Boolean).join(" ");
   }
@@ -109,6 +111,7 @@ export function socialReadinessLine(r: SocialReadiness, env: Env): string | null
     "Não responda só \"não consigo\": diga, numa lista curta e nesta ordem, o que falta para eu publicar sozinho:",
     steps.map((s, i) => `${i + 1}) ${s}`).join("; ") + ".",
     "Depois disso a série roda sozinha com um único Permitir no cartão. Enquanto isso, ofereça publicar UM post agora com aprovação; um LEMBRETE no Agendador só se o usuário quiser, e diga que ele só avisa (nunca chame de postagem automática).",
+    browserFallbackEnabled(env) ? BROWSER_FALLBACK_RULE : "",
     SOCIAL_ALWAYS_RULES,
-  ].join(" ");
+  ].filter(Boolean).join(" ");
 }

@@ -9,6 +9,7 @@ import {
   isNearDuplicate, NETWORK_KEYS, NETWORKS, nextRunAt, normalizeNetwork, normalizeSeriesSpec, pickItem, postCredits, retryable, retryDelayMs,
   SOCIAL_LIMITS, stopsSeries, validateDraft, type ErrorClass, type SeriesItem, type SeriesSpec, type SocialNetwork,
 } from "./core.ts";
+import { browserFallbackHint, needsBrowserFallback, SERIES_STOP_FALLBACK_NOTE, type PaymentOrigin } from "./browserFallback.ts";
 
 export type SeriesStatus = "pending_approval" | "active" | "paused" | "stopped" | "cancelled" | "done";
 
@@ -165,14 +166,14 @@ async function publishOnce(
   seriesId: string | null,
   network: SocialNetwork,
   p: { text: string; link: string | null; imageUrl: string | null; target: Record<string, string>; itemName: string | null; chargeKey: string },
-): Promise<{ ok: true; id: string | null; credits: number } | { ok: false; errorClass: ErrorClass; message: string }> {
+): Promise<{ ok: true; id: string | null; credits: number } | { ok: false; errorClass: ErrorClass; message: string; origin?: PaymentOrigin }> {
   const since = new Date(deps.now().getTime() - 86400_000).toISOString();
   if (await deps.store.countPostedSince(userId, network, since) >= SOCIAL_LIMITS.maxPostsPerDay) {
     return { ok: false, errorClass: "rate_limited", message: "daily_cap" };
   }
   const credits = postCredits(network, !!p.link && p.text.includes(p.link), deps.env);
   const ch = await deps.charge(userId, credits, p.chargeKey, { source: "social_posts", network, series_id: seriesId });
-  if (!ch.ok) return { ok: false, errorClass: "payment", message: ch.error };
+  if (!ch.ok) return { ok: false, errorClass: "payment", message: ch.error, origin: "charge" };
   let r: PublishResult;
   try {
     r = await deps.publish(userId, network, { text: p.text, link: p.link, imageUrl: p.imageUrl, target: p.target });
@@ -186,7 +187,7 @@ async function publishOnce(
   if (credits > 0) await deps.refund(userId, credits, p.chargeKey);
   const errorClass = r.code === "not_connected" ? "auth" : classifyPublishError(r.message, r.status);
   await deps.store.insertPost({ user_id: userId, series_id: seriesId, network, text: p.text, item_name: p.itemName, status: "failed", external_id: null, error: r.message.slice(0, 500), error_class: errorClass, credits: 0 });
-  return { ok: false, errorClass, message: r.message.slice(0, 300) };
+  return { ok: false, errorClass, message: r.message.slice(0, 300), origin: "api" };
 }
 
 function sanitizeTarget(network: SocialNetwork, t: unknown): Record<string, string> {
@@ -251,7 +252,12 @@ export async function handleSocialOp(deps: SocialDeps, user: { id: string }, raw
     if (tgate) return tgate;
     const key = typeof raw.chargeKey === "string" && UUID_RE.test(raw.chargeKey) ? raw.chargeKey : crypto.randomUUID();
     const r = await publishOnce(deps, user.id, null, network, { text, link, imageUrl, target, itemName: null, chargeKey: `social:${key}` });
-    if (!r.ok) return err(502, "publish_failed", { errorClass: r.errorClass, message: r.message });
+    if (!r.ok) {
+      const f = r as { errorClass: ErrorClass; message: string; origin?: PaymentOrigin };
+      // Sem saldo na API do X: o chat oferece publicar ESTE post pelo navegador, com o sim do usuário (um por vez).
+      const fallback = needsBrowserFallback(network, f.errorClass, f.origin, deps.env) ? browserFallbackHint(text) : undefined;
+      return err(502, "publish_failed", { errorClass: f.errorClass, message: f.message, ...(fallback ? { fallback } : {}) });
+    }
     return ok({ network, id: r.id, credits: r.credits, text });
   }
 
@@ -346,7 +352,7 @@ async function runSeries(deps: SocialDeps, s: SeriesRow, now: Date, rep: TickRep
   const spec = s.spec;
   const scheduled = new Date(s.next_run_at!);
   const runNo = s.run_count + 1;
-  const outcomes: Array<{ network: SocialNetwork; ok: boolean; cls?: ErrorClass; message?: string }> = [];
+  const outcomes: Array<{ network: SocialNetwork; ok: boolean; cls?: ErrorClass; message?: string; origin?: PaymentOrigin }> = [];
   let lastIndex = s.cursor;
   for (const network of spec.networks) {
     const { item, index } = pickItem(spec.items, s.cursor, network);
@@ -365,7 +371,7 @@ async function runSeries(deps: SocialDeps, s: SeriesRow, now: Date, rep: TickRep
       const again = await composeFor(deps, s.user_id, network, { ...base, item, link, variant: runNo + 7, extraAvoid: [text] });
       r = await publishOnce(deps, s.user_id, s.id, network, { ...common, text: again.text, chargeKey: `social:${s.id}:${runNo}:${network}:${s.attempts}:dup` });
     }
-    outcomes.push(r.ok ? { network, ok: true } : { network, ok: false, cls: r.errorClass, message: r.message });
+    outcomes.push(r.ok ? { network, ok: true } : { network, ok: false, cls: r.errorClass, message: r.message, origin: r.origin });
     if (r.ok) rep.posted++;
     else rep.failed++;
   }
@@ -375,7 +381,8 @@ async function runSeries(deps: SocialDeps, s: SeriesRow, now: Date, rep: TickRep
     rep.stopped++;
     await deps.store.updateSeries(s.id, { status: "stopped", next_run_at: null, stop_reason: `${stop.network}: ${stop.cls}`, last_run_at: now.toISOString() });
     await deps.notify(s.user_id, s.conversation_id,
-      `Parei a série "${s.title}" no ${NETWORKS[stop.network].name}: ${STOP_TEXT[stop.cls!] ?? stop.cls}. Nada mais será publicado até você mandar retomar. Detalhe: ${stop.message ?? ""}`.slice(0, 1000));
+      // A série NUNCA cai no navegador sozinha: só avisa que o plano B (um post por vez, com o sim) existe.
+      `Parei a série "${s.title}" no ${NETWORKS[stop.network].name}: ${STOP_TEXT[stop.cls!] ?? stop.cls}. Nada mais será publicado até você mandar retomar.${needsBrowserFallback(stop.network, stop.cls, stop.origin, deps.env) ? SERIES_STOP_FALLBACK_NOTE : ""} Detalhe: ${stop.message ?? ""}`.slice(0, 1000));
     return;
   }
 
