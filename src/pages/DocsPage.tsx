@@ -5,6 +5,7 @@ import SitePage from '@/components/site/SitePage'
 import { AGENT_DOCS_PATHS, agentCommandsLive } from '@/config/agentCommandsDocs'
 import { TRADE_AI_DOCS_PATHS } from '@/config/tradeAiDocs'
 import { SKILLS_CATALOG_NOTICE_URL, SKILLS_CATALOG_REPO_URL, SKILLS_DOCS_PATHS } from '@/config/skillsCatalogDocs'
+import { PROJECT_RECIPES, TV_MODELS, tvBrandsBySupport, type RecipeStatus } from '@/lib/projectRecipes'
 import { useState, useMemo, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -31,6 +32,7 @@ import {
   Terminal,
   Megaphone,
   TrendingUp,
+  Tv,
 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -124,6 +126,15 @@ const Callout = ({
     </div>
   )
 }
+
+/** Receitas de projeto (PROJECT_RECIPES; docs/VERTAL-RECEITAS-DE-PROJETO.md): o mesmo catálogo que o agente recebe. */
+const RECIPE_STATUS_EN: Record<RecipeStatus, string> = {
+  full: 'Chat does it now + builds your app',
+  build: 'Builds your app',
+  partial: 'Partly, with limits',
+  guide: 'Step-by-step guide',
+}
+const TV_BRANDS = tvBrandsBySupport()
 
 const sections: DocSection[] = [
   {
@@ -521,6 +532,64 @@ testimonials and a waitlist form.`}</Pre>
           <a className="text-primary hover:underline" href={SKILLS_DOCS_PATHS.en}>English</a>,{' '}
           <a className="text-primary hover:underline" href={SKILLS_DOCS_PATHS['pt-BR']} hrefLang="pt-BR" lang="pt-BR">Português</a>
         </P>
+      </>
+    ),
+  },
+  {
+    id: 'project-recipes',
+    title: '20 ready-made projects',
+    icon: Tv,
+    group: 'Core Features',
+    content: (
+      <>
+        <H2>20 ready-made projects in Vertal Chat</H2>
+        <P>
+          The 20 open-source projects that grew fastest on GitHub at the end of 2026 are now things you can simply ask
+          Vertal Chat for. For each one, the chat either does the job right away with its own tools, or Vibe Code builds
+          your own app with the same idea, with your name, your design and your code. Just ask in your own words.
+        </P>
+        <Pre>{`"Clean up my smart TV home screen, it's a TCL C series"
+"Turn this PDF into clean text I can paste into an AI"
+"Make a live 3D globe with flights, satellites and earthquakes"
+"Build me a workout log app with a rest timer"
+"Show me the 20 projects you can do"`}</Pre>
+        <H3>The list</H3>
+        <UL>
+          {[...PROJECT_RECIPES].sort((a, b) => b.rank - a.rank).map((r) => (
+            <li key={r.id}>
+              <strong>#{r.rank} {r.titleEn}</strong>: {r.whatEn}. <em>{RECIPE_STATUS_EN[r.status]}.</em>
+            </li>
+          ))}
+        </UL>
+        <H3>Smart TVs: {TV_MODELS.length} model lines from {new Set(TV_MODELS.map((t) => t.brand)).size} brands</H3>
+        <P>
+          Tell the chat your TV brand and model and it gives you the steps for that exact TV. No root, nothing deleted,
+          and you can undo it any time. Always check <Code>Settings &gt; About</Code> first: the same brand ships
+          different systems in different countries and years.
+        </P>
+        <UL>
+          <li>
+            <strong>Clean home screen as an app</strong> (Android TV and Google TV): {TV_BRANDS.launcher.join(', ')}.
+          </li>
+          <li>
+            <strong>Web version in the TV browser</strong> (Tizen, webOS, VIDAA, Fire OS, Titan OS and other closed
+            systems, where the home screen can&rsquo;t be replaced): {TV_BRANDS.web.join(', ')}. Roku TVs have almost no
+            browser, so the chat tells you honestly and suggests a Google TV device instead.
+          </li>
+        </UL>
+        <H3>Limits that always apply</H3>
+        <UL>
+          <li>Everything you build is original: no copying of other products&rsquo; brands, logos, art, text or code.</li>
+          <li>No remakes of existing games; the voxel game is a new game of your own.</li>
+          <li>The live globe uses only open public data and never shows live cameras or tracks people.</li>
+          <li>Vertal Chat runs in the cloud: for desktop programs it gives you the source code and the steps, it never installs anything on your computer.</li>
+          <li>Paying, sending, deleting or signing in always asks for your yes first.</li>
+        </UL>
+        <Callout type="info">
+          This works side by side with the Universal Input: the Universal Input still decides which Vertal tool makes
+          each piece (image, video, document), and the project recipe only adds what to build and its limits. Prices and
+          credits don&rsquo;t change.
+        </Callout>
       </>
     ),
   },
