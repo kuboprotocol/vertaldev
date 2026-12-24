@@ -10,6 +10,8 @@ import { postGraph } from "../_shared/virtualChat/graphSend.ts";
 import { requireChannelOwner } from "../_shared/virtualChat/owner.ts";
 import { lastInboundAt, storeChannelMessage } from "../_shared/virtualChat/messageRepo.ts";
 import { channelAdminClient } from "../_shared/virtualChat/adminClient.ts";
+import { negocioCaller, sendOwnText } from "../_shared/whatsappNegocio/edge.ts"; // WHATSAPP_NEGOCIO
+import { whatsappNegocioFlagOn } from "../_shared/whatsappNegocio/core.ts"; // WHATSAPP_NEGOCIO
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -31,7 +33,9 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
 
   try {
-    await requireChannelOwner(req);
+    // WHATSAPP_NEGOCIO: cliente com a flag e o webhook salvo responde pelo PRÓPRIO número (token dele em Conectores).
+    const negocio = await negocioCaller(req);
+    if (!negocio) await requireChannelOwner(req);
 
     let raw: unknown;
     try {
@@ -44,7 +48,9 @@ Deno.serve(async (req) => {
     const { channel, to, text } = parsed.data;
 
     const admin = channelAdminClient();
-    const last = await lastInboundAt(admin, channel, to);
+    if (negocio && channel === "whatsapp") return await sendNegocio(admin, negocio.user, to, text);
+    if (negocio && channel !== "whatsapp") await requireChannelOwner(req); // Instagram segue só do operador
+    const last = await lastInboundAt(admin, channel, to, whatsappNegocioFlagOn((k) => Deno.env.get(k)) ? { userId: null } : undefined);
     const now = Date.now();
     const windowOpen = channel === "instagram" ? isInstagramWindowOpen(last, now) : isFreeformWindowOpen(last, now);
     if (!windowOpen) return json(409, { error: "outside_window" });
@@ -99,3 +105,29 @@ Deno.serve(async (req) => {
     return json(500, { error: "internal" });
   }
 });
+
+// WHATSAPP_NEGOCIO: janela de 24 h contada só nas mensagens do número deste cliente.
+// deno-lint-ignore no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function sendNegocio(admin: any, user: { id: string; email: string | null }, to: string, text: string): Promise<Response> {
+  const last = await lastInboundAt(admin, "whatsapp", to, { userId: user.id });
+  if (!isFreeformWindowOpen(last, Date.now())) return json(409, { error: "outside_window", hint: "use_template" });
+  const sent = await sendOwnText(user, to, text);
+  if (!sent.ok) return json(sent.status, { error: sent.error });
+  try {
+    await storeChannelMessage(admin, {
+      channel: "whatsapp",
+      direction: "out",
+      contact_id: to,
+      display_name: null,
+      message_id: `out:${crypto.randomUUID()}`,
+      kind: "text",
+      body: text,
+      occurred_at: new Date().toISOString(),
+      owner_user_id: user.id,
+    });
+  } catch (e) {
+    console.error(`channel-send store failed: ${e instanceof Error ? e.message : "unknown"}`);
+  }
+  return json(200, { ok: true, message_id: null });
+}

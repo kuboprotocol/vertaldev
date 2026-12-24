@@ -6,6 +6,8 @@ import { z } from "npm:zod@3";
 import { requireChannelOwner } from "../_shared/virtualChat/owner.ts";
 import { CHANNEL_TABLE } from "../_shared/virtualChat/messageRepo.ts";
 import { channelAdminClient } from "../_shared/virtualChat/adminClient.ts";
+import { negocioCaller } from "../_shared/whatsappNegocio/edge.ts"; // WHATSAPP_NEGOCIO
+import { whatsappNegocioFlagOn } from "../_shared/whatsappNegocio/core.ts"; // WHATSAPP_NEGOCIO
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -27,6 +29,10 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
 
   try {
+    // WHATSAPP_NEGOCIO: cliente com a flag e o webhook salvo lê a caixa do PRÓPRIO número.
+    const negocio = await negocioCaller(req);
+    const own = negocio ? await inboxNegocio(req.clone(), negocio.user.id) : null;
+    if (own) return own;
     await requireChannelOwner(req);
 
     let raw: unknown = {};
@@ -47,6 +53,7 @@ Deno.serve(async (req) => {
       .limit(limit);
     if (channel) query = query.eq("channel", channel);
     if (contact) query = query.eq("contact_id", contact);
+    if (whatsappNegocioFlagOn((k) => Deno.env.get(k))) query = query.is("owner_user_id", null); // WHATSAPP_NEGOCIO: caixa do operador sem a dos clientes
     const { data, error } = await query;
     if (error) throw new Error(`inbox ${error.code ?? "error"}`);
 
@@ -65,3 +72,29 @@ Deno.serve(async (req) => {
     return json(500, { error: "internal" });
   }
 });
+
+// WHATSAPP_NEGOCIO: WhatsApp do próprio cliente. Pedido só de Instagram → null (segue o caminho do operador).
+async function inboxNegocio(req: Request, userId: string): Promise<Response | null> {
+  let raw: unknown = {};
+  try {
+    raw = await req.json();
+  } catch {
+    raw = {};
+  }
+  const parsed = Body.safeParse(raw);
+  if (!parsed.success) return json(400, { error: "invalid_input" });
+  const { channel, contact, limit = 20 } = parsed.data;
+  if (channel === "instagram") return null;
+  const admin = channelAdminClient();
+  let query = admin
+    .from(CHANNEL_TABLE)
+    .select("channel,direction,contact_id,display_name,kind,body,occurred_at")
+    .eq("channel", "whatsapp")
+    .eq("owner_user_id", userId)
+    .order("occurred_at", { ascending: false })
+    .limit(limit);
+  if (contact) query = query.eq("contact_id", contact);
+  const { data, error } = await query;
+  if (error) throw new Error(`inbox ${error.code ?? "error"}`);
+  return json(200, { messages: data ?? [], configured: { whatsapp: true, instagram: false } });
+}
