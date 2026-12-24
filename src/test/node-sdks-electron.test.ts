@@ -309,3 +309,270 @@ describe('node-sdks/electron — main (heartbeat com provider)', () => {
     vi.unstubAllGlobals()
   })
 })
+
+// ── EarnFM (Fleetshare SDK) ──────────────────────────────────────────────────────────────────────
+// Espelha o guia oficial do SDK Node.js (sdk-docs.earn.fm, lido em 2026-12-24): FleetSdk com
+// initialize/storeConsent/startSdk/stopSdk (Promise<boolean>), getStatus() → { current_status, error }.
+const { createEarnFmAdapter, consentText, STORE_KEY: EARNFM_STORE_KEY } = require('../../native/node-sdks/electron/adapters/earnfm')
+const { buildConfig } = require('../../native/node-sdks/electron/scripts/inject-build-config')
+
+function fakeEarnFm({ initOk = true, storeOk = true } = {}) {
+  const calls: { method: string; args: unknown[] }[] = []
+  const instances: { args: unknown[]; status: number }[] = []
+  class FleetSdk {
+    args: unknown[]
+    status = 0
+    constructor(...args: unknown[]) {
+      this.args = args
+      instances.push(this)
+    }
+    async initialize() {
+      calls.push({ method: 'initialize', args: [] })
+      return initOk
+    }
+    async storeConsent(...args: unknown[]) {
+      calls.push({ method: 'storeConsent', args })
+      return storeOk
+    }
+    async startSdk() {
+      calls.push({ method: 'startSdk', args: [] })
+      this.status = 2
+      return true
+    }
+    async stopSdk() {
+      calls.push({ method: 'stopSdk', args: [] })
+      this.status = 0
+      return true
+    }
+    getStatus() {
+      return { current_status: this.status, error: null }
+    }
+    async destroyServer() {
+      calls.push({ method: 'destroyServer', args: [] })
+    }
+  }
+  return { mod: FleetSdk, calls, instances }
+}
+
+describe('node-sdks/electron — EarnFM (desligado por padrão)', () => {
+  it('sem NODE_SDK_EARNFM_APPROVED=1 é stub desligado, mesmo escolhido', async () => {
+    const loadModule = vi.fn()
+    const a: Adapter = createAdapter('earnfm', { loadModule })
+    expect(a.enabled).toBe(false)
+    await expect(a.start()).rejects.toThrow(/desativado/)
+    expect(loadModule).not.toHaveBeenCalled()
+    expect(PROVIDERS.earnfm).toMatchObject({ enabled: false, approvalEnv: 'NODE_SDK_EARNFM_APPROVED' })
+    expect(makeConfig({}).providerApproved('earnfm')).toBe(false)
+    expect(makeConfig({ NODE_SDK_EARNFM_APPROVED: '0' }).providerApproved('earnfm')).toBe(false)
+    expect(makeConfig({ NODE_SDK_EARNFM_APPROVED: '1' }).providerApproved('earnfm')).toBe(true)
+    expect(makeConfig({}).providerApproved('cashraven')).toBe(true)
+    expect(makeConfig({ EARNFM_API_KEY_DESKTOP: 'k' }).apiKey('earnfm')).toBe('k')
+  })
+
+  it('aprovado: adapter real, pacote carregado só no init()', () => {
+    const loadModule = vi.fn()
+    const a: Adapter = createAdapter('earnfm', { loadModule, approved: true })
+    expect(a.enabled).toBe(true)
+    expect(loadModule).not.toHaveBeenCalled()
+  })
+
+  it('build-config leva a chave e a trava da EarnFM', () => {
+    expect(buildConfig({ EARNFM_API_KEY_DESKTOP: ' k ', NODE_SDK_EARNFM_APPROVED: '1' })).toMatchObject({
+      EARNFM_API_KEY_DESKTOP: 'k',
+      NODE_SDK_EARNFM_APPROVED: '1',
+    })
+  })
+})
+
+describe('node-sdks/electron — EarnFM (adapter)', () => {
+  const init = { apiKey: 'k', uid: 'desk-1', userDataDir: '/data', locale: 'pt-BR' }
+
+  it('consentimento primeiro: não inicia sem aceite e o SDK nasce com id pseudônimo e baseDir do app', async () => {
+    const fake = fakeEarnFm()
+    const a = createEarnFmAdapter({ loadModule: () => fake.mod, showConsentDialog: async () => true })
+    await a.init({ ...init, store: memoryStore() })
+    expect(fake.instances[0].args).toEqual(['k', 'desk-1', false, '/data/earnfm'])
+    expect(await a.isOptedIn()).toBe(false)
+    await expect(a.start()).rejects.toThrow(/sem consentimento/)
+    expect(fake.calls.map((c) => c.method)).toEqual(['initialize'])
+  })
+
+  it('aceite → grant com o texto exato → start → status → optOut com revoke', async () => {
+    const fake = fakeEarnFm()
+    const dialog = vi.fn(async () => true)
+    const store = memoryStore()
+    const a = createEarnFmAdapter({ loadModule: () => fake.mod, showConsentDialog: dialog })
+    await a.init({ ...init, store })
+    const changes: unknown[] = []
+    a.onChange((s: unknown) => changes.push(s))
+
+    expect(await a.requestConsent()).toBe(true)
+    const text = consentText('pt-BR')
+    expect(dialog).toHaveBeenCalledTimes(1)
+    expect((dialog.mock.calls[0] as unknown as [{ text: { full: string } }])[0].text.full).toBe(text.full)
+    const grant = fake.calls.find((c) => c.method === 'storeConsent')!
+    expect(grant.args).toEqual([text.full, null, 'grant', { vertal_device: 'desk-1', consent_version: text.version, lang: 'pt-BR' }])
+    expect(store.data[EARNFM_STORE_KEY]).toMatchObject({ status: 'granted', hash: text.hash })
+    expect(await a.isOptedIn()).toBe(true)
+
+    await a.start()
+    expect(await a.isRunning()).toBe(true)
+    expect(await a.status()).toEqual({ status: 'CONNECTED', authCode: null })
+
+    // Já aceitou: não mostra a tela de novo.
+    expect(await a.requestConsent()).toBe(true)
+    expect(dialog).toHaveBeenCalledTimes(1)
+
+    await a.optOut()
+    const last = fake.calls[fake.calls.length - 1]
+    expect(last.method).toBe('storeConsent')
+    expect(last.args[2]).toBe('revoke')
+    expect(fake.calls.some((c) => c.method === 'stopSdk')).toBe(true)
+    expect(await a.isOptedIn()).toBe(false)
+    expect(await a.isRunning()).toBe(false)
+    expect(store.data[EARNFM_STORE_KEY]).toMatchObject({ status: 'revoked', revokePending: false })
+    expect(changes.length).toBeGreaterThan(0)
+  })
+
+  it('recusa manda revoke, não marca aceite e não inicia', async () => {
+    const fake = fakeEarnFm()
+    const store = memoryStore()
+    const a = createEarnFmAdapter({ loadModule: () => fake.mod, showConsentDialog: async () => false })
+    await a.init({ ...init, store })
+    expect(await a.requestConsent()).toBe(false)
+    expect(fake.calls.find((c) => c.method === 'storeConsent')!.args[2]).toBe('revoke')
+    expect(store.data[EARNFM_STORE_KEY]).toMatchObject({ status: 'declined' })
+    expect(await a.isOptedIn()).toBe(false)
+    expect(fake.calls.some((c) => c.method === 'startSdk')).toBe(false)
+  })
+
+  it('se a EarnFM não registrar o aceite, não marca como aceito', async () => {
+    const fake = fakeEarnFm({ storeOk: false })
+    const store = memoryStore()
+    const a = createEarnFmAdapter({ loadModule: () => fake.mod, showConsentDialog: async () => true })
+    await a.init({ ...init, store })
+    await expect(a.requestConsent()).rejects.toThrow(/não registrou/)
+    expect(await a.isOptedIn()).toBe(false)
+    expect(store.data[EARNFM_STORE_KEY]).toBeUndefined()
+  })
+
+  it('texto de consentimento novo pede o aceite de novo', async () => {
+    const fake = fakeEarnFm()
+    const store = memoryStore()
+    store.set(EARNFM_STORE_KEY, { status: 'granted', hash: 'hash-de-um-texto-antigo' })
+    const a = createEarnFmAdapter({ loadModule: () => fake.mod, showConsentDialog: async () => true })
+    await a.init({ ...init, store })
+    expect(await a.isOptedIn()).toBe(false)
+  })
+
+  it('revoke pendente (opt-out sem rede) é reenviado no próximo init', async () => {
+    const offline = fakeEarnFm({ storeOk: false })
+    const store = memoryStore()
+    store.set(EARNFM_STORE_KEY, { status: 'granted', hash: consentText('pt-BR').hash })
+    const a = createEarnFmAdapter({ loadModule: () => offline.mod, showConsentDialog: async () => true })
+    await a.init({ ...init, store })
+    await a.optOut()
+    expect(store.data[EARNFM_STORE_KEY]).toMatchObject({ status: 'revoked', revokePending: true })
+
+    const online = fakeEarnFm()
+    const b = createEarnFmAdapter({ loadModule: () => online.mod, showConsentDialog: async () => true })
+    await b.init({ ...init, store })
+    expect(online.calls.map((c) => [c.method, c.args[2]])).toEqual([['initialize', undefined], ['storeConsent', 'revoke']])
+    expect(store.data[EARNFM_STORE_KEY]).toMatchObject({ revokePending: false })
+  })
+
+  it('initialize() false derruba o init e exige API key e uid', async () => {
+    const fake = fakeEarnFm({ initOk: false })
+    const a = createEarnFmAdapter({ loadModule: () => fake.mod })
+    await expect(a.init({ ...init, store: memoryStore() })).rejects.toThrow(/initialize\(\) falhou/)
+    await expect(createEarnFmAdapter({ loadModule: () => fake.mod }).init({ apiKey: '', uid: 'x' })).rejects.toThrow(/API key ausente/)
+    await expect(createEarnFmAdapter({ loadModule: () => fake.mod }).init({ apiKey: 'k', uid: '' })).rejects.toThrow(/uid ausente/)
+  })
+
+  it('texto: português para pt*, inglês para o resto, hash SHA-256 do texto mostrado', async () => {
+    const { createHash } = await import('node:crypto')
+    const pt = consentText('pt-BR')
+    const en = consentText('en-US')
+    expect(pt.lang).toBe('pt-BR')
+    expect(consentText('pt-PT').lang).toBe('pt-BR')
+    expect(en.lang).toBe('en')
+    expect(pt.full).toContain('EarnFM')
+    expect(pt.full).toContain('TeraShift GmbH')
+    expect(pt.full).toMatch(/dados móveis/)
+    expect(pt.full).toMatch(/desligar quando quiser/)
+    expect(en.full).toMatch(/mobile data/)
+    expect(pt.full.endsWith('[Ativar e apoiar] [Não, obrigado]')).toBe(true)
+    expect(pt.hash).toBe(createHash('sha256').update(pt.full, 'utf8').digest('hex'))
+  })
+
+  it('Android monta o texto do mesmo jeito (o hash bate)', async () => {
+    const { readFileSync } = await import('node:fs')
+    const kt = readFileSync(
+      require.resolve('../../native/node-sdks/android/app/src/earnfm/java/dev/vertal/node/sdk/EarnFmConsentText.kt'),
+      'utf8',
+    )
+    expect(kt).toContain('val full: String = "$title\\n\\n${body.joinToString("\\n\\n")}\\n\\n[$accept] [$decline]"')
+    expect(kt).toContain('if (locale.language.lowercase() == "pt") "pt-BR" else "en"')
+  })
+})
+
+describe('node-sdks/electron — main com EarnFM', () => {
+  const baseEnv = {
+    NODE_SDK_PROVIDER: 'earnfm',
+    EARNFM_API_KEY_DESKTOP: 'k',
+    VERTAL_SUPABASE_URL: 'https://x.supabase.co',
+    VERTAL_SUPABASE_ANON_KEY: 'anon',
+  }
+  const fakeApp = () => {
+    const handlers: Record<string, () => void> = {}
+    return {
+      handlers,
+      app: { on: (ev: string, fn: () => void) => void (handlers[ev] = fn), getPath: () => '/user-data', getLocale: () => 'en-US' },
+    }
+  }
+
+  it('sem aprovação: fica desligado e não carrega o SDK', async () => {
+    const loadModule = vi.fn()
+    const { app } = fakeApp()
+    const node = setupVertalNode({
+      app,
+      ipcMain: { handle: () => {} },
+      getWindow: () => null,
+      config: makeConfig(baseEnv, {}),
+      loadModule,
+      store: memoryStore(),
+    })
+    expect(node.provider).toBe('earnfm')
+    expect(node.sdk.enabled).toBe(false)
+    expect(await node.state()).toMatchObject({ provider: 'earnfm', enabled: false, optedIn: false, running: false })
+    expect(loadModule).not.toHaveBeenCalled()
+  })
+
+  it('aprovado: ativar pede o consentimento, inicia, e sair chama destroyServer()', async () => {
+    const fake = fakeEarnFm()
+    const { app, handlers } = fakeApp()
+    const loadModule = vi.fn((name: string) => {
+      if (name === 'earnfm-nodejs-sdk') return fake.mod
+      if (name === 'electron') return { dialog: { showMessageBox: async () => ({ response: 0 }) } }
+      throw new Error(`inesperado: ${name}`)
+    })
+    const node = setupVertalNode({
+      app,
+      ipcMain: { handle: () => {} },
+      getWindow: () => null,
+      config: makeConfig({ ...baseEnv, NODE_SDK_EARNFM_APPROVED: '1' }, {}),
+      loadModule,
+      store: memoryStore(),
+    })
+    expect(node.sdk.enabled).toBe(true)
+    const st = await node.activate()
+    expect(st).toMatchObject({ provider: 'earnfm', enabled: true, optedIn: true, running: true, sdkStatus: { status: 'CONNECTED' } })
+    expect(fake.instances[0].args[3]).toBe('/user-data/earnfm')
+    const grant = fake.calls.find((c) => c.method === 'storeConsent')!
+    expect(grant.args[2]).toBe('grant')
+    expect(String(grant.args[0])).toContain('Enable and support us') // app.getLocale() = en-US
+    handlers['before-quit']()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(fake.calls.some((c) => c.method === 'destroyServer')).toBe(true)
+  })
+})

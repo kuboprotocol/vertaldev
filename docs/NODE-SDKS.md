@@ -56,11 +56,11 @@ O Vertal Node é **um app só** (desktop Electron e Android) com uma **camada de
 | `bright` | Android implementado, **desligado até a aprovação** (status *Implementation*) | sem SDK Electron (a Bright só tem Windows .NET/C++) → stub desligado | `bright_sdk.aar` (flavor `bright`) |
 | `pawns` | stub desligado — aguardando aprovação | doc: https://business.pawns.app/sdk | — |
 | `infatica` | stub desligado — aguardando aprovação | doc: https://infatica-sdk.io | — |
-| `earnfm` | stub desligado — aguardando aprovação | doc: https://earn.fm/en/business/apps | — |
+| `earnfm` | **implementado, desligado** até a verificação de identidade e o contrato na EarnFM (`NODE_SDK_EARNFM_APPROVED=1` liga) | `earnfm-nodejs-sdk` 3.x (.tgz da FleetShare) | `sdkfleet-release.aar` (flavor `earnfm`) |
 
 **Só um provedor ativo por dispositivo**, escolhido por configuração (`NODE_SDK_PROVIDER`):
 - desktop: o `main.js` carrega só o pacote do provedor escolhido; os outros nem são `require`-ados;
-- Android: um *product flavor* por provedor (`cashraven` padrão, `honeygain`, `bright`) — cada APK leva **um** SDK.
+- Android: um *product flavor* por provedor (`cashraven` padrão, `honeygain`, `bright`, `earnfm`) — cada APK leva **um** SDK.
 
 **Religar o Honeygain quando aprovarem** (nada de código): desktop `NODE_SDK_PROVIDER=honeygain`,
 Android `-PNODE_SDK_PROVIDER=honeygain`, servidor `VERTAL_NODE_PROVIDERS=cashraven,honeygain` e, se
@@ -140,8 +140,41 @@ EULA: https://bright-sdk.com/EULA · privacidade: https://bright-sdk.com/privacy
   conferir o pacote no primeiro build.
 - Desktop: a Bright não tem SDK Electron/Node (só Windows .NET e C/C++) → stub desligado.
 
-**Pawns / Infatica / EarnFM** — aguardando aprovação; adicionar os avisos aqui quando
-cada adapter for implementado.
+**EarnFM (Fleetshare SDK)** — docs: https://sdk-docs.earn.fm · operada pela TeraShift GmbH (Suíça)
+- **Desligado por padrão** nas duas plataformas. Liga só com as DUAS coisas: `NODE_SDK_PROVIDER=earnfm`
+  (desktop) / `-PNODE_SDK_PROVIDER=earnfm` (Android) **e** `NODE_SDK_EARNFM_APPROVED=1`. Sem a trava, o
+  provedor é o stub desligado (nem carrega o SDK). No servidor, `VERTAL_NODE_PROVIDERS` continua sem
+  `earnfm` até lá (heartbeats EarnFM = `403 provider_disabled`).
+- Por que desligado: a EarnFM só deixa o SDK conectar aparelhos depois do onboarding do fornecedor no
+  Supplier Portal (suppliers.earn.fm): **verificação de identidade** (KYC de pessoa física ou KYB de
+  empresa, pela Didit, botão "Verify identity") e **contrato de fornecedor** assinado online ("Sign
+  contract"). Sem isso, a EarnFM pode não liberar IPs e reter pagamentos. Programa para 20+ IPs ativos.
+- **Consentimento registrado na EarnFM** (obrigatório): aparelho sem consentimento `granted` não conecta.
+  A EarnFM não tem tela no SDK, então o app mostra a dele: diálogo nativo (Electron) / `AlertDialog`
+  (Android) com o texto de `native/node-sdks/consent/earnfm-consent.json` (pt-BR e en; nomeia a EarnFM e a
+  TeraShift GmbH, avisa de dados móveis, IP visível, 18+ e que dá para desligar). Botão padrão e voltar =
+  recusar. Ordem do guia: `initialize()` → tela → `storeConsent(textoExato, null, "grant", metadata)` →
+  `startSdk()`. Recusa e opt-out mandam `"revoke"` com o mesmo texto; opt-out sem rede fica pendente e é
+  reenviado no próximo início. O aceite vale para **aquele texto** (hash SHA-256): mudou o texto, suba a
+  `version` e todo mundo vê a tela de novo.
+- A EarnFM **recomenda o texto padrão dela, completo**, para UE/Reino Unido/Califórnia (GDPR/CCPA); o nosso
+  é próprio e cobre os pontos obrigatórios (compartilha com terceiros, pode usar dados móveis, dá para
+  desligar). Para usar o texto padrão: cole no JSON (só troque o nome do app) e suba a `version`.
+- Metadata enviada: `{ vertal_device, consent_version, lang }` (id pseudônimo do aparelho; nunca e-mail).
+  `deviceName` do SDK = o mesmo id pseudônimo.
+- Rede: saída HTTPS e WSS para `*.earn.fm` (o domínio inteiro; liberar só `cdn.earn.fm` não basta).
+  O SDK baixa a lib nativa da CDN da EarnFM no `initialize()` e se atualiza sozinho.
+- Desktop (`adapters/earnfm.js`): Node 18+; Windows/macOS amd64+arm64, Linux amd64/arm64/arm **só glibc**
+  (Alpine não). `baseDir` = `userData/earnfm`; log nativo em `fleetshare_data/fleetshare.log` (anexar em
+  pedidos de suporte). `dispose()` chama `destroyServer()` ao sair.
+- Android (flavor `earnfm`, `EarnFmNodeSdk`): `import com.fleet.FleetSdk`; todas as chamadas do SDK num
+  executor de thread única (o guia proíbe a thread principal); `baseDir` = `filesDir`; permissões
+  `INTERNET` e `ACCESS_NETWORK_STATE`. O guia não fala de serviço em primeiro plano: o compartilhamento
+  vive enquanto o processo do app vive. Conferir o manifest mesclado e o pacote `com.fleet` no 1º build.
+- Uma API key (Settings do dashboard app.earn.fm) por app: `EARNFM_API_KEY_DESKTOP` / `EARNFM_API_KEY_ANDROID`.
+- Política de privacidade (`/privacy`) já cita a EarnFM e a TeraShift GmbH como parceiro opcional do Vertal Node.
+
+**Pawns / Infatica** — aguardando aprovação; adicionar os avisos aqui quando cada adapter for implementado.
 
 ### Chaves
 Nunca commitar chaves nem binários de SDK (`vendor/`, `*.tgz`, `*.zip`, `*.aar`, libs nativas estão
@@ -201,8 +234,10 @@ Os apps chamam `POST /functions/v1/vertal-node-heartbeat` com o token do usuári
 | `HONEYGAIN_API_KEY` / `HONEYGAIN_API_KEY_ANDROID` | apps (desktop / Android) | — | chave Honeygain de cada app (aguardando aprovação) |
 | `BRIGHT_SDK_APP_ID_ANDROID` | app Android (flavor `bright`) | — | App ID do painel Bright (= packageName) |
 | `NODE_SDK_BRIGHT_APPROVED` | app Android (flavor `bright`) | `0` | `1` liga o adapter Bright depois da aprovação |
+| `EARNFM_API_KEY_DESKTOP` / `EARNFM_API_KEY_ANDROID` | apps (desktop / Android) | — | API key da EarnFM de cada app |
+| `NODE_SDK_EARNFM_APPROVED` | apps (desktop e flavor `earnfm`) | `0` | `1` liga o adapter EarnFM depois do KYC e do contrato |
 | `VERTAL_SUPABASE_URL`, `VERTAL_SUPABASE_ANON_KEY` | apps nativos | — | chamar a Edge Function |
-| `HONEYGAIN_*_SDK_URL`, `CASHRAVEN_*_SDK_URL`, `BRIGHT_ANDROID_SDK_URL` (+ `*_SHA256`) | CI (opcional) | — | `native/node-sdks/scripts/fetch-sdk.sh` baixa o SDK de um link privado |
+| `HONEYGAIN_*_SDK_URL`, `CASHRAVEN_*_SDK_URL`, `BRIGHT_ANDROID_SDK_URL`, `EARNFM_*_SDK_URL` (+ `*_SHA256`) | CI (opcional) | — | `native/node-sdks/scripts/fetch-sdk.sh` baixa o SDK de um link privado |
 
 ---
 
@@ -230,7 +265,15 @@ Os apps chamam `POST /functions/v1/vertal-node-heartbeat` com o token do usuári
       (`fetch-sdk.sh bright android <arquivo>`), conferir o pacote `com.android.eapx` no AAR, compilar
       com `-PNODE_SDK_PROVIDER=bright -PNODE_SDK_BRIGHT_APPROVED=1`, fazer o self-check do painel com
       aparelho real, interruptor "Web Indexing" no app e parágrafo da Bright nos termos.
-- [ ] Pawns / Infatica / EarnFM: aprovação dos parceiros → implementar o adapter
+- [x] EarnFM: adapters desktop (`adapters/earnfm.js`) e Android (flavor `earnfm`) feitos a partir do guia
+      oficial (2026-12-24), com consentimento registrado na EarnFM, desligados por padrão.
+- [ ] EarnFM (lado do Laércio): concluir a verificação de identidade no Supplier Portal (a de empresa
+      expirou; o suporte sugeriu conta de pessoa física, ticket 2647) e assinar o contrato de fornecedor.
+- [ ] EarnFM (depois disso): API keys desktop/Android, baixar o `.tgz` e o `.aar` da FleetShare
+      (`fetch-sdk.sh earnfm electron|android <arquivo>`), conferir a API real contra o adapter, testar com
+      aparelho real (o painel do fornecedor mostra os consentimentos registrados), ligar
+      `NODE_SDK_EARNFM_APPROVED=1` e incluir `earnfm` em `VERTAL_NODE_PROVIDERS`.
+- [ ] Pawns / Infatica: aprovação dos parceiros → implementar o adapter
       (`native/node-sdks/electron/adapters/<id>.js`, flavor Android) e incluir em `VERTAL_NODE_PROVIDERS`.
 - [ ] Projeto Electron e projeto Android do Vertal Node (o código aqui é o módulo de integração) + login Supabase nos apps.
 - [ ] Assinatura/notarização do instalador desktop e hospedagem dos downloads → `VITE_VERTAL_NODE_*_URL`.

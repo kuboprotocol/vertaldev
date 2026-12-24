@@ -23,10 +23,12 @@
 const { createHoneygainAdapter } = require("./honeygain");
 const { createCashRavenAdapter } = require("./cashraven");
 const { createDisabledAdapter } = require("./disabled");
+const { createEarnFmAdapter } = require("./earnfm");
 
 /** Provedores conhecidos. `enabled: false` = aguardando aprovação/contrato do parceiro. */
 // `pending`: adapter implementado mas aguardando aprovação do parceiro — continua selecionável por
-// NODE_SDK_PROVIDER, só não é o padrão (config.js usa cashraven).
+// NODE_SDK_PROVIDER, só não é o padrão (config.js usa cashraven). `approvalEnv`: além disso, só liga
+// com essa variável = "1" (EarnFM).
 const PROVIDERS = Object.freeze({
   honeygain: { enabled: true, pending: "aguardando aprovação", create: createHoneygainAdapter },
   cashraven: { enabled: true, create: createCashRavenAdapter },
@@ -51,11 +53,17 @@ const PROVIDERS = Object.freeze({
     enabled: false,
     create: () => createDisabledAdapter({ id: "infatica", vendor: "Infatica SDK", docsUrl: "https://infatica-sdk.io" }),
   },
-  // TODO(earnfm): aguardando aprovação do parceiro. Docs: https://earn.fm/en/business/apps
+  // EarnFM (Fleetshare SDK): adapter implementado (./earnfm.js), DESLIGADO até a conta de fornecedor da
+  // EarnFM passar na verificação de identidade e o contrato ser assinado. Só vira o adapter real com
+  // NODE_SDK_EARNFM_APPROVED=1 (config.providerApproved) E NODE_SDK_PROVIDER=earnfm. Docs: https://sdk-docs.earn.fm
   earnfm: {
     enabled: false,
-    create: () =>
-      createDisabledAdapter({ id: "earnfm", vendor: "EarnFM", docsUrl: "https://earn.fm/en/business/apps" }),
+    pending: "aguardando verificação e contrato da EarnFM",
+    approvalEnv: "NODE_SDK_EARNFM_APPROVED",
+    create: ({ loadModule, approved }) =>
+      approved
+        ? createEarnFmAdapter({ loadModule })
+        : createDisabledAdapter({ id: "earnfm", vendor: "EarnFM", docsUrl: "https://sdk-docs.earn.fm" }),
   },
 });
 
@@ -63,15 +71,16 @@ const PROVIDER_IDS = Object.freeze(Object.keys(PROVIDERS));
 
 /**
  * Cria o adapter do provedor escolhido. `loadModule` (padrão: require) é injetável para testes,
- * e só o pacote do provedor escolhido é carregado.
+ * e só o pacote do provedor escolhido é carregado. `approved` só importa para provedores com
+ * `approvalEnv` (EarnFM): sem ele, sai o stub desligado.
  */
-function createAdapter(providerId, { loadModule = require } = {}) {
+function createAdapter(providerId, { loadModule = require, approved = false } = {}) {
   const id = String(providerId || "").trim().toLowerCase();
   const entry = PROVIDERS[id];
   if (!entry) {
     throw new Error(`[vertal-node] NODE_SDK_PROVIDER inválido: "${providerId}" (use: ${PROVIDER_IDS.join(", ")})`);
   }
-  return entry.create({ loadModule });
+  return entry.create({ loadModule, approved: Boolean(approved) });
 }
 
 module.exports = { createAdapter, PROVIDERS, PROVIDER_IDS };

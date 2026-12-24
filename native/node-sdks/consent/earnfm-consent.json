@@ -1,0 +1,32 @@
+{
+  "_comment": "Texto de consentimento do Vertal Node com o SDK da EarnFM (Fleetshare). Fonte única para desktop (adapters/earnfm.js) e Android (flavor earnfm, vai em assets). O texto EXATO mostrado é enviado à EarnFM em cada aceite/recusa (storeConsent) e o hash SHA-256 muda se o texto mudar: quem já aceitou vê a tela de novo. Mudou o texto? Suba a version. A EarnFM recomenda o texto padrão dela, completo, para UE/Reino Unido/Califórnia (sdk-docs.earn.fm, Consent API); este é um texto próprio que cobre os pontos obrigatórios (compartilhamento com terceiros, dados móveis, desligar quando quiser).",
+  "version": "2026-12-24",
+  "texts": {
+    "pt-BR": {
+      "title": "Apoie o Vertal compartilhando a internet que você não usa",
+      "body": [
+        "Ao tocar em \"Ativar e apoiar\", você confirma que tem 18 anos ou mais e que é dono deste aparelho ou tem permissão do dono para ligar este recurso.",
+        "O que acontece: uma parte da sua conexão de internet ociosa passa a ser compartilhada pela rede da EarnFM, operada pela TeraShift GmbH (Suíça), com parceiros comerciais dela. O tráfego desses parceiros sai pela sua conexão, e o seu endereço IP pode ficar visível para os sites acessados por essa rede.",
+        "Seus dados: nem o Vertal Node nem a EarnFM acessam ou coletam seus arquivos, fotos, mensagens, senhas ou o que você navega. O Vertal recebe só um ID pseudônimo do aparelho e se o compartilhamento está ligado, para creditar os seus dias ativos.",
+        "Seu plano de internet: o compartilhamento usa a sua franquia, inclusive dados móveis, e pode gerar cobrança da sua operadora.",
+        "Sem garantias: o recurso é oferecido como está. Nos limites da lei, o Vertal e a EarnFM não respondem por custos, lentidão ou falhas da sua conexão causados pelo uso.",
+        "Você decide: é opcional. Você pode pausar ou desligar quando quiser em \"Compartilhar internet\", e o desligamento é registrado."
+      ],
+      "accept": "Ativar e apoiar",
+      "decline": "Não, obrigado"
+    },
+    "en": {
+      "title": "Support Vertal by sharing your unused internet bandwidth",
+      "body": [
+        "By tapping \"Enable and support us\", you confirm that you are 18 or older and that you own this device or have the owner's permission to turn this feature on.",
+        "What happens: part of your idle internet connection is shared through the EarnFM network, operated by TeraShift GmbH (Switzerland), with its business partners. Their traffic goes out through your connection, and your IP address may be visible to the websites reached through that network.",
+        "Your data: neither Vertal Node nor EarnFM accesses or collects your files, photos, messages, passwords or browsing. Vertal only receives a pseudonymous device ID and whether sharing is on, to credit your active days.",
+        "Your data plan: sharing uses your data allowance, including mobile data, and your provider may charge you for it.",
+        "No warranty: the feature is provided as is. To the extent permitted by law, Vertal and EarnFM are not liable for costs, slowdowns or failures of your connection caused by its use.",
+        "Your choice: it is optional. You can pause or turn it off at any time under \"Share internet\", and turning it off is recorded."
+      ],
+      "accept": "Enable and support us",
+      "decline": "No thanks"
+    }
+  }
+}
