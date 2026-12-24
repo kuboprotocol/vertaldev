@@ -19,6 +19,14 @@ project_id = "sccizjlpwezsgaxkclot"
     verify_jwt = false
   [functions.whatsapp-negocio-webhook]
     verify_jwt = false
+  # WHATSAPP_NEGOCIO: funções que nunca existiram no projeto. Declaradas aqui para a integração do Supabase com o GitHub
+  # criá-las (o GitMoon Action só atualiza funções que já existem). Exigem JWT.
+  [functions.whatsapp-negocio]
+    verify_jwt = true
+  [functions.channel-send]
+    verify_jwt = true
+  [functions.channel-inbox]
+    verify_jwt = true
   [functions.virtual-chat-instagram-webhook]
     verify_jwt = false
   [functions.github-signin-callback]
