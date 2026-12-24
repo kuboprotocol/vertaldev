@@ -8,6 +8,7 @@ import { CHANNEL_TABLE } from "../_shared/virtualChat/messageRepo.ts";
 import { channelAdminClient } from "../_shared/virtualChat/adminClient.ts";
 import { negocioCaller } from "../_shared/whatsappNegocio/edge.ts"; // WHATSAPP_NEGOCIO
 import { whatsappNegocioFlagOn } from "../_shared/whatsappNegocio/core.ts"; // WHATSAPP_NEGOCIO
+import { flagEnvReady } from "../_shared/vertalFlags/db.ts"; // VERTAL_FLAGS
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -53,7 +54,7 @@ Deno.serve(async (req) => {
       .limit(limit);
     if (channel) query = query.eq("channel", channel);
     if (contact) query = query.eq("contact_id", contact);
-    if (whatsappNegocioFlagOn((k) => Deno.env.get(k))) query = query.is("owner_user_id", null); // WHATSAPP_NEGOCIO: caixa do operador sem a dos clientes
+    if (whatsappNegocioFlagOn(await flagEnvReady())) query = query.is("owner_user_id", null); // WHATSAPP_NEGOCIO: caixa do operador sem a dos clientes
     const { data, error } = await query;
     if (error) throw new Error(`inbox ${error.code ?? "error"}`);
 

@@ -16,6 +16,7 @@ import { sanitizeError, supaAdmin, withRefundOnFailure } from "../_shared/creati
 import { repairAgentJson } from "../_shared/chatOrchestrator.ts";
 import { automacoesFlagOn } from "../_shared/negocioAutomacoes/core.ts"; // NEGOCIO_AUTOMACOES
 import { whatsappNegocioFlagOn } from "../_shared/whatsappNegocio/core.ts"; // NEGOCIO_AUTOMACOES
+import { flagEnv, primeDbFlags } from "../_shared/vertalFlags/db.ts"; // VERTAL_FLAGS
 import {
   SCHEDULER_LIMITS, backoffMs, branchFor, buildGmailQuery, classifyPrompt, describeSchedule, formatLocal,
   googleCalendarLink, hasCalendarScope, inQuietHours, intlLocale, langName, nextRun, normLang, parseSentiment, quietApplies, quietEnd,
@@ -260,7 +261,7 @@ function runnerSystem(task: TaskRow, apps: string[], ownEmail: string | null, no
     '- {"tool":"web_search","query":"…"} → busca na web (resultados chegam na rodada seguinte).',
     '- {"tool":"web_read","url":"https://…"} → lê uma página.',
     ownEmail ? '- {"tool":"gmail_search","query":"busca do Gmail","max":5} → lê e-mails da conta conectada.' : "",
-    automacoesFlagOn((k) => Deno.env.get(k)) || whatsappNegocioFlagOn((k) => Deno.env.get(k)) ? '- {"tool":"channel_inbox","hours":24} → mensagens que clientes mandaram no WhatsApp e no Telegram do próprio usuário nas últimas horas (máx. 72). Para resumos diários.' : "", // NEGOCIO_AUTOMACOES: só com a flag ligada
+    automacoesFlagOn(flagEnv) || whatsappNegocioFlagOn(flagEnv) ? '- {"tool":"channel_inbox","hours":24} → mensagens que clientes mandaram no WhatsApp e no Telegram do próprio usuário nas últimas horas (máx. 72). Para resumos diários.' : "", // NEGOCIO_AUTOMACOES: só com a flag ligada
     send,
     apps.length ? `- {"tool":"fluxos","app":"chave","kind":"search${task.allow_app_actions ? "|action" : ""}","key":"chave","parameters":{}} → apps conectados via Vertal Fluxos: ${apps.join(", ")}.${task.allow_app_actions ? " Ações que mudam algo: só as que a tarefa pede." : " Só buscas (sem permissão para ações)."}` : "",
     "Como trabalhar: na 1ª rodada você ainda NÃO tem resultado nenhum. Se a tarefa precisa de dado atual (notícia, preço, cotação, clima, e-mail, app), devolva as ações e deixe reply curto (\"Buscando…\"); o resultado chega na rodada seguinte e aí você escreve o reply final com [fonte](url).",
@@ -289,6 +290,7 @@ export async function executeInstruction(
     const { data: fx } = await admin.from("fluxos_connections").select("app_key").eq("user_id", user.id).eq("status", "connected");
     const apps: string[] = (fx ?? []).map((r: { app_key: string }) => r.app_key);
     const nowText = new Intl.DateTimeFormat(intlLocale(lang), { timeZone: task.timezone, dateStyle: "full", timeStyle: "short" }).format(new Date());
+    await primeDbFlags(); // VERTAL_FLAGS: antes de montar as ferramentas do prompt
     const system = runnerSystem(task, apps, acc?.email ?? null, nowText, lang);
     const convo: Array<{ role: "user" | "assistant"; content: string }> = [{
       role: "user",

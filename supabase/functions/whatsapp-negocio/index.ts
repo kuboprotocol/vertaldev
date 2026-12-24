@@ -14,6 +14,7 @@ import {
 } from "../_shared/whatsappNegocio/core.ts";
 import { hookByUser, removeHook, saveHook, type HookRow } from "../_shared/whatsappNegocio/store.ts";
 import { automacoesAllowed, TELEGRAM_TOKEN_RE, validateSettings } from "../_shared/negocioAutomacoes/core.ts"; // NEGOCIO_AUTOMACOES
+import { flagEnvReady } from "../_shared/vertalFlags/db.ts"; // VERTAL_FLAGS
 import { connectTelegram, decideBooking, disconnectTelegram, listBookings, loadAutomacoes, saveAutomacoes, telegramBotByUser } from "../_shared/negocioAutomacoes/server.ts"; // NEGOCIO_AUTOMACOES
 
 const corsHeaders = {
@@ -41,7 +42,7 @@ Deno.serve(async (req) => {
 
   const user = await callerUser(req);
   if (!user) return json(401, { error: "unauthorized" });
-  const envGet = (k: string) => Deno.env.get(k);
+  const envGet = await flagEnvReady(); // VERTAL_FLAGS: chave do Supabase ou tabela vertal_flags
   const waOn = whatsappNegocioAllowed(envGet, user.id);
   const autoOn = automacoesAllowed(envGet, user.id); // NEGOCIO_AUTOMACOES
   if (!waOn && !autoOn) return json(404, { error: "not_enabled" });

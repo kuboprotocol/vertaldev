@@ -186,7 +186,8 @@ describe('servidor e banco', () => {
   })
   it('tarefas agendadas: channel_inbox só no prompt com a flag e lê só a caixa do próprio usuário', () => {
     const e = read('supabase/functions/vertal-chat-scheduler/engine.ts')
-    expect(e).toMatch(/automacoesFlagOn\(\(k\) => Deno\.env\.get\(k\)\) \|\| whatsappNegocioFlagOn/)
+    expect(e).toMatch(/automacoesFlagOn\(flagEnv\) \|\| whatsappNegocioFlagOn\(flagEnv\)/)
+    expect(e.indexOf('await primeDbFlags()')).toBeLessThan(e.indexOf('const system = runnerSystem('))
     expect(e).toMatch(/\.eq\("owner_user_id", user\.id\)\.gte\("occurred_at", since\)/)
   })
 })

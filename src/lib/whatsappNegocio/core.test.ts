@@ -134,7 +134,7 @@ describe('servidor', () => {
   it('channel-send e channel-inbox: sem a flag, o caminho do operador fica igual', () => {
     const send = read('supabase/functions/channel-send/index.ts')
     expect(send).toMatch(/if \(!negocio\) await requireChannelOwner\(req\);/)
-    expect(send).toMatch(/whatsappNegocioFlagOn\(\(k\) => Deno\.env\.get\(k\)\) \? \{ userId: null \} : undefined/)
+    expect(send).toMatch(/whatsappNegocioFlagOn\(await flagEnvReady\(\)\) \? \{ userId: null \} : undefined/)
     expect(send).toMatch(/hint: "use_template"/)
     const inbox = read('supabase/functions/channel-inbox/index.ts')
     expect(inbox).toMatch(/\.eq\("owner_user_id", userId\)/)
