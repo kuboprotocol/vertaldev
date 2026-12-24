@@ -1,8 +1,8 @@
 // Processo principal (Electron) — Vertal Node com a camada de provedores (adapters/).
 //
 // Só UM SDK de compartilhamento roda por dispositivo, escolhido por NODE_SDK_PROVIDER
-// (padrão cashraven; honeygain aguardando aprovação, religável por config; pawns/bright/infatica/
-// earnfm são stubs desligados). O pacote dos outros provedores nem é carregado.
+// (padrão cashraven; honeygain aguardando aprovação, religável por config; earnfm implementado mas
+// desligado até NODE_SDK_EARNFM_APPROVED=1; pawns/bright/infatica são stubs desligados). O pacote dos outros provedores nem é carregado.
 //
 // Regras comuns a todos os provedores:
 //   * consentimento primeiro: activate() abre a tela de consentimento DO SDK (que nomeia o
@@ -55,6 +55,14 @@ function createStore(app) {
   };
 }
 
+function safeCall(fn) {
+  try {
+    return fn();
+  } catch {
+    return undefined;
+  }
+}
+
 function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adapter, loadModule, store }) {
   const kv = store || createStore(app);
   let deviceId = kv.get("deviceId");
@@ -64,7 +72,8 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
   }
 
   const provider = adapter ? adapter.id : config.provider();
-  const sdk = adapter || createAdapter(provider, loadModule ? { loadModule } : undefined);
+  const approved = typeof config.providerApproved === "function" ? config.providerApproved(provider) : false;
+  const sdk = adapter || createAdapter(provider, loadModule ? { loadModule, approved } : { approved });
   const previous = kv.get("provider");
   if (previous && previous !== provider) {
     // Trocou de provedor: o SDK anterior não é mais carregado (logo, não roda). O consentimento
@@ -82,6 +91,9 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
         store: kv,
         enableLogging: config.enableLogging,
         appId: typeof config.appId === "function" ? config.appId() : undefined,
+        // Pasta gravável do app e idioma (EarnFM: baseDir do SDK e idioma do texto de consentimento).
+        userDataDir: safeCall(() => app.getPath("userData")),
+        locale: safeCall(() => app.getLocale()),
       })
     : Promise.resolve();
 
@@ -235,7 +247,7 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
 
   app.on("before-quit", () => {
     if (timer) clearInterval(timer);
-    // Cash Raven exige dispose() ao sair; os outros adapters não precisam.
+    // Cash Raven exige dispose() ao sair; EarnFM usa para parar o servidor nativo (destroyServer).
     if (typeof sdk.dispose === "function") void Promise.resolve(sdk.dispose()).catch(() => {});
   });
 

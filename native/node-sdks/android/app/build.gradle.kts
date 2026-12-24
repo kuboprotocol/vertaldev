@@ -3,15 +3,18 @@
 // Um flavor por provedor: cada APK leva UM SDK de compartilhamento de banda só (sem conflito nem
 // problema de exclusividade). Escolha com -PNODE_SDK_PROVIDER=cashraven|honeygain|bright (ou a env
 // NODE_SDK_PROVIDER; padrão cashraven) ou rode a task do flavor: assembleCashravenRelease /
-// assembleHoneygainRelease / assembleBrightRelease.
+// assembleHoneygainRelease / assembleBrightRelease / assembleEarnfmRelease.
 //   honeygain: aguardando aprovação do Honeygain (código intacto, só não é o padrão).
 //   bright: adapter pronto, desligado até a Bright aprovar (-PNODE_SDK_BRIGHT_APPROVED=1 liga).
-//   pawns / infatica / earnfm: aguardando aprovação dos parceiros (sem flavor ainda).
+//   earnfm: adapter pronto, desligado até a verificação de identidade e o contrato na EarnFM
+//           (-PNODE_SDK_EARNFM_APPROVED=1 liga).
+//   pawns / infatica: aguardando aprovação dos parceiros (sem flavor ainda).
 //
 // Chaves/IDs: um por provedor, do app ANDROID (diferente da desktop), em ~/.gradle/gradle.properties
 // ou variável de ambiente — nunca no repositório:
 //   CASHRAVEN_API_KEY_ANDROID, HONEYGAIN_API_KEY_ANDROID (ou HONEYGAIN_API_KEY, legado),
 //   BRIGHT_SDK_APP_ID_ANDROID (App ID do painel Bright; no Android é o packageName do app),
+//   EARNFM_API_KEY_ANDROID (API key da EarnFM, Settings do dashboard),
 //   VERTAL_SUPABASE_URL, VERTAL_SUPABASE_ANON_KEY
 
 plugins {
@@ -62,7 +65,16 @@ android {
             // Desligado até a Bright aprovar o app (status Implementation no painel).
             buildConfigField("boolean", "NODE_SDK_BRIGHT_APPROVED", (prop("NODE_SDK_BRIGHT_APPROVED") == "1").toString())
         }
+        create("earnfm") {
+            dimension = "nodeSdk"
+            // O SDK da EarnFM pede minSdk 19; fica o do app (24).
+            buildConfigField("String", "NODE_SDK_API_KEY", "\"${prop("EARNFM_API_KEY_ANDROID")}\"")
+            // Desligado até a conta de fornecedor da EarnFM passar no KYC e o contrato ser assinado.
+            buildConfigField("boolean", "NODE_SDK_EARNFM_APPROVED", (prop("NODE_SDK_EARNFM_APPROVED") == "1").toString())
+        }
     }
+    // Texto de consentimento da EarnFM: mesmo arquivo do desktop (native/node-sdks/consent).
+    sourceSets.getByName("earnfm").assets.srcDir("../../consent")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17 // Cash Raven: JDK 17
         targetCompatibility = JavaVersion.VERSION_17
@@ -109,4 +121,8 @@ dependencies {
     "brightImplementation"(fileTree("libs/bright") { include("*.aar") })
     "brightImplementation"("androidx.core:core:1.9.0")
     "brightImplementation"("androidx.constraintlayout:constraintlayout:2.1.4")
+
+    // EarnFM (Fleetshare): sdkfleet-release.aar da FleetShare em libs/earnfm/ via
+    // scripts/fetch-sdk.sh earnfm android <arquivo>; NÃO commitado. org.json já vem no Android.
+    "earnfmImplementation"(fileTree("libs/earnfm") { include("*.aar") })
 }

@@ -16,6 +16,9 @@ const API_KEY_ENV = Object.freeze({
   earnfm: "EARNFM_API_KEY_DESKTOP",
 });
 
+/** Trava de aprovação por provedor (desligado por padrão). */
+const APPROVAL_ENV = Object.freeze({ earnfm: "NODE_SDK_EARNFM_APPROVED" });
+
 function required(env, name) {
   const v = env[name];
   if (!v || !String(v).trim()) throw new Error(`[vertal-node] variável de ambiente ausente: ${name}`);
@@ -51,6 +54,14 @@ function makeConfig(env = process.env, build = loadBuildConfig()) {
     // Application ID do app desktop registrado no portal do provedor (opcional, não é segredo).
     appId: () => (env.VERTAL_NODE_APP_ID ? String(env.VERTAL_NODE_APP_ID).trim() : undefined),
     supabaseAnonKey: () => required(env, "VERTAL_SUPABASE_ANON_KEY"),
+    /**
+     * Provedor liberado para rodar de verdade? Só EarnFM tem trava extra: NODE_SDK_EARNFM_APPROVED=1
+     * depois da verificação de identidade e do contrato na EarnFM. Os outros: sempre true aqui.
+     */
+    providerApproved: (provider) => {
+      const envName = APPROVAL_ENV[provider];
+      return envName ? String(env[envName] || "").trim() === "1" : true;
+    },
     // Intervalo do heartbeat. O crédito é 1x por dia; o heartbeat só mantém o status em dia.
     heartbeatIntervalMs: Number(env.VERTAL_NODE_HEARTBEAT_MS || 30 * 60 * 1000),
     appVersion: env.npm_package_version || null,
@@ -58,4 +69,4 @@ function makeConfig(env = process.env, build = loadBuildConfig()) {
   };
 }
 
-module.exports = { ...makeConfig(), makeConfig, loadBuildConfig, API_KEY_ENV, DEFAULT_PROVIDER, BUILD_CONFIG_FILE };
+module.exports = { ...makeConfig(), makeConfig, loadBuildConfig, API_KEY_ENV, APPROVAL_ENV, DEFAULT_PROVIDER, BUILD_CONFIG_FILE };

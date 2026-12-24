@@ -8,7 +8,7 @@ Provedores, regras de consentimento, avisos dos fornecedores e licenças: **[`do
 ```
 native/node-sdks/
 ├── electron/
-│   ├── adapters/        # index.js (registro + interface), honeygain.js, cashraven.js, disabled.js (stubs)
+│   ├── adapters/        # index.js (registro + interface), honeygain.js, cashraven.js, earnfm.js, disabled.js (stubs)
 │   ├── config.js        # NODE_SDK_PROVIDER, chave do provedor, VERTAL_SUPABASE_URL/ANON_KEY
 │   ├── main.js          # setupVertalNode({ app, ipcMain, getWindow }) — um provedor só + heartbeat
 │   ├── deeplink.js      # setupDeepLink({ app, ipcMain, getWindow }) — vertalnode://open
@@ -17,13 +17,15 @@ native/node-sdks/
 │   └── vendor/          # SDKs baixados (gitignored)
 ├── android/
 │   └── app/
-│       ├── build.gradle.kts                   # um flavor por provedor (cashraven | honeygain | bright)
+│       ├── build.gradle.kts                   # um flavor por provedor (cashraven | honeygain | bright | earnfm)
 │       ├── libs/                              # .aar baixados (gitignored)
 │       └── src/
 │           ├── main/…/dev/vertal/node/        # VertalNodeApp, VertalNodeManager, sdk/NodeSdk (interface)
 │           ├── cashraven/…/sdk/               # CashRavenNodeSdk + NodeSdkFactory (padrão)
 │           ├── honeygain/…/sdk/               # HoneygainNodeSdk + NodeSdkFactory (aguardando aprovação)
-│           └── bright/…/sdk/                  # BrightNodeSdk + NodeSdkFactory (desligado até a aprovação)
+│           ├── bright/…/sdk/                  # BrightNodeSdk + NodeSdkFactory (desligado até a aprovação)
+│           └── earnfm/…/sdk/                  # EarnFmNodeSdk + NodeSdkFactory (desligado até KYC + contrato)
+├── consent/earnfm-consent.json # texto de consentimento da EarnFM (desktop e Android)
 └── scripts/fetch-sdk.sh # coloca os SDKs baixados dos portais no lugar (gitignored)
 ```
 
@@ -34,7 +36,8 @@ native/node-sdks/
 **Um provedor ativo por dispositivo**: `NODE_SDK_PROVIDER=cashraven` (padrão) | `honeygain`
 (aguardando aprovação, religável por config) | `bright` (só Android; adapter desligado até
 `NODE_SDK_BRIGHT_APPROVED=1`). Desktop carrega só esse pacote; Android monta só esse flavor.
-`pawns`, `infatica`, `earnfm` (e `bright` no desktop, que não tem SDK Electron) são stubs desligados.
+`earnfm` (desktop e Android) está implementado mas desligado até `NODE_SDK_EARNFM_APPROVED=1`.
+`pawns`, `infatica` (e `bright` no desktop, que não tem SDK Electron) são stubs desligados.
 
 ## Passos
 

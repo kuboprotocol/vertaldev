@@ -7,6 +7,8 @@
 #   bash native/node-sdks/scripts/fetch-sdk.sh cashraven electron ~/Downloads/cr-sdk-electron.zip
 #   bash native/node-sdks/scripts/fetch-sdk.sh cashraven android  [~/Downloads/cr-sdk-android.zip]
 #   bash native/node-sdks/scripts/fetch-sdk.sh bright    android  ~/Downloads/bright_sdk.aar   (ou o .zip do downloader)
+#   bash native/node-sdks/scripts/fetch-sdk.sh earnfm    electron ~/Downloads/earnfm-nodejs-sdk-3.0.0.tgz
+#   bash native/node-sdks/scripts/fetch-sdk.sh earnfm    android  ~/Downloads/sdkfleet-release.aar
 #
 # Cash Raven é o provedor padrão. Honeygain: aguardando aprovação (continua suportado aqui).
 # Bright: só Android (o adapter fica desligado até a aprovação); não existe SDK Electron da Bright.
@@ -16,10 +18,13 @@
 #
 # CI: em vez do arquivo, defina uma URL privada (bucket com URL assinada) por SDK:
 #   HONEYGAIN_ELECTRON_SDK_URL, HONEYGAIN_ANDROID_SDK_URL,
-#   CASHRAVEN_ELECTRON_SDK_URL, CASHRAVEN_ANDROID_SDK_URL, BRIGHT_ANDROID_SDK_URL
+#   CASHRAVEN_ELECTRON_SDK_URL, CASHRAVEN_ANDROID_SDK_URL, BRIGHT_ANDROID_SDK_URL,
+#   EARNFM_ELECTRON_SDK_URL, EARNFM_ANDROID_SDK_URL
 # Opcional: *_SHA256 para conferir o arquivo (Cash Raven 4.1.4 já tem o hash oficial como padrão).
 #
-# pawns | infatica | earnfm: aguardando aprovação dos parceiros (stubs desligados).
+# EarnFM (Fleetshare): os arquivos vêm da FleetShare/Supplier Portal depois da aprovação; o adapter
+# fica desligado até NODE_SDK_EARNFM_APPROVED=1 (verificação de identidade + contrato na EarnFM).
+# pawns | infatica: aguardando aprovação dos parceiros (stubs desligados).
 # Este script nunca lê nem imprime API keys.
 set -euo pipefail
 
@@ -33,7 +38,7 @@ CASHRAVEN_ELECTRON_SHA256_DEFAULT="96037001afd1599585e0cb3eef51fbef895c40597001e
 CASHRAVEN_ANDROID_SHA256_DEFAULT="310347bce5015137dad8ae36662e9b97330d7162b3a608256dd5fa292a74ce73"
 
 usage() {
-  echo "uso: $0 cashraven|honeygain electron|android [arquivo-baixado]  |  $0 bright android <arquivo>" >&2
+  echo "uso: $0 cashraven|honeygain|earnfm electron|android [arquivo-baixado]  |  $0 bright android <arquivo>" >&2
   exit 2
 }
 
@@ -123,7 +128,22 @@ case "$provider:$platform" in
     echo "Bright SDK não tem SDK Electron/Node (só Windows .NET / C/C++). O desktop fica com o stub desligado." >&2
     exit 1
     ;;
-  pawns:*|infatica:*|earnfm:*)
+  earnfm:electron)
+    # Tarball do SDK Node.js (earnfm-nodejs-sdk-<versão>.tgz). A FleetShare pede para não desempacotar
+    # nem editar; o npm instala e o SDK baixa a lib nativa da CDN da EarnFM no initialize().
+    dest="$here/electron/vendor/earnfm-nodejs-sdk.tgz"
+    obtain "$dest" EARNFM_ELECTRON_SDK_URL
+    verify "$dest" "${EARNFM_ELECTRON_SHA256:-}"
+    echo "OK: $dest  (depois: cd native/node-sdks/electron && npm install --no-save ./vendor/earnfm-nodejs-sdk.tgz)"
+    echo "Liga só com NODE_SDK_PROVIDER=earnfm e NODE_SDK_EARNFM_APPROVED=1."
+    ;;
+  earnfm:android)
+    dest="$here/android/app/libs/earnfm/sdkfleet-release.aar"
+    obtain "$dest" EARNFM_ANDROID_SDK_URL
+    verify "$dest" "${EARNFM_ANDROID_SHA256:-}"
+    echo "OK: $dest  (build com -PNODE_SDK_PROVIDER=earnfm; adapter desligado até -PNODE_SDK_EARNFM_APPROVED=1)"
+    ;;
+  pawns:*|infatica:*)
     echo "Provedor \"$provider\" ainda desativado (aguardando aprovação do parceiro). Ver docs/NODE-SDKS.md." >&2
     exit 1
     ;;
