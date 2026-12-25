@@ -1,9 +1,10 @@
-// Deep link do Vertal Node no computador (Windows, macOS, Linux): vertalnode://open?appId&ref&source
+// Deep link do Vertal Node no computador (Windows, macOS, Linux): vertalnode://open?appId&ref&source&consent
 //
 // Aberto pelo loader vertal.js (Vertal.node.openApp() no site). O link SÓ traz a janela para a frente
 // e avisa o renderer; nunca liga o compartilhamento (isso continua exigindo "Ativar" + a tela de
 // consentimento do parceiro). Mesmas regras do app Android (DeepLink.kt): lista branca appId/app_id,
-// ref, source; valores [A-Za-z0-9._-]{1,64}; o resto é ignorado.
+// ref, source; valores [A-Za-z0-9._-]{1,64}; o resto é ignorado. `consent` (vc_..., recibo do aceite do
+// Dephin no site) só faz o app mostrar o aviso de confirmação (main.js: confirmFromSite); não liga nada.
 //
 // Uso no main, ANTES de app "ready" (o macOS entrega o link cedo, no evento open-url):
 //   const { setupDeepLink } = require("./node-sdks/electron/deeplink");
@@ -21,10 +22,12 @@ const path = require("node:path");
 const SCHEME = "vertalnode";
 const HOST = "open";
 const SAFE_VALUE = /^[A-Za-z0-9._-]{1,64}$/;
-const KEYS = Object.freeze({ appId: "appId", app_id: "appId", ref: "ref", source: "source" });
+const KEYS = Object.freeze({ appId: "appId", app_id: "appId", ref: "ref", source: "source", consent: "consent" });
+// Recibo do aceite feito no site do Dephin (consent.js: VertalConsent.share.appLink()).
+const CONSENT_REF = /^vc_[A-Za-z0-9_-]{20,40}$/;
 const CH = Object.freeze({ event: "vertal-node:deep-link", pending: "vertal-node:deep-link-pending" });
 
-/** Devolve { appId, ref, source } (campos ausentes = null) para vertalnode://open; null para o resto. */
+/** Devolve { appId, ref, source, consent } (ausentes = null) para vertalnode://open; null para o resto. */
 function parseDeepLink(raw) {
   if (typeof raw !== "string" || !raw.trim() || raw.length > 2048) return null;
   let url;
@@ -38,13 +41,13 @@ function parseDeepLink(raw) {
   if (url.hostname.toLowerCase() !== HOST) return null;
   if (url.pathname && url.pathname !== "/") return null;
   if (url.username || url.password || url.port) return null;
-  const out = { appId: null, ref: null, source: null };
+  const out = { appId: null, ref: null, source: null, consent: null };
   if (url.search.length <= 1025) {
     for (const [key, value] of url.searchParams) {
       const field = Object.prototype.hasOwnProperty.call(KEYS, key) ? KEYS[key] : null;
       if (!field || out[field] !== null) continue; // desconhecido ignora; repetido vale o primeiro
       const v = value.trim();
-      if (SAFE_VALUE.test(v)) out[field] = v;
+      if (field === "consent" ? CONSENT_REF.test(v) : SAFE_VALUE.test(v)) out[field] = v;
     }
   }
   return out;
