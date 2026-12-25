@@ -183,6 +183,15 @@ export const CAPABILITY_ROUTES: Record<CapabilityId, CapabilityRoute> = {
     vibe: { how: OUTSIDE, outside: true },
     skillHints: ['transcri', 'audio', 'speech'],
   },
+  video_watch: {
+    capability: 'video_watch', agent: 'content', label: 'assistir vídeo do YouTube', connectorIds: ['youtube_watch'],
+    chat: (_need, interp) => {
+      const link = interp.links.find((l) => /youtu\.?be/i.test(l)) ?? 'link do vídeo';
+      return `{"tool":"web_read","url":"${link.replace(/"/g, '')}"} (com Assistir YouTube ligado o servidor assiste o vídeo inteiro: fala, imagem e texto na tela, com minutos; desligado, lê só título e descrição: diga isso). Não use youtube (só toca)`;
+    },
+    vibe: { how: OUTSIDE, outside: true },
+    skillHints: ['youtube', 'video', 'summar', 'transcri', 'resumo'],
+  },
 };
 
 /** Capacidades que, no Vibe Code, são o próprio projeto: quando aparecem, o resto vira recurso do app. */

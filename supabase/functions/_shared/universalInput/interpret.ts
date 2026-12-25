@@ -7,6 +7,7 @@
  * ferramenta do agente da Vertal AI no Vertal Chat e no Vibe Code (UNIVERSAL_INPUT_AGENT, ver agentTool.ts).
  */
 import type { AttachmentKind, CapabilityId, Interpretation, Lang, Need } from './types.ts';
+import { youtubeWatchRequest } from '../youtubeWatch/core.ts'; // YOUTUBE_WATCH: link do YouTube + "assista/resuma" = assistir o vídeo
 
 export function normalize(s: string): string {
   return s
@@ -167,6 +168,14 @@ export function interpret(request: string, attachments: ReadonlyArray<{ kind: At
   }
   // Link de rede social com "baixar" já cai no downloader; link sozinho com "resumir" cai na pesquisa.
   if (links.length && found.has('downloader')) found.delete('research');
+  // Link do YouTube + "assista/resuma/explique/o que fala" = assistir o vídeo (YOUTUBE_WATCH), não criar vídeo curto nem
+  // pesquisa no Notebook. "Baixar o vídeo" continua no downloader. Outras peças pedidas junto (ex.: um post) ficam.
+  if (!found.has('downloader') && youtubeWatchRequest(original)) {
+    found.delete('video_short');
+    found.delete('research');
+    found.delete('voice_transcription');
+    found.set('video_watch', { capability: 'video_watch', quantity: 1, evidence: 'link do YouTube' });
+  }
   // "Livro" sozinho dentro de "livro de receitas em PDF"... ebook vence documento.
   if (found.has('ebook')) found.delete('document');
   // "app" dentro de pedido de "post para o app" não é construir app quando há peças visuais/campanha.
@@ -210,7 +219,7 @@ export function interpret(request: string, attachments: ReadonlyArray<{ kind: At
   }
   if (found.size === 0 && original) found.set('text', { capability: 'text', quantity: 1, evidence: 'pedido' });
 
-  const order = RULES.map((r) => r.capability).concat(['video_photos']);
+  const order = (['video_watch'] as CapabilityId[]).concat(RULES.map((r) => r.capability), ['video_photos']);
   const needs = Array.from(found.values()).sort((a, b) => order.indexOf(a.capability) - order.indexOf(b.capability));
   return { lang, request: original, needs, subject: extractSubject(original), isCampaign, links };
 }

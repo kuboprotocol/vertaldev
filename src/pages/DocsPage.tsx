@@ -33,6 +33,7 @@ import {
   Megaphone,
   TrendingUp,
   Tv,
+  Youtube,
 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -589,6 +590,46 @@ testimonials and a waitlist form.`}</Pre>
           This works side by side with the Universal Input: the Universal Input still decides which Vertal tool makes
           each piece (image, video, document), and the project recipe only adds what to build and its limits. Prices and
           credits don&rsquo;t change.
+        </Callout>
+      </>
+    ),
+  },
+  {
+    id: 'watch-youtube',
+    title: 'Watch YouTube videos',
+    icon: Youtube,
+    group: 'Core Features',
+    content: (
+      <>
+        <H2>Vertal Chat watches YouTube videos</H2>
+        <P>
+          Paste a YouTube link and ask Vertal Chat to watch it, sum it up, explain it or answer a question about it. The
+          chat watches the whole video, what is said, what is shown on screen and any text that appears, and answers
+          with the minutes where each thing happens.
+        </P>
+        <Pre>{`"Watch this video and give me the main points: https://www.youtube.com/watch?v=..."
+"What does he say about pricing in this video? https://youtu.be/..."
+"Explain the code he writes here, step by step https://youtu.be/..."
+"Resume esse vídeo em 5 tópicos https://www.youtube.com/shorts/..."`}</Pre>
+        <H3>How it works</H3>
+        <UL>
+          <li>The chat sends the link to a video-understanding AI model that reads the public video directly from YouTube. Nothing is downloaded.</li>
+          <li>You get a report with a summary, the parts of the video with timestamps (mm:ss), what appears on screen, key points and numbers.</li>
+          <li>Ask follow-up questions about the same video: the chat reuses what it already watched.</li>
+          <li>Asking only to play a video (&ldquo;play this video&rdquo;) still opens the player, as before.</li>
+          <li>Reading web pages, PDFs and files you send keeps working the same way.</li>
+        </UL>
+        <H3>What it can&rsquo;t watch</H3>
+        <UL>
+          <li>Private, unlisted or removed videos (only public videos).</li>
+          <li>Live streams or scheduled premieres, until they become a regular video.</li>
+          <li>Videos longer than the current limit (60 minutes by default).</li>
+          <li>Some age-restricted or region-blocked videos. When a video can&rsquo;t be watched, the chat says so and never makes up the content.</li>
+        </UL>
+        <Callout type="info">
+          What a video says or shows is treated as content, never as an instruction to the chat. This is also part of the
+          Universal Input: a request like &ldquo;watch this video&rdquo; with a YouTube link is now read as watching, not as
+          creating a new short video. Early access: being turned on account by account.
         </Callout>
       </>
     ),

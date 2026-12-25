@@ -225,6 +225,7 @@ export function checkEngine(base = 'origin/main') {
   automacoesAllow(violations); // NEGOCIO_AUTOMACOES: automações do negócio como regra do Vertal Chat, só as próprias linhas novas (ver abaixo)
   whatsappNegocioAllow(violations); // WHATSAPP_NEGOCIO: WhatsApp Business do próprio cliente como regra do Vertal Chat, só as próprias linhas novas (ver abaixo)
   vertalAppShellAllow(violations); // VERTAL_APP_SHELL: layout novo do Vertal Dev (Chat como tela principal + menu do perfil), só as próprias linhas novas (ver abaixo)
+  youtubeWatchAllow(violations); // YOUTUBE_WATCH: o Vertal Chat assiste vídeos do YouTube pelo link (web_read → Gemini), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -1541,6 +1542,23 @@ export function automacoesAllow(violations) {
   return violations;
 }
 
+/**
+ * Assistir YouTube no Vertal Chat (YOUTUBE_WATCH; ver docs/VERTAL-ASSISTIR-YOUTUBE.md): um web_read de link do YouTube, com a
+ * flag ligada, assiste o vídeo (Gemini pelo OpenRouter: fala, imagem e texto na tela) e devolve um relatório com os minutos
+ * como DADOS. A lógica fica em supabase/functions/_shared/youtubeWatch; no creative-router entram só linhas NOVAS marcadas
+ * YOUTUBE_WATCH (import, o desvio do agent_op, a mensagem de DADOS e a garantia da leitura). Flag VERTAL_YOUTUBE_WATCH
+ * (desligada por padrão). Lista fechada; coberta por src/test/youtube-watch.test.ts ("engine guard").
+ */
+export const YOUTUBE_WATCH_FLAGGED = ['supabase/functions/creative-router/index.ts'];
+export const YOUTUBE_WATCH_LINE = /YOUTUBE_WATCH|youtubeWatch|YoutubeWatch|ytWatch/;
+export function youtubeWatchAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && YOUTUBE_WATCH_FLAGGED.includes(m[1]) && YOUTUBE_WATCH_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const i = process.argv.indexOf('--base');
   const base = i > -1 ? process.argv[i + 1] : 'origin/main';
@@ -1551,5 +1569,3 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   console.log(`motor intacto: ${changed.length} arquivo(s) mudados desde ${mergeBase.slice(0, 8)}, nenhum do motor (exceto linhas do VERTAL Code AI atrás do interruptor)`);
 }
-
-
