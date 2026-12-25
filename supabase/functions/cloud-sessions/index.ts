@@ -4,6 +4,7 @@
 import { corsHeaders } from "../_shared/cors.ts";
 import { getUser, supaAdmin, sanitizeError, deductCredits } from "../_shared/creative.ts";
 import { apnsConfigured, sendApnsToUser } from "../_shared/apns.ts";
+import { notifyUser } from "../_shared/webPush/server.ts"; // WEB_PUSH: aviso no navegador (flag VERTAL_WEB_PUSH)
 import {
   orchestratorDriver,
   provisionContainer,
@@ -355,6 +356,14 @@ Deno.serve(async (req) => {
       } catch (pushErr) {
         console.error("[cloud-sessions] push failed", pushErr);
       }
+      // WEB_PUSH: o mesmo aviso no navegador/Android (sem a flag não faz nada; nunca lança).
+      await notifyUser(admin, billedUserId, {
+        kind: "builds",
+        title: status === "succeeded" ? `${kind} pronto` : `${kind} falhou`,
+        body: `${archLabelFor(arch)} · ${cost} créditos · ${Math.round((Date.now() - startedAt) / 1000)}s`,
+        url: "/dashboard",
+        tag: `build:${build.id}`,
+      });
 
       return json({ build: finished, charged: cost, preview_url: previewUrl });
 
