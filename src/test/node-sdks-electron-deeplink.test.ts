@@ -29,14 +29,21 @@ function fakeWindow() {
 
 describe('parseDeepLink', () => {
   it('aceita só vertalnode://open com appId/app_id, ref, source válidos', () => {
-    expect(parseDeepLink('vertalnode://open?appId=site&source=vertal-js')).toEqual({ appId: 'site', ref: null, source: 'vertal-js' })
-    expect(parseDeepLink('vertalnode://OPEN/?app_id=a.b&ref=x_1')).toEqual({ appId: 'a.b', ref: 'x_1', source: null })
-    expect(parseDeepLink('vertalnode://open')).toEqual({ appId: null, ref: null, source: null })
+    expect(parseDeepLink('vertalnode://open?appId=site&source=vertal-js')).toEqual({ appId: 'site', ref: null, source: 'vertal-js', consent: null })
+    expect(parseDeepLink('vertalnode://OPEN/?app_id=a.b&ref=x_1')).toEqual({ appId: 'a.b', ref: 'x_1', source: null, consent: null })
+    expect(parseDeepLink('vertalnode://open')).toEqual({ appId: null, ref: null, source: null, consent: null })
   })
 
   it('ignora parâmetros desconhecidos, valores inválidos e repetidos', () => {
-    expect(parseDeepLink('vertalnode://open?appId=%3Cscript%3E&start=1&ref=a&ref=b&token=xyz')).toEqual({ appId: null, ref: 'a', source: null })
-    expect(parseDeepLink(`vertalnode://open?ref=${'a'.repeat(65)}`)).toEqual({ appId: null, ref: null, source: null })
+    expect(parseDeepLink('vertalnode://open?appId=%3Cscript%3E&start=1&ref=a&ref=b&token=xyz')).toEqual({ appId: null, ref: 'a', source: null, consent: null })
+    expect(parseDeepLink(`vertalnode://open?ref=${'a'.repeat(65)}`)).toEqual({ appId: null, ref: null, source: null, consent: null })
+  })
+
+  it('consent só aceita o recibo do Dephin (vc_...)', () => {
+    const ref = 'vc_' + 'A1_-'.repeat(6)
+    expect(parseDeepLink(`vertalnode://open?appId=muskai&consent=${ref}`)).toEqual({ appId: 'muskai', ref: null, source: null, consent: ref })
+    expect(parseDeepLink('vertalnode://open?consent=abc')).toEqual({ appId: null, ref: null, source: null, consent: null })
+    expect(parseDeepLink('vertalnode://open?consent=vc_curto')).toEqual({ appId: null, ref: null, source: null, consent: null })
   })
 
   it('outro esquema, host, caminho ou lixo = null', () => {
@@ -58,10 +65,10 @@ describe('setupDeepLink', () => {
     const link = setupDeepLink({ app, ipcMain, getWindow: () => null, argv: ['vertal-node', 'vertalnode://open?appId=site'], proc: {} })
     expect(link.primary).toBe(true)
     expect(app.setAsDefaultProtocolClient).toHaveBeenCalledWith('vertalnode')
-    expect(link.pending()).toEqual({ appId: 'site', ref: null, source: null })
+    expect(link.pending()).toEqual({ appId: 'site', ref: null, source: null, consent: null })
     const [channel, pendingHandler] = ipcMain.handle.mock.calls[0]
     expect(channel).toBe('vertal-node:deep-link-pending')
-    expect(pendingHandler()).toEqual({ appId: 'site', ref: null, source: null })
+    expect(pendingHandler()).toEqual({ appId: 'site', ref: null, source: null, consent: null })
   })
 
   it('modo dev (electron .) registra com execPath + script', () => {
@@ -87,11 +94,11 @@ describe('setupDeepLink', () => {
     app.handlers['second-instance']({}, ['exe', 'vertalnode://open?appId=site&source=vertal-js'])
     expect(win.restore).toHaveBeenCalled()
     expect(win.focus).toHaveBeenCalled()
-    expect(win.webContents.send).toHaveBeenCalledWith('vertal-node:deep-link', { appId: 'site', ref: null, source: 'vertal-js' })
+    expect(win.webContents.send).toHaveBeenCalledWith('vertal-node:deep-link', { appId: 'site', ref: null, source: 'vertal-js', consent: null })
     const ev = { preventDefault: vi.fn() }
     app.handlers['open-url'](ev, 'vertalnode://open?ref=r1')
     expect(ev.preventDefault).toHaveBeenCalled()
-    expect(onLink).toHaveBeenLastCalledWith({ appId: null, ref: 'r1', source: null })
+    expect(onLink).toHaveBeenLastCalledWith({ appId: null, ref: 'r1', source: null, consent: null })
     // link inválido: só foca (second-instance) ou ignora (open-url)
     win.webContents.send.mockClear()
     app.handlers['second-instance']({}, ['exe'])
