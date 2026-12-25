@@ -17,6 +17,7 @@ import { repairAgentJson } from "../_shared/chatOrchestrator.ts";
 import { automacoesFlagOn } from "../_shared/negocioAutomacoes/core.ts"; // NEGOCIO_AUTOMACOES
 import { whatsappNegocioFlagOn } from "../_shared/whatsappNegocio/core.ts"; // NEGOCIO_AUTOMACOES
 import { flagEnv, primeDbFlags } from "../_shared/vertalFlags/db.ts"; // VERTAL_FLAGS
+import { notifyUser } from "../_shared/webPush/server.ts"; // WEB_PUSH: aviso no celular (flag VERTAL_WEB_PUSH; sem ela não faz nada)
 import {
   SCHEDULER_LIMITS, backoffMs, branchFor, buildGmailQuery, classifyPrompt, describeSchedule, formatLocal,
   googleCalendarLink, hasCalendarScope, inQuietHours, intlLocale, langName, nextRun, normLang, parseSentiment, quietApplies, quietEnd,
@@ -434,6 +435,12 @@ export async function runScheduledTask(admin: Admin, user: UserRef, task: TaskRo
       tools: res.tools,
     });
     if (task.notify_email || settings.notify_email) await notifyByEmail(admin, user, task.title, res.reply, lang);
+    // WEB_PUSH: "rodar agora" não avisa (a pessoa está na tela).
+    if (!manual) {
+      await notifyUser(admin, task.user_id, simple
+        ? { kind: "reminders", title: `⏰ ${task.kind === "appointment" ? L.apptReminder : L.reminder}`, body: task.title, url: "/dashboard", tag: `task:${task.id}` }
+        : { kind: "chat_tasks", title: `🗓️ ${L.taskHeader}: ${task.title}`, body: res.reply, url: "/dashboard", tag: `task:${task.id}` });
+    }
     if (!manual) {
       const next = task.schedule.type === "once" ? null : nextRun(task.schedule, task.timezone, now);
       await admin.from("chat_scheduled_tasks").update({
@@ -465,6 +472,7 @@ async function handleFailure(admin: Admin, user: UserRef, task: TaskRow, error: 
   const text = L.failed(task.title, SCHEDULER_LIMITS.maxRetries, error);
   await postToChat(admin, task, text);
   if (task.notify_email || settings.notify_email) await notifyByEmail(admin, user, `${L.failSubject}: ${task.title}`, text, lang);
+  await notifyUser(admin, task.user_id, { kind: "chat_tasks", title: `${L.failSubject}: ${task.title}`, body: error, url: "/dashboard", tag: `task:${task.id}` }); // WEB_PUSH
   const next = task.schedule.type === "once" || task.schedule.type === "email" ? null : nextRun(task.schedule, task.timezone, now);
   await admin.from("chat_scheduled_tasks").update({
     attempts: 0, last_status: "failed", last_error: error.slice(0, 500), locked_until: null, updated_at: new Date().toISOString(),
@@ -551,6 +559,8 @@ export async function pollEmailTask(admin: Admin, user: UserRef, task: TaskRow, 
       message_id: messageId, est_cost_usd: costUsd, est_credits: res.credits, tools: res.tools,
     });
     if (task.notify_email || settings.notify_email) await notifyByEmail(admin, user, `${task.title}: ${L.sentiment[sentiment.sentiment]}`, text, lang);
+    // WEB_PUSH: só o título e a classificação (o texto do e-mail não vai para a tela bloqueada).
+    if (!manual) await notifyUser(admin, task.user_id, { kind: "chat_tasks", title: task.title, body: L.sentiment[sentiment.sentiment], url: "/dashboard", tag: `task:${task.id}` });
     texts.push(text);
   }
   await reschedule({
