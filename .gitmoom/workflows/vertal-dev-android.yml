@@ -1,0 +1,66 @@
+# App Android do Vertal Dev (Capacitor, dev.kubovibe.app): APK de TESTE (debug) com o Vertal Node embutido LIGADO
+# (VITE_VERTAL_NODE_EMBEDDED_SDK=true no web e -PVERTAL_NODE_EMBEDDED_SDK=1 no Gradle), no GitMoon Action, no lugar do
+# .github/workflows/vertal-dev-android.yml. Nada é publicado: o APK fica como artefato da execução (link assinado pela
+# API do motor), sem pré-release no GitHub e sem loja.
+# Quando roda: workflow_dispatch (sempre) e push em branch de trabalho que mexe nos mesmos caminhos do `paths` do GitHub
+# (o motor não tem filtro de paths; a conta é feita aqui). Push na main não monta (como no GitHub).
+# Chave do Cash Raven: segredo VERTALDEV_CASHRAVEN_API_KEY_ANDROID da conta no GitMoon, preso a vertaldev@main
+# (ENGINE_SECRET_SCOPES); em branch o build passa sem a chave e o card mostra que o recurso não está disponível.
+# O nome começa com "vertal-" para rodar depois do publicar.yml e dos verificar*.yml (ordem alfabética, mesma pasta).
+name: Vertal Dev Android (APK de teste)
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  apk:
+    name: APK debug (Vertal Node embutido)
+    timeout-minutes: 45
+    env:
+      CASHRAVEN_API_KEY_ANDROID: ${{ secrets.VERTALDEV_CASHRAVEN_API_KEY_ANDROID }}
+      VITE_VERTAL_NODE_EMBEDDED_SDK: "true"
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - name: Precisa montar? (paths do GitHub)
+        run: |
+          if [ "$GITMOON_EVENT_NAME" = "workflow_dispatch" ]; then echo "GM_BUILD=1" >> "$GITHUB_ENV"; echo "Disparo manual: monta."; exit 0; fi
+          if [ "$GITMOON_REF_NAME" = "main" ]; then echo "GM_BUILD=0" >> "$GITHUB_ENV"; echo "Push na main: não monta (só pull_request/disparo, como no GitHub)."; exit 0; fi
+          git rev-parse -q --verify origin/main >/dev/null || { echo "GM_BUILD=1" >> "$GITHUB_ENV"; echo "Sem origin/main: monta."; exit 0; }
+          if git diff --name-only origin/main...HEAD | grep -Eq '^(android/|native/node-sdks/capacitor/|src/lib/vertalNodeEmbedded\.ts$|src/components/shortlinks/(VertalNodeCard|EmbeddedVertalNode)\.tsx$|\.gitmoom/workflows/vertal-dev-android\.yml$)'; then
+            echo "GM_BUILD=1" >> "$GITHUB_ENV"; echo "O branch mexe no app Android: monta."
+          else
+            echo "GM_BUILD=0" >> "$GITHUB_ENV"; echo "O branch não mexe no app Android; nada a montar."
+          fi
+      - name: Dependências (npm ci)
+        run: |
+          [ "$GM_BUILD" = "1" ] || exit 0
+          npm ci --no-audit --no-fund
+      - name: Build web (vite) com o Vertal Node embutido ligado + Capacitor sync
+        run: |
+          [ "$GM_BUILD" = "1" ] || exit 0
+          npx vite build
+          npx cap sync android
+      - name: Chave do SDK presente?
+        run: |
+          [ "$GM_BUILD" = "1" ] || exit 0
+          if [ -n "$CASHRAVEN_API_KEY_ANDROID" ]; then echo "CASHRAVEN_API_KEY_ANDROID: presente"; else echo "CASHRAVEN_API_KEY_ANDROID: AUSENTE (o card mostra que o recurso não está disponível)"; fi
+      - name: APK debug
+        working-directory: android
+        run: |
+          [ "$GM_BUILD" = "1" ] || exit 0
+          SHORT=$(git rev-parse --short=7 HEAD)
+          ./gradlew --no-daemon --stacktrace -PVERTAL_NODE_EMBEDDED_SDK=1 assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITMOON_ARTIFACTS/vertal-dev-android-test-$SHORT.apk"
+          (cd "$GITMOON_ARTIFACTS" && ls -la && sha256sum *.apk)
+  limpar:
+    name: Devolver o checkout como veio (os próximos workflows usam a mesma pasta)
+    needs: apk
+    if: always()
+    timeout-minutes: 5
+    steps:
+      - name: Desfazer o cap sync e o build
+        run: |
+          git checkout -q -- .
+          git clean -qfd
+          rm -rf dist android/app/build android/build
+          git status --short | head -20
+          echo checkout limpo
