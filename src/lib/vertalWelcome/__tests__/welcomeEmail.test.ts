@@ -25,13 +25,16 @@ describe('welcome v2 · flag', () => {
       enabled: true,
       docsUrl: 'https://vertal.dev/docs',
       logoUrl: 'https://vertal.dev/pwa-512x512.png',
-      replyTo: 'support@kubovibe.dev',
+      replyTo: 'contato@vertal.dev',
+      fromAddress: 'ola@vertalrun.com',
       fromName: 'Vertal',
       crmOpen: false,
       vibePayOpen: false,
       userIds: [],
+      notBefore: null,
     });
-    expect(welcomeAppliesTo(cfgOn, ME)).toBe(true);
+    // Lista vazia sem corte notBefore = falha fechada (nunca backfill de contas existentes).
+    expect(welcomeAppliesTo(cfgOn, ME)).toBe(false);
   });
 
   it('segredo avulso vence; allowlist restringe; valores inseguros caem no padrão', () => {

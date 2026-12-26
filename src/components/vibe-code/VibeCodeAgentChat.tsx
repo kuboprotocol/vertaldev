@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { takeChainHandoff } from "@/lib/chainStudio/handoff"; // CHAIN_STUDIO
+import { notifyChainRefresh } from "@/lib/chainStudio/project"; // CHAIN_STUDIO: fim de cada execução → a aba da rede relê o projeto
 import {
   Brain,
   FileCode2,
@@ -58,6 +60,7 @@ import { VibeAuthKitButton } from "./VibeAuthKitButton";
 import { authKitRequestFromPrefs, loadAuthKitPrefs, saveAuthKitPrefs, type AuthKitPrefs } from "@/lib/vertalAuthKit";
 import { DomainBuyStepCard } from "@/components/domain-buy/DomainBuySlots"; // DOMAIN_BUY: cartão "compro o domínio pra você"
 import { domainBuyAttachTimeZone } from "@/lib/domainBuy/timeZone"; // DOMAIN_BUY: fuso do navegador → moeda do país na oferta (o idioma não decide a moeda)
+import { AgentPayStepCard } from "@/components/agent-pay/AgentPaySlots"; // AGENT_PAY: cartão do pedido do Vertal Agent Pay
 import { VertalAiOfferCard } from "@/components/vertal-ai/VertalAiOfferCard";
 import { VibeFixQueueCard } from "./VibeFixQueueCard";
 import { VibePlanPanel } from "./VibePlanPanel";
@@ -81,6 +84,11 @@ import { VibeNavigatorCard } from "@/components/vibe-code/VibeNavigatorCard";
 import { finishNavigatorCard, navigatorCardFromStep, navigatorReplyText, navigatorResultForAgent, navigatorStep, withNavigatorCard, type NavigatorCardData } from "@/lib/navigator/vibeCard";
 import { currentTaskEvents, getNavigatorState, runNavigatorTask } from "@/lib/navigator/store";
 import { useKycChatLangSync } from "@/lib/kyc/useKycChatLang"; // KYC no celular: idioma da conversa (flag)
+import { useNavLang } from "@/lib/navigator/navLang"; // VIBE_UI_LANG: rótulos no idioma da conversa (flag; null = de sempre)
+import { vibeActivityToggleLabel, vibeLangSourceMessages } from "@/lib/vibeConversationLang"; // VIBE_UI_LANG
+import { vibeUiStrings } from "@/lib/vibeUiText"; // VIBE_UI_I18N: cabeçalho do agente no idioma do usuário
+import { vibeApplyBarText, vibeUiLangOrApp } from "@/lib/vibeConversationLang"; // VIBE_APPLY_BAR: barra "Aplicar alterações" no idioma do usuário
+import { useSchedulerUiLang } from "@/lib/chatScheduler/client"; // VIBE_APPLY_BAR: idioma do app (Ajustes → perfil → navegador)
 import { NavigatorApprovalDialog } from "@/components/vertal-chat/NavigatorApprovalDialog";
 import { GithubConfirmDialog } from "@/components/vibe-code/GithubConfirmDialog";
 import { confirmGithubAction } from "@/lib/github/confirm";
@@ -260,7 +268,10 @@ export function VibeCodeAgentChat({
       return next;
     });
   const { messages, setMessages, setActiveId, refresh, open, startNew } = conversations;
-  useKycChatLangSync(messages); // KYC no celular (só com a flag)
+  const langSource = useMemo(() => vibeLangSourceMessages(messages as never), [messages]); // VIBE_UI_LANG: a especificação escrita pelo Vertal Chat não decide o idioma
+  useKycChatLangSync(langSource); // KYC no celular (só com a flag)
+  const vibeUiLang = useNavLang(); // VIBE_UI_LANG
+  const vibeApplyBarAppLang = useSchedulerUiLang(); // VIBE_APPLY_BAR
   const activeIdRef = useRef<string | null>(conversations.activeId);
   activeIdRef.current = conversations.activeId;
   const activeTitle = conversations.conversations.find((c) => c.id === conversations.activeId)?.title;
@@ -501,6 +512,7 @@ export function VibeCodeAgentChat({
               streamOpenedRef.current = evt.conversationId;
               setActiveId(evt.conversationId);
             }
+            if (evt.freshProject === true && typeof evt.projectId === "string") conversations.setActiveProjectId?.(evt.projectId); // VIBE_FRESH_PROJECT: app novo abriu projeto novo → preview e próximos pedidos usam ele
             if (evt.kind === "error") failed = true;
             if (evt.kind === "review_findings" && evt.review && typeof evt.review === "object") {
               reviewEventRef.current(evt.review as ReviewPayload);
@@ -554,6 +566,7 @@ export function VibeCodeAgentChat({
         setRunning(false);
         abortRef.current = null;
         void refresh();
+        notifyChainRefresh(); // CHAIN_STUDIO: a aba da rede relê o projeto sem recarregar a página
       }
     },
     [buildDevContext, conversationFiles, refresh, runStream, setMessages],
@@ -680,6 +693,7 @@ export function VibeCodeAgentChat({
           setRunning(false);
           abortRef.current = null;
           void refresh();
+          notifyChainRefresh(); // CHAIN_STUDIO
         }
       };
       if (req.action === "state") return exec();
@@ -953,6 +967,16 @@ export function VibeCodeAgentChat({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, running, navRunning]);
 
+  // CHAIN_STUDIO: vindo da tela /chain-studio ("Criar no Vibe Code") → conversa nova no projeto novo e a ficha vai uma vez.
+  const sendRef = useRef<(override?: string) => Promise<void>>();
+  useEffect(() => {
+    const pending = takeChainHandoff(projectId);
+    if (!pending) return;
+    startNew();
+    setTimeout(() => { void sendRef.current?.(pending); }, 150); // sem cleanup: o pedido já saiu do sessionStorage
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+
   const send = async (override?: string) => {
     const prompt = (override ?? input).trim();
     if (!prompt || running) return;
@@ -1117,8 +1141,11 @@ export function VibeCodeAgentChat({
       setRunning(false);
       abortRef.current = null;
       void refresh();
+      notifyChainRefresh(); // CHAIN_STUDIO
     }
   };
+  sendRef.current = send; // CHAIN_STUDIO
+
 
   const applyPending = async () => {
     if (!pendingEdits.length || running) return;
@@ -1178,10 +1205,10 @@ export function VibeCodeAgentChat({
             <Bot className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-xs font-bold uppercase tracking-widest text-foreground/90">Vibe Code Agent</h2>
+            <h2 className="text-xs font-bold uppercase tracking-widest text-foreground/90">{vibeUiStrings(vibeUiLangOrApp(vibeUiLang, vibeApplyBarAppLang)).agentTitle}</h2>
             <div className="flex items-center gap-1.5">
               <span className="flex h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              <p className="text-[10px] font-medium text-muted-foreground/80">Active in Branch: main</p>
+              <p className="text-[10px] font-medium text-muted-foreground/80">{vibeUiStrings(vibeUiLangOrApp(vibeUiLang, vibeApplyBarAppLang)).activeBranch("main")}</p>
             </div>
           </div>
         </div>
@@ -1372,6 +1399,7 @@ export function VibeCodeAgentChat({
                 {/* Conector Vertal AI: cartão de um clique (só com VITE_VERTAL_AI_CONNECTOR e oferta do servidor). */}
                 {(m.steps ?? []).some((st) => st.kind === "vertal_ai" && st.vertalAi?.offer) && <VertalAiOfferCard projectId={projectId ?? null} needsVideo={(m.steps ?? []).some((st) => st.kind === "vertal_ai" && st.vertalAi?.needs?.video === true)} disabled={running} onActivated={(vertalAiFollowUp) => void send(vertalAiFollowUp)} />}
                 <DomainBuyStepCard steps={m.steps} autoStart={index === messages.length - 1} onFollowUp={(domainBuyText) => void send(domainBuyText)} /> {/* DOMAIN_BUY: só com o passo domain_buy do servidor (flag) */}
+                <AgentPayStepCard steps={m.steps} autoStart={index === messages.length - 1} /> {/* AGENT_PAY: só com o passo agent_pay do servidor (flag) */}
 
                 {requirementsStep?.requirements && (
                   <div className="pl-8">
@@ -1392,7 +1420,7 @@ export function VibeCodeAgentChat({
                       aria-expanded={showActivity}
                     >
                       <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showActivity ? "" : "-rotate-90"}`} />
-                      {showActivity ? "Ocultar" : "Ver"} o que o agente fez ({activity.length} passo{activity.length > 1 ? "s" : ""})
+                      {vibeActivityToggleLabel(showActivity, activity.length, vibeUiLang)}
                     </button>
                   </div>
                 )}
@@ -1520,7 +1548,7 @@ export function VibeCodeAgentChat({
               <Eye className="h-3 w-3" />
             </div>
             <span className="text-xs font-medium text-foreground/80">
-              {pendingEdits.length} staged change{pendingEdits.length > 1 ? 's' : ''} ready
+              {vibeApplyBarText(pendingEdits.length, vibeUiLangOrApp(vibeUiLang, vibeApplyBarAppLang)).ready /* VIBE_APPLY_BAR */}
             </span>
           </div>
           <Button 
@@ -1529,7 +1557,7 @@ export function VibeCodeAgentChat({
             disabled={running}
             className="h-8 gap-2 bg-primary px-4 text-xs font-bold uppercase text-primary-foreground shadow-lg shadow-primary/20 hover:scale-105 transition-transform"
           >
-            Deploy Changes <Rocket className="h-3.5 w-3.5" />
+            {vibeApplyBarText(pendingEdits.length, vibeUiLangOrApp(vibeUiLang, vibeApplyBarAppLang)).button /* VIBE_APPLY_BAR */} <Rocket className="h-3.5 w-3.5" />
           </Button>
         </div>
       )}

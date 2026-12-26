@@ -65,15 +65,15 @@ Deno.serve(async (req: Request) => {
           currency: "usd",
           product_data: {
             name: `Kubo Vibe — ${plan.name} (${plan.credits} credits)`,
-            description: `${plan.credits} AI credits for Kubo Vibe Builder`,
+            description: `${plan.credits} AI credits for Vertal Dev`,
           },
           unit_amount: Math.round(plan.priceUsd * 100),
         },
         quantity: 1,
       }],
       mode: "payment",
-      success_url: `https://kubovibe.dev/pricing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `https://kubovibe.dev/pricing?checkout=cancelled`,
+      success_url: `https://vertal.dev/pricing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `https://vertal.dev/pricing?checkout=cancelled`,
       client_reference_id: user.id,
       metadata: {
         user_id: user.id,

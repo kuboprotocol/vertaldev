@@ -163,9 +163,13 @@ export async function vertalAiForRequest(
   let created: boolean | undefined;
   let error: string | undefined;
   const needs = detectAiNeeds(input.prompt);
+  // Projeto que JÁ usa a Vertal AI (caso SunkAI 07/12): "Arrume os erros" não fala de IA e o conector sumia do pedido
+  // (sem helper, sem regra) — o agente escrevia rota de servidor própria que não roda no Preview e pedia a chave à mão.
+  const uses = active ? null : await projectUsesVertalAi(admin, env, input.userId, input.projectId);
+  if (uses?.video) needs.video = true;
   // Aceite = clique no cartão / "vertal_ai":true do chat OU o Dev disse no pedido "use a Vertal AI",
   // "a chave já está conectada", "conecte a LLM para vídeo" (verificado acima: sem conector, ativa agora).
-  const accepted = parseVertalAiRequest(input.request).enabled || explicitVertalAiIntent(input.prompt);
+  const accepted = parseVertalAiRequest(input.request).enabled || explicitVertalAiIntent(input.prompt) || !!uses;
   if (accepted && (!active || (needs.video && !active.video))) {
     const r = await ensureProjectConnector(makeConnectorDeps(admin, input.userId), { cfg, ownerId: input.userId, projectId: input.projectId, needsVideo: needs.video });
     if (r.ok === false) error = r.message;
@@ -174,5 +178,34 @@ export async function vertalAiForRequest(
       active = { keyId: r.keyId, ref: r.ref, proxyUrl: r.proxyUrl, video: r.video };
     }
   }
-  return { state: resolveVertalAiState({ cfg, userId: input.userId, prompt: input.prompt, active }), created, error };
+  const state = resolveVertalAiState({ cfg, userId: input.userId, prompt: input.prompt, active });
+  if (uses?.video && state.mode === "active") state.needs = { ...state.needs, any: true, video: true };
+  return { state, created, error };
+}
+
+const OFF_RE = /^(0|false|off|no|n[ãa]o|disabled?)$/i;
+const USES_VERTAL_AI_RE = /src\/lib\/vertalAi|VERTAL_AI_API_KEY|VERTAL_AI_BASE_URL|VITE_VERTAL_AI_PROXY_URL|\/vertal-ai-api\/p\/vapp_/;
+const USES_VIDEO_RE = /videos\/generations|generateVideo|startVideo/;
+
+/**
+ * O código do projeto já usa a Vertal AI? (helper do conector, proxy /p/vapp_ ou rota lendo VERTAL_AI_*). Sim → o
+ * conector continua ativo no pedido (cria a chave do projeto se faltar; idempotente). Kill switch:
+ * VERTAL_AI_CONNECTOR_KEEP_PROJECT="false". Falha de leitura = null (comportamento de antes).
+ */
+export async function projectUsesVertalAi(admin: any, env: Record<string, string | undefined>, userId: string, projectId: string | null): Promise<{ video: boolean } | null> {
+  if (!projectId || OFF_RE.test((env.VERTAL_AI_CONNECTOR_KEEP_PROJECT ?? "").trim())) return null;
+  try {
+    const { data } = await admin
+      .from("vibe_project_files")
+      .select("path, content")
+      .eq("user_id", userId)
+      .eq("project_id", projectId)
+      .or("path.eq.src/lib/vertalAi.ts,content.ilike.%VERTAL_AI_%,content.ilike.%/vertal-ai-api/p/vapp_%")
+      .limit(20);
+    const rows = ((data ?? []) as Array<{ path: string; content: string | null }>).filter((r) => r.path === "src/lib/vertalAi.ts" || USES_VERTAL_AI_RE.test(r.content ?? ""));
+    if (!rows.length) return null;
+    return { video: rows.some((r) => USES_VIDEO_RE.test(r.content ?? "")) };
+  } catch {
+    return null;
+  }
 }

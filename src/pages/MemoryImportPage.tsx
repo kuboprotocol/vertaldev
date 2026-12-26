@@ -184,7 +184,7 @@ export default function MemoryImportPage() {
 
   const memory = status?.memory ?? null
   const maxPaste = status?.limits.maxPasteChars ?? 20000
-  const itemChars = status?.limits.itemChars ?? 300
+  const itemChars = status?.limits.itemChars ?? 500
   const perSection = status?.limits.perSection ?? 15
 
   return (

@@ -1,12 +1,13 @@
 // Apps do Vertal Fluxos conectados por usuário: validação das operações,
 // clientes OAuth do Vertal, ferramenta do chat e retorno do OAuth.
 import { describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { functions: { invoke: vi.fn() } } }))
 
 import {
   compactResult, describeForAgent, oauthClientFields, oauthSecretGroup, parseFluxosOp, platformOAuthData,
-  userAuthFields, whiteLabel, PUBLIC_OAUTH_CLIENT_IDS, type FluxosAppDef,
+  userAuthFields, whiteLabel, PUBLIC_OAUTH_CLIENT_IDS, fluxosOAuthUrlFor, type FluxosAppDef,
 } from '../../supabase/functions/_shared/fluxosApps'
 import {
   buildAgentSystemPrompt, fluxosAppsInConversation, parseAgentOutput,
@@ -169,3 +170,24 @@ describe('IDs públicos dos clientes OAuth (limite de 100 segredos do Supabase)'
       .toEqual({ clientId: PUBLIC_OAUTH_CLIENT_IDS.GITLAB, clientSecret: 's', instanceUrl: 'https://gitlab.com' })
   })
 })
+
+describe('X (Twitter): login abre no navegador, não no app do X (caso 24/12/2026)', () => {
+  it('troca twitter.com/x.com/oauth pelo endereço da doc do X (api.x.com), mantendo o oauth_token', () => {
+    expect(fluxosOAuthUrlFor('twitter', 'https://twitter.com/oauth/authorize?oauth_token=abc-123'))
+      .toBe('https://api.x.com/oauth/authorize?oauth_token=abc-123');
+    expect(fluxosOAuthUrlFor('twitter', 'https://x.com/oauth/authenticate?oauth_token=z'))
+      .toBe('https://api.x.com/oauth/authorize?oauth_token=z');
+    expect(fluxosOAuthUrlFor('twitter', 'https://mobile.twitter.com/oauth/authorize?oauth_token=z'))
+      .toBe('https://api.x.com/oauth/authorize?oauth_token=z');
+  });
+  it('não mexe em outros apps nem em endereços estranhos', () => {
+    expect(fluxosOAuthUrlFor('github', 'https://twitter.com/oauth/authorize?oauth_token=z')).toBe('https://twitter.com/oauth/authorize?oauth_token=z');
+    expect(fluxosOAuthUrlFor('twitter', 'https://evil.example/oauth/authorize?x=twitter.com')).toBe('https://evil.example/oauth/authorize?x=twitter.com');
+    expect(fluxosOAuthUrlFor('twitter', 'https://api.x.com/oauth/authorize?oauth_token=z')).toBe('https://api.x.com/oauth/authorize?oauth_token=z');
+  });
+  it('o handler devolve o endereço trocado e registra a volta do login sem conexão pendente', () => {
+    const src = readFileSync('supabase/functions/_shared/fluxosAppsHandler.ts', 'utf-8');
+    expect(src).toContain('url: fluxosOAuthUrlFor(op.app, r.data.url)');
+    expect(src).toContain('log(user, op.app, "complete", false');
+  });
+});

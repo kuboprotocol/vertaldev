@@ -1,5 +1,5 @@
 import AnimatedLogo from '@/components/branding/AnimatedLogo'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom' // VERTAL_APP_SHELL: Navigate e useLocation
 import { useState, useEffect, forwardRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Plus, FileText, Trash2, LogOut, Code, Pencil, UserCircle, Search, MoreHorizontal, Zap, Globe, BarChart3, CreditCard, Gift, Mail, BookOpen } from 'lucide-react'
@@ -21,6 +21,7 @@ import { Gamepad2, Sparkles, Palette, Bot, NotebookPen, Mic2, Wallet } from 'luc
 import { useCreativeEconomyEntry } from '@/components/creative/CreativeEconomyComingSoon'
 import { SITE_FONT, siteRoot } from '@/components/site/siteUi'
 import { GitMoonEntry } from '@/components/vertal-id/GitMoonEntry'
+import { dashboardShouldOpenShell, SHELL_MAIN_ROUTE } from '@/lib/vertalShell/flags' // VERTAL_APP_SHELL
 
 interface Project {
   id: string
@@ -502,4 +503,14 @@ const DashboardPage = forwardRef<HTMLDivElement, any>((props, ref) => {
   )
 })
 
-export default DashboardPage
+/**
+ * VERTAL_APP_SHELL: com o layout novo ligado, a entrada simples no /dashboard abre o Vertal Chat (tela principal).
+ * Com qualquer query (ex.: ?checkout=success, ?classico=1) o painel de antes abre como sempre.
+ */
+const DashboardEntry = forwardRef<HTMLDivElement, Record<string, unknown>>((props, ref) => {
+  const { search, hash } = useLocation()
+  if (dashboardShouldOpenShell(search, hash)) return <Navigate to={SHELL_MAIN_ROUTE} replace />
+  return <DashboardPage {...props} ref={ref} />
+})
+
+export default DashboardEntry

@@ -338,6 +338,8 @@ export type NavigatorAuthAnswer =
   | { kind: 'code'; value?: string; totpSeed?: string; confirmed?: boolean }
   | { kind: 'phone'; value: string; save: boolean }
   | { kind: 'connector'; connector: 'gmail' }
+  | { kind: 'login'; provider: string } // NAV_LOGIN_CARD: "Entrar com Google/Apple…" escolhido no cartão
+  | { kind: 'login'; manual: true } // NAV_LOGIN_CARD: entrar à mão no navegador ao vivo
   | { kind: 'card'; number: string; exp: string; cvv?: string; holder: string; zip: string; save: boolean; saveCvv?: boolean }
   | { kind: 'card'; useSaved: true; cvv: string }
   | { kind: 'login' | 'code' | 'phone' | 'card'; cancel: true };

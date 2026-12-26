@@ -5,6 +5,7 @@
 // the same project overwrites the same Worker, so the URL stays stable.
 import { corsHeaders } from "../_shared/cors.ts";
 import * as creative from "../_shared/creative.ts";
+import { vgkKilled, vgkQuotaTake } from "../_shared/vibeGameKit/quota.ts";
 
 const CF_API = "https://api.cloudflare.com/client/v4";
 const COMPATIBILITY_DATE = "2026-01-01";
@@ -17,6 +18,27 @@ const defaultDeps = {
   fetch: (input: string, init?: RequestInit) => fetch(input, init),
   env: (k: string): string | undefined => Deno.env.get(k),
 };
+
+/**
+ * Cloudflare credentials: edge-function env first; when unset (the project is at its secret
+ * limit), Supabase Vault via public.get_cloudflare_publish_config() (service role only),
+ * which reads Vault secrets 'cloudflare_api_token' and 'cloudflare_account_id'.
+ */
+async function cloudflareConfig(admin: any): Promise<{ token?: string; accountId?: string }> {
+  let token = deps.env("CLOUDFLARE_API_TOKEN") || deps.env("CF_API_TOKEN");
+  let accountId = deps.env("CLOUDFLARE_ACCOUNT_ID") || deps.env("CF_ACCOUNT_ID");
+  if (token && accountId) return { token, accountId };
+  try {
+    const { data, error } = await admin.rpc("get_cloudflare_publish_config");
+    if (error) console.error("[cloudflare-publish] vault read failed", error.code ?? "unknown");
+    const row = Array.isArray(data) ? data[0] : data;
+    token = token || row?.api_token || undefined;
+    accountId = accountId || row?.account_id || undefined;
+  } catch (e) {
+    console.error("[cloudflare-publish] vault read error", creative.sanitizeError(e));
+  }
+  return { token, accountId };
+}
 let deps = defaultDeps;
 /** Test seam: swap external dependencies (database, Cloudflare). */
 export function __setDeps(d: Partial<typeof defaultDeps>) {
@@ -37,11 +59,10 @@ export async function handleRequest(req: Request): Promise<Response> {
       return j(400, { error: "project_id_required" });
     }
 
-    const token = deps.env("CLOUDFLARE_API_TOKEN");
-    const accountId = deps.env("CLOUDFLARE_ACCOUNT_ID");
+    const admin = deps.admin();
+    const { token, accountId } = await cloudflareConfig(admin);
     if (!token || !accountId) return j(503, { error: "cloudflare_not_configured" });
 
-    const admin = deps.admin();
     const { data: project } = await admin
       .from("projects")
       .select("id, user_id, title, generated_code")
@@ -49,7 +70,20 @@ export async function handleRequest(req: Request): Promise<Response> {
       .maybeSingle();
     if (!project || project.user_id !== user.id) return j(404, { error: "not_found" });
 
-    const html: string = project.generated_code ?? "";
+    let html: string = project.generated_code ?? "";
+    // PUBLISH_WEB_VAULT: projeto do cofre (Vibe Code / jogos) não tem generated_code; a tela monta o HTML pelo
+    // mesmo caminho do Preview e manda em body.html. Flag própria (padrão: só a conta do Laércio); desligada = igual a antes.
+    if (!html.trim() && typeof body.html === "string" && body.html.trim() && publishWebVaultAllowed(deps.env, user.id)) {
+      const { data: vf } = await admin.from("vibe_project_files").select("path").eq("project_id", project.id).limit(1).maybeSingle();
+      if (vf) {
+        // rollout 2026-12-10: interruptor do admin (VERTAL_VGK_KILL web) + cota diária por usuário (web_publish)
+        const envObj: Record<string, string | undefined> = { VERTAL_GPU_CONFIG: deps.env("VERTAL_GPU_CONFIG"), VERTAL_VGK_KILL: deps.env("VERTAL_VGK_KILL"), VERTAL_VGK_QUOTAS: deps.env("VERTAL_VGK_QUOTAS") };
+        if (vgkKilled(envObj, "web")) return j(503, { error: "feature_paused" });
+        const q = await vgkQuotaTake(admin, envObj, user.id, "web_publish", 1);
+        if (!q.ok) return j(429, { error: "daily_quota", feature: "web_publish", limit: q.limit });
+        html = body.html; // PUBLISH_WEB_VAULT: só projeto que tem arquivos no cofre
+      }
+    }
     if (!html.trim()) return j(400, { error: "no_code" });
     if (new TextEncoder().encode(html).length > MAX_HTML_BYTES) return j(413, { error: "project_too_large" });
 
@@ -100,6 +134,29 @@ export async function handleRequest(req: Request): Promise<Response> {
 }
 
 Deno.serve(handleRequest);
+
+// PUBLISH_WEB_VAULT (2026-12-09): publicar na web projeto do cofre (body.html montado como o Preview).
+//   VERTAL_PUBLISH_WEB_VAULT_ENABLED   vazio = só o Laércio · "false" = ninguém · "all" = todos
+//   VERTAL_PUBLISH_WEB_VAULT_USER_IDS  uuids (vazio = só o Laércio; "*" = todos)
+// Lê o env avulso ou a chave no VERTAL_GPU_CONFIG.
+export const PUBLISH_WEB_VAULT_OWNER_IDS = ["5441b397-7be8-44fc-87e8-8057fdb79a0e"];
+export function publishWebVaultAllowed(env: (k: string) => string | undefined, userId: string): boolean {
+  const read = (k: string): string => {
+    const own = String(env(k) ?? "").trim();
+    if (own) return own;
+    try {
+      const v = (JSON.parse(String(env("VERTAL_GPU_CONFIG") ?? "").trim() || "{}") as Record<string, unknown>)?.[k];
+      return Array.isArray(v) ? v.map(String).join(",") : v == null ? "" : String(v);
+    } catch {
+      return "";
+    }
+  };
+  const en = read("VERTAL_PUBLISH_WEB_VAULT_ENABLED");
+  if (/^(0|false|no|off|nao|não)$/i.test(en)) return false;
+  const ids = read("VERTAL_PUBLISH_WEB_VAULT_USER_IDS").split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (/^(all|\*)$/i.test(en) || ids.includes("*")) return true;
+  return (ids.length ? ids : PUBLISH_WEB_VAULT_OWNER_IDS).includes(String(userId).toLowerCase());
+}
 
 /** Stable, DNS-safe Worker name: "vertal-<slug>-<id prefix>", at most 63 chars. */
 export function workerName(projectId: string, title: string | null | undefined): string {

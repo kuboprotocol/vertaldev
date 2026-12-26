@@ -1,0 +1,162 @@
+// Aceite único do Dephin no Vertal Node (desktop): parceiros de banda (EarnFM e os próximos) só iniciam
+// com o aceite "Compartilhar minha internet com o Dephin e parceiros", registrado no gateway do Dephin.
+//
+// Ligado só com NODE_SDK_REQUIRE_DEPHIN_CONSENT=1 (padrão: desligado, o app segue como hoje).
+// O gateway (VERTAL_DEPHIN_GATEWAY_URL, só https) guarda cada aceite/revogação numa tabela só de inserção
+// (vertal-ai-grid: gateway/src/consent, migração 0008). Ver docs/NODE-SDKS.md, "Aceite único do Dephin".
+//
+// Regras:
+//   * o registro do app (source=app) só é gravado depois de um toque visível DENTRO do app (o diálogo do
+//     parceiro, ou o aviso curto do Dephin quando o parceiro já estava aceito);
+//   * quem aceitou no site chega com vertalnode://open?consent=vc_... e confirma com um toque; o recibo
+//     do site entra como linked_ref; o link sozinho nunca liga nada;
+//   * parceiro novo que muda o QUE é compartilhado (escopo) faz o app pedir de novo;
+//   * desligar no app grava a revogação (reenvia se a rede falhar).
+"use strict";
+
+const crypto = require("node:crypto");
+
+const STORE_KEY = "dephin.consent";
+const SUBJECT_KEY = "dephin.subject";
+const SCOPE_KEY = "dephin.scope";
+const REF = /^vc_[A-Za-z0-9_-]{20,40}$/;
+const APP = "vertalnode";
+
+const TEXT = {
+  "pt-BR": {
+    title: "Compartilhar sua internet com o Dephin e parceiros",
+    fromSite: "Você aceitou no site compartilhar a internet que não usa com o Dephin e parceiros.",
+    body: "Parte da internet que este aparelho não usa passa a ser usada pelos parceiros abaixo, só enquanto o Vertal Node estiver ativo. Você desliga quando quiser em \"Compartilhar internet\".",
+    partners: "Parceiros",
+    accept: "Confirmar",
+    decline: "Agora não",
+  },
+  en: {
+    title: "Share your internet with Dephin and partners",
+    fromSite: "You agreed on the website to share the internet you do not use with Dephin and partners.",
+    body: "Part of the internet this device does not use is used by the partners below, only while Vertal Node is active. You can turn it off anytime under \"Share internet\".",
+    partners: "Partners",
+    accept: "Confirm",
+    decline: "Not now",
+  },
+};
+const pickLocale = (locale) => (String(locale || "").toLowerCase().startsWith("pt") ? "pt-BR" : "en");
+const gatewayLang = (lang) => (lang === "pt-BR" ? "pt" : "en");
+
+/** Escopo atual cobre tudo o que é compartilhado hoje? (mesma regra do gateway: needsReconsent) */
+function covers(acceptedScope, currentScope) {
+  if (!acceptedScope) return false;
+  const had = new Set(String(acceptedScope).split(",").filter(Boolean));
+  return String(currentScope || "").split(",").filter(Boolean).every((s) => had.has(s));
+}
+
+/** Aviso curto do Dephin (diálogo nativo). Botão padrão e Esc = "Agora não". */
+async function electronDephinDialog({ parent, text, partners, fromSite, loadModule }) {
+  const { dialog } = loadModule("electron");
+  const names = partners.map((p) => `• ${p.name} (${p.operator})`).join("\n");
+  const opts = {
+    type: "question",
+    title: "Vertal Node",
+    message: text.title,
+    detail: `${fromSite ? `${text.fromSite}\n\n` : ""}${text.body}\n\n${text.partners}:\n${names}`,
+    buttons: [text.accept, text.decline],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  };
+  const { response } = parent ? await dialog.showMessageBox(parent, opts) : await dialog.showMessageBox(opts);
+  return response === 0;
+}
+
+function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis.fetch, loadModule = require, showDialog = electronDephinDialog, timeoutMs = 8000 }) {
+  const base = String(gatewayUrl || "").replace(/\/+$/, "");
+  if (!/^https:\/\/[^/\s]+(\/[^\s]*)?$/.test(base)) throw new Error("[vertal-node] dephin: VERTAL_DEPHIN_GATEWAY_URL precisa ser https");
+  const lang = pickLocale(locale);
+  const text = TEXT[lang];
+
+  let subject = store.get(SUBJECT_KEY);
+  if (typeof subject !== "string" || !/^vd_[0-9a-f]{36}$/.test(subject)) {
+    subject = `vd_${crypto.randomBytes(18).toString("hex")}`;
+    store.set(SUBJECT_KEY, subject);
+  }
+
+  async function call(path, init = {}) {
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const t = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+    try {
+      const res = await fetchImpl(`${base}${path}`, { ...init, signal: ctl ? ctl.signal : undefined });
+      if (!res.ok) return null;
+      return await res.json().catch(() => null);
+    } catch {
+      return null;
+    } finally {
+      if (t) clearTimeout(t);
+    }
+  }
+
+  /** Lista de parceiros do gateway; guarda o escopo para checar sem rede depois. */
+  async function partners() {
+    const list = await call("/v1/share-consent/partners");
+    if (list && list.version && list.scope && Array.isArray(list.partners)) {
+      store.set(SCOPE_KEY, String(list.scope));
+      return list;
+    }
+    return null;
+  }
+
+  const saved = () => store.get(STORE_KEY) || null;
+  /** Aceite do app valendo para o escopo conhecido (sem rede). */
+  const granted = () => {
+    const s = saved();
+    return Boolean(s && s.action === "grant" && covers(s.scope, store.get(SCOPE_KEY) || s.scope));
+  };
+
+  /** O recibo do site (vc_...) está valendo na versão atual? Só então vira linked_ref. */
+  async function siteRef(ref) {
+    if (typeof ref !== "string" || !REF.test(ref)) return null;
+    const st = await call(`/v1/share-consent/ref/${ref}`);
+    return st && st.granted === true && st.needs_reconsent === false ? ref : null;
+  }
+
+  async function post(body) {
+    return call("/v1/share-consent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ app: APP, source: "app", subject, lang: gatewayLang(lang), ...body }),
+    });
+  }
+
+  /** Grava o aceite do app (depois do toque). true só se o gateway registrou. */
+  async function recordGrant({ list, linkedRef = null } = {}) {
+    const l = list || (await partners());
+    if (!l) return false;
+    const r = await post({ action: "grant", text_version: l.text_version, partners_version: l.version, linked_ref: linkedRef || undefined });
+    if (!r || !r.ref) return false;
+    store.set(STORE_KEY, { action: "grant", scope: l.scope, partners_version: l.version, ref: r.ref, linked_ref: linkedRef, at: r.recorded_at || new Date().toISOString() });
+    return true;
+  }
+
+  /** Revoga na hora (local) e registra no gateway; sem rede, fica marcado para reenviar. */
+  async function revoke() {
+    const prev = saved() || {};
+    store.set(STORE_KEY, { ...prev, action: "revoke", at: new Date().toISOString(), revokePending: true });
+    const r = await post({ action: "revoke", text_version: "", partners_version: "" });
+    if (r && r.ref) store.set(STORE_KEY, { ...saved(), revokePending: false });
+  }
+
+  async function flushPendingRevoke() {
+    const s = saved();
+    if (!s || !s.revokePending) return;
+    const r = await post({ action: "revoke", text_version: "", partners_version: "" });
+    if (r && r.ref) store.set(STORE_KEY, { ...s, revokePending: false });
+  }
+
+  /** Aviso curto do Dephin no app (quando o diálogo do parceiro não vai aparecer). */
+  async function confirm({ parent, list, fromSite = false } = {}) {
+    return Boolean(await showDialog({ parent, text, partners: list.partners, fromSite, loadModule }));
+  }
+
+  return { granted, partners, siteRef, recordGrant, revoke, flushPendingRevoke, confirm, subject: () => subject };
+}
+
+module.exports = { createDephinConsent, covers, pickLocale, STORE_KEY, SCOPE_KEY, REF, TEXT };

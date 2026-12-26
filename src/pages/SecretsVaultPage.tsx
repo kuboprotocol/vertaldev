@@ -23,6 +23,7 @@ import { SecretFormDialog } from '@/components/secrets/SecretFormDialog'
 import { SecretAccessDialog } from '@/components/secrets/SecretAccessDialog'
 import { OrchestratorPanel } from '@/components/secrets/OrchestratorPanel'
 import AppShell, { AppTopBar, PanelHeader } from '@/components/site/AppShell'
+import { maskSecretLike } from '@/lib/secretMask'
 
 /** Quanto tempo um valor revelado fica na tela antes de sumir sozinho. */
 const REVEAL_SECONDS = 20
@@ -263,7 +264,7 @@ export default function SecretsVaultPage() {
                           <div className="flex flex-wrap items-start justify-between gap-3">
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
-                                <p className="font-medium">{s.name}</p>
+                                <p className="font-medium">{maskSecretLike(s.name)}</p>
                                 {isOwner ? (
                                   <Badge variant="secondary">Yours</Badge>
                                 ) : (
@@ -273,8 +274,8 @@ export default function SecretsVaultPage() {
                                 )}
                                 {!isOwner && s.can_reveal && <Badge variant="outline">Can see</Badge>}
                               </div>
-                              <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{s.env_key}</p>
-                              {s.description && <p className="mt-1 text-sm text-muted-foreground">{s.description}</p>}
+                              <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{maskSecretLike(s.env_key)}</p>
+                              {s.description && <p className="mt-1 text-sm text-muted-foreground">{maskSecretLike(s.description)}</p>}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -409,7 +410,7 @@ export default function SecretsVaultPage() {
       <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete {deleting?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>Delete {maskSecretLike(deleting?.name)}?</AlertDialogTitle>
             <AlertDialogDescription>
               The value is removed from the vault and everyone loses access to it. The audit log keeps a record of the deletion.
             </AlertDialogDescription>

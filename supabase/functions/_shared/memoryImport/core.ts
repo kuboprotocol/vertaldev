@@ -26,8 +26,8 @@ export const MEMORY_IMPORT_OWNER_IDS = ["5441b397-7be8-44fc-87e8-8057fdb79a0e"];
 export const MEMORY_IMPORT_LIMITS = {
   /** Texto colado aceito (antes de limpar). */
   maxPasteChars: 20_000,
-  /** Um item (uma linha) guardado. */
-  itemChars: 300,
+  /** Um item (uma linha) guardado. 500 cabe um tópico longo inteiro sem virar dois itens (era 300). */
+  itemChars: 500,
   itemMinChars: 3,
   perSection: 15,
   totalItems: 60,
@@ -428,6 +428,55 @@ export function fencedBody(text: string): string {
   return String(text ?? "");
 }
 
+/** Abreviações comuns (pt/en/es) que terminam com ponto no meio da frase: "máx. 1 a cada 30 min", "ex. React". */
+const ABBREVIATIONS = new Set([
+  "máx", "max", "mín", "min", "aprox", "approx", "ex", "p", "pág", "pg", "pp", "n", "nº", "no", "núm", "num", "vs", "etc",
+  "sr", "sra", "srta", "dr", "dra", "prof", "obs", "cf", "eg", "ie", "e.g", "i.e", "p.ex", "a.c", "d.c", "av", "r", "tel",
+  "ltda", "cia", "inc", "jr", "mr", "mrs", "ms", "st", "fig", "cap", "vol", "ed", "op", "ref", "seg", "hr", "hrs",
+]);
+
+/**
+ * Quebra um tópico longo demais (passou de itemChars) em pedaços, só em fim de frase de verdade: ".", "!" ou "?"
+ * fora de parênteses, seguido de espaço e de letra maiúscula, e que não seja abreviação ("máx.", "ex.", "etc.").
+ * Um número no meio da frase ("máx. 1 a cada 30 min") nunca começa um item novo. As frases são juntadas de volta
+ * até o limite, para o tópico virar o mínimo de itens possível.
+ */
+export function splitLongItem(text: string, max: number = MEMORY_IMPORT_LIMITS.itemChars): string[] {
+  const t = String(text ?? "").trim();
+  if (t.length <= max) return t ? [t] : [];
+  const sentences: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (c === "(" || c === "[") depth++;
+    else if ((c === ")" || c === "]") && depth > 0) depth--;
+    else if ((c === "." || c === "!" || c === "?") && depth === 0 && /\s/.test(t[i + 1] ?? "")) {
+      let j = i + 1;
+      while (j < t.length && /\s/.test(t[j])) j++;
+      if (j >= t.length || !/[\p{Lu}"“'«]/u.test(t[j])) continue;
+      if (c === ".") {
+        const word = (t.slice(start, i).match(/([\p{L}º.]+)$/u)?.[1] ?? "").toLowerCase();
+        if (ABBREVIATIONS.has(word) || /^\p{L}$/u.test(word)) continue;
+      }
+      sentences.push(t.slice(start, i + 1).trim());
+      start = j;
+      i = j - 1;
+    }
+  }
+  sentences.push(t.slice(start).trim());
+  const out: string[] = [];
+  for (const s of sentences.filter(Boolean)) {
+    const last = out[out.length - 1];
+    if (last !== undefined && last.length + 1 + s.length <= max) out[out.length - 1] = `${last} ${s}`;
+    else out.push(s);
+  }
+  return out;
+}
+
+/** Linha de lista: "- ", "* ", "• ", "1. ", "1) " — só no começo da linha. */
+const LIST_ITEM_RE = /^\s*(?:[-*•·–—]|\d{1,2}[.)])\s+/;
+
 /** Texto colado (não confiável) → seções limpas. */
 export function sanitizeImportText(rawText: string): SanitizeResult {
   const out: SanitizeResult = { sections: emptySections(), neutralized: 0, redacted: 0, dropped: 0, items: 0 };
@@ -439,6 +488,9 @@ export function sanitizeImportText(rawText: string): SanitizeResult {
   // Sem títulos: tudo vai para "Outros" (o usuário arruma na tela).
   let section: MemorySection = hasHeadings ? "who" : "other";
   let sawHeading = false;
+  // A seção atual veio de um título numa linha só ("## Trabalho")? Então um tópico "- Stack: React" é um FATO dessa
+  // seção (fica inteiro, com o rótulo), e não um título novo que leva o resto da seção para outro lugar.
+  let underBlockHeading = false;
   for (const rawLine of allLines) {
     const line = rawLine.trim();
     if (!line || /^(?:```|~~~)/.test(line) || /^[-=_*]{3,}$/.test(line)) continue;
@@ -446,24 +498,28 @@ export function sanitizeImportText(rawText: string): SanitizeResult {
     if (h) {
       section = h;
       sawHeading = true;
+      underBlockHeading = true;
       continue;
     }
-    const inline = headingWithInline(line);
+    const isListItem = LIST_ITEM_RE.test(rawLine);
+    const inline = underBlockHeading && isListItem ? null : headingWithInline(line);
     let itemLine = line;
     if (inline) {
       section = inline.section;
       sawHeading = true;
+      underBlockHeading = false;
       itemLine = inline.rest;
     }
     // Frases soltas antes do primeiro título ("Claro! Aqui está o resumo.") são conversa do outro chat, não fatos.
-    if (hasHeadings && !sawHeading && !/^\s*(?:[-*•·]|\d{1,2}[.)])\s+/.test(rawLine)) continue;
+    if (hasHeadings && !sawHeading && !isListItem) continue;
     const cleaned = cleanItem(itemLine);
     if (looksLikeInstruction(cleaned)) {
       out.neutralized++;
       continue; // a linha não é guardada; só contamos para avisar o usuário
     }
     // Linha longa: quebra em frases para caber no limite por item.
-    const parts = cleaned.length > MEMORY_IMPORT_LIMITS.itemChars ? cleaned.split(/(?<=[.;!?])\s+/) : [cleaned];
+    // Um tópico = um item. Só um tópico maior que o limite é quebrado, e só em fim de frase de verdade.
+    const parts = splitLongItem(cleaned);
     for (const part of parts) {
       const s = sanitizeItem(part);
       if (s.neutralized) {

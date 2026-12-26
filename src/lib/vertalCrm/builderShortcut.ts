@@ -8,6 +8,8 @@ import { useNavigate } from 'react-router-dom';
 import { useVertalCrmAccess, VERTAL_CRM_ROUTE } from '@/lib/vertalCrm/client';
 import { isGrowthCommand, useVertalGrowthAccess, vertalGrowthHrefFromChat } from '@/lib/vertalGrowth/client';
 import { isProspectCommand, useVertalProspectorAccess, vertalProspectorHrefFromChat } from '@/lib/vertalProspector/client';
+import { useAuth } from '@/hooks/useAuth'; // BUILDER_ASK
+import { BUILDER_ASK_CHAT_HREF, builderAskAllowed, isBuilderAccountQuestion, stashBuilderAsk } from '@/lib/builderAsk'; // BUILDER_ASK: pergunta de conta/ferramenta vai ao Vertal Chat (flag; só a conta dele)
 
 type EnvLike = Record<string, unknown> | undefined;
 
@@ -35,15 +37,23 @@ export function matchVertalShortcut(text: string, access: ShortcutAccess): strin
 export function useVertalCrmGrowthShortcut(enabledOverride?: boolean): (text: string) => boolean {
   const on = enabledOverride ?? isVertalBuilderShortcutsEnabled();
   const navigate = useNavigate();
+  const { user } = useAuth(); // BUILDER_ASK
+  const askOn = builderAskAllowed(user?.id); // BUILDER_ASK
   // Desligado: as consultas de acesso nem rodam (override false = "denied" sem chamar o servidor).
   const crm = useVertalCrmAccess(on ? undefined : false);
   const growth = useVertalGrowthAccess(on ? undefined : false);
   const prospector = useVertalProspectorAccess(on ? undefined : false);
   return useCallback((text: string) => {
+    // BUILDER_ASK: "a importação no GitMoon terminou?" não vira tela de mentira em inglês; o Vertal Chat (com ferramentas) responde.
+    if (askOn && isBuilderAccountQuestion(text)) {
+      stashBuilderAsk(text);
+      navigate(BUILDER_ASK_CHAT_HREF);
+      return true;
+    }
     if (!on) return false;
     const href = matchVertalShortcut(text, { crm: crm === 'allowed', growth: growth === 'allowed', prospector: prospector === 'allowed' });
     if (!href) return false;
     navigate(href);
     return true;
-  }, [on, crm, growth, prospector, navigate]);
+  }, [on, askOn, crm, growth, prospector, navigate]);
 }

@@ -22,6 +22,7 @@ import { VibePayDevGate } from "@/components/vibepay/VibePayDevGate";
 import { isVertalCodeAiEnabled, VERTAL_CODE_AI_ROUTE } from "@/lib/vertalCodeAi/client";
 // Vertal Prospector (aditivo, desligado por padrão: VITE_VERTAL_PROSPECTOR=true liga a rota; o servidor libera por usuário).
 import { isVertalProspectorEnabled, VERTAL_PROSPECTOR_ROUTE } from "@/lib/vertalProspector/client";
+import { isWebGrowthBuildEnabled, WEB_GROWTH_ROUTE } from "@/lib/webGrowth/client"; // WEB_GROWTH: Crescer na internet (VITE_VERTAL_WEB_GROWTH, desligado por padrão; o servidor libera por conta)
 // VertalGrowth Team (aditivo, desligado por padrão: VITE_VERTAL_GROWTH_TEAM=true liga a rota; o servidor libera por usuário).
 import { isVertalGrowthEnabled, VERTAL_GROWTH_ROUTE } from "@/lib/vertalGrowth/client";
 import { isVertalCodeAiChatAliasesEnabled } from "@/lib/vertalCodeAi/chatAliases";
@@ -30,6 +31,8 @@ import { isVertalCrmEnabled, VERTAL_CRM_ROUTE } from "@/lib/vertalCrm/client";
 import { kycHandoffBuildEnabled } from "@/lib/kyc/flags"; // KYC no celular
 import { isMemoryImportEnabled, MEMORY_IMPORT_ROUTE, MEMORY_IMPORT_ROUTE_EN } from "@/lib/memoryImport/client"; // MEMORY_IMPORT: Configurações → Memória (VITE_VERTAL_MEMORY_IMPORT)
 const VertalCrmPage = lazy(() => import("./pages/VertalCrmPage"));
+const VertalHomePage = lazy(() => import("./pages/VertalHomePage")); // VERTAL_APP_SHELL: layout novo (Início · Chat · Projetos)
+import { vertalShellEnabled, SHELL_ROUTES } from "@/lib/vertalShell/flags"; // VERTAL_APP_SHELL (VITE_VERTAL_APP_SHELL=false desliga)
 
 // Lazy loading all pages
 const Index = lazy(() => import("./pages/Index"));
@@ -62,6 +65,16 @@ const ConnectorsHubPage = lazy(() => import("./pages/ConnectorsHubPage"));
 const ConnectorDetailPage = lazy(() => import("./pages/ConnectorDetailPage"));
 const ConnectorAboutPage = lazy(() => import("./pages/ConnectorAboutPage"));
 const ConnectorSetupPage = lazy(() => import("./pages/ConnectorSetupPage"));
+const VertalTradePage = lazy(() => import("./pages/VertalTradePage")); // VERTAL Code AI · ação trade_ai (Vertal Trade AI, VITE_VERTAL_TRADE desligado)
+import { isVertalTradeEnabled } from "@/lib/vertalTrade/config"; // VERTAL Code AI · ação trade_ai
+const VertalChatExtensionConnectPage = lazy(() => import("./pages/VertalChatExtensionConnectPage")); // VERTAL Code AI · ação chat_extension (extensão Vertal Chat, VITE_VERTAL_CHAT_EXTENSION desligado)
+import { CHAT_EXTENSION_CONNECT_ROUTE, isVertalChatExtensionEnabled } from "@/lib/vertalChatExtension/config"; // VERTAL Code AI · ação chat_extension
+const PicuchoPage = lazy(() => import("./pages/PicuchoPage")); // VERTAL Code AI · ação picucho (Picucho, VITE_VERTAL_PICUCHO desligado)
+import { isPicuchoEnabled, PICUCHO_CODE_ROUTE, PICUCHO_ROUTE } from "@/lib/picucho/config"; // VERTAL Code AI · ação picucho
+const LoucaPage = lazy(() => import("./pages/LoucaPage")); // VERTAL Code AI · ação louca (LOUCA, VITE_VERTAL_LOUCA desligado)
+import { isLoucaEnabled, LOUCA_ROUTE } from "@/lib/louca/config"; // VERTAL Code AI · ação louca
+const AgentKitPage = lazy(() => import("./pages/AgentKitPage")); // VERTAL Code AI · Agent Kit (VITE_VERTAL_AGENT_KIT desligado = sem rota)
+import { AGENT_KIT_ROUTE, isAgentKitBuildEnabled } from "@/lib/agentKit/client"; // VERTAL Code AI · Agent Kit
 const FluxosOAuthCallbackPage = lazy(() => import("./pages/FluxosOAuthCallbackPage"));
 const ConnectorWeb3Page = lazy(() => import("./pages/ConnectorWeb3Page"));
 const ConnectorWeb3HubPage = lazy(() => import("./pages/ConnectorWeb3HubPage"));
@@ -100,6 +113,7 @@ const AdminIosBuildPage = lazy(() => import("./pages/AdminIosBuildPage"));
 const AdminUsersPage = lazy(() => import("./pages/AdminUsersPage"));
 const AdminTeamsPage = lazy(() => import("./pages/AdminTeamsPage"));
 const AdminSkillsPage = lazy(() => import("./pages/AdminSkillsPage"));
+const UniversalInputAdminPage = lazy(() => import("./pages/AdminUniversalConnectorsPage")); // UNIVERSAL_INPUT: área administrativa do Input Universal
 const DomainsPage = lazy(() => import("./pages/DomainsPage"));
 const CreativePage = lazy(() => import("./pages/CreativePage"));
 const VertalStudioPage = lazy(() => import("./pages/creative/VertalStudioPage"));
@@ -113,6 +127,9 @@ const DonaMariaPixPage = lazy(() => import("./pages/creative/DonaMariaPixPage"))
 // Vigia de Mesas (flag VITE_VERTAL_VIGIA_MESAS; desligada, a rota volta para /creative).
 const VigiaMesasPage = lazy(() => import("./pages/creative/VigiaMesasPage"));
 const CamerasPage = lazy(() => import("./pages/creative/CamerasPage")); // VERTAL_CAMERAS (VITE_VERTAL_CAMERAS, desligada por padrão)
+const GamePublishPage = lazy(() => import("./pages/GamePublishPage")); // GAME_PUBLISH (VITE_GAME_PUBLISH; só contas liberadas)
+const ChainStudioPage = lazy(() => import("./pages/ChainStudioPage")); // CHAIN_STUDIO: a tela pede liberação ao servidor (fora dela → 404)
+const VertalLinuxPage = lazy(() => import("./pages/VertalLinuxPage")); // VERTAL Code AI · Vertal Linux (agente + terminal): a tela pede liberação ao servidor (fora dela → 404)
 const TransmitPage = lazy(() => import("./pages/cameras/TransmitPage")); // VERTAL_CAMERAS
 const AgentsHubPage = lazy(() => import("./pages/AgentsHubPage"));
 const VibeAgentsPage = lazy(() => import("./pages/VibeAgentsPage"));
@@ -138,6 +155,7 @@ const GameScenePage = lazy(() => import("./pages/GameScenePage"));
 const CreativeChatPage = lazy(() => import("./pages/CreativeChatPage"));
 const VertalCodeAIPage = lazy(() => import("./pages/VertalCodeAIPage"));
 const VertalProspectorPage = lazy(() => import("./pages/VertalProspectorPage"));
+const WebGrowthPage = lazy(() => import("./pages/WebGrowthPage")); // WEB_GROWTH
 const VertalGrowthPage = lazy(() => import("./pages/VertalGrowthPage"));
 
 // Loading fallback component
@@ -277,6 +295,9 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/m" element={<ProtectedRoute><MobileAgentPage /></ProtectedRoute>} />
                 <Route path="/mobile" element={<ProtectedRoute><MobileAgentPage /></ProtectedRoute>} />
                 <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
+                {vertalShellEnabled() && <Route path={SHELL_ROUTES.inicio} element={<ProtectedRoute><VertalHomePage tab="inicio" /></ProtectedRoute>} />}{/* VERTAL_APP_SHELL */}
+                {vertalShellEnabled() && <Route path={SHELL_ROUTES.chat} element={<ProtectedRoute><VertalHomePage tab="chat" /></ProtectedRoute>} />}{/* VERTAL_APP_SHELL: o Vertal Chat como tela principal */}
+                {vertalShellEnabled() && <Route path={SHELL_ROUTES.projetos} element={<ProtectedRoute><VertalHomePage tab="projetos" /></ProtectedRoute>} />}{/* VERTAL_APP_SHELL */}
                 <Route path="/builder" element={<ProtectedRoute><BuilderPage /></ProtectedRoute>} />
                 <Route path="/builder/:projectId" element={<ProtectedRoute><BuilderPage /></ProtectedRoute>} />
                 <Route path="/canvas" element={<ProtectedRoute><CanvasPage /></ProtectedRoute>} />
@@ -309,7 +330,17 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/connectors/whatsapp" element={<ProtectedRoute><ConnectorChannelPage channel="whatsapp" /></ProtectedRoute>} />
                 <Route path="/connectors/render" element={<ProtectedRoute><ConnectorRenderPage /></ProtectedRoute>} />
                 <Route path="/connectors/ecosystem/:product" element={<ProtectedRoute><ConnectorEcosystemPage /></ProtectedRoute>} />
+                <Route path="/connectors/itchio/setup" element={<ProtectedRoute><GamePublishPage initialStore="itch" /></ProtectedRoute>} />{/* GAME_PUBLISH */}
+                <Route path="/publicar-jogo" element={<ProtectedRoute><GamePublishPage /></ProtectedRoute>} />{/* GAME_PUBLISH */}
+                <Route path="/chain-studio" element={<ProtectedRoute><ErrorBoundary resourceName="Chain Studio"><ChainStudioPage /></ErrorBoundary></ProtectedRoute>} />{/* CHAIN_STUDIO */}
+                <Route path="/linux" element={<ProtectedRoute><ErrorBoundary resourceName="Vertal Linux"><VertalLinuxPage /></ErrorBoundary></ProtectedRoute>} />{/* VERTAL Code AI · Vertal Linux */}
                 <Route path="/connectors/:slug/setup" element={<ProtectedRoute><ConnectorSetupPage /></ProtectedRoute>} />
+                {isVertalChatExtensionEnabled() && <Route path={CHAT_EXTENSION_CONNECT_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="VertalChatExtension"><VertalChatExtensionConnectPage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação chat_extension: rota só com o flag; o servidor ainda decide quem pode */}
+                {isVertalTradeEnabled() && <Route path="/trade" element={<ProtectedRoute><ErrorBoundary resourceName="VertalTrade"><VertalTradePage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação trade_ai: rota só com o flag; a tela ainda pede liberação do servidor */}
+                {isPicuchoEnabled() && <Route path={PICUCHO_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="Picucho"><PicuchoPage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação picucho: rota só com o flag; a tela ainda pede liberação do servidor */}
+                {isPicuchoEnabled() && <Route path={PICUCHO_CODE_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="Picucho"><PicuchoPage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação picucho: entrada dentro do Vertal Code */}
+                {isLoucaEnabled() && <Route path={LOUCA_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="LOUCA"><LoucaPage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · ação louca: rota só com o flag; a tela ainda pede liberação do servidor */}
+                {isAgentKitBuildEnabled() && <Route path={AGENT_KIT_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="Agentes"><AgentKitPage /></ErrorBoundary></ProtectedRoute>} />}{/* VERTAL Code AI · Agent Kit: rota só com o flag; a tela ainda pede liberação do servidor */}
                 <Route path="/fluxos/oauth/:app" element={<ProtectedRoute><FluxosOAuthCallbackPage /></ProtectedRoute>} />
                 <Route path="/connectors/:slug/about" element={<ProtectedRoute><ConnectorAboutPage /></ProtectedRoute>} />
                 <Route path="/connectors/:slug" element={<ProtectedRoute><ConnectorDetailPage /></ProtectedRoute>} />
@@ -345,6 +376,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/admin/users" element={<ProtectedRoute requireRoles={["admin"]}><AdminUsersPage /></ProtectedRoute>} />
                 <Route path="/admin/teams" element={<ProtectedRoute requireRoles={["admin"]}><AdminTeamsPage /></ProtectedRoute>} />
                 <Route path="/admin/skills" element={<ProtectedRoute requireRoles={["admin"]}><AdminSkillsPage /></ProtectedRoute>} />
+                <Route path="/admin/conectores" element={<ProtectedRoute requireRoles={["admin"]}><UniversalInputAdminPage /></ProtectedRoute>} /> {/* UNIVERSAL_INPUT */}
                 <Route path="/domains" element={<ProtectedRoute><DomainsPage /></ProtectedRoute>} />
                 <Route path="/vibe-code" element={<ProtectedRoute><VibeCodePage /></ProtectedRoute>} />
                 {/* Vertal Navigator em outra tela: só abre pelo botão do cartão ao vivo do projeto. */}
@@ -355,6 +387,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/navegar/:sessionId" element={<ProtectedRoute><NavigatorSessionPage /></ProtectedRoute>} />
                 {isVertalCodeAiEnabled() && <Route path={VERTAL_CODE_AI_ROUTE} element={<ProtectedRoute><VertalCodeAIPage /></ProtectedRoute>} />}
                 {isVertalProspectorEnabled() && <Route path={VERTAL_PROSPECTOR_ROUTE} element={<ProtectedRoute><VertalProspectorPage /></ProtectedRoute>} />}
+                {isWebGrowthBuildEnabled() && <Route path={WEB_GROWTH_ROUTE} element={<ProtectedRoute><ErrorBoundary resourceName="WebGrowth"><WebGrowthPage /></ErrorBoundary></ProtectedRoute>} />}{/* WEB_GROWTH */}
                 {isVertalGrowthEnabled() && <Route path={VERTAL_GROWTH_ROUTE} element={<ProtectedRoute><VertalGrowthPage /></ProtectedRoute>} />}
                 {/* VERTAL Code AI · aliases do Vertal Chat (antes 404): /chat e /vertal-chat → /builder. Desligado por padrão (VITE_VERTAL_CHAT_ALIASES). */}
                 {isVertalCodeAiChatAliasesEnabled() && <Route path="/chat" element={<KeepQueryRedirect to="/builder" />} />}

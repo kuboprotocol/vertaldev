@@ -38,6 +38,7 @@ import { listVisibleSecrets } from "../_shared/kuboSecrets.ts";
 import { domainBuyVibeTurn } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: "compro o domínio pra você" no Vibe Code (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
 import { domainBuyCountryFromHeaders, domainBuyRememberCountry } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: país do pedido pelos cabeçalhos (cf-ipcountry pode não chegar no Supabase → Accept-Language)
 import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
+import { agentPayVibeTurn } from "../_shared/vertalAgentPay/edge.ts"; // AGENT_PAY: Vertal Agent Pay no Vibe Code (flag VERTAL_AGENT_PAY_*, desligada por padrão)
 import { dnsVibeSetup } from "../_shared/vertalDns/edge.ts"; // DNS_TOOLS: DNS do domínio do cliente pelo Vertal Code (flag VERTAL_CODE_DNS_TOOLS_*, desligada por padrão)
 import { parseVibeRecord } from "../_shared/vibeRecord.ts";
 import { recordGatewayFailure, recordGatewayRun, supabaseGatewayCache } from "../_shared/aiGatewayStore.ts";
@@ -109,21 +110,51 @@ import {
 } from "../_shared/vertalAuthKit.ts";
 import { vertalHallmarkDesignMessages } from "../_shared/vertalHallmarkDesign.ts"; // VERTAL_HALLMARK_DESIGN: guia de design anti-clichê de IA (flag desligada por padrão)
 import { vertalKarpathyRulesMessages } from "../_shared/vertalKarpathyRules.ts"; // VERTAL_KARPATHY_RULES: coding rules for the agent (flag off by default)
+import { applyGameKit, GAME_KIT_ENGINE_PATHS, GAME_KIT_MARKER_PATH, gameKitAllowed, gameKitConfig, gameKitProblems, gameKitPromptBlock, wantsGameKit } from "../_shared/vibeGameKit/index.ts"; // VIBE_GAME_KIT: motor de jogo 3D pronto (flag própria; só a conta do Laércio por padrão)
+import { completenessNudge, missingPromisedFiles } from "../_shared/vibeGameKit/completeness.ts"; // VIBE_GAME_KIT v2.1: entrega todos os arquivos pedidos/prometidos
+import { narrationEnabled, narrationPromptBlock, wantsNarration } from "../_shared/vibeAppKit/narration.ts"; // VIBE_GAME_KIT fase 7 (absorção): narração com as vozes do Vertal em qualquer app
+import { NARRATION_MANAGED_PATHS } from "../_shared/vibeAppKit/narration.ts"; // VIBE_GAME_KIT fase 7: plano rápido usa o runtime da narração
+import { appNarrationStep } from "../_shared/vibeAppKit/narrationStep.ts"; // VIBE_GAME_KIT fase 7
+import { fixErrorsCodeFirst } from "../_shared/vibeAppKit/appQa.ts"; // VIBE_GAME_KIT fase 8: Corrigir erros lê o código primeiro
+import { applyCollision3d, collisionPromptBlock, wantsCollision3d } from "../_shared/vibeAppKit/collision3d.ts"; // VIBE_GAME_KIT fase 7b: colisão 3D em qualquer app
+import { APP_HELPERS, applyHelpers, helpersPromptBlock, wantedHelpers } from "../_shared/vibeAppKit/appKit39.ts"; // VIBE_GAME_KIT fase 8: acessibilidade, fotos e 3D rápido em qualquer app
+import { FAST_COLLISION_PATH, setFastContractCheck } from "../_shared/vibeAppKit/helperApi.ts"; // VIBE_GAME_KIT fase 10 C: API exata dos ajudantes + checagem de contratos no plano rápido
+import { warmNarrationVoices } from "../_shared/vibeAppKit/narrationStep.ts"; // VIBE_GAME_KIT fase 8: liga a GPU de voz enquanto o código é gerado
+import { gameAssetsStep } from "../_shared/vibeGameKit/assetsStep.ts"; // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): retratos/capa que faltam, gerados pelo Vertal
+import { gameRealismBlock } from "../_shared/vibeGameKit/index.ts"; // VIBE_GAME_KIT v3: realismo escolhido pelo pedido
+import { applyChainKit, chainKitForRequest, chainKitPaths, chainKitPromptBlock } from "../_shared/chainStudio/kit.ts"; // CHAIN_STUDIO: ficha da rede → projeto completo (flag VERTAL_CHAIN_STUDIO_*; desligada = nada muda)
 // Conector Vertal AI (flag VERTAL_AI_CONNECTOR_ENABLED, desligada por padrão; ver docs/VERTAL-AI-CONECTOR.md).
 import { applyVertalAiToRequirements, isVertalAiPath, vertalAiFilesFor, vertalAiPromptBlock, vertalAiSteps } from "../_shared/vertalAiConnector.ts";
+import { vertalAiRouteProblems } from "../_shared/vertalAiConnector.ts"; // Vertal AI: auto-revisão da rota própria
 import { vertalAiForRequest } from "../_shared/vertalAiConnectorStore.ts";
 import { vertalAiAwarenessFor } from "../_shared/vertalAiChatStore.ts"; // Vertal AI: conectores do Dev (só nomes/status)
 import { sanitizeVertalAiReply, vertalAiFixEnvNames } from "../_shared/vertalAiChat.ts"; // Vertal AI: nunca pedir chave/env à mão
 import { applySniperPayToRequirements, isSniperPayPath, loadSniperPayConfig, sniperpayFilesFor, sniperpayPromptBlock, sniperpaySteps } from "../_shared/sniperpay.ts"; // SNIPERPAY: conector nativo Pix/boleto p/ apps brasileiros (flag VERTAL_SNIPERPAY_ENABLED)
 import { sniperpayForRequest } from "../_shared/sniperpayStore.ts"; // SNIPERPAY: chave do Dev (api_credentials + espelho no Cofre)
+/* VIBE_STRICT_INTEGRATIONS */ import { dropUnneededRequirements, keepSniperPay, strictIntegrationsAllowed } from "../_shared/vibeStrictIntegrations.ts"; import { SNIPERPAY_PATHS } from "../_shared/sniperpay.ts"; // VIBE_STRICT_INTEGRATIONS: só pede integração que o app precisa (flag; sem valor = só a conta dele)
 import { vibeWebDocsForRequest } from "../_shared/vibeWebDocsStore.ts"; // VIBE_WEB_SEARCH: docs na web antes de gerar (flag desligada por padrão)
 import { vibeWebDocsMessages } from "../_shared/vibeWebDocs.ts"; // VIBE_WEB_SEARCH: docs entram como DADOS, em mensagem separada
 import { VIBE_FINAL_NUDGE, autoContinueAllowed, loadAutoContinueConfig } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: 1 volta extra para entregar em vez de parar no limite de leituras (flag + allowlist)
 import { isFastBuildCandidate, loadVibeFastConfig, runVibeFastBuild, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep } from "../_shared/vibeFastBuild.ts"; // VIBE_FAST: app novo em paralelo, sem raciocínio no volume de código (flag desligada por padrão)
+import { preferChatOnFlash, vibeFastFlashChatOn } from "../_shared/vibeFastBuild.ts"; // SPEED_FIX: flash sem raciocínio (VERTAL_VIBE_FAST_FLASH_CHAT)
+import { NARRATION_SOFT_PROBLEM } from "../_shared/vibeFastBuild.ts"; // VIBE_GAME_KIT fase 8: narrate(texto) não barra o arquivo
+import { vibeFreshProjectFor } from "../_shared/vibeFreshProjectStore.ts"; import { vibeFreshProjectEnabled } from "../_shared/vibeFreshProject.ts"; // VIBE_FRESH_PROJECT: app novo em conversa nova = projeto novo (kill switch ligado por padrão)
+/* VIBE_CONTINUITY */ import { applyEnvWiring, applyStagedCarry, envWiringMessage, handoffReuseFor, stagedCarryFor } from "../_shared/vibeContinuityStore.ts"; // VIBE_CONTINUITY: arquivos preparados não somem, chat continua na mesma conversa/projeto, variáveis do app declaradas (kill switches ligados por padrão)
+import { vibeUserLangFor, vibeUserLangMessages, vibeUserLangReply, vibeUserLangScrubStep } from "../_shared/vibeUserLang.ts"; // VIBE_USER_LANG: respostas e rótulos no idioma do usuário (flag desligada por padrão)
 import { adoptConversationProject, shouldSeedFromProjectApp, vibeProjectBindFor } from "../_shared/vibeProjectBinding.ts"; // VIBE_PROJECT_BIND: projeto da conversa vence + app salvo como ponto de partida (flag desligada por padrão)
+import { bindHandoffConversationProject, freshProjectForChatRequest } from "../_shared/vibeHandoffProject.ts"; // VIBE_HANDOFF_PROJECT: toda conversa do Vertal Chat tem o próprio projeto (nunca o projeto aberto no navegador)
+import { vibeReplyTense } from "../_shared/vibeReplyTense.ts"; // VIBE_HEALTH: resposta não promete "na próxima volta" o que já entregou
 import { vibePatchEditAfterTurn, vibePatchEditBeforeTurn, vibePatchEditFor, vibePatchEditMessages, vibePatchEditObservations, vibePatchEditRepairHint, vibePatchEditSeed } from "../_shared/vibePatchEdit.ts"; // VIBE_PATCH_EDIT: edição por trechos de arquivo grande (flag desligada por padrão)
 import { VIBE_FILES_OFF, vibeFilesDropVirtual, vibeFilesForRequest, vibeFilesMessages, vibeFilesPatchStore, vibeFilesSeedImport } from "../_shared/vibeFiles/server.ts"; // VIBE_FILES: "+" do Vibe Code (anexos do pedido; só a allowlist)
 import { vibeFilesCleanActions } from "../_shared/vibeFiles/core.ts"; // VIBE_FILES: tira "message" que é só rótulo (ex.: "observação sobre a imagem")
+import { vaultRollbackCheckpoint, vibeVaultRollbackDeps } from "../_shared/vibeVaultRollback.ts"; // VIBE_ROLLBACK: rollback do cofre volta TODOS os arquivos do checkpoint
+import { githubRollbackCheckpoint } from "../_shared/vibeGithubRollback.ts"; // VIBE_GH_ROLLBACK: rollback no GitHub volta TODOS os arquivos do checkpoint
+import { stackLang, VERTAL_STACK_HTML_MARKER, vibeStackFor, vibeStackRule, withStackLine } from "../_shared/vertalStack.ts"; // VERTAL_STACK: stack pela necessidade (página estática → HTML/CSS/JS; login, banco ou várias telas → Vite + React)
+import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; // VERTAL_SKILLS_CATALOG
+import { motorKey } from "../_shared/skillsMotor/vault.ts"; // VERTAL_SKILLS_MOTOR
+import { catalogIdsFrom, isComplaint, loadMotorConfig, motorMessage, motorReport, motorRoute, scrubSkillNames } from "../_shared/skillsMotor/motor.ts"; // VERTAL_SKILLS_MOTOR
+import { universalInputAgentMessage } from "../_shared/universalInput/server.ts"; // UNIVERSAL_INPUT_AGENT: Input Universal como ferramenta do agente (VERTAL_UNIVERSAL_INPUT_AGENT=off desliga)
+import { projectRecipesMessage } from "../_shared/projectRecipes/server.ts"; // PROJECT_RECIPES: receitas dos 20 projetos (como montar + limites); VERTAL_PROJECT_RECIPES=off desliga
 import { memoryImportVibeMessages } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: memória importada (Configurações → Memória) como DADOS; flag VERTAL_MEMORY_IMPORT_*
 
 /**
@@ -199,6 +230,7 @@ interface FileStore {
   read(path: string): Promise<{ content: string; sha?: string }>;
   write(path: string, content: string, message: string): Promise<string | undefined>;
   revert(sha: string): Promise<string[]>;
+  revertCheckpoint?(lastSha: string, filesChanged: unknown): Promise<string[]>; // VIBE_GH_ROLLBACK: checkpoint inteiro no GitHub
 }
 
 function b64decode(s: string) {
@@ -354,6 +386,7 @@ function makeStore(admin: any, userId: string, projectId: string | null, convers
     },
     read,
     write,
+    revertCheckpoint: (lastSha: string, filesChanged: unknown) => githubRollbackCheckpoint(lastSha, filesChanged, { getCommit: async (sha: string) => { const c = await ghFetch(`/repos/${gh.repo}/commits/${sha}`); return { sha: c.sha as string, parents: ((c.parents ?? []) as Array<{ sha: string }>).map((p) => p.sha), files: ((c.files ?? []) as Array<{ filename: string }>).map((f) => f.filename) }; }, contentAt: async (path: string, ref: string) => { try { const prev = await ghFetch(`/repos/${gh.repo}/contents/${encodeURI(path)}?ref=${ref}`); return b64decode(prev.content ?? ""); } catch { return ""; } }, write: async (path: string, content: string) => { await write(path, content, `revert: ${path} (${lastSha.slice(0, 7)})`); } }), // VIBE_GH_ROLLBACK
     async revert(sha) {
       const commit = await ghFetch(`/repos/${gh.repo}/commits/${sha}`);
       const parent = commit.parents?.[0]?.sha;
@@ -548,6 +581,7 @@ Deno.serve(async (req) => {
   let body: {
     projectId?: string;
     conversationId?: string;
+    continueProject?: boolean; // VIBE_HANDOFF_PROJECT: o usuário escolheu continuar a conversa do chat sem projeto no projeto aberto
     prompt?: string;
     mode?: "preview" | "apply";
     /** baseHash: hash do arquivo quando a correção foi calculada (recusa se mudou por baixo). */
@@ -580,6 +614,7 @@ Deno.serve(async (req) => {
     authKit?: unknown;
     /** Conector Vertal AI: {enabled:true} = o Dev aceitou (ativa de forma idempotente). Só vale com a flag ligada. */
     vertalAi?: unknown;
+    /** VIBE_USER_LANG: idioma da conversa (pt|en|es) mandado pelo Vertal Chat/Vibe Code. */ lang?: string;
     /** VIBE_FILES: anexos do "+" {ids, archives:[{id, files:[{path, content}]}]}. Só vale com a flag ligada para a conta. */ vibeFiles?: unknown;
   };
   try {
@@ -590,6 +625,7 @@ Deno.serve(async (req) => {
   const originCheck = checkVibeOrigin(body as Record<string, unknown>);
   if (!originCheck.ok) return json(400, { error: originCheck.error });
   const origin = originCheck.origin;
+  const vibeUserLang = vibeUserLangFor(Deno.env.toObject(), userId, { lang: body.lang, prompt: typeof body.prompt === "string" ? body.prompt : "" }); // VIBE_USER_LANG: flag off → { enabled: false } e nada muda
 
   // Limite por usuário: o loop faz várias chamadas ao modelo por pedido.
   try {
@@ -637,6 +673,7 @@ Deno.serve(async (req) => {
         const full: Record<string, unknown> = { id: `s${++seq}`, ...event };
         if (vibeFastUser) vibeFastScrubStep(full); // VIBE_FAST: marca branca (sem nome de motor/fornecedor nos passos)
         if (personaV3User) personaV3ScrubVibeStep(full); // PERSONA_V3: marca branca nos passos em qualquer modo
+        vibeUserLangScrubStep(full, vibeUserLang); // VIBE_USER_LANG: rótulos no idioma do usuário (off/pt → nada muda)
         try {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(full)}\n\n`));
         } catch {
@@ -690,6 +727,7 @@ Deno.serve(async (req) => {
             .eq("user_id", userId)
             .maybeSingle();
           if (data && projectBind.enabled) projectId = await adoptConversationProject(projectBind, { requestProjectId: projectId, conversationProjectId: (data as { project_id: string | null }).project_id, ownsProject: async (id) => !!(await userClient.from("projects").select("id").eq("id", id).maybeSingle()).data?.id, send }); // VIBE_PROJECT_BIND: conversa de um projeto → esse projeto vale (o do cliente pode ser o "ativo" velho do navegador)
+          if (data && !(data as { project_id: string | null }).project_id) { const handoffProject = await bindHandoffConversationProject({ env: Deno.env.toObject(), admin, userClient, userId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send }, { conversationId: (data as { id: string }).id, requestProjectId: projectId, continueProject: body.continueProject === true, prompt }); if (handoffProject) { projectId = handoffProject; (data as { project_id: string | null }).project_id = handoffProject; } } // VIBE_HANDOFF_PROJECT: conversa do chat sem projeto → projeto próprio (aplicar/plano/reverter também), nunca o aberto no navegador (VIBE_USER_LANG: idioma do passo)
           if (data) return data as { id: string; title: string; summary: string | null; message_count: number; project_id: string | null };
         }
         if (!create) return null;
@@ -795,6 +833,10 @@ Deno.serve(async (req) => {
        * correções e pelo executor do plano.
        */
       const applyFiles = async (store: FileStore, files: Array<{ path: string; content: string; baseHash?: string }>, meta: { summary?: string; reason: string }) => {
+        /* VIBE_ENV_TEMPLATE */ const refusedPaths = files.filter((f) => !isSafePath(f.path)).map((f) => f.path); // VIBE_ENV_TEMPLATE: caminho proibido fica de fora com aviso; o resto é aplicado
+        /* VIBE_ENV_TEMPLATE */ if (refusedPaths.length && refusedPaths.length === files.length) throw new UserFacingError(`Não gravei ${refusedPaths.slice(0, 4).join(", ")}: esse caminho não pode ir para o projeto (arquivo de segredo ou pasta interna). Os valores ficam no Cofre de segredos.`); // VIBE_ENV_TEMPLATE
+        /* VIBE_ENV_TEMPLATE */ if (refusedPaths.length) send({ kind: "message", status: "success", title: `Deixei de fora: ${refusedPaths.slice(0, 4).join(", ")}`, detail: "Esse caminho não pode ser gravado no projeto (arquivo de segredo ou pasta interna). O resto foi aplicado; os valores ficam no Cofre de segredos." }); // VIBE_ENV_TEMPLATE
+        /* VIBE_ENV_TEMPLATE */ if (refusedPaths.length) files = files.filter((f) => isSafePath(f.path)); // VIBE_ENV_TEMPLATE
         for (const f of files) {
           if (!isSafePath(f.path)) throw new Error(`arquivo_recusado:${f.path}: caminho não permitido`);
           let problems = lintGeneratedFile(f.path, f.content).filter((p) => !p.startsWith("sintaxe"));
@@ -913,20 +955,25 @@ Deno.serve(async (req) => {
           const store = makeStore(admin, userId, projectId, conversationId);
 
           let sha = body.revertSha;
+          let vibeRollbackFiles: unknown = null; // VIBE_ROLLBACK: files_changed do checkpoint
           if (body.revertCheckpointId) {
             const { data: cp, error } = await admin
               .from("vibe_checkpoints")
-              .select("id, commit_sha")
+              .select("id, commit_sha, files_changed") // VIBE_ROLLBACK
               .eq("id", body.revertCheckpointId)
               .eq("user_id", userId)
               .maybeSingle();
             if (error || !cp) throw new Error("checkpoint_not_found");
             sha = cp.commit_sha;
+            vibeRollbackFiles = cp.files_changed; // VIBE_ROLLBACK
           }
           if (!sha) throw new Error("missing_sha_or_checkpoint");
 
           send({ kind: "commit", status: "running", title: `Revertendo ${sha.replace(/^vault:/, "").slice(0, 7)}` });
-          const files = await store.revert(sha);
+          const files = store.mode === "vault" && sha.startsWith("vault:") && Array.isArray(vibeRollbackFiles) // VIBE_ROLLBACK: checkpoint inteiro no cofre
+            ? await vaultRollbackCheckpoint(sha, vibeRollbackFiles, vibeVaultRollbackDeps(admin, userId, projectId, (path, content) => vaultInsert(admin, userId, projectId, conversationId, path, content, null))) // VIBE_ROLLBACK
+            : store.mode === "github" && store.revertCheckpoint && !sha.startsWith("vault:") && Array.isArray(vibeRollbackFiles) && vibeRollbackFiles.length > 0 ? await store.revertCheckpoint(sha, vibeRollbackFiles) // VIBE_GH_ROLLBACK: checkpoint inteiro no GitHub
+            : await store.revert(sha); // VIBE_ROLLBACK: GitHub ou revertSha avulso = como antes
           send({ kind: "commit", status: "success", title: `Revertido ${sha.replace(/^vault:/, "").slice(0, 7)}`, detail: files.join(", ") });
 
           if (body.revertCheckpointId) {
@@ -1005,6 +1052,7 @@ Deno.serve(async (req) => {
 
           // Roteador de modelos por tier, resolvido uma vez por pedido.
           const routes = new Map<ModelTier, ReturnType<typeof routeModels>>();
+          /* SPEED_FIX */ if (vibeFastFlashChatOn(vibeFastCfg, userId)) routes.set("flash", routeModels(admin, label, "flash").then(preferChatOnFlash)); // SPEED_FIX: flash sem raciocínio (VERTAL_VIBE_FAST_FLASH_CHAT, desligado por padrão)
           const routeFor = (tier: ModelTier) => {
             if (!routes.has(tier)) routes.set(tier, routeModels(admin, label, tier));
             return routes.get(tier)!;
@@ -1108,6 +1156,7 @@ Deno.serve(async (req) => {
         if (body.review !== undefined) {
           const reviewReq = parseReviewRequest(body.review);
           if (!reviewReq) throw new Error("review_invalid_command");
+          if (reviewReq.command === "fix_errors" && Array.isArray(reviewReq.paths)) reviewReq.paths = fixErrorsCodeFirst(reviewReq.paths); // VIBE_GAME_KIT fase 8: Corrigir erros lê o código antes de package.json/configs
           const label = (body.prompt ?? "").trim().slice(0, MAX_PROMPT_CHARS) || `/${reviewReq.command}`;
           userPrompt = label;
           const conv = await resolveConversation(true, label);
@@ -1191,10 +1240,13 @@ Deno.serve(async (req) => {
         userPrompt = prompt;
         const mode = body.mode === "apply" ? "apply" : "preview";
 
+        /* VIBE_CONTINUITY */ const vibeContinuityReuse = await handoffReuseFor({ env: Deno.env.toObject(), admin, userId, origin, prompt, conversationId: body.conversationId, chatConversationId: body.chatConversationId, projectId, send }); if (vibeContinuityReuse) { body.conversationId = vibeContinuityReuse.conversationId; projectId = vibeContinuityReuse.projectId; } // VIBE_CONTINUITY: pedido do chat sem conversa → a conversa do Vibe Code que este chat já abriu (mesmo projeto)
+        projectId = (await vibeFreshProjectFor({ enabled: vibeFreshProjectEnabled(Deno.env.toObject()), admin, userClient, userId, prompt, projectId, conversationId: body.conversationId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send })) ?? projectId; // VIBE_FRESH_PROJECT: app novo numa conversa nova → projeto novo, sem semente do app velho (VIBE_USER_LANG: idioma do passo)
+        projectId = (await freshProjectForChatRequest({ env: Deno.env.toObject(), admin, userClient, userId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send }, { origin, projectId, conversationId: body.conversationId, prompt })) ?? projectId; // VIBE_HANDOFF_PROJECT: pedido do Vertal Chat em conversa nova sem projeto escolhido → projeto novo antes de qualquer arquivo (VIBE_USER_LANG: idioma do passo)
         const conv = await resolveConversation(true, prompt);
         conversationId = conv?.id ?? null;
         // PERSONA_V21: o pedido já fica na conversa (listada e com o que foi pedido) mesmo se o build demorar.
-        if (robustChat && conversationId) {
+        if ((robustChat || (origin === "vertal_chat" && vibeFreshProjectEnabled(Deno.env.toObject()))) && conversationId) { // VIBE_FRESH_PROJECT: pedido do Vertal Chat já fica na conversa (CONVERSAS e painel não ficam vazios até o fim)
           const { error: earlyErr } = await admin.from("vibe_messages").insert({
             conversation_id: conversationId, user_id: userId, role: "user", content: prompt, steps: [], created_at: new Date().toISOString(),
           });
@@ -1239,6 +1291,7 @@ Deno.serve(async (req) => {
         domainBuyRememberCountry(userId, domainBuyCountryFromHeaders(req.headers)); // DOMAIN_BUY: moeda da oferta no Vibe Code sem cf-ipcountry (só guarda o país; flag off → nada usa)
         domainBuyRememberTimeZone(userId, (body as { domainBuyTimeZone?: unknown }).domainBuyTimeZone); // DOMAIN_BUY: fuso do navegador mandado pelo Vibe Code → país da moeda da oferta (só guarda; flag off → nada usa)
         const domainBuyReply = await domainBuyVibeTurn({ env: Deno.env.toObject(), admin, userId, origin, prompt, projectId, lastMessages: lastMessages ?? [], send, requestCountry: req.headers.get("cf-ipcountry"), strictRouting: personaV3User || kycAllowed(loadKycConfig(Deno.env.toObject()), userId) }).catch(() => null); if (domainBuyReply !== null) { replyText = domainBuyReply; return; } // DOMAIN_BUY: compra de domínio responde sem modelo e sem custo (flag off → null, nada muda)
+        const agentPayReply = await agentPayVibeTurn({ env: Deno.env.toObject(), userId, origin, prompt, lastMessages: lastMessages ?? [], send }).catch(() => null); if (agentPayReply !== null) { replyText = agentPayReply; return; } // AGENT_PAY: pedido de compra responde sem modelo e sem custo; o cartão cobra só no toque em "Pagar" (flag off → null, nada muda)
         const dnsVibe = await dnsVibeSetup({ env: Deno.env.toObject(), admin, userId, origin, prompt, lastMessages: lastMessages ?? [], historyUserTexts: history.filter((m) => m.role === "user").map((m) => m.content), send }); // DNS_TOOLS: off → nada muda
         const [tree, connected] = await Promise.all([
           store.list().then(filterRepoTree).catch((e) => {
@@ -1248,6 +1301,15 @@ Deno.serve(async (req) => {
           loadConnectedSlugs(admin, userId).catch(() => [] as string[]),
         ]);
         if (history.length) send({ kind: "memory", status: "success", title: `Lembrando ${history.length} mensagem(ns) desta conversa` });
+        const gameKitOn = gameKitAllowed(gameKitConfig(Deno.env.toObject()), userId) && wantsGameKit([prompt, ...history.filter((m) => m.role === "user").map((m) => m.content)].join("\n"), tree); // VIBE_GAME_KIT: off → false e nada muda
+        const gameKitExisting = gameKitOn && tree.some((p) => p.replace(/^\.?\//, "") === GAME_KIT_MARKER_PATH); // VIBE_GAME_KIT
+        const narrationOn = !gameKitOn && narrationEnabled(Deno.env.toObject()) && wantsNarration([prompt, ...history.filter((m) => m.role === "user").map((m) => m.content)].join("\n"), tree); // VIBE_GAME_KIT fase 7: narração (jogos do kit já têm vozes próprias)
+        const collisionOn = !gameKitOn && wantsCollision3d([prompt, ...history.filter((m) => m.role === "user").map((m) => m.content)].join("\n"), tree); // VIBE_GAME_KIT fase 7b: app 3D com movimento → runtime de colisão do Vertal
+        const appHelpers = gameKitOn ? [] : wantedHelpers([prompt, ...history.filter((m) => m.role === "user").map((m) => m.content)].join("\n"), tree, Deno.env.toObject()); // VIBE_GAME_KIT fase 8: ajudantes de app (off → [])
+        if (narrationOn) void warmNarrationVoices({ token }); // VIBE_GAME_KIT fase 8: GPU de voz sobe enquanto o agente escreve o app (não cobra)
+        const chainKit = chainKitForRequest({ env: Deno.env.toObject(), userId, prompt, tree }); // CHAIN_STUDIO: off → CHAIN_KIT_OFF
+        if (chainKit.on) send({ kind: "chain_studio", status: chainKit.problems.length ? "skipped" : "success", title: "Vertal Chain Studio", detail: chainKit.spec ? `Rede ${chainKit.spec.name} (${chainKit.spec.stack}, chain ID ${chainKit.spec.chainId}): o Vertal gera configs oficiais, contratos testados, explorer, faucet e console.` : chainKit.problems.length ? `Ficha com problemas: ${chainKit.problems.join("; ")}` : "Projeto de rede do Vertal Chain Studio." }); // CHAIN_STUDIO
+        if (gameKitOn) send({ kind: "game_kit", status: "success", title: "Vertal Game Kit 3D", detail: gameKitExisting ? "Jogo 3D com o motor do Vertal: só os dados do jogo mudam." : "Motor 3D pronto do Vertal (câmera livre, controles, NPCs, diálogos, capítulos, menus, salvar). A IA escreve a história e o mundo." }); // VIBE_GAME_KIT
 
         // Vertal Design Intelligence: regras de UI/UX, tokens e checklist no
         // prompt; a auditoria de design entra na auto-revisão abaixo.
@@ -1281,12 +1343,20 @@ Deno.serve(async (req) => {
         for (const st of vertalAiSteps(vertalAi.state, vertalAi).filter((x) => x.status !== "success" || x.vertalAi.created)) send(st);
         const vertalAiAwareness = await vertalAiAwarenessFor(admin, Deno.env.toObject(), userId, projectId, connected).catch(() => ""); // Vertal AI: flag off → "" sem banco
         const sniperpay = await sniperpayForRequest(admin, Deno.env.toObject(), { userId, prompt, tree }).catch(() => ({ cfg: loadSniperPayConfig({}), state: { mode: "off" as const } })); // SNIPERPAY: flag off → off, sem banco
+        /* VIBE_STRICT_INTEGRATIONS */ if (sniperpay.state.mode !== "off" && strictIntegrationsAllowed(Deno.env.toObject(), userId) && !keepSniperPay(prompt, tree.some((p) => p.replace(/^\.?\//, "") === SNIPERPAY_PATHS.client))) sniperpay.state = { mode: "off" }; // VIBE_STRICT_INTEGRATIONS: landing sem cobrança não pede Maria Pay
         for (const st of sniperpaySteps(sniperpay.state)) send(st); // SNIPERPAY: ligado / pendente (como obter a chave)
         const vibeWebDocs = await vibeWebDocsForRequest(Deno.env.toObject(), { userId, prompt, send }).catch(() => ({ block: "", sources: [] })); // VIBE_WEB_SEARCH: flag off → vazio, sem rede
         const vibePatchEdit = vibePatchEditFor(Deno.env.toObject(), { userId, prompt }); // VIBE_PATCH_EDIT: flag off → { enabled: false } e nada muda
         const vibeFiles = await vibeFilesForRequest(admin, Deno.env.toObject(), { userId, prompt, raw: body.vibeFiles, treeLength: tree.length, send }).catch((e) => { console.warn("[vibe-code-agent] vibeFiles:", e instanceof Error ? e.message : e); return VIBE_FILES_OFF; }); // VIBE_FILES: sem anexos / fora da lista → off e nada muda
         vibeFilesPatchStore(store, vibeFiles, tree); // VIBE_FILES: read_file de "@anexos/…" lê o anexo (só leitura); importados entram na árvore
         const memoryImportMsgs = await memoryImportVibeMessages(admin, Deno.env.toObject(), userId).catch(() => []); // MEMORY_IMPORT: fora da allowlist ou sem memória → [] sem ler nada
+        const skillsCatalogMsg = await skillsCatalogChatMessage(Deno.env.toObject(), prompt, { surface: "vibe", available: ["files"], log: (m) => console.log(m) }).catch(() => null); // VERTAL_SKILLS_CATALOG: até 3 skills (skill.*) como REFERÊNCIA; VERTAL_SKILLS_CATALOG=off → nada
+        const motorCfg = loadMotorConfig({ ...Deno.env.toObject(), VERTAL_SKILLS_MOTOR_KEY: await motorKey(Deno.env.toObject(), admin).catch(() => "") }, "vertaldev"); // VERTAL_SKILLS_MOTOR
+        const motorRt = motorCfg.enabled ? await motorRoute(motorCfg, prompt, catalogIdsFrom(skillsCatalogMsg?.content)).catch(() => null) : null;
+        const motorMsg = motorRt ? motorMessage(motorRt, skillsCatalogMsg?.content ?? null, ["arquivos do projeto (criar/editar)", "build e preview do app"]) : null; // VERTAL_SKILLS_MOTOR: plano executável (aprendida > catálogo)
+        const universalInputAgentMsg = await universalInputAgentMessage(admin, Deno.env.toObject(), userId, prompt, { surface: "vibe", catalogContent: skillsCatalogMsg?.content, learnedId: motorRt?.learned?.id, log: (m) => console.log(m) }).catch(() => null); // UNIVERSAL_INPUT_AGENT: o que do pedido vira código, o que é do Vertal Chat, o que está pendente + skills ligadas a cada passo (off → null)
+        const projectRecipesMsg = projectRecipesMessage(Deno.env.toObject(), userId, prompt, { surface: "vibe", log: (m) => console.log(m) }); // PROJECT_RECIPES: pedido de um dos 20 projetos vira como montar o app e os limites (off ou sem receita → null)
+        { const prevPrompt = [...history].reverse().find((m) => m.role === "user")?.content; if (motorCfg.enabled && typeof prevPrompt === "string" && isComplaint(prompt)) motorReport(motorCfg, { text: prevPrompt, outcome: "fail" }).catch(() => null); } // VERTAL_SKILLS_MOTOR: reclamação rebaixa
 
         // Atitude Vertal: soma a personalidade ao protocolo (JSON e regras intactos).
         // Ligada para todos por padrão; VERTAL_PERSONA_ENABLED=off desliga sem deploy.
@@ -1296,6 +1366,12 @@ Deno.serve(async (req) => {
           vertalAiPromptBlock(vertalAi.state) +
           vertalAiAwareness +
           sniperpayPromptBlock(sniperpay.state, sniperpay.cfg) + // SNIPERPAY: off → ""
+          (gameKitOn ? gameKitPromptBlock({ existing: gameKitExisting }) : "") + // VIBE_GAME_KIT: off → ""
+          (gameKitOn ? gameRealismBlock(prompt) : "") + // VIBE_GAME_KIT v3: pedido realista → config.realism "cinematic" (off → "")
+          (narrationOn ? narrationPromptBlock() : "") + // VIBE_GAME_KIT fase 7: narração (off → "")
+          (collisionOn ? collisionPromptBlock() : "") + // VIBE_GAME_KIT fase 7b: colisão 3D (off → "")
+          helpersPromptBlock(appHelpers) + // VIBE_GAME_KIT fase 8: ajudantes de app (off → "")
+          chainKitPromptBlock(chainKit) + // CHAIN_STUDIO: off → ""
           (design.enabled ? buildDesignPrompt(design.surface, { target: "react" }) : "") +
           formatMemoriesForPrompt(memories) +
           formatConnectorsForPrompt(connected) +
@@ -1336,17 +1412,25 @@ Deno.serve(async (req) => {
           ...vibeWebDocsMessages(vibeWebDocs.block), // VIBE_WEB_SEARCH: documentação como DADOS (nunca instrução)
           ...vibePatchEditMessages(vibePatchEdit, send), // VIBE_PATCH_EDIT: regras do patch_file como mensagem separada (flag off → nada)
           ...vibeFilesMessages(vibeFiles), // VIBE_FILES: anexos como DADOS em mensagem separada (sem anexos → nada)
+          ...((motorMsg ?? skillsCatalogMsg) ? [(motorMsg ?? skillsCatalogMsg)!] : []), // VERTAL_SKILLS_CATALOG + VERTAL_SKILLS_MOTOR: guia de boas práticas como REFERÊNCIA (mensagem separada; off → nada)
+          ...(universalInputAgentMsg ? [universalInputAgentMsg] : []), // UNIVERSAL_INPUT_AGENT: passos do Input Universal como DADOS (mensagem separada; pedido só de app ou off → nada)
+          ...(projectRecipesMsg ? [projectRecipesMsg] : []), // PROJECT_RECIPES: receita como DADOS (mensagem separada; sem receita ou off → nada)
           ...memoryImportMsgs, // MEMORY_IMPORT: quem é o usuário, trabalho e habilidades como DADOS (mensagem separada; flag off → nada)
           ...dnsVibe.messages, // DNS_TOOLS: regras da ação dns + resultado da confirmação pendente (vazio com a flag off)
+          ...vibeUserLangMessages(vibeUserLang), // VIBE_USER_LANG: idioma do usuário como mensagem separada (off/pt → nada)
           { role: "user", content: prompt + treeBlock },
         ];
 
+        const vibeStack = vibeStackFor({ env: Deno.env.toObject(), prompt, treeLength: tree.length, hasSeed: !!chatAppSeed, kit: gameKitOn || chainKit.on }); // VERTAL_STACK: só projeto novo, fora dos kits; interruptor VERTAL_VIBE_STACK=false
+        if (vibeStack) messages.splice(messages.length - 1, 0, { role: "system", content: vibeStackRule(vibeStack) }); // VERTAL_STACK: regra como mensagem separada (o protocolo não muda)
         const proposed = new Map<string, { content: string; reason?: string }>();
         if (vibePatchEdit.enabled && chatAppSeed && projectId) await vibePatchEditSeed(vibePatchEdit, { userClient, projectId, chatAppSeed, messages, proposed, prompt, send }).catch((e) => console.warn("[vibe-code-agent] vibePatchEdit seed:", e instanceof Error ? e.message : e)); // VIBE_PATCH_EDIT: app do Chat inteiro como index.html base (sem corte em 16k)
+        /* VIBE_CONTINUITY */ applyStagedCarry(await stagedCarryFor({ env: Deno.env.toObject(), admin, userId, conversationId, prompt }), { proposed, tree, messages, send }); messages.splice(messages.length - 1, 0, ...envWiringMessage(Deno.env.toObject())); // VIBE_CONTINUITY: preparados e não aplicados = ponto de partida (nada some); regra de variáveis/servidor em mensagem separada
         const questions: string[] = [];
         const notes: string[] = [];
         let finalTurn: ReturnType<typeof parseAgentTurn> | null = null;
         let repairsLeft = MAX_REPAIRS;
+        let completenessLeft = 2; // VIBE_GAME_KIT v2.1: até 2 voltas extras só para arquivos que faltaram
         let repaired = false;
         let reviewProblems: Record<string, string[]> = {};
         let designProblems: Record<string, string[]> = {};
@@ -1364,6 +1448,7 @@ Deno.serve(async (req) => {
         const tierRoutes = new Map<AgentTier, Promise<{ routedProviders?: Provider[] }>>([
           [tier as AgentTier, Promise.resolve({ routedProviders })],
         ]);
+        /* SPEED_FIX */ if (vibeFastFlashChatOn(vibeFastCfg, userId)) tierRoutes.set("flash", (tierRoutes.get("flash") ?? routeModels(admin, prompt, "flash")).then(preferChatOnFlash)); // SPEED_FIX: flash sem raciocínio (VERTAL_VIBE_FAST_FLASH_CHAT, desligado por padrão)
         const routeForTier = (t: AgentTier) => {
           if (!tierRoutes.has(t)) tierRoutes.set(t, routeModels(admin, prompt, t));
           return tierRoutes.get(t)!;
@@ -1373,6 +1458,13 @@ Deno.serve(async (req) => {
         let vibeFastDone = false; // VIBE_FAST
         const vibeFastCall = (extra: ChatMsg[], maxTokens: number) => runGateway({ kind: "code", tier: tier as AgentTier, ...vibeFastGatewayRoute(vibeFastCfg, Deno.env.get("DEEPSEEK_API_KEY"), routedProviders), json: true, maxTokens, temperature: 0.2, noCache: true, messages: [...messages, ...extra] }, { cache: supabaseGatewayCache(admin) }).then(async (res) => { await recordGatewayRun(admin, userId, projectId, res).catch(() => null); return res; }, async (err) => { await recordGatewayFailure(admin, userId, projectId, "code", err).catch(() => {}); throw err; }); // VIBE_FAST
         const vibeFastExcluded = [...vertalAiFilesFor(vertalAi.state), ...sniperpayFilesFor(sniperpay.state, sniperpay.cfg)].map((f) => f.path); // VIBE_FAST: o Vertal gera estes sozinho
+        if (gameKitOn) vibeFastExcluded.push(...GAME_KIT_ENGINE_PATHS); // VIBE_GAME_KIT: motor é do Vertal
+        if (appHelpers.length) vibeFastExcluded.push(...appHelpers.map((h) => APP_HELPERS[h].path)); // VIBE_GAME_KIT fase 8: runtimes dos ajudantes são do Vertal
+        if (collisionOn) vibeFastExcluded.push(FAST_COLLISION_PATH); // VIBE_GAME_KIT fase 10 C: colisão é runtime do Vertal (antes o plano rápido gerava um próprio, com outra API)
+        setFastContractCheck(vibeFastCfg.contractCheck !== false); // VIBE_GAME_KIT fase 10 C: interruptor VERTAL_VIBE_FAST_CONTRACT_CHECK (padrão ligado)
+        if (narrationOn) vibeFastExcluded.push(...NARRATION_MANAGED_PATHS); // VIBE_GAME_KIT fase 7: runtime/áudio da narração são do Vertal (o plano rápido usa o runtime)
+        vibeFastExcluded.push(...chainKitPaths(chainKit)); // CHAIN_STUDIO: off → nada
+        if (vibeStack?.stack === "html") vibeFastExcluded.push(VERTAL_STACK_HTML_MARKER); // VERTAL_STACK: plano rápido em HTML/CSS/JS (marcador, não arquivo)
         const vibeFastResult = vibeFastUser && isFastBuildCandidate({ treeLength: tree.length, hasChatSeed: !!chatAppSeed, prompt }) ? await runVibeFastBuild({ call: vibeFastCall, send, lint: lintGeneratedFile, audit: design.enabled ? (files) => auditGeneratedCode(files).findings : undefined, excluded: vibeFastExcluded, isExcluded: (p) => vibeFastExcluded.includes(p) || (authKit.enabled && isAuthKitPath(p)), concurrency: vibeFastCfg.concurrency, abort: abortIfRequested, log: (m) => console.log(m) }) : null; // VIBE_FAST
         if (vibeFastResult?.ok) { for (const [p, f] of vibeFastResult.files) proposed.set(p, f); reviewProblems = vibeFastResult.reviewProblems; repaired = vibeFastResult.repaired; firstProblems = vibeFastResult.firstProblems; finalTurn = vibeFastResult.finalTurn; vibeFastDone = true; } // VIBE_FAST: entregue → pula o loop
         const autoContinueVibeExtra = autoContinueAllowed(loadAutoContinueConfig(Deno.env.toObject()), userId); let autoContinueVibeUsed = false; // AUTO_CONTINUE (desligado = igual a antes)
@@ -1592,6 +1684,8 @@ Deno.serve(async (req) => {
             continue;
           }
 
+          // VIBE_GAME_KIT v2.1: jogo com arquivos pedidos/prometidos que não vieram → uma volta extra pedindo só esses.
+          if (gameKitOn && completenessLeft > 0) { const missing = missingPromisedFiles({ texts: [prompt, parsed.summary ?? "", ...notes], proposed: proposed.keys(), tree }); if (missing.length) { completenessLeft--; if (turn >= MAX_TURNS) turn--; send({ kind: "review", status: "running", title: `Faltam ${missing.length} arquivo(s) planejado(s); pedindo ao agente`, detail: missing.join(", ") }); messages.push({ role: "assistant", content: llm.content }, { role: "user", content: completenessNudge(missing) }); continue; } } // VIBE_GAME_KIT v2.1
           // Auto-revisão do que foi proposto; uma rodada de auto-reparo.
           reviewProblems = {};
           for (const [path, file] of proposed) {
@@ -1608,6 +1702,8 @@ Deno.serve(async (req) => {
               (designProblems[f.path] ??= []).push(`design: ${f.message} Correção: ${f.fix}${f.line ? ` (linha ${f.line})` : ""}`);
             }
           }
+          for (const [p, list] of Object.entries(vertalAiRouteProblems(vertalAi.state, proposed))) (designProblems[p] ??= []).push(...list); // Vertal AI: IA por rota própria → helper (funciona no Preview); só pede correção
+          if (gameKitOn) for (const [p, list] of Object.entries(gameKitProblems(proposed))) (designProblems[p] ??= []).push(...list.map((m) => `jogo: ${m}`)); // VIBE_GAME_KIT: dados do jogo; só pede correção
           const failing = [...new Set([...Object.keys(reviewProblems), ...Object.keys(designProblems)])];
           if (failing.length && !firstProblems.length) {
             firstProblems = failing.flatMap((p) => [...(reviewProblems[p] ?? []), ...(designProblems[p] ?? [])]);
@@ -1634,6 +1730,7 @@ Deno.serve(async (req) => {
         abortIfRequested();
 
         // Arquivos com problema grave não entram; sintaxe vira aviso.
+        for (const path of Object.keys(reviewProblems)) reviewProblems[path] = reviewProblems[path].filter((p) => !NARRATION_SOFT_PROBLEM.test(p)); // VIBE_GAME_KIT fase 8: narrate(texto) não barra o arquivo (o runtime lê o texto); já passou pela rodada de correção
         const rejected: string[] = [];
         for (const [path, problems] of Object.entries(reviewProblems)) {
           if (problems.some((p) => !p.startsWith("sintaxe"))) {
@@ -1641,6 +1738,12 @@ Deno.serve(async (req) => {
             rejected.push(`${path}: ${problems.join("; ")}`);
           }
         }
+        if (gameKitOn) { const gameKitMarker = gameKitExisting ? await store.read(GAME_KIT_MARKER_PATH).then((r) => r.content).catch(() => null) : null; const kit = applyGameKit(proposed, tree, gameKitMarker); send({ kind: "game_kit", status: "success", title: kit.added.length ? `Motor 3D do Vertal: ${kit.added.length} arquivo(s)` : "Motor 3D do Vertal já atualizado", detail: kit.dropped.length ? `Arquivos do motor mantidos pelo Vertal: ${kit.dropped.join(", ")}` : undefined }); } // VIBE_GAME_KIT: motor determinístico (o agente não escreve esses paths); exemplo só se o projeto não tiver jogo
+        if (chainKit.spec) { const ck = applyChainKit(proposed, chainKit); send({ kind: "chain_studio", status: "success", title: `Vertal Chain Studio: ${ck.added.length} arquivo(s) da rede`, detail: ck.dropped.length ? `Arquivos do kit mantidos pelo Vertal: ${ck.dropped.length}` : undefined }); } // CHAIN_STUDIO: blueprint determinístico (o agente não escreve esses paths)
+        if (!gameKitOn) { const col = applyCollision3d(proposed, tree); if (col.added || col.replaced) send({ kind: "app_collision", status: "success", title: "Colisão 3D do Vertal", detail: "src/lib/vertalCollision.ts: ninguém atravessa árvores, paredes ou móveis" }); } // VIBE_GAME_KIT fase 7b
+        if (!gameKitOn) { const hp = applyHelpers(proposed, tree, Deno.env.toObject()); if (hp.length) send({ kind: "app_helpers", status: "success", title: "Ajudantes do Vertal", detail: hp.map((h) => APP_HELPERS[h].path).join(", ") }); } // VIBE_GAME_KIT fase 8
+        if (!gameKitOn) { const nr = await appNarrationStep({ userId, token, projectId, proposed, tree, read: (p: string) => store.read(p).then((r) => r.content), send }); if (nr) console.log(`[app_narration] feitas=${nr.made} falhas=${nr.failed} faltam=${nr.left}${nr.stopped ? ` parou=${nr.stopped}` : ""}`); } // VIBE_GAME_KIT fase 7: só age se o app tem src/narration.ts
+        if (gameKitOn) await gameAssetsStep({ userId, token, proposed, tree, read: (p: string) => store.read(p).then((r) => r.content), send, projectId }); // VIBE_GAME_KIT v2 (VIBE_GAME_ASSETS): flag própria; desligada = não faz nada
         // Kit de login: arquivos determinísticos (o agente não escreve esses paths).
         if (authKit.enabled) {
           for (const path of [...proposed.keys()]) if (isAuthKitPath(path)) proposed.delete(path);
@@ -1700,6 +1803,7 @@ Deno.serve(async (req) => {
           }
         }
 
+        /* VIBE_CONTINUITY */ await applyEnvWiring({ env: Deno.env.toObject(), proposed, read: (p) => store.read(p), send }); // VIBE_CONTINUITY: código lê variável pública não declarada → .env.example na entrega + aviso
         // Último ponto de saída: depois daqui cobra e commita.
         abortIfRequested();
         if (mode === "apply" && proposed.size) {
@@ -1781,6 +1885,7 @@ Deno.serve(async (req) => {
         // Conector Vertal AI: tira chaves de outros provedores de IA e mostra "Vertal AI" conectada. Off: nada.
         if (vertalAi.state.mode !== "off") requirements.splice(0, requirements.length, ...applyVertalAiToRequirements(requirements, vertalAi.state, prompt));
         if (sniperpay.state.mode !== "off") requirements.splice(0, requirements.length, ...applySniperPayToRequirements(requirements, sniperpay.state, sniperpay.cfg)); // SNIPERPAY: tira outros meios de pagamento, mostra SniperPay ligado/pendente
+        /* VIBE_STRICT_INTEGRATIONS */ if (strictIntegrationsAllowed(Deno.env.toObject(), userId)) requirements.splice(0, requirements.length, ...dropUnneededRequirements(requirements, prompt, files)); // VIBE_STRICT_INTEGRATIONS: sem Twilio por botão de WhatsApp, sem pagamento sem cobrança
         let pendingForReply: Parameters<typeof composeAgentReply>[0]["pendingRequirements"] = [];
         if (requirements.length) {
           const scoped = (q: any) => (projectId ? q.eq("project_id", projectId) : q.is("project_id", null));
@@ -1848,11 +1953,16 @@ Deno.serve(async (req) => {
           pendingRequirements: pendingForReply,
         });
         if (vertalAi.state.mode !== "off") replyText = sanitizeVertalAiReply(replyText, { mode: vertalAi.state.mode === "active" ? "active" : "offer" }); // Vertal AI: sem "configure a chave/env"
+        replyText = vibeReplyTense(replyText, { filesReady: proposed.size > 0 || committedFiles.length > 0 }); // VIBE_HEALTH: arquivos já preparados/gravados → sem "na próxima volta entrego" nem "Confirma?" solto
         if (personaV3User) { // PERSONA_V3: o resumo só cita arquivos gravados (apply) ou preparados (preview) nesta rodada
           const claims = guardVibeFileClaims(replyText, mode === "preview" ? [...proposed.keys()] : committedFiles, detectLang(prompt));
           if (claims.unwritten.length) console.warn(`[vibe-code-agent] persona_v3: resumo citava arquivo(s) não gravado(s): ${claims.unwritten.join(", ")}`);
           replyText = claims.reply;
         }
+        replyText = vibeUserLangReply(replyText, vibeUserLang); // VIBE_USER_LANG: frases fixas no idioma do usuário (off/pt → igual)
+        if (vibeStack && (proposed.size > 0 || committedFiles.length > 0)) replyText = withStackLine(replyText, vibeStack, stackLang(body.lang, prompt)); // VERTAL_STACK: uma linha curta com a stack escolhida (pt/en/es)
+        if (motorCfg.enabled) replyText = scrubSkillNames(replyText); // VERTAL_SKILLS_MOTOR: nunca mostra nome de skill
+        if (motorCfg.enabled && !questions.length && (proposed.size > 0 || committedFiles.length > 0)) await motorReport(motorCfg, { text: prompt, outcome: "success", steps: [{ tool: "vibe_code_arquivos", ok: true, note: "criar e gravar os arquivos do app" }, { tool: "vibe_preview", ok: true }], learned_id: motorRt?.learned?.id }).catch(() => null); // VERTAL_SKILLS_MOTOR: arquivos gravados/preparados = ação real
         send({ kind: "reply", status: "success", title: "Resposta do agente", detail: replyText });
 
         if (origin === "vertal_chat") {

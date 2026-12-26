@@ -31,7 +31,7 @@ export function vibeConversationFromSearch(search: string): string | null {
  * projeto) e com origin 'vertal_chat', que o servidor usa para barrar nova delegação.
  * "status" não chama a função (lê a conversa direto do banco).
  */
-export function vibeCodeRequestBody(action: VibeCodeAction, chatConversationId?: string | null): Record<string, unknown> | null {
+export function vibeCodeRequestBody(action: VibeCodeAction, chatConversationId?: string | null, lang?: 'pt' | 'en' | 'es' | null): Record<string, unknown> | null {
   const base = {
     origin: VIBE_CODE_CHAT_ORIGIN,
     delegationDepth: 1,
@@ -39,6 +39,8 @@ export function vibeCodeRequestBody(action: VibeCodeAction, chatConversationId?:
     ...(chatConversationId ? { chatConversationId } : {}),
     // Projeto do app criado no chat: o Vibe Code abre esse projeto (não um vazio).
     ...('projectId' in action && action.projectId ? { projectId: action.projectId } : {}),
+    // VIBE_USER_LANG: idioma da conversa do chat (só com a flag de idioma ligada; null = nada muda). O servidor confere a flag.
+    ...(lang ? { lang } : {}),
   };
   switch (action.op) {
     case 'start':
@@ -59,6 +61,8 @@ export interface VibeStreamSummary {
   title?: string;
   reply: string;
   files: string[];
+  /** O Vibe Code gravou (commit) os arquivos em vez de deixar na prévia. */
+  applied?: boolean;
   error?: string;
   done?: string;
 }
@@ -80,8 +84,9 @@ export function summarizeVibeStream(raw: string): VibeStreamSummary {
       if (typeof evt.title === 'string') out.title = evt.title;
     } else if (kind === 'reply' && typeof evt.detail === 'string') {
       out.reply = evt.detail;
-    } else if (kind === 'diff' && typeof evt.path === 'string' && !out.files.includes(evt.path)) {
-      out.files.push(evt.path);
+    } else if ((kind === 'diff' || kind === 'commit') && typeof evt.path === 'string') {
+      if (!out.files.includes(evt.path)) out.files.push(evt.path); // contagem real (sem teto): o cartão diz o mesmo número que o Vibe Code grava
+      if (kind === 'commit') out.applied = true;
     } else if (kind === 'error') {
       out.error = typeof evt.title === 'string' ? evt.title : 'O Vibe Code parou.';
     } else if (kind === 'done' && typeof evt.title === 'string') {
@@ -107,7 +112,7 @@ export interface VibeResumeDeps {
 }
 
 /** Espera o build que seguiu em segundo plano gravar a resposta. null = ainda não terminou. */
-export async function waitForVibeResult(deps: VibeResumeDeps): Promise<{ reply: string; files: string[] } | null> {
+export async function waitForVibeResult(deps: VibeResumeDeps): Promise<{ reply: string; files: string[]; applied?: boolean } | null> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const now = deps.now ?? (() => Date.now());
   const maxMs = deps.maxMs ?? RESUME_MAX;
@@ -115,7 +120,7 @@ export async function waitForVibeResult(deps: VibeResumeDeps): Promise<{ reply: 
   const until = now() + maxMs;
   for (;;) {
     const row = await deps.fetchLast().catch(() => null);
-    if (row && typeof row.content === 'string' && row.content.trim()) return { reply: row.content, files: stepsToFiles(row.steps) };
+    if (row && typeof row.content === 'string' && row.content.trim()) return { reply: row.content, files: stepsToFiles(row.steps), ...(Array.isArray(row.steps) && row.steps.some((x) => (x as { kind?: unknown })?.kind === 'commit') ? { applied: true } : {}) };
     if (now() + pollMs > until) return null;
     await sleep(pollMs);
   }

@@ -12,6 +12,7 @@ import { KYC_LIMITS, isKycLang, kycLang, type KycLang } from '../../supabase/fun
 import { kycTexts, type KycTexts } from '@/lib/kyc/i18n';
 import { phoneFinish, phoneOpen, phoneUpload, type KycPhoneView } from '@/lib/kyc/client';
 import { shrinkToLimit } from '@/lib/kyc/capture';
+import { isPdfBlob, pdfFirstPageToJpeg, photoName } from '@/lib/kyc/pdfToPhoto';
 import { KycCamera } from '@/components/kyc/KycCamera';
 
 type ErrKey = keyof KycTexts['errors'];
@@ -20,7 +21,7 @@ type Slot = KycPhoneView['uploadSlots'][number];
 const ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf';
 
 function errKey(e: string | undefined): ErrKey {
-  const known: ErrKey[] = ['expired', 'used_elsewhere', 'invalid_link', 'ended', 'too_large', 'type', 'no_file_input', 'live_camera_only'];
+  const known: ErrKey[] = ['expired', 'used_elsewhere', 'invalid_link', 'ended', 'too_large', 'type', 'no_file_input', 'live_camera_only', 'needs_photo', 'page_changed'];
   if (e === 'mismatch') return 'type';
   return (known as string[]).includes(String(e)) ? (e as ErrKey) : 'generic';
 }
@@ -80,22 +81,46 @@ export default function KycPhonePage() {
 
   const startReview = useCallback((slot: Slot, blob: Blob, name: string) => {
     setCamera(null);
+    if (isPdfBlob(blob) && slot.photoOnly) {
+      // O site só aceita foto (ex.: X): a 1ª página do PDF vira JPEG aqui no celular; a pessoa confere antes de enviar.
+      setBusy(true);
+      void pdfFirstPageToJpeg(blob).then((jpg) => {
+        setBusy(false);
+        if (!jpg) {
+          setError('needs_photo');
+          return;
+        }
+        setNotice(t.pdfConverted);
+        setReview({ slot, blob: jpg, name: photoName(name), url: URL.createObjectURL(jpg) });
+      });
+      return;
+    }
     setReview({ slot, blob, name, url: URL.createObjectURL(blob) });
-  }, []);
+  }, [t.pdfConverted]);
 
   const send = async (blob: Blob) => {
     if (!review) return;
     setBusy(true);
-    const res = await phoneUpload(token, blob, { slot: review.slot.slot, side: review.slot.side, name: review.name });
+    let res = await phoneUpload(token, blob, { slot: review.slot.slot, side: review.slot.side, name: review.name });
+    if (!res.ok && res.error === 'page_changed' && res.view && res.mimeFits?.length === 1) {
+      // A página do site mudou: o link já foi re-armado para o campo novo; reenvia uma vez para ele.
+      const next = res.view.uploadSlots.find((s) => s.slot === res.mimeFits![0]);
+      if (next && !(isPdfBlob(blob) && next.photoOnly)) {
+        setView(res.view);
+        res = await phoneUpload(token, blob, { slot: next.slot, side: next.side, name: review.name });
+        if (res.ok) setNotice(t.pageChangedResent);
+      }
+    }
     setBusy(false);
     if (res.view) setView(res.view);
     if (!res.ok) {
       setError(errKey(res.error));
+      if (res.error === 'needs_photo' || res.error === 'page_changed') setReview(null);
       return;
     }
     setReview(null);
     setError(null);
-    setNotice(t.sentOk);
+    setNotice((n) => (n === t.pageChangedResent ? n : t.sentOk));
   };
 
   const finish = async (op: 'done' | 'cancel') => {

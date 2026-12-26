@@ -21,6 +21,10 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    // Vertal Linux (modo Local): proot/loader precisam existir como arquivos em nativeLibraryDir (são executados, não carregados)
+    packagingOptions {
+        jniLibs { useLegacyPackaging true }
+    }
     buildTypes {
         release {
             minifyEnabled false

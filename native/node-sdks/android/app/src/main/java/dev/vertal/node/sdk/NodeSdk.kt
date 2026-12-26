@@ -6,7 +6,7 @@ import android.app.Application
 /**
  * Interface comum dos SDKs de compartilhamento de banda do Vertal Node (Android).
  *
- * Só UM provedor entra em cada APK: o flavor de build escolhe (cashraven, padrão | honeygain | bright), via
+ * Só UM provedor entra em cada APK: o flavor de build escolhe (cashraven, padrão | honeygain | bright | earnfm), via
  * `-PNODE_SDK_PROVIDER` ou `NODE_SDK_PROVIDER`. Assim dois SDKs nunca disputam a mesma conexão
  * e não há conflito de exclusividade com os parceiros. Cada flavor fornece `NodeSdkFactory.create()`
  * em `src/<flavor>/java/dev/vertal/node/sdk/`.
@@ -77,6 +77,6 @@ enum class NodeSdkProvider(val id: String, val enabled: Boolean, val docsUrl: St
     BRIGHT("bright", false, "https://docs.bright-sdk.com/integration-guides/android-sdk"),
     // TODO(infatica): aguardando aprovação do parceiro.
     INFATICA("infatica", false, "https://infatica-sdk.io"),
-    // TODO(earnfm): aguardando aprovação do parceiro.
-    EARNFM("earnfm", false, "https://earn.fm/en/business/apps"),
+    // Adapter pronto (flavor `earnfm`), desligado até a verificação de identidade e o contrato na EarnFM.
+    EARNFM("earnfm", false, "https://sdk-docs.earn.fm/integration-guides/android/"),
 }

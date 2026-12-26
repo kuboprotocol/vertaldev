@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import TLDrawEditor from '@/components/canvas/TLDrawEditor';
-import type { DesignCopy } from './DesignGallery';
+import { notifyDesignLibraryChanged, useDesignLibraryChanged, type DesignCopy } from './DesignGallery';
 import CanvasInfoPanel from '@/components/canvas/CanvasInfoPanel';
 import type { CanvasSpec } from '@/lib/chatAgent/contract';
 import { applyCanvasSpec } from './canvasFromChat';
@@ -91,6 +91,7 @@ export function CanvasDesignStudio({ initialCopy, onCopyConsumed }: CanvasDesign
   useEffect(() => {
     void loadLibrary();
   }, [loadLibrary]);
+  useDesignLibraryChanged(loadLibrary);
 
   // Cópia aberta pela Galeria: vira um design novo (sem id), e o original não muda.
   // Layout vindo do Vertal Chat: espera o editor novo montar e desenha as formas nele.
@@ -163,7 +164,7 @@ export function CanvasDesignStudio({ initialCopy, onCopyConsumed }: CanvasDesign
     }
     setCurrentId(data.id);
     toast.success('Design guardado na sua biblioteca.');
-    void loadLibrary();
+    notifyDesignLibraryChanged();
   };
   saveRef.current = () => void handleSave();
 
@@ -223,7 +224,7 @@ export function CanvasDesignStudio({ initialCopy, onCopyConsumed }: CanvasDesign
       return;
     }
     toast.success(item.is_published ? 'Design despublicado.' : 'Design publicado na galeria.');
-    void loadLibrary();
+    notifyDesignLibraryChanged();
   };
 
   const deleteDesign = async (item: LibraryItem) => {
@@ -237,7 +238,7 @@ export function CanvasDesignStudio({ initialCopy, onCopyConsumed }: CanvasDesign
     }
     if (currentId === item.id) setCurrentId(null);
     toast.success('Design excluído.');
-    void loadLibrary();
+    notifyDesignLibraryChanged();
   };
 
   const handleUpload = async (event: ChangeEvent<HTMLInputElement>) => {

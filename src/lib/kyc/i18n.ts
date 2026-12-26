@@ -43,7 +43,11 @@ export interface KycTexts {
   sentOk: string;
   allDone: string;
   closeTab: string;
-  errors: Record<'expired' | 'used_elsewhere' | 'invalid_link' | 'ended' | 'too_large' | 'type' | 'no_file_input' | 'live_camera_only' | 'camera_denied' | 'camera_missing' | 'generic', string>;
+  errors: Record<'expired' | 'used_elsewhere' | 'invalid_link' | 'ended' | 'too_large' | 'type' | 'no_file_input' | 'live_camera_only' | 'camera_denied' | 'camera_missing' | 'generic' | 'needs_photo' | 'page_changed', string>;
+  /** PDF virou foto (1ª página) porque o site só aceita imagem. */
+  pdfConverted: string;
+  /** A página do site mudou: o mesmo link já vale para o campo novo. */
+  pageChangedResent: string;
   face: Record<FaceTip, string>;
   doc: Record<DocTip, string>;
   cameraStart: string;
@@ -106,6 +110,8 @@ const pt: KycTexts = {
   reviewShrink: 'Reduzir o tamanho (mesma foto, menos pixels)',
   sending: 'Enviando…',
   sentOk: 'Pronto. Coloquei no site.',
+  pdfConverted: 'O site só aceita foto: transformei a 1ª página do PDF em imagem. Confira antes de enviar.',
+  pageChangedResent: 'O site mudou de página; mandei para o campo novo.',
   allDone: 'Tudo certo. Pode voltar ao computador: o agente continua.',
   closeTab: 'Você já pode fechar esta aba.',
   errors: {
@@ -115,7 +121,9 @@ const pt: KycTexts = {
     ended: 'Esta verificação já terminou.',
     too_large: 'Arquivo grande demais (máximo 4 MB).',
     type: 'Use foto (JPG, PNG, WEBP, HEIC) ou PDF.',
-    no_file_input: 'O site mudou de página. Volte ao computador e veja o agente.',
+    no_file_input: 'O site mudou de página e não achei um campo para o arquivo. Veja o agente no computador.',
+    needs_photo: 'Este site pede uma FOTO do documento (não aceita PDF). Tire uma foto ou escolha uma imagem.',
+    page_changed: 'O site mudou de página. Já ajustei o link para o campo novo: toque em enviar de novo.',
     live_camera_only: 'Esta etapa usa só a câmera ao vivo do site.',
     camera_denied: 'A câmera foi bloqueada. Libere nas permissões do navegador ou escolha uma foto do celular.',
     camera_missing: 'Não encontrei câmera neste aparelho. Escolha uma foto do celular.',
@@ -203,6 +211,8 @@ const en: KycTexts = {
   reviewShrink: 'Make it smaller (same photo, fewer pixels)',
   sending: 'Sending…',
   sentOk: 'Done. It is on the site.',
+  pdfConverted: 'The site only takes photos: I turned page 1 of the PDF into an image. Check it before sending.',
+  pageChangedResent: 'The site moved to another page; I sent it to the new field.',
   allDone: 'All set. Go back to your computer: the agent continues.',
   closeTab: 'You can close this tab now.',
   errors: {
@@ -212,7 +222,9 @@ const en: KycTexts = {
     ended: 'This check has already ended.',
     too_large: 'File too large (4 MB max).',
     type: 'Use a photo (JPG, PNG, WEBP, HEIC) or a PDF.',
-    no_file_input: 'The site moved to another page. Check the agent on your computer.',
+    no_file_input: 'The site moved to another page and there is no file field there. Check the agent on your computer.',
+    needs_photo: 'This site wants a PHOTO of the document (no PDF). Take a photo or pick an image.',
+    page_changed: 'The site moved to another page. The link now points to the new field: tap send again.',
     live_camera_only: 'This step only uses the site\'s live camera.',
     camera_denied: 'The camera is blocked. Allow it in your browser settings or pick a photo.',
     camera_missing: 'No camera found on this device. Pick a photo instead.',
@@ -300,6 +312,8 @@ const es: KycTexts = {
   reviewShrink: 'Reducir el tamaño (misma foto, menos píxeles)',
   sending: 'Enviando…',
   sentOk: 'Listo. Ya está en el sitio.',
+  pdfConverted: 'El sitio solo acepta fotos: convertí la 1ª página del PDF en imagen. Revísala antes de enviar.',
+  pageChangedResent: 'El sitio cambió de página; lo envié al campo nuevo.',
   allDone: 'Todo listo. Vuelve a la computadora: el agente continúa.',
   closeTab: 'Ya puedes cerrar esta pestaña.',
   errors: {
@@ -309,7 +323,9 @@ const es: KycTexts = {
     ended: 'Esta verificación ya terminó.',
     too_large: 'Archivo demasiado grande (máximo 4 MB).',
     type: 'Usa una foto (JPG, PNG, WEBP, HEIC) o un PDF.',
-    no_file_input: 'El sitio cambió de página. Revisa el agente en la computadora.',
+    no_file_input: 'El sitio cambió de página y no hay campo para el archivo. Revisa el agente en la computadora.',
+    needs_photo: 'Este sitio pide una FOTO del documento (no acepta PDF). Toma una foto o elige una imagen.',
+    page_changed: 'El sitio cambió de página. El enlace ya apunta al campo nuevo: toca enviar otra vez.',
     live_camera_only: 'Este paso solo usa la cámara en vivo del sitio.',
     camera_denied: 'La cámara está bloqueada. Permítela en el navegador o elige una foto.',
     camera_missing: 'No encontré cámara en este dispositivo. Elige una foto.',

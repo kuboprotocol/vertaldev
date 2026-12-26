@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import { supabase } from '@/integrations/supabase/client'
 import { useAuth } from '@/hooks/useAuth'
 import { useSubscription } from '@/hooks/useSubscription'
-import { getPlanConfig, PLAN_CONFIG } from '@/lib/planConfig'
+import { getPlanConfig } from '@/lib/planConfig'
 import {
   Accordion,
   AccordionContent,
@@ -23,6 +23,7 @@ import {
   TOPUP_PRICES,
   USD_CARD_NOTICE,
   BRL_COPY,
+  comparisonMonthlyPrices,
   formatPlanPrice,
   looksBrazilian,
   type PayCurrency,
@@ -423,7 +424,7 @@ export default function PricingPage() {
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
                 {[
-                  ['Price per month', '$0', '$4.99', '$19.99', '$49.99'],
+                  ['Price per month', ...comparisonMonthlyPrices(currency)],
                   ['Credits per month', '5', '50', '200', '650'],
                   ['Rewards (optional)', 'Yes', 'Yes', 'Yes', 'Yes'],
                   ['Pop-up ads', 'None', 'None', 'None', 'None'],
@@ -494,8 +495,6 @@ export default function PricingPage() {
             </button>
             .
           </p>
-          {/* Sanity check: ensure PLAN_CONFIG keys used above still exist */}
-          <span className="sr-only">{Object.keys(PLAN_CONFIG).join(',')}</span>
         </div>
       </section>
 

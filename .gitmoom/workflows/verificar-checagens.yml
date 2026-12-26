@@ -1,0 +1,439 @@
+# Checagens menores do vertaldev no GitMoon Action, no lugar destes workflows do GitHub Actions:
+# verify-deploy-configs, wgsl-sanitizer, preflight-fuzz, verify-fc-summary, env-check, post-migration-security,
+# trade-ai-security, chain-studio, vertal-chat-extension, vertal-code-ai-guard e regression-test-note.
+# Roda em todo push que o motor recebe: main e, com ENGINE_PUSH_BRANCHES=kuboprotocol/vertal-dev=**, os branches
+# de trabalho que o espelho traz do GitHub (os branches dos PRs). O resultado fica como status no commit do GitMoon,
+# o mesmo SHA do GitHub (docs/CHECAGENS-GITMOON.md).
+# Diferenças: o motor ainda não filtra por `paths` (tudo roda em todo push), roda um Deno só (2.x) e não tem WebKit.
+name: Checagens do vertaldev
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  configs:
+    name: Configs de deploy (render.yaml)
+    timeout-minutes: 5
+    steps:
+    - name: render.yaml existe, é YAML válido e tem o 301 canônico
+      run: |
+        test -f render.yaml || { echo "Falta render.yaml na raiz."; exit 1; }
+        python3 - <<'PY'
+        import sys
+        try:
+            import yaml
+        except ImportError:
+            yaml = None
+        if yaml is None:
+            print("PyYAML não está na imagem: só confiro que o arquivo existe e tem a regra.")
+            t = open('render.yaml').read()
+            ok = 'lovable.app' in t and 'kubovibe.dev' in t and '301' in t
+        else:
+            c = yaml.safe_load(open('render.yaml'))
+            ok = False
+            for svc in c.get('services', []):
+                for rt in svc.get('routes', []):
+                    if (rt.get('type') == 'redirect' and rt.get('status') == 301
+                            and 'kubovibe.dev' in (rt.get('destination') or '')
+                            and 'lovable.app' in ((rt.get('condition') or {}).get('host') or '')):
+                        ok = True
+        if not ok:
+            print('Falta o 301 *.lovable.app → kubovibe.dev no render.yaml'); sys.exit(1)
+        print('render.yaml ok (301 canônico presente)')
+        PY
+  wgsl:
+    name: 'WGSL sanitizer (Deno: integração + fuzz)'
+    timeout-minutes: 20
+    env:
+      DENO_NO_PACKAGE_JSON: '1'
+    steps:
+    - name: Integração (todas as etapas)
+      run: |
+        deno --version
+        deno test --allow-net --allow-env --allow-read --allow-write --no-check supabase/functions/wgsl-sanitizer/index_test.ts
+    - name: Fuzz (todas as etapas)
+      run: |
+        deno test --allow-net --allow-env --allow-read --allow-write --no-check supabase/functions/wgsl-sanitizer/fuzz_test.ts
+      if: always()
+  preflight:
+    name: Preflight CORS fuzz (Origin, Request-Method, Request-Headers)
+    timeout-minutes: 20
+    env:
+      FUZZ_STATE_DIR: ${{ github.workspace }}/.rls-test-fuzz-state
+      DENO_NO_PACKAGE_JSON: '1'
+    steps:
+    - name: .env de teste
+      run: |
+        cat > .env <<EOF
+        VITE_SUPABASE_URL=https://ci-fuzz.example.supabase.co
+        VITE_SUPABASE_PUBLISHABLE_KEY=ci-publishable-key
+        SUPABASE_URL=https://ci-fuzz.example.supabase.co
+        SUPABASE_ANON_KEY=ci-anon-key
+        SUPABASE_SERVICE_ROLE_KEY=ci-service-role-key
+        RLS_TEST_SECRET=integration-test-secret
+        EOF
+        mkdir -p "$FUZZ_STATE_DIR"
+    - name: Fuzz por filtro
+      run: |
+        overall=0
+        while IFS= read -r f; do
+          f="$(echo "$f" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          [ -z "$f" ] && continue
+          echo "== deno test --filter \"$f\""
+          deno test --allow-net --allow-env --allow-read --allow-write --no-check --filter "$f" supabase/functions/rls-test-create-user/integration.test.ts || overall=1
+        done <<'FILTERS'
+        Allow-Origin is exactly
+        Vary: Origin and Access-Control-Expose-Headers MUST be absent
+        cross-origin — no Allow-Credentials
+        property-based fuzzing of Access-Control-Request-Method
+        fuzz with deterministic SHRINKING
+        fast-check property-based SHRINKING
+        property-based fuzzing of Access-Control-Request-Headers
+        fast-check property-based SHRINKING
+        FILTERS
+        exit "$overall"
+  fc-summary:
+    name: verify-fc-summary (smoke + paginação + fuzz EOL)
+    timeout-minutes: 20
+    steps:
+    - name: Smoke
+      run: |
+        chmod +x .github/scripts/verify-fc-summary.sh \
+                 .github/scripts/test-verify-fc-summary.sh
+        bash .github/scripts/test-verify-fc-summary.sh
+    - name: Paginação de artefatos
+      run: |
+        chmod +x .github/scripts/test-artifacts-pagination.sh
+        bash .github/scripts/test-artifacts-pagination.sh
+    - name: Parser (fuzz EOL)
+      run: |
+        chmod +x .github/scripts/fixture-eol-fuzzer.sh
+        bash .github/scripts/fixture-eol-fuzzer.sh test-parser
+    - name: Fuzz EOL seed 1 (300)
+      run: |
+        mkdir -p fuzz-failures/baseline
+        bash .github/scripts/fixture-eol-fuzzer.sh fuzz \
+          --iters 300 --seed 1 \
+          --failures-out "$GITMOON_WORKSPACE/fuzz-failures/baseline"
+    - name: Fuzz EOL seed 10000 (500)
+      run: |
+        mkdir -p fuzz-failures/extended
+        bash .github/scripts/fixture-eol-fuzzer.sh fuzz \
+          --iters 500 --seed 10000 \
+          --failures-out "$GITMOON_WORKSPACE/fuzz-failures/extended"
+    - name: Fuzz EOL seed da execução (250)
+      run: |
+        SEED=$(( $(date +%s) % 2147483647 ))
+        echo "Seed desta execução: ${SEED}"
+        mkdir -p fuzz-failures/runid
+        bash .github/scripts/fixture-eol-fuzzer.sh fuzz --iters 250 --seed "${SEED}" --failures-out "$GITMOON_WORKSPACE/fuzz-failures/runid"
+    - name: Falhas do fuzz (comando para reproduzir)
+      run: |
+        shopt -s nullglob
+        for f in fuzz-failures/*/failures.jsonl; do echo "── $f"; cat "$f"; done
+      if: failure()
+  env-check:
+    name: env-check (setup-env.sh)
+    timeout-minutes: 10
+    steps:
+    - name: Templates present
+      run: |
+        test -f .env.example
+        test -f supabase/functions/.env.example
+    - name: setup-env.sh --help (exit 0)
+      run: |
+        bash scripts/setup-env.sh --help
+    - name: setup-env.sh --dry-run (exit 0, no files written)
+      run: |
+        rm -f .env supabase/functions/.env
+        bash scripts/setup-env.sh --dry-run
+        test ! -f .env
+        test ! -f supabase/functions/.env
+    - name: Unknown flag → exit 2
+      run: |
+        set +e
+        bash scripts/setup-env.sh --bogus
+        code=$?
+        set -e
+        test "$code" -eq 2
+    - name: Copy templates → exit 0, files exist
+      run: |
+        bash scripts/setup-env.sh
+        test -f .env
+        test -f supabase/functions/.env
+    - name: --validate on freshly copied templates → exit 3 (placeholders)
+      run: |
+        set +e
+        bash scripts/setup-env.sh --validate
+        code=$?
+        set -e
+        test "$code" -eq 3
+    - name: --validate after filling required vars → exit 0
+      run: |
+        cat > .env <<'EOF'
+        VITE_SUPABASE_URL="https://abcdefgh.supabase.co"
+        VITE_SUPABASE_PUBLISHABLE_KEY="eyJrealtokenvalueforci.signedpayload.signature"
+        VITE_SUPABASE_PROJECT_ID="abcdefgh"
+        EOF
+        cat > supabase/functions/.env <<'EOF'
+        SUPABASE_URL="https://abcdefgh.supabase.co"
+        SUPABASE_ANON_KEY="eyJrealanonkeyforci.signedpayload.signature"
+        SUPABASE_SERVICE_ROLE_KEY="eyJrealsrkeyforci.signedpayload.signature"
+        EOF
+        bash scripts/setup-env.sh --validate --report --report-json
+    - name: Validate JSON report shape
+      run: |
+        test -f reports/env-check.json
+        node -e "const j=require('./reports/env-check.json'); if(j.status!=='pass')process.exit(1); if(!Array.isArray(j.entries)||j.entries.length<6)process.exit(2);"
+    - name: Validate JSON report against schema
+      run: |
+        test -f reports/env-check.json
+        test -f reports/env-check.schema.json
+        node scripts/validate-env-report.mjs reports/env-check.json reports/env-check.schema.json
+    - name: Unit tests for setup-env.sh
+      run: |
+        bash scripts/setup-env.test.sh
+  seguranca-migrations:
+    name: Segurança das migrations e edge functions (lint estático)
+    timeout-minutes: 10
+    steps:
+    - name: Padrões proibidos nas migrations
+      run: |
+        set -euo pipefail
+        echo "🔍 Verificando padrões proibidos em supabase/migrations/**"
+
+        # Migrations históricas já aplicadas e auditadas contra o banco de
+        # produção (2026-09-25): as funções SECURITY DEFINER sem search_path
+        # destes arquivos foram removidas ou recriadas com search_path fixo
+        # por migrations posteriores, e a tabela performance_metrics (criada
+        # sem RLS) não existe mais. Migrations novas continuam verificadas.
+        AUDITED_LEGACY=(
+          20260607200736_72ecd9d0-461b-451a-a99a-e58dd594fd2e.sql
+          20260607202210_93725712-6bcf-4558-82a0-794784deeece.sql
+          20260607210209_2d3b9a65-9ac7-40a2-89a1-3eba312b890b.sql
+          20260608031423_ef00b636-502e-4443-b8f8-89e436308a81.sql
+          20260608151215_bf0b0faf-cf06-4da4-9031-3e0368e44588.sql
+          20260608161731_0d069cd4-c253-43e9-91f1-3b5d66f8e190.sql
+          20260611233127_0652d94d-5262-4fbc-8e6d-ba94f0a68395.sql
+          # Production history recovered verbatim from
+          # supabase_migrations.schema_migrations (2026-11-27). Already applied
+          # in production and kept byte-for-byte, so they are not edited here.
+          20260910233017_part_001_initial_schema.sql
+          20260912165052_vibe_code_checkpoints_and_sandbox_sessions.sql
+          20260915060930_contact_requests_table.sql
+          20260925131201_kubo_prime_orchestrator_fase1_tables.sql
+          20261110143305_shortlinks_schema_fix.sql
+          20260927230736_create_user_credits_table.sql
+          20260927230940_shortlinks_rewards_functions.sql
+        )
+        is_audited() {
+          local b; b=$(basename "$1")
+          [[ "$b" < "20260607000000" ]] && return 0
+          local a; for a in "${AUDITED_LEGACY[@]}"; do [[ "$b" == "$a" ]] && return 0; done
+          return 1
+        }
+
+        # CREATE TABLE em public sem GRANT na mesma migration
+        bad=0
+        for f in $(git ls-files 'supabase/migrations/*.sql'); do
+          # Skip static lint for legacy migrations manually audited and fixed in the DB
+          if is_audited "$f"; then
+            continue
+          fi
+
+          if grep -qiE 'create[[:space:]]+table[[:space:]]+(if[[:space:]]+not[[:space:]]+exists[[:space:]]+)?public\.' "$f"; then
+            if ! grep -qiE 'grant[[:space:]]+.*on[[:space:]]+(table[[:space:]]+)?public\.' "$f"; then
+              echo "❌ $f cria tabela em public sem GRANT"
+              bad=1
+            fi
+            if ! grep -qiE 'enable[[:space:]]+row[[:space:]]+level[[:space:]]+security' "$f"; then
+              echo "❌ $f cria tabela em public sem ENABLE RLS"
+              bad=1
+            fi
+          fi
+        done
+
+        # SECURITY DEFINER sem search_path fixo
+        for f in $(git ls-files 'supabase/migrations/*.sql'); do
+          # Skip static lint for legacy migrations manually audited and fixed in the DB
+          if is_audited "$f"; then
+            continue
+          fi
+
+          # Use grep -v to ignore SQL comments for the SECURITY DEFINER check
+          if grep -vE '^[[:space:]]*--' "$f" | grep -qiE 'security[[:space:]]+definer' && ! grep -qiE 'set[[:space:]]+search_path' "$f"; then
+            echo "❌ $f tem SECURITY DEFINER sem SET search_path"
+            bad=1
+          fi
+        done
+
+        # ALTER DATABASE proibido
+        if git ls-files 'supabase/migrations/*.sql' | xargs -r grep -liE 'alter[[:space:]]+database[[:space:]]+postgres'; then
+          echo "❌ ALTER DATABASE postgres não é permitido"
+          bad=1
+        fi
+
+        # Modificações em schemas reservados: o OBJETO ALVO do comando está
+        # em auth/storage/realtime/vault/supabase_functions. Referências como
+        # "REFERENCES auth.users(id)" numa tabela public não contam.
+        # Exceção: habilitar RLS em realtime.messages (Realtime Authorization,
+        # recomendado pela Supabase).
+        reserved=$(git ls-files 'supabase/migrations/*.sql' \
+          | xargs -r grep -iHnE '(create|alter|drop)[[:space:]]+(or[[:space:]]+replace[[:space:]]+)?(table|function|schema|view|trigger|index)[[:space:]]+(if[[:space:]]+(not[[:space:]]+)?exists[[:space:]]+)?"?(auth|storage|realtime|vault|supabase_functions)"?\.' \
+          | grep -viE 'alter[[:space:]]+table[[:space:]]+realtime\.messages[[:space:]]+enable[[:space:]]+row[[:space:]]+level[[:space:]]+security' || true)
+        # Triggers anexados a tabelas de schemas reservados também contam.
+        reserved+=$(git ls-files 'supabase/migrations/*.sql' \
+          | xargs -r grep -iHnE 'create[[:space:]]+(or[[:space:]]+replace[[:space:]]+)?trigger[[:space:]][^;]*[[:space:]]on[[:space:]]+"?(auth|storage|realtime|vault|supabase_functions)"?\.' || true)
+        if [ -n "$reserved" ]; then
+          echo "$reserved"
+          echo "❌ Migration toca schema reservado (auth/storage/realtime/vault/supabase_functions)"
+          bad=1
+        fi
+
+        exit $bad
+    - name: Edge functions
+      run: |
+        set -euo pipefail
+        echo "🔍 Verificando edge functions"
+        bad=0
+
+        # service_role exposto ao client
+        if grep -RInE 'SUPABASE_SERVICE_ROLE_KEY' src/ 2>/dev/null; then
+          echo "❌ SERVICE_ROLE referenciado no frontend (src/)"
+          bad=1
+        fi
+
+        # supabase.rpc('execute_sql' ...) — execução de SQL arbitrário
+        if grep -RInE "rpc\(['\"]execute_sql" supabase/functions/ 2>/dev/null; then
+          echo "❌ Edge function executa SQL arbitrário via execute_sql"
+          bad=1
+        fi
+
+        exit $bad
+    - name: verify-security-local.sh (camadas sem banco)
+      run: |
+        chmod +x scripts/verify-security-local.sh
+        bash scripts/verify-security-local.sh || echo "verify-security-local.sh apontou falhas (ver reports/security)"
+        cat reports/security/summary.md 2>/dev/null || true
+      if: always()
+  trade-ai:
+    name: 'Trade AI: segredos nos arquivos + npm audit'
+    timeout-minutes: 10
+    steps:
+    - name: Nada de semente, chave privada ou seed nos arquivos do Trade AI
+      run: |
+        set -euo pipefail
+        FILES=$(git ls-files 'supabase/functions/_shared/vertalTrade/*' 'src/lib/vertalTrade/*' 'src/components/vertal-trade/*' 'src/pages/VertalTradePage.tsx' 'supabase/manual/*vertal_trade_ai*')
+        hits=0
+        # chave privada EVM (0x + 64 hex) fora de constantes conhecidas (endereços têm 40 hex; hashes de teste ficam em src/test)
+        if grep -nE '(private|secret|seed|mnemonic)[A-Za-z_]*\s*[:=]\s*["'"'"'`](0x)?[0-9a-fA-F]{64}["'"'"'`]' $FILES; then hits=1; fi
+        # seed Stellar (S + 55 base32)
+        if grep -nE '["'"'"'`]S[A-Z2-7]{55}["'"'"'`]' $FILES; then hits=1; fi
+        # frase-semente BIP-39 literal (12+ palavras minúsculas seguidas dentro de aspas)
+        if grep -nE '["'"'"'`]([a-z]{3,8} ){11,23}[a-z]{3,8}["'"'"'`]' $FILES | grep -viE 'regex|test|exemplo|example'; then hits=1; fi
+        if [ "$hits" = "1" ]; then echo "possível segredo nos arquivos do Trade AI"; exit 1; fi
+        echo "nenhum segredo encontrado em $(echo "$FILES" | wc -w) arquivos"
+    - name: npm audit (produção, nível alto; não bloqueia)
+      run: |
+        npm audit --omit=dev --audit-level=high || echo "npm audit encontrou vulnerabilidades altas (ver log)"
+  chain-studio:
+    name: Chain Studio (templates + contratos Foundry)
+    timeout-minutes: 30
+    env:
+      FOUNDRY_VERSION: stable
+    steps:
+    - name: templates.generated.ts em dia
+      run: |
+        node scripts/chain-studio-templates.mjs --check
+    - name: Foundry (cache do motor)
+      run: |
+        BIN="$GITMOON_CACHE_DIR/foundry-$FOUNDRY_VERSION"
+        if [ ! -x "$BIN/forge" ] || [ -n "$(find "$BIN/forge" -mtime +7 2>/dev/null)" ]; then
+          mkdir -p "$BIN"
+          curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_VERSION}/foundry_${FOUNDRY_VERSION}_linux_amd64.tar.gz" | tar xz -C "$BIN"
+        fi
+        echo "$BIN" >> "$GITHUB_PATH"
+        "$BIN/forge" --version
+    - name: Dependências (versões fixadas)
+      run: |
+        forge install --no-git OpenZeppelin/openzeppelin-contracts@v5.7.0 foundry-rs/forge-std@v1.17.0
+      working-directory: templates/chain-studio/contracts
+    - name: Build
+      run: |
+        forge build --sizes
+      working-directory: templates/chain-studio/contracts
+    - name: Test
+      run: |
+        forge test -vv
+      working-directory: templates/chain-studio/contracts
+    - name: artifacts.generated.ts em dia
+      run: |
+        node scripts/chain-studio-templates.mjs --artifacts templates/chain-studio/contracts/out --check
+  extensao:
+    name: Vertal Chat (extensão do navegador)
+    timeout-minutes: 30
+    steps:
+    - name: Dependências
+      run: |
+        npm ci --no-audit --no-fund
+    - name: Tipos (strict)
+      run: |
+        npx tsc -p extension/tsconfig.json
+    - name: Testes de unidade da extensão
+      run: |
+        npx vitest run --config extension/vitest.config.ts
+    - name: Testes do servidor e da página de conexão
+      run: |
+        npx vitest run src/test/vertal-chat-extension-server.test.ts
+    - name: Nada de chave secreta no pacote
+      run: |
+        set -euo pipefail
+        if grep -rnE '(service_role|SUPABASE_SERVICE_ROLE|sk_live_|sk-[A-Za-z0-9]{20,}|BEGIN (RSA |EC )?PRIVATE KEY)' extension/src supabase/functions/_shared/vertalChatExtension; then
+          echo "segredo no código da extensão"; exit 1
+        fi
+    - name: Build
+      run: |
+        node extension/scripts/build.mjs --out extension/dist-ci
+    - name: Chromium do Playwright
+      run: |
+        npx playwright install chromium
+    - name: Extensão num Chromium real (servidor falso local)
+      run: |
+        npx playwright test -c extension/playwright.config.ts
+  branch-de-trabalho:
+    name: 'Branch de trabalho: guarda do Vertal Code AI + nota de teste de regressão'
+    timeout-minutes: 5
+    steps:
+    - name: Guarda do motor do Vertal Code AI (mudanças desde a main)
+      run: |
+        if [ "$GITMOON_REF_NAME" = "main" ]; then echo "Na main: nada a comparar."; exit 0; fi
+        git rev-parse -q --verify origin/main >/dev/null || { echo "origin/main não veio no checkout; pulei."; exit 0; }
+        # Como o `paths` do vertal-code-ai-guard.yml do GitHub: só roda se o branch mexe no Vertal Code AI.
+        if ! git diff --name-only origin/main...HEAD | grep -Eq '^(supabase/functions/vertal-code-ai/|supabase/functions/_shared/vertalCodeAi/|src/lib/vertalCodeAi/|src/components/vertal-code-ai/|src/pages/VertalCodeAIPage\.tsx$|scripts/vertal-code-ai/|infra/vertal-ollama/)'; then
+          echo "O branch não mexe no Vertal Code AI; guarda não se aplica (paths do GitHub)."; exit 0
+        fi
+        node scripts/vertal-code-ai/engine-guard.mjs --base origin/main
+    - name: Nota de teste de regressão (não bloqueia)
+      run: |
+        # Como o regression-test-note do GitHub, pelo nome do branch (o motor não vê o título do PR).
+        if [ "$GITMOON_REF_NAME" = "main" ] || ! printf '%s' "$GITMOON_REF_NAME" | grep -Eiq '^(fix|bugfix|hotfix)([/(:!_-]|$)'; then
+          echo "Não é branch de correção; nada a checar."; exit 0
+        fi
+        git rev-parse -q --verify origin/main >/dev/null || { echo "origin/main não veio no checkout; pulei."; exit 0; }
+        if git diff --name-only origin/main...HEAD | grep -Eq '(\.test\.|\.spec\.|_test\.ts$|(^|/)e2e/|(^|/)__tests__/|(^|/)src/test/)'; then
+          echo "Branch de correção muda um arquivo de teste."
+        else
+          echo "AVISO (teste de regressão): parece correção de bug, mas nenhum arquivo de teste mudou. Adicione um teste que reproduz o bug ou explique no PR (docs/REGRESSION-TESTS.md)."
+        fi
+      continue-on-error: true
+  limpar:
+    name: Devolver o checkout como veio (os próximos workflows usam a mesma pasta)
+    if: always()
+    timeout-minutes: 5
+    steps:
+    - name: Desfazer arquivos de teste
+      run: |
+        # preflight e env-check reescrevem .env (versionado); a extensão e o fuzz deixam arquivos novos.
+        git checkout -q -- .
+        git clean -qfd
+        git status --short | head -20
+        echo checkout limpo

@@ -18,7 +18,7 @@ const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 // Hashes medidos no main (1d3b87c, antes do Agendador).
 const BASELINE: Record<string, string> = {
   minimal: '36d25d5e549a40d23ea7acba3c9ae4a357191e903c292babdb664f87f9605c9a',
-  full: '07e75db86ad8b0b41f0acca54a0c2a7d01c4f1a2983487ad53a884344ecd2cf7',
+  full: 'b24c520d190dd1e23daffa86e38f33bb9298e445c35d33e8c750c904cad9784d', // 21/12: regras do Gmail (gmail_labels/gmail_wait_code) e do navigator (cadastro pelo Gmail)
   form: '7084763200993d58ad78d13a1e6e63196de57c494463cc9868320b539eaaeef2',
 };
 

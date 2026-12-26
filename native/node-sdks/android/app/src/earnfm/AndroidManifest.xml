@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Flavor earnfm (EarnFM / Fleetshare SDK, sdkfleet-release.aar). O guia oficial pede só INTERNET e
+     ACCESS_NETWORK_STATE (https://sdk-docs.earn.fm/integration-guides/android/). O SDK precisa de saída
+     HTTPS/WSS para *.earn.fm. O guia não fala de serviço em primeiro plano: o compartilhamento roda nas
+     threads do próprio SDK enquanto o processo do app vive. Conferir o manifest mesclado no primeiro
+     build com o AAR. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+</manifest>

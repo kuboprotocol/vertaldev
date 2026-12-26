@@ -29,7 +29,7 @@ export function filesLang(): FilesLang {
 
 const pt = {
   menuSend: 'Enviar arquivos',
-  menuSendHint: 'PDF, fotos, ZIP, planilhas, código e +300 tipos',
+  menuSendHint: 'PDF, fotos, ZIP, planilhas, código e +450 tipos',
   menuLibrary: 'Meus arquivos',
   menuMedia: 'Fotos e vídeos',
   menuMediaHint: 'Da galeria do celular',
@@ -79,7 +79,7 @@ export type FilesText = typeof pt;
 
 const en: FilesText = {
   menuSend: 'Upload files',
-  menuSendHint: 'PDF, photos, ZIP, spreadsheets, code and 300+ types',
+  menuSendHint: 'PDF, photos, ZIP, spreadsheets, code and 450+ types',
   menuLibrary: 'My files',
   menuMedia: 'Photos and videos',
   menuMediaHint: "From the phone's gallery",
@@ -127,7 +127,7 @@ const en: FilesText = {
 
 const es: FilesText = {
   menuSend: 'Subir archivos',
-  menuSendHint: 'PDF, fotos, ZIP, hojas de cálculo, código y +300 tipos',
+  menuSendHint: 'PDF, fotos, ZIP, hojas de cálculo, código y +450 tipos',
   menuLibrary: 'Mis archivos',
   menuMedia: 'Fotos y videos',
   menuMediaHint: 'De la galería del móvil',

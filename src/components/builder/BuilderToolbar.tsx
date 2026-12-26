@@ -16,6 +16,8 @@ import {
 } from '@/components/ui/dialog'
 import { toast } from 'sonner'
 
+import { builderMobileTopbarOn } from './builderMobileTopbar' // BUILDER_MOBILE_TOPBAR
+
 export type DeviceFrame = 'desktop' | 'tablet' | 'mobile'
 
 interface BuilderToolbarProps {
@@ -209,7 +211,7 @@ export default function BuilderToolbar({
       {/* Right: Status + Edits + Share + Publish */}
       <div className="flex items-center gap-2 shrink-0">
         {/* Status indicator */}
-        <div className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-[10px] font-medium border ${
+        <div data-testid="builder-status-badge" className={`${builderMobileTopbarOn() ? 'hidden sm:flex' : 'flex'} items-center gap-1.5 px-2 py-1 rounded-lg text-[10px] font-medium border ${
           isPublished
             ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
             : 'bg-amber-500/10 border-amber-500/20 text-amber-400'
@@ -219,7 +221,7 @@ export default function BuilderToolbar({
         </div>
 
         {isSubscribed && editsRemaining !== null && (
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/10 border border-primary/20 text-[11px] font-medium text-primary">
+          <div data-testid="builder-edits-left" className={`${builderMobileTopbarOn() ? 'hidden sm:flex' : 'flex'} items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/10 border border-primary/20 text-[11px] font-medium text-primary`}>
             <Zap className="h-3 w-3" />
             {editsRemaining}
           </div>

@@ -1,4 +1,7 @@
 // O que o agente entrega dentro da conversa: cartão na mensagem e visualização completa no painel lateral.
+import { MediaResultCard } from '@/components/media/MediaResultCard'; // MEDIA_V2
+import { requestVideoFromImage } from '@/lib/media/mediaClient'; // MEDIA_V2
+import type { MediaV2ImageArtifact } from '@/lib/media/chatImageAction'; // MEDIA_V2
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import {
@@ -18,6 +21,8 @@ import { isYoutubeVideoId, youtubeEmbedUrl, youtubeWatchUrl } from '@/lib/media/
 import { vibeCodeHref } from '@/lib/chatAgent/vibeBridge';
 import { NavigatorResultCard } from './VertalNavigatorCard';
 import { isDomainBuyLink } from '@/lib/domainBuyLink';
+import { useNavLang } from '@/lib/navigator/navLang'; // CHAT_CARD_LANG: idioma da conversa (flag; null = textos de sempre)
+import { cardText, filesApplied, filesInPreview, kindLabel, moreFiles, type CardLang } from '@/lib/chatAgent/chatCardLang'; // CHAT_CARD_LANG
 
 /** Player oficial do Spotify embutido (toca sem Premium). O id já vem validado pelo servidor. */
 function SpotifyEmbed({ trackId, title, compact = false }: { trackId: string; title: string; compact?: boolean }) {
@@ -77,6 +82,7 @@ const KIND_ICON: Record<ArtifactKind, typeof FileText> = {
   emo: Sparkles,
   podcast_studio: Radio,
   download: Download,
+  video: Film, // VERTAL_SING
   api: Globe,
   browser_form: ClipboardCheck,
   navigator: Globe,
@@ -157,14 +163,20 @@ export const CanvasPreview = memo(function CanvasPreview({ spec, className }: { 
   );
 });
 
-function summary(a: Artifact): string {
+/** VERTAL_SING: legenda do cartão do vídeo cantando no idioma da conversa. */
+function uiLangVideo(lang: CardLang | null): string {
+  const l = String(lang ?? '').toLowerCase();
+  return l.startsWith('en') ? 'singing video · with sound' : l.startsWith('es') ? 'video cantando · con sonido' : 'vídeo cantando · com som';
+}
+
+function summary(a: Artifact, lang: CardLang | null = null): string {
   switch (a.kind) {
     case 'doc': return `${a.doc.blocks.length} blocos`;
     case 'sheet': return `${Object.keys(a.sheet.cells).length} células`;
     case 'slides': return `${a.deck.slides.length} slides`;
     case 'canvas': return `${a.spec.width}×${a.spec.height} · ${a.spec.elements.length} elementos`;
-    case 'app': return 'Prévia interativa';
-    case 'vibe': return a.files.length ? `${a.files.length} arquivo${a.files.length === 1 ? '' : 's'} na prévia` : 'Projeto no Vibe Code';
+    case 'app': return cardText('interactivePreview', lang);
+    case 'vibe': { const n = Math.max(a.fileCount ?? 0, a.files.length); return n ? (a.applied ? filesApplied(n, lang) : filesInPreview(n, lang)) : cardText('vibeProject', lang); } // contagem real (a lista guarda até 40)
     case 'music': return `${a.tracks.length} faixa${a.tracks.length === 1 ? '' : 's'}`;
     case 'spotify': return `${a.tracks.length} faixa${a.tracks.length === 1 ? '' : 's'} · ouça aqui`;
     case 'youtube': return `${a.videos.length} vídeo${a.videos.length === 1 ? '' : 's'} · assista aqui`;
@@ -185,6 +197,7 @@ function summary(a: Artifact): string {
     case 'browser_form':
       return `${a.host} · ${{ inspect: 'campos lidos', preview: 'prévia, não enviado', submitted: 'enviado', cancelled: 'cancelado', failed: 'não enviado' }[a.stage]}`;
     case 'download': return a.format.toUpperCase();
+    case 'video': return uiLangVideo(lang); // VERTAL_SING
     case 'email': return 'Rascunho';
     case 'design': return `${a.images.length} variação${a.images.length === 1 ? '' : 'ões'}`;
     default: return '';
@@ -193,9 +206,18 @@ function summary(a: Artifact): string {
 
 /** Cartão do artefato dentro da mensagem. Clicar abre a visualização completa ao lado. */
 export function ArtifactCard({ artifact, onOpen, active }: { artifact: Artifact; onOpen: () => void; active?: boolean }) {
+  const uiLang = useNavLang(); // CHAT_CARD_LANG
   const Icon = KIND_ICON[artifact.kind];
   // Tarefa do navegador feita inline: o recibo fica na conversa, sem abrir outra tela.
   if (artifact.kind === 'navigator') return <NavigatorResultCard artifact={artifact} />;
+  // MEDIA_V2: imagem com proporção, pedido usado e as ações Baixar / Fazer vídeo desta imagem.
+  const mv2 = artifact.kind === 'image' ? (artifact as unknown as MediaV2ImageArtifact) : null;
+  if (mv2?.mediaV2 && /^https:/.test(mv2.image.url)) {
+    return (
+      <MediaResultCard url={mv2.image.url} title={mv2.title} aspect={mv2.aspect} promptUsed={mv2.promptUsed}
+        edited={mv2.edited} onOpen={onOpen} onMakeVideo={requestVideoFromImage} />
+    );
+  }
   const visual =
     artifact.kind === 'image' ? [artifact.image] : artifact.kind === 'design' ? artifact.images : null;
 
@@ -235,11 +257,11 @@ export function ArtifactCard({ artifact, onOpen, active }: { artifact: Artifact;
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold text-foreground">{artifact.title}</span>
           <span className="block truncate text-xs text-muted-foreground">
-            {KIND_LABEL[artifact.kind]}
-            {summary(artifact) ? ` · ${summary(artifact)}` : ''}
+            {kindLabel(artifact.kind, KIND_LABEL[artifact.kind], uiLang)}
+            {summary(artifact, uiLang) ? ` · ${summary(artifact, uiLang)}` : ''}
           </span>
         </span>
-        <span className="shrink-0 rounded-lg border border-border/60 px-2.5 py-1 text-xs font-medium text-foreground/80">Abrir</span>
+        <span className="shrink-0 rounded-lg border border-border/60 px-2.5 py-1 text-xs font-medium text-foreground/80">{cardText('open', uiLang)}</span>
       </button>
       {artifact.kind === 'canvas' && (
         <button type="button" onClick={onOpen} tabIndex={-1} aria-hidden className="block w-full border-t border-border/50 bg-muted/30 p-3">
@@ -256,6 +278,11 @@ export function ArtifactCard({ artifact, onOpen, active }: { artifact: Artifact;
           <SpotifyEmbed trackId={artifact.tracks[0].id} title={artifact.tracks[0].title} compact />
         </div>
       )}
+      {artifact.kind === 'video' && ( // VERTAL_SING: desenho/foto cantando, toca direto no chat
+        <div className="border-t border-border/50 px-4 py-3">
+          <video controls playsInline preload="metadata" poster={artifact.posterUrl} src={artifact.videoUrl} className="max-h-[420px] w-full rounded-xl bg-black" />
+        </div>
+      )}
       {artifact.kind === 'music' && (
         <div className="space-y-2 border-t border-border/50 px-4 py-3">
           {artifact.tracks.map((t) => (
@@ -270,7 +297,7 @@ export function ArtifactCard({ artifact, onOpen, active }: { artifact: Artifact;
         <div className="flex items-center justify-between gap-3 border-t border-border/50 px-4 py-3">
           <p className="line-clamp-2 min-w-0 flex-1 text-xs text-muted-foreground">{artifact.summary}</p>
           <Link to={vibeCodeHref(artifact.conversationId)} className={primaryBtn}>
-            <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Abrir no Vibe Code
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden /> {cardText('openInVibe', uiLang)}
           </Link>
         </div>
       )}
@@ -450,7 +477,17 @@ function SheetTable({ artifact }: { artifact: Extract<Artifact, { kind: 'sheet' 
   );
 }
 
-function AppView({ html }: { html: string }) {
+// Abas do painel do app (Dev Code) no idioma da conversa (aqui e não em chatCardLang.ts, que é do motor).
+const APP_TABS: Record<'preview' | 'code' | 'title', Record<CardLang, string>> = {
+  preview: { pt: 'Prévia', en: 'Preview', es: 'Vista previa' },
+  code: { pt: 'Código', en: 'Code', es: 'Código' },
+  title: { pt: 'Prévia do aplicativo', en: 'App preview', es: 'Vista previa de la app' },
+};
+export function appTabLabel(key: 'preview' | 'code' | 'title', lang: CardLang | null | undefined): string {
+  return APP_TABS[key][lang ?? 'pt'] ?? APP_TABS[key].pt;
+}
+
+function AppView({ html, lang = null }: { html: string; lang?: CardLang | null }) {
   const [tab, setTab] = useState<'preview' | 'code'>('preview');
   return (
     <div className="flex h-full min-h-[420px] flex-col">
@@ -464,14 +501,14 @@ function AppView({ html }: { html: string }) {
             className={cn('inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium', tab === t ? 'bg-secondary text-foreground' : 'text-muted-foreground')}
           >
             {t === 'preview' ? <AppWindow className="h-3.5 w-3.5" /> : <Code2 className="h-3.5 w-3.5" />}
-            {t === 'preview' ? 'Prévia' : 'Código'}
+            {appTabLabel(t, lang)}
           </button>
         ))}
       </div>
       {tab === 'preview' ? (
         // Sem allow-same-origin: o app gerado roda isolado, sem acesso à sessão do usuário.
         <iframe
-          title="Prévia do aplicativo"
+          title={appTabLabel('title', lang)}
           srcDoc={previewHtml(html)}
           sandbox="allow-scripts allow-forms allow-modals allow-popups"
           className="min-h-[60vh] w-full flex-1 rounded-xl border border-border/60 bg-white"
@@ -485,6 +522,7 @@ function AppView({ html }: { html: string }) {
 
 /** Cabeçalho de ações + conteúdo do artefato aberto no painel lateral. */
 export function ArtifactViewer({ artifact, actions }: { artifact: Artifact; actions: ViewerActions }) {
+  const uiLang = useNavLang(); // CHAT_CARD_LANG
   const a = artifact;
   let toolbar: ReactNode = null;
   let body: ReactNode = null;
@@ -619,30 +657,31 @@ export function ArtifactViewer({ artifact, actions }: { artifact: Artifact; acti
         <>
           {a.projectId && (
             <button type="button" className={primaryBtn} onClick={() => actions.openInBuilder(a)}>
-              <ExternalLink className="h-3.5 w-3.5" /> Abrir no Dev Code
+              <ExternalLink className="h-3.5 w-3.5" /> {cardText('openInDevCode', uiLang)}
             </button>
           )}
           <button type="button" className={actionBtn} onClick={() => saveBlob(a.html, `${fileName(a.title)}.html`, 'text/html')}>
-            <Download className="h-3.5 w-3.5" /> Baixar HTML
+            <Download className="h-3.5 w-3.5" /> {cardText('downloadHtml', uiLang)}
           </button>
         </>
       );
-      body = a.html ? <AppView html={a.html} /> : <p className="text-sm text-muted-foreground">Este app está salvo no Dev Code. Abra por lá para ver a prévia.</p>;
+      body = a.html ? <AppView html={a.html} lang={uiLang} /> : <p className="text-sm text-muted-foreground">{cardText('appSaved', uiLang)}</p>;
       break;
     case 'vibe':
       toolbar = (
         <Link to={vibeCodeHref(a.conversationId)} className={primaryBtn}>
-          <ExternalLink className="h-3.5 w-3.5" aria-hidden /> Abrir no Vibe Code
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden /> {cardText('openInVibe', uiLang)}
         </Link>
       );
       body = (
         <div className="space-y-4">
-          <ChatMarkdown text={a.summary || 'Pedido enviado ao Vibe Code.'} />
+          <ChatMarkdown text={a.summary || cardText('requestSent', uiLang)} />
           {a.files.length > 0 && (
             <div>
-              <p className="mb-1.5 text-xs font-medium text-muted-foreground">Arquivos na prévia (revise e aplique no Vibe Code)</p>
+              <p className="mb-1.5 text-xs font-medium text-muted-foreground">{cardText(a.applied ? 'filesApplied' : 'filesReview', uiLang)}</p>
               <ul className="space-y-1 font-mono text-xs text-foreground/80">
                 {a.files.map((f) => <li key={f}>{f}</li>)}
+                {(a.fileCount ?? 0) > a.files.length && <li className="text-muted-foreground">{moreFiles((a.fileCount ?? 0) - a.files.length, uiLang)}</li>}
               </ul>
             </div>
           )}
@@ -675,6 +714,14 @@ export function ArtifactViewer({ artifact, actions }: { artifact: Artifact; acti
           ))}
         </ul>
       );
+      break;
+    case 'video': // VERTAL_SING
+      toolbar = (
+        <a href={a.videoUrl} target="_blank" rel="noreferrer noopener" download className={actionBtn} aria-label={`Baixar ${a.title}`}>
+          <Download className="h-3.5 w-3.5" /> MP4
+        </a>
+      );
+      body = <video controls playsInline autoPlay poster={a.posterUrl} src={a.videoUrl} className="mx-auto max-h-[75vh] w-full rounded-xl bg-black" />;
       break;
     case 'music':
       body = (

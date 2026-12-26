@@ -92,16 +92,15 @@ export class SlideGeneratorService {
 
     try {
       // Use cheap Llama model for slide generation
-      const response = await openRouterService.chat({
+      const response = await openRouterService.chatViaServer({
         messages: [
           {
             role: 'user',
             content: prompt,
           },
         ],
-        model: 'meta-llama/llama-2-70b-chat', // Free model
         temperature: 0.7,
-        max_tokens: 3000,
+        max_tokens: 2000,
       });
 
       const content = response.choices[0].message.content;
@@ -136,9 +135,8 @@ Original: ${slideContent}
 `;
 
     try {
-      const response = await openRouterService.chat({
+      const response = await openRouterService.chatViaServer({
         messages: [{ role: 'user', content: prompt }],
-        model: 'meta-llama/llama-2-70b-chat',
         temperature: 0.6,
         max_tokens: 500,
       });
@@ -162,9 +160,8 @@ Return only the titles, numbered 1-${numSlides}.
 `;
 
     try {
-      const response = await openRouterService.chat({
+      const response = await openRouterService.chatViaServer({
         messages: [{ role: 'user', content: prompt }],
-        model: 'meta-llama/llama-2-70b-chat',
         temperature: 0.7,
         max_tokens: 500,
       });

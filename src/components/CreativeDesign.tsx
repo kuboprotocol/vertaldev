@@ -139,7 +139,7 @@ export function CreativeDesign({ creditsAvailable, open }: CreativeDesignProps) 
         )}
         {openedWorlds.includes('canvas') && (
           <div hidden={mode !== 'canvas'}>
-            <CanvasWorld onExit={exitWorld} initialCopy={pendingCopy} onCopyConsumed={consumeCopy} />
+            <CanvasWorld onExit={exitWorld} initialCopy={pendingCopy} onCopyConsumed={consumeCopy} onOpenCopy={openCopy} />
           </div>
         )}
         {openedWorlds.includes('studio') && (

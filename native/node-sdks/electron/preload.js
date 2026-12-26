@@ -6,7 +6,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 const vertalNode = {
   /** Abre a tela de consentimento do SDK (se preciso) e inicia só se o usuário aceitou. */
-  activate: () => ipcRenderer.invoke("vertal-node:activate"),
+  activate: (opts) => ipcRenderer.invoke("vertal-node:activate", opts && opts.consentRef ? { consentRef: String(opts.consentRef) } : undefined),
   start: () => ipcRenderer.invoke("vertal-node:start"),
   /** Pausar: para de compartilhar; não religa sozinho até o próximo activate(). */
   stop: () => ipcRenderer.invoke("vertal-node:stop"),
@@ -23,7 +23,7 @@ const vertalNode = {
   onHeartbeat: (callback) => {
     ipcRenderer.on("vertal-node:heartbeat-result", (_event, result) => callback(result));
   },
-  /** Deep link vertalnode://open (do site, via vertal.js): { appId, ref, source }. Só informativo. */
+  /** Deep link vertalnode://open (do site, via vertal.js): { appId, ref, source, consent }. Só informativo. */
   onDeepLink: (callback) => {
     ipcRenderer.on("vertal-node:deep-link", (_event, link) => callback(link));
   },

@@ -19,7 +19,7 @@ import DashboardPage from '@/pages/DashboardPage'
 
 function renderDashboard() {
   render(
-    <MemoryRouter initialEntries={['/dashboard']}>
+    <MemoryRouter initialEntries={['/dashboard?classico=1']}>
       <Routes>
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/creative/notebook" element={<p>notebook aberto</p>} />

@@ -4,10 +4,11 @@
 // registrar no servidor (que confere bytes, dono, cota e indexa) → imagens: Vertal Visão → compactados: arquivos
 // de dentro registrados como filhos. O envio da mensagem espera os anexos ficarem prontos.
 import { useSyncExternalStore } from 'react';
-import { describeChatFile } from '../../../supabase/functions/_shared/chatFiles/catalog';
+import { describeChatFile, isTranscribable } from '../../../supabase/functions/_shared/chatFiles/catalog';
 import type { ChatFileRef } from '../../../supabase/functions/_shared/chatFiles/prompt';
+import { rememberSentImages } from './sentMedia';
 import {
-  ChatFilesError, attachChatFiles, cachedChatFilesConfig, describeChatImage, registerChatFile, uploadChatFileObject,
+  ChatFilesError, attachChatFiles, cachedChatFilesConfig, describeChatImage, registerChatFile, transcribeChatFile, uploadChatFileObject,
   type ChatFileRecord, type ChatFilesPublicConfig,
 } from './client';
 import { DEFAULT_EXTRACT_LIMITS, extractForChat, type ExtractLimits, type ExtractResult } from './extract';
@@ -164,6 +165,12 @@ export function createAttachmentStore(opts: AttachmentStoreOptions = {}) {
           record = (await describeChatImage(record.id, ex.visionImage)).file;
         } catch { /* sem visão agora: fica guardado */ }
       }
+      // Áudio/vídeo: transcrição no servidor (Whisper), o chip fica "Lendo…" até o texto chegar.
+      if (record.status !== 'blocked' && record.meta?.openable !== false && cfg.transcribe && isTranscribable(file.name) && file.size <= (cfg.transcribe_max_bytes ?? 15 * 1024 * 1024)) {
+        try {
+          record = (await transcribeChatFile(record.id)).file;
+        } catch { /* sem transcrição agora: fica guardado */ }
+      }
       try {
         await opts.onExtracted?.(record, ex, file);
       } catch { /* gancho opcional */ }
@@ -264,7 +271,11 @@ export const addFiles = chatStore.add;
 export const waitAttachments = chatStore.wait;
 export const hasAttachments = chatStore.has;
 /** Tira os anexos do compositor para a mensagem (só os que foram guardados). */
-export const takeAttachments = chatStore.take;
+export const takeAttachments = (): ChatFileRef[] => {
+  const refs = chatStore.take();
+  rememberSentImages(refs); // foto do "+" segue para o Avatar IA / Video Studio que o chat abrir (sentMedia.ts)
+  return refs;
+};
 
 /** Conversa criada no envio: os anexos sem conversa passam a pertencer a ela. */
 export async function bindAttachments(refs: ChatFileRef[], conversationId: string): Promise<void> {

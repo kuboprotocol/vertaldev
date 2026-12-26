@@ -735,6 +735,12 @@ export interface OptionChainOptions extends ChainOptions {
   option: VcaOption;
   /** Fixa um modelo (id Vertal) da opção — útil para testar uma família. Ignorado se não estiver na opção. */
   modelId?: string | null;
+  /**
+   * Pedido do USUÁRIO no Vertal Livre (não a coordenação/Decide): se todos os grátis do OpenRouter derem 429,
+   * ainda tenta os grátis com monitor de cota (Cerebras → Gemini, custo zero) no fim. Desligar sem deploy:
+   * VERTAL_CODE_AI_LIVRE_RESERVE="false". Nunca adiciona nada pago.
+   */
+  userRun?: boolean;
 }
 
 /**
@@ -783,6 +789,11 @@ export function buildOptionChain(env: VcaEnv, opts: OptionChainOptions): VcaMode
   const ordered = selfFirst
     ? [...selfList, ...cloud, ...freeTier, ...free, ...extra.filter((m) => m.cost !== "paid"), ...paid, ...extra.filter((m) => m.cost === "paid"), ...reserve]
     : [...freeTier, ...free, ...extra.filter((m) => m.cost !== "paid"), ...selfList, ...cloud, ...paid, ...extra.filter((m) => m.cost === "paid"), ...reserve];
+  // LIVRE_RESERVE: Vertal Livre do usuário caía em "todos os modelos grátis ocupados" quando o OpenRouter dava 429
+  // (07/12/2026). Os grátis com monitor de cota (custo "free") entram só no FIM, só no pedido do usuário.
+  if (option === "livre" && opts.userRun && !/^(0|false|no|off|nao|não)$/i.test((env.VERTAL_CODE_AI_LIVRE_RESERVE ?? "").trim())) {
+    ordered.push(...freeTierModels(env).filter((m) => fits(m) && m.cost === "free"));
+  }
   const seen = new Set<string>();
   const chain = ordered.filter((m) => (seen.has(m.id) ? false : (seen.add(m.id), true)));
   return pinModel(chain, opts.modelId);
@@ -836,11 +847,14 @@ export function mediaCostUsd(m: VcaMediaModel): number {
 }
 
 /** Corpo do pedido de imagem (chat completions com saída de imagem). */
-export function imageRequestBody(m: VcaMediaModel, prompt: string, images: string[] = []): Record<string, unknown> {
+export function imageRequestBody(m: VcaMediaModel, prompt: string, images: string[] = [], aspectRatio?: string | null): Record<string, unknown> {
   const content = images.length
     ? [{ type: "text", text: prompt }, ...images.slice(0, 2).map((url) => ({ type: "image_url", image_url: { url } }))]
     : prompt;
-  return { model: m.model, modalities: ["image", "text"], messages: [{ role: "user", content }], max_tokens: 2_000 };
+  return {
+    model: m.model, modalities: ["image", "text"], messages: [{ role: "user", content }], max_tokens: 2_000,
+    ...(aspectRatio ? { image_config: { aspect_ratio: aspectRatio } } : {}), // MEDIA_V2: só quando a flag manda a proporção
+  };
 }
 
 /** Lê as imagens (data URL ou https) da resposta do OpenRouter. */
@@ -931,8 +945,8 @@ export function videoModels(env: VcaEnv): VcaMediaModel[] {
 }
 
 /** Corpo do pedido de imagem ao endpoint próprio (só texto → imagem, 1024 px). */
-export function ownImageRequestBody(prompt: string): Record<string, unknown> {
-  return { prompt: prompt.slice(0, 2_000), width: 1024, height: 1024, steps: 4, format: "jpeg" };
+export function ownImageRequestBody(prompt: string, size?: { width: number; height: number } | null): Record<string, unknown> {
+  return { prompt: prompt.slice(0, 2_000), width: size?.width ?? 1024, height: size?.height ?? 1024, steps: 4, format: "jpeg" }; // MEDIA_V2: tamanho da proporção
 }
 
 /** Corpo do pedido de vídeo ao endpoint próprio. */

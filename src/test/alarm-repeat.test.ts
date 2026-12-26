@@ -38,7 +38,8 @@ describe('toque de 15 s e repetições', () => {
   });
 
   it('valores de repetição aceitos e leitura do chat', () => {
-    expect(RING_TIMES).toEqual([1, 2, 3, 4, 5, 10]);
+    // As opções de antes continuam; 15, 20 e 30 vieram depois (e 0 = até desligar, ver alarm-loud-35s.test.ts).
+    expect(RING_TIMES).toEqual([1, 2, 3, 4, 5, 10, 15, 20, 30]);
     expect(parseRingTimes('5x')).toBe(5);
     expect(parseRingTimes('10×')).toBe(10);
     expect(parseRingTimes(3)).toBe(3);

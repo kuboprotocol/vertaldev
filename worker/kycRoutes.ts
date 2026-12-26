@@ -19,7 +19,7 @@
 // é armado no navd.
 import { createRateLimiter } from '../supabase/functions/_shared/browserForm';
 import {
-  KYC_LIMITS, allSlotsFilled, deviceHash, detectKycStep, isEnded, isHandoffId, isKycLang, isKycSide, kycLang, navdAnswerFor,
+  KYC_LIMITS, allSlotsFilled, acceptsMime, deviceHash, rearmHandoff, wantsPhotoOnly, detectKycStep, isEnded, isHandoffId, isKycLang, isKycSide, kycLang, navdAnswerFor,
   newDeviceKey, newHandoffId, newHandoffRecord, ownerView, phoneView, signHandoffToken, transitionHandoff, validateKycFile,
   uploadSlotsFrom, verifyHandoffToken, withExpiry, type KycDetection, type KycHandoffRecord, type KycProbe, type KycStepKind,
 } from '../supabase/functions/_shared/kycHandoff.ts';
@@ -232,6 +232,7 @@ async function watchRoute(request: Request, env: KycEnv, userId: string, body: R
       const probe = (p.probe && typeof p.probe === 'object' ? p.probe : {}) as KycProbe;
       rec = newHandoffRecord({ id: newHandoffId(), userId, sessionId, requestId: String(p.id), detection: det, pageUrl: probe.url ?? null, lang, now });
       await saveRecord(env, rec);
+      rearmChecked.set(rec.id, now); // acabou de ler a página: a 1ª conferência de "página mudou" fica para daqui a ~10 s
     }
   } else {
     // Sem pedido pendente: devolve a última passagem desta sessão (para o cartão mostrar como terminou).
@@ -242,6 +243,7 @@ async function watchRoute(request: Request, env: KycEnv, userId: string, body: R
     if (rec && rec.userId === userId) rec = await closeIfOrphan(env, rec, Date.now());
   }
   if (!rec || rec.userId !== userId) return json(request, { ok: true, supported: true, handoff: null });
+  if (p) rec = await maybeRearm(env, target, rec, now);
   const fresh = withExpiry(rec, now);
   if (fresh.status !== rec.status) await saveRecord(env, fresh);
   const ended = isEnded(fresh.status);
@@ -346,6 +348,9 @@ async function phoneUpload(request: Request, env: KycEnv, rec: KycHandoffRecord)
   }
   const check = validateKycFile({ name: rawName, mime: request.headers.get('Content-Type'), bytes });
   if (!check.ok) return fail(request, check.error, check.error === 'too_large' ? 413 : 415);
+  // Campo que só aceita foto (ex.: X): PDF não vai — o celular converte a 1ª página em JPEG ou a pessoa manda uma foto.
+  const slotInfo = rec.uploadSlots.find((s) => s.slot === slot);
+  if (check.mime === 'application/pdf' && slotInfo && wantsPhotoOnly(slotInfo.accept)) return fail(request, 'needs_photo', 415);
 
   const target = await sessionTarget(env, rec.userId, rec.sessionId);
   if (!target) return fail(request, 'session_ended', 410);
@@ -360,7 +365,14 @@ async function phoneUpload(request: Request, env: KycEnv, rec: KycHandoffRecord)
     if (!r.data.ok) return fail(request, 'generic', 502);
   }
   const commit = await navd<{ ok?: boolean; error?: string }>(env, target, 'POST', '/kyc/file', { op: 'commit', uploadId: begin.data.uploadId }, 20_000);
-  if (!commit.data.ok) return fail(request, commit.data.error === 'no_file_input' ? 'no_file_input' : 'generic', 409);
+  if (!commit.data.ok && commit.data.error === 'needs_photo') return fail(request, 'needs_photo', 415);
+  if (!commit.data.ok && commit.data.error === 'no_file_input') {
+    // A página mudou depois do link: o mesmo link passa a valer para o campo da página nova (nada de link morto).
+    const re = await rearmFromPage(env, target, rec);
+    if (re) return fail(request, 'page_changed', 409, { view: phoneView(re, Date.now()), lang: re.lang, mimeFits: re.uploadSlots.filter((s) => acceptsMime(s.accept, check.mime)).map((s) => s.slot) });
+    return fail(request, 'no_file_input', 409);
+  }
+  if (!commit.data.ok) return fail(request, 'generic', 409);
 
   const applied = transitionHandoff(rec, { type: 'applied', file: { name: check.name, mime: check.mime, size: bytes.length, slot, side: isKycSide(side) ? side : 'any' } }, Date.now());
   if (!applied.ok) return fail(request, applied.error, 409);
@@ -372,4 +384,23 @@ async function phoneUpload(request: Request, env: KycEnv, rec: KycHandoffRecord)
   return json(request, { ok: true, view: phoneView(next, Date.now()) });
 }
 
-export const __test = { detectionForPending, accessCache, armed };
+/** Lê a página atual no navd e, se ela tem campo de arquivo novo, re-arma a passagem (mesmo link). */
+async function rearmFromPage(env: KycEnv, target: NavdTarget, rec: KycHandoffRecord): Promise<KycHandoffRecord | null> {
+  const res = await navd<{ ok?: boolean; probe?: KycProbe }>(env, target, 'GET', '/kyc/probe', undefined, 8_000).catch(() => null);
+  if (!res?.data.ok || !res.data.probe) return null;
+  const next = rearmHandoff(rec, res.data.probe, Date.now());
+  if (!next) return null;
+  await saveRecord(env, next);
+  return next;
+}
+
+const rearmChecked = new Map<string, number>();
+/** Enquanto o cartão está aberto, confere a página a cada ~10 s: se o site mudou de página, o mesmo link segue valendo. */
+export async function maybeRearm(env: KycEnv, target: NavdTarget, rec: KycHandoffRecord, now = Date.now()): Promise<KycHandoffRecord> {
+  if (isEnded(rec.status) || now - (rearmChecked.get(rec.id) ?? 0) < 10_000) return rec;
+  rearmChecked.set(rec.id, now);
+  if (rearmChecked.size > 2_000) rearmChecked.delete(rearmChecked.keys().next().value as string);
+  return (await rearmFromPage(env, target, rec)) ?? rec;
+}
+
+export const __test = { detectionForPending, accessCache, armed, rearmFromPage, rearmChecked };

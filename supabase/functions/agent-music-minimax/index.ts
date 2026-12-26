@@ -20,7 +20,7 @@ Deno.serve((req) =>
       headers: {
         Authorization: `Bearer ${key}`,
         "Content-Type": "application/json",
-        "HTTP-Referer": "https://kubovibe.dev",
+        "HTTP-Referer": "https://vertal.dev",
         "X-Title": "KUBO Vibe",
       },
       body: JSON.stringify({

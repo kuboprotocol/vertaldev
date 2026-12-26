@@ -1,7 +1,7 @@
 // VERTAL · gatilho do e-mail de boas-vindas v2 no front: depois que o e-mail é confirmado (o link de
 // confirmação abre o app já logado) ou no 1º login com Google, pede ao servidor o e-mail UMA vez por
 // navegador. O servidor decide de verdade (flag, idade da conta, dedupe pelo log de envios).
-// Desligado por padrão: só roda com VITE_VERTAL_WELCOME_EMAIL_V2=true no build (não está no .env.production).
+// Liga com VITE_VERTAL_WELCOME_EMAIL_V2=true no build (no .env.production desde 2026-12-08).
 
 type EnvLike = Record<string, unknown> | undefined;
 

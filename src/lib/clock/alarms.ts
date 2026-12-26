@@ -18,19 +18,47 @@ export interface Alarm {
   snoozeUntil?: number;
   /** Toque deste alarme (embutido ou "custom:<id>"). Sem ele, vale o toque padrão. */
   sound?: string;
-  /** Quantas vezes o toque é tocado (ver RING_TIMES). Sem ele, uma vez. */
+  /** Quantas vezes o toque é tocado (ver RING_TIMES). 0 (RING_FOREVER) = até a pessoa desligar. Sem ele, uma vez. */
   repeat?: number;
   createdAt: number;
 }
 
-/** Vezes que o toque pode tocar, escolhidas na hora de criar o alarme. */
-export const RING_TIMES = [1, 2, 3, 4, 5, 10] as const;
-export const isRingTimes = (v: unknown): v is number => typeof v === 'number' && (RING_TIMES as readonly number[]).includes(v);
+/**
+ * Vezes que o toque pode tocar, escolhidas na hora de criar o alarme.
+ * Cada vez dura no mínimo ALARM_MIN_SECONDS (35 s); ver `sound.ts`.
+ */
+export const RING_TIMES = [1, 2, 3, 4, 5, 10, 15, 20, 30] as const;
 
-/** Lê "5", "5x", 5 ou "10×". Valor inválido vira 1. */
+/** "Até desligar": o toque (ou a música do cliente) repete sem parar até a pessoa tocar em Parar ou Soneca. */
+export const RING_FOREVER = 0;
+
+/** Opções mostradas na tela: as vezes de RING_TIMES e, por último, "Até desligar". */
+export const RING_CHOICES: readonly number[] = [...RING_TIMES, RING_FOREVER];
+
+/** Duração mínima, em segundos, de cada vez que o alarme toca. */
+export const ALARM_MIN_SECONDS = 35;
+
+export const isRingTimes = (v: unknown): v is number =>
+  typeof v === 'number' && (v === RING_FOREVER || (RING_TIMES as readonly number[]).includes(v));
+
+const FOREVER_WORDS = /^(0|∞|infinito|infinitas?( vezes)?|sem parar|ate (eu |a pessoa |o cliente )?desligar|ate parar|sempre|loop|forever|until (stopped|dismissed)|nonstop)$/;
+
+/** Lê "5", "5x", 5, "10×", "infinito" ou "até desligar". Valor inválido vira 1. */
 export function parseRingTimes(input: unknown): number {
-  const n = typeof input === 'number' ? input : typeof input === 'string' ? Number(input.trim().toLowerCase().replace(/[x×]$/, '')) : NaN;
+  if (typeof input === 'string') {
+    const text = input.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    if (FOREVER_WORDS.test(text)) return RING_FOREVER;
+  }
+  const raw = typeof input === 'string' ? input.trim().toLowerCase().replace(/[x×]$/, '') : '';
+  // Texto vazio não vira 0 ("até desligar"): Number('') daria 0.
+  const n = typeof input === 'number' ? input : raw ? Number(raw) : NaN;
   return isRingTimes(n) ? n : 1;
+}
+
+/** Texto curto da repetição para listas: "" (uma vez), "5×" ou "Até desligar". */
+export function describeRingTimes(repeat: number | undefined, lang: 'pt' | 'en' = 'pt'): string {
+  if (repeat === RING_FOREVER) return lang === 'pt' ? 'Até desligar' : 'Until stopped';
+  return repeat && repeat > 1 ? `${repeat}×` : '';
 }
 
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;

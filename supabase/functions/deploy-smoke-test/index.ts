@@ -124,7 +124,7 @@ Deno.serve(async (req) => {
     deployment = data;
   }
 
-  const targetUrl = explicitUrl ?? deployment?.url ?? "https://kubovibe.dev";
+  const targetUrl = explicitUrl ?? deployment?.url ?? "https://vertal.dev";
   const result = await smokeTest(targetUrl);
 
   if (deployment) {

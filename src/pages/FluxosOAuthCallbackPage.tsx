@@ -5,6 +5,9 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { callFluxosApps, connectorPathFor, oauthReturnParams, PENDING_APP_KEY, RETURN_PATH_KEY, safeReturnPath } from '@/lib/fluxos/apps'
 import { SITE_FONT, siteRoot } from '@/components/site/siteUi'
+// Vertal Apps · "Enviar para o GitLab": mesmo redirect do app OAuth do GitLab; state "vapps." = retorno do Vertal Apps.
+import { finishGitlabConnect, gitlabErrorText, vertalAppsGitlabReturn } from '@/lib/vertalApps/gitlab'
+import { deviceAppsLang } from '@/lib/vertalApps/i18n'
 
 /** Janela de login aberta pelo próprio painel do Vertal Fluxos (não pelo Vertal Dev): devolve o retorno para ela. */
 const FLUXOS_UI_ORIGIN = (import.meta.env.VITE_FLUXOS_UI_ORIGIN as string | undefined) ?? 'https://automatisch-main-production.up.railway.app'
@@ -19,6 +22,13 @@ export default function FluxosOAuthCallbackPage() {
   useEffect(() => {
     if (done.current) return
     done.current = true
+    // Vertal Apps · GitLab (state "vapps."): termina a conexão própria do Vertal Apps e volta para o app; o fluxo do Fluxos não muda.
+    const vertalAppsGitlab = app === 'gitlab' ? vertalAppsGitlabReturn(window.location.search) : null
+    if (vertalAppsGitlab) {
+      window.history.replaceState(null, '', window.location.pathname)
+      void finishGitlabConnect(vertalAppsGitlab).then((r) => (r.ok ? window.location.replace(r.returnPath) : setError(gitlabErrorText(deviceAppsLang(), r.code))))
+      return
+    }
     const pending = sessionStorage.getItem(PENDING_APP_KEY)
     if (window.opener && pending !== app) {
       try {

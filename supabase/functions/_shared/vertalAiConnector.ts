@@ -218,6 +218,12 @@ export function proxyRouteAllowed(method: string, path: string): boolean {
   if (m === "POST" && path === "/v1/chat/completions") return true;
   if (m === "POST" && path === "/v1/videos/generations") return true;
   if (m === "GET" && /^\/v1\/videos\/[A-Za-z0-9_.-]{10,400}$/.test(path)) return true;
+  // Cantar (VERTAL_SING): voz cantada + boca sincronizada, mesma cobrança do vídeo.
+  if (m === "POST" && path === "/v1/sing") return true;
+  if (m === "GET" && /^\/v1\/sing\/[A-Za-z0-9_.-]{10,500}$/.test(path)) return true;
+  // Música estúdio (dez/2026): só funciona em chave com features.music; cinema usa /v1/videos (features.cinema).
+  if (m === "POST" && path === "/v1/music/generations") return true;
+  if (m === "GET" && /^\/v1\/music\/mus_[A-Za-z0-9_.-]{10,480}$/.test(path)) return true;
   if (m === "POST" && path === "/v1/audio/speech") return true;
   if (m === "GET" && /^\/v1\/voice-jobs\/[A-Za-z0-9_.-]{6,400}$/.test(path)) return true;
   if (m === "GET" && (path === "/v1/voices" || path === "/v1/voices/languages")) return true;
@@ -244,6 +250,15 @@ export function originAllowed(origin: string | null | undefined, patterns: strin
     if (h.startsWith("*.")) return o.hostname.endsWith(h.slice(1)) && o.hostname.length > h.length - 1;
     return o.hostname === h;
   });
+}
+
+/**
+ * "Origin: null" = página em iframe sandbox sem allow-same-origin (o Preview instantâneo do Vibe Code). Aceito por
+ * padrão para a IA do app funcionar no Preview; VERTAL_AI_CONNECTOR_NULL_ORIGIN="false" desliga.
+ */
+export function sandboxedPreviewOrigin(origin: string | null | undefined, env: Env = {}): boolean {
+  if (origin !== "null") return false;
+  return !/^(0|false|off|no|n[ãa]o|disabled?)$/i.test(String(env.VERTAL_AI_CONNECTOR_NULL_ORIGIN ?? "").trim());
 }
 
 // ---------------------------------------------------------------------------
@@ -332,7 +347,7 @@ export function resolveVertalAiState(input: {
 
 /** Regra curta para qualquer agente do Vertal (Vibe Code, Chat, VERTAL Code AI). */
 export const VERTAL_AI_PREFERENCE_RULES =
-  "IA dentro de apps: use SEMPRE a Vertal AI (conector \"Vertal AI\", ativado com um clique, compatível com OpenAI: texto em /v1/chat/completions, vídeo em /v1/videos/generations, voz em /v1/audio/speech). Nunca peça ao Dev para configurar variáveis de ambiente ou chaves de IA à mão e nunca sugira OpenAI, Anthropic, Gemini ou outros provedores, a menos que ele peça um deles explicitamente. A chave fica no servidor (Cofre), nunca no código do navegador.";
+  "IA dentro de apps: use SEMPRE a Vertal AI (conector \"Vertal AI\", ativado com um clique, compatível com OpenAI: texto em /v1/chat/completions, vídeo em /v1/videos/generations, voz em /v1/audio/speech, desenho/foto cantando em /v1/sing). Nunca peça ao Dev para configurar variáveis de ambiente ou chaves de IA à mão e nunca sugira OpenAI, Anthropic, Gemini ou outros provedores, a menos que ele peça um deles explicitamente. A chave fica no servidor (Cofre), nunca no código do navegador.";
 
 export const VERTAL_AI_OFFER_PROMPT =
   "\n\nIA neste app: o pedido usa IA. O conector \"Vertal AI\" ainda não está ativo neste projeto; o Dev ativa com um clique no cartão que aparece abaixo da sua resposta. " +
@@ -347,19 +362,128 @@ export function formatVertalAiForPrompt(state: Extract<VertalAiState, { mode: "a
     "- `chat(messages, opts?)` → texto (Promise<string>); `chatStream` não existe, use `chat`.",
     "- `generateVideo({ prompt, durationSeconds? })` → Promise<{ id, videoUrl }> (cria o job em /v1/videos/generations e espera ficar pronto); `startVideo` e `getVideo` para controlar o progresso na tela.",
     "- `speak({ voiceId, input, language? })` → Promise<{ id, audioUrl }> (voz; só funciona se a voz estiver liberada para a conta).",
+    "- `sing({ lyrics, image?, character?, style?, language?, durationSeconds?, onProgress? })` → Promise<{ id, videoUrl }>: desenho ou foto CANTANDO de verdade (música com voz cantada + boca sincronizada, MP4 com áudio, 10–30 s, leva cerca de 2–3 min). `image` = File/Blob da foto do usuário ou link https; sem foto, o Vertal desenha o personagem descrito em `character`. Sem letra do usuário, escreva uma curta com `chat` antes. `startSing`/`getSing` para barra de progresso (job.message diz a etapa).",
     "- `VertalAiError` com `status` (402 = sem créditos: mostre \"Créditos de IA esgotados\" de forma amigável; 429 = muitas requisições, tente de novo).",
     "Regras: nunca use fetch direto para outros provedores de IA, nunca leia OPENAI_API_KEY ou similares, nunca escreva chaves no código, nunca peça variáveis de ambiente. " +
       "Não liste APIs de IA em \"requirements\" (a Vertal AI já está conectada). Mostre estados de carregando/erro e desabilite o botão enquanto gera. " +
       "Geração de imagem ainda não está na Vertal AI: se o app pedir imagem, diga isso em \"message\" e não use outro provedor.",
   ];
-  if (state.needs.video) lines.push("Este app gera VÍDEO: use `generateVideo` (ou `startVideo` + `getVideo` com barra de progresso), mostre o MP4 num <video controls> e um botão de download.");
+  lines.push(
+    "O helper funciona no Preview e no app publicado, SEM backend: NÃO crie rota de servidor própria para IA (supabase/functions/*, api/*, functions.invoke) nem cliente Supabase só para chamar IA — chame o helper direto do front. " +
+      "Se o projeto já tem uma rota assim (ex.: functions.invoke('generate-video')), troque a chamada do front pelo helper.",
+  );
+  if (state.needs.video) lines.push("Este app gera VÍDEO: use `generateVideo` (ou `startVideo` + `getVideo` com barra de progresso), mostre o MP4 num <video controls> e um botão de download. Pedido como \"desenho/personagem dançando\" é um vídeo: monte um prompt descritivo (estilo de desenho, personagem, ação, cenário) e use `generateVideo`; se a geração falhar, mostre a mensagem do `VertalAiError` com um botão \"Tentar de novo\".");
+  lines.push("CANTAR (\"desenho cantando\", \"personagem/foto/avatar cantando\", karaokê com rosto, música com boneco): use SEMPRE `sing` (voz cantada de verdade + boca sincronizada), nunca `generateVideo` (que não tem voz). Campos na tela: letra (ou tema → letra com `chat`), estilo/ritmo, foto opcional (input file) ou descrição do personagem; mostre job.message enquanto gera, o MP4 num <video controls playsInline> e um botão de download; trate VertalAiError (402 = créditos esgotados).");
   if (state.needs.voice) lines.push("Este app usa VOZ: use `speak` e toque o resultado num <audio controls>.");
   return lines.join("\n");
 }
 
 // ---------------------------------------------------------------------------
+// Auto-revisão: IA do app por rota de servidor própria (não roda no Preview)
+// ---------------------------------------------------------------------------
+
+const FRONT_RE = /^(?:src|app|pages|components|lib)\/.*\.(?:[cm]?[jt]sx?)$/i;
+const SERVER_FN_RE = /^supabase\/functions\/([A-Za-z0-9_-]+)\/index\.[jt]s$/;
+const INVOKE_RE = /functions\.invoke\s*(?:<[^>]*>)?\s*\(\s*["'`]([A-Za-z0-9_-]+)["'`]/g;
+const FETCH_FN_RE = /fetch\s*\(\s*[^)]*?\/functions\/v1\/([A-Za-z0-9_-]+)/g;
+const AI_ROUTE_NAME_RE = /(?:^|[-_])(?:ai|ia|llm|gpt|tts)(?:[-_]|$)|video|v[ií]deo|avatar|music|m[uú]sica|(?:^|[-_])voices?(?:[-_]|$)|(?:^|[-_])voz(?:[-_]|$)|speech|(?:^|[-_])sing|cantar|openai/i;
+
+/**
+ * Caso SunkAI (07/12): com o conector ATIVO, o agente ainda escrevia `supabase.functions.invoke('generate-video')`
+ * para uma rota própria que lê VERTAL_AI_API_KEY — no Preview ela não existe e a geração falha. Devolve, por arquivo
+ * do front, o pedido de troca pelo helper. Só pede correção (não barra o arquivo). Conector desligado/oferta → {}.
+ */
+// VIBE_AI_ROUTE_FIX (10/12/2026, teste do app Fabi): o agente escreveu `fetch(…/functions/v1/fabi-chat)` para uma rota que
+// não existe (nem neste projeto, nem no Vertal) — o nome não tem "ai"/"ia", então a revisão não via. Agora uma rota de
+// CONVERSA (chat/bot/assistente/pergunta/resposta) que não vem na entrega também conta, e na OFERTA (conector ainda não
+// ativo) a revisão pede para não chamar rota inexistente. Desligar: VERTAL_VIBE_AI_ROUTE_FIX=false (volta à regra antiga).
+const CHAT_ROUTE_NAME_RE = /chat|(?:^|[-_])bot(?:[-_]|$)|assistente|assistant|conversa|(?:^|[-_])(?:ask|perguntar?|responder?|reply)(?:[-_]|$)/i;
+function aiRouteFixOff(): boolean {
+  try {
+    const v = (globalThis as { Deno?: { env?: { get?: (k: string) => string | undefined } } }).Deno?.env?.get?.("VERTAL_VIBE_AI_ROUTE_FIX");
+    return /^(0|false|off|no|n[ãa]o)$/i.test(String(v ?? "").trim());
+  } catch {
+    return false;
+  }
+}
+
+export function vertalAiRouteProblems(state: VertalAiState, proposed: Map<string, { content: string }>): Record<string, string[]> {
+  const fix = !aiRouteFixOff();
+  if (state.mode === "offer" && fix) return offerRouteProblems(proposed);
+  if (state.mode !== "active") return {};
+  const aiServer = new Set<string>();
+  const serverFns = serverFunctionsIn(proposed);
+  for (const [p, f] of proposed) {
+    const m = SERVER_FN_RE.exec(p.replace(/^\.?\//, ""));
+    if (m && m[1] !== "vertal-ai" && /VERTAL_AI_|videos\/generations|chat\/completions|audio\/speech/.test(f.content)) aiServer.add(m[1]);
+  }
+  const out: Record<string, string[]> = {};
+  for (const [p, f] of proposed) {
+    const path = p.replace(/^\.?\//, "");
+    if (!FRONT_RE.test(path) || isVertalAiPath(path)) continue;
+    // Cantar (VERTAL_SING): "desenho cantando" feito com generateVideo sai mudo; o helper certo é sing().
+    if (singsWithMuteVideo(f.content)) {
+      out[p] = [`Este app faz desenho/foto CANTANDO com \`generateVideo\`, que gera vídeo sem voz. Use \`sing({ lyrics, image?, character?, style?, onProgress })\` de \`${VERTAL_AI_PATHS.client}\` (voz cantada + boca sincronizada, MP4 com áudio) e mostre job.message enquanto gera.`];
+      continue;
+    }
+    const names = new Set<string>();
+    for (const re of [INVOKE_RE, FETCH_FN_RE]) {
+      re.lastIndex = 0;
+      for (let m = re.exec(f.content); m; m = re.exec(f.content)) if (m[1] !== "vertal-ai-api" && (aiServer.has(m[1]) || AI_ROUTE_NAME_RE.test(m[1]) || (fix && !serverFns.has(m[1]) && CHAT_ROUTE_NAME_RE.test(m[1])))) names.add(m[1]);
+    }
+    if (!names.size) continue;
+    out[p] = [
+      `IA do app pela rota de servidor ${[...names].map((n) => `'${n}'`).join(", ")}, que não roda no Preview nem sem backend publicado. ` +
+        `Troque a chamada por \`${VERTAL_AI_PATHS.client}\` (já conectado): \`sing({ lyrics, image?, character?, style?, onProgress })\` para "desenho/foto cantando" (voz cantada + boca sincronizada), \`generateVideo({ prompt, onProgress })\` para vídeo sem voz, \`chat\` para texto, \`speak\` para voz; ` +
+        "trate VertalAiError com mensagem amigável. Não precisa de cliente Supabase nem de variável para isso.",
+    ];
+  }
+  return out;
+}
+
+/** Rotas de servidor (supabase/functions/<nome>/index.*) que vêm na entrega. */
+function serverFunctionsIn(proposed: Map<string, { content: string }>): Set<string> {
+  const out = new Set<string>();
+  for (const p of proposed.keys()) {
+    const m = SERVER_FN_RE.exec(p.replace(/^\.?\//, ""));
+    if (m) out.add(m[1]);
+  }
+  return out;
+}
+
+/** VIBE_AI_ROUTE_FIX · oferta: front chama rota de IA/conversa que não vem na entrega → pede para não chamar rota inexistente. */
+function offerRouteProblems(proposed: Map<string, { content: string }>): Record<string, string[]> {
+  const serverFns = serverFunctionsIn(proposed);
+  const out: Record<string, string[]> = {};
+  for (const [p, f] of proposed) {
+    const path = p.replace(/^\.?\//, "");
+    if (!FRONT_RE.test(path) || isVertalAiPath(path)) continue;
+    const names = new Set<string>();
+    for (const re of [INVOKE_RE, FETCH_FN_RE]) {
+      re.lastIndex = 0;
+      for (let m = re.exec(f.content); m; m = re.exec(f.content)) {
+        if (m[1] !== "vertal-ai-api" && !serverFns.has(m[1]) && (AI_ROUTE_NAME_RE.test(m[1]) || CHAT_ROUTE_NAME_RE.test(m[1]))) names.add(m[1]);
+      }
+    }
+    if (!names.size) continue;
+    out[p] = [
+      `A IA do app chama a rota ${[...names].map((n) => `'${n}'`).join(", ")}, que não existe neste projeto (nem no Vertal): no Preview e no app publicado a conversa quebra. ` +
+        "A Vertal AI ainda não está ativa (o Dev ativa no cartão \"Ativar Vertal AI\"). Não chame rota de servidor própria para IA: deixe a IA numa função única do front " +
+        `que, enquanto a Vertal AI não estiver ativa, mostra um aviso amigável ("Ative a Vertal AI para eu responder"); com ela ativa, essa função usa \`chat\` de \`${VERTAL_AI_PATHS.client}\`.`,
+    ];
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // Arquivos determinísticos do app
 // ---------------------------------------------------------------------------
+
+/** O front usa generateVideo para algo que canta (e ainda não usa sing)? Caso SunkAI "desenho cantando" (07/12). */
+export function singsWithMuteVideo(code: string): boolean {
+  if (!/\bgenerateVideo\s*\(|\bstartVideo\s*\(/.test(code) || /\b(?:sing|startSing)\s*\(/.test(code)) return false;
+  return /cantand|cantar\b|\bcante\b|singing|\bsings?\b|karaok/i.test(code);
+}
 
 export function isVertalAiPath(path: string): boolean {
   const p = path.replace(/^\.?\//, "");
@@ -381,7 +505,7 @@ export function buildVertalAiFiles(input: { proxyUrl: string }): GeneratedFile[]
   const proxy = JSON.stringify(input.proxyUrl.replace(/\/+$/, ""));
   const client = `// Vertal AI — IA deste app (gerado pelo conector Vertal AI; não edite).
 // Fala com o proxy do projeto: a chave fica no servidor do Vertal, nunca neste código.
-// Compatível com OpenAI: texto (/v1/chat/completions), vídeo (/v1/videos) e voz (/v1/audio/speech).
+// Compatível com OpenAI: texto (/v1/chat/completions), vídeo (/v1/videos), voz (/v1/audio/speech) e cantar (/v1/sing).
 
 const PROXY: string = (import.meta.env.VITE_VERTAL_AI_PROXY_URL as string | undefined) || ${proxy};
 
@@ -459,6 +583,112 @@ export async function generateVideo(input: { prompt: string; durationSeconds?: n
   return { id: job.id, videoUrl: job.video_url };
 }
 
+/** Filme/desenho/micro-série com roteiro, planos de câmera, 1080p, trilha e falas (mode "cinema"; a chave precisa de cinema). */
+export async function generateMovie(input: {
+  prompt: string; durationSeconds?: number; style?: "realista" | "animacao_3d" | "animacao_2d" | "avatar" | "micro_serie";
+  aspect?: "16:9" | "9:16"; language?: string; characters?: Array<{ id: string; name?: string; description: string; voice?: string }>;
+  series?: { title: string; episode: number; previously?: string }; signal?: AbortSignal; onProgress?: (job: VideoJob & { stage?: string | null }) => void;
+}): Promise<{ id: string; videoUrl: string; posterUrl?: string }> {
+  let job = await call<VideoJob & { stage?: string | null; poster_url?: string }>("/v1/videos/generations", {
+    body: { mode: "cinema", prompt: input.prompt, duration_seconds: input.durationSeconds ?? 15, style: input.style, aspect: input.aspect,
+      language: input.language, characters: input.characters, series: input.series },
+    signal: input.signal,
+  });
+  for (let i = 0; i < 360 && job.status === "processing"; i++) {
+    input.onProgress?.(job);
+    await wait(10000);
+    job = await call(\`/v1/videos/\${encodeURIComponent(job.id)}\`, { method: "GET", signal: input.signal });
+  }
+  if (job.status !== "completed" || !job.video_url) throw new VertalAiError(job.message ?? "O filme não ficou pronto.", 502, "video_failed");
+  return { id: job.id, videoUrl: job.video_url, posterUrl: job.poster_url };
+}
+
+/** Música de estúdio (letra com seções, masterizada; stems opcionais). A chave precisa de music. */
+export async function generateMusic(input: {
+  prompt: string; lyrics?: string; instrumental?: boolean; durationSeconds?: number; language?: string; stems?: boolean; signal?: AbortSignal;
+}): Promise<{ id: string; audioUrl: string; stemsUrl?: string | null; lyrics?: string | null }> {
+  let job = await call<{ id: string; status: string; audio_url?: string; stems_url?: string | null; lyrics?: string | null; message?: string }>("/v1/music/generations", {
+    body: { prompt: input.prompt, lyrics: input.lyrics, instrumental: input.instrumental, duration_seconds: input.durationSeconds ?? 60, language: input.language, stems: input.stems },
+    signal: input.signal,
+  });
+  const lyrics = job.lyrics ?? null;
+  for (let i = 0; i < 120 && job.status === "processing"; i++) {
+    await wait(5000);
+    job = await call(\`/v1/music/\${encodeURIComponent(job.id)}\`, { method: "GET", signal: input.signal });
+  }
+  if (job.status !== "completed" || !job.audio_url) throw new VertalAiError(job.message ?? "A música não ficou pronta.", 502, "music_failed");
+  return { id: job.id, audioUrl: job.audio_url, stemsUrl: job.stems_url ?? null, lyrics };
+}
+
+export interface SingJob {
+  id: string;
+  status: "processing" | "completed" | "failed";
+  video_url?: string;
+  stage?: string | null;
+  message?: string;
+  billing?: { credits: number; price_usd: number } | null;
+}
+
+/** Foto (File/Blob do <input type="file">) → data URL para mandar no sing (até 8 MB). */
+export async function imageToDataUrl(file: Blob): Promise<string> {
+  if (file.size > 8 * 1024 * 1024) throw new VertalAiError("A foto passa de 8 MB.", 400, "image_too_large");
+  return await new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(new VertalAiError("Não foi possível ler a foto.", 400, "image_unreadable"));
+    r.readAsDataURL(file);
+  });
+}
+
+export interface SingInput {
+  /** Letra da música (obrigatória). Use chat() para escrever uma se o usuário só deu o tema. */
+  lyrics: string;
+  /** Foto do usuário (File/Blob) ou link https público. Sem foto, o Vertal desenha o personagem de \`character\`. */
+  image?: Blob | string;
+  /** Personagem do desenho quando não há foto (ex.: "gatinho laranja de óculos"). */
+  character?: string;
+  /** Ritmo/estilo (ex.: "funk carioca animado", "lullaby, soft female vocal"). */
+  style?: string;
+  /** Idioma da letra (pt, en, es…); vazio = detecta pela letra. */
+  language?: string;
+  /** 10 a 30 segundos (padrão 15). */
+  durationSeconds?: number;
+  signal?: AbortSignal;
+}
+
+/** Cantar: cria o job (202). Use getSing para acompanhar. */
+export async function startSing(input: SingInput): Promise<SingJob> {
+  const img = input.image;
+  const image = img && typeof img !== "string" ? await imageToDataUrl(img) : undefined;
+  return call<SingJob>("/v1/sing", {
+    body: {
+      lyrics: input.lyrics,
+      ...(image ? { image } : typeof img === "string" && img ? { image_url: img } : {}),
+      ...(input.character ? { character: input.character } : {}),
+      ...(input.style ? { style: input.style } : {}),
+      ...(input.language ? { language: input.language } : {}),
+      duration_seconds: input.durationSeconds ?? 15,
+    },
+    signal: input.signal,
+  });
+}
+
+export async function getSing(id: string, signal?: AbortSignal): Promise<SingJob> {
+  return call<SingJob>(\`/v1/sing/\${encodeURIComponent(id)}\`, { method: "GET", signal });
+}
+
+/** Desenho (ou foto) CANTANDO de verdade: música com voz cantada + boca sincronizada → MP4 (cerca de 2 a 3 min). */
+export async function sing(input: SingInput & { onProgress?: (job: SingJob) => void }): Promise<{ id: string; videoUrl: string }> {
+  let job = await startSing(input);
+  for (let i = 0; i < 100 && job.status === "processing"; i++) {
+    input.onProgress?.(job);
+    await wait(6000);
+    job = await getSing(job.id, input.signal);
+  }
+  if (job.status !== "completed" || !job.video_url) throw new VertalAiError(job.message ?? "O vídeo cantando não ficou pronto.", 502, "sing_failed");
+  return { id: job.id, videoUrl: job.video_url };
+}
+
 /** Voz: fala um texto com uma voz liberada para a conta. */
 export async function speak(input: { voiceId: string; input: string; language?: string; signal?: AbortSignal }): Promise<{ id: string; audioUrl: string }> {
   let job = await call<{ id: string; status: string; audio_url?: string; message?: string }>("/v1/audio/speech", {
@@ -477,7 +707,7 @@ export async function speak(input: { voiceId: string; input: string; language?: 
 // Para publicar com backend próprio: a chave vem do ambiente do SERVIDOR (VERTAL_AI_API_KEY e
 // VERTAL_AI_BASE_URL, entregues pelo Cofre do Vertal) e nunca vai para o navegador.
 // No front, aponte VITE_VERTAL_AI_PROXY_URL para .../functions/v1/vertal-ai.
-const ALLOWED = new Set(["/v1/models", "/v1/chat/completions", "/v1/videos/generations", "/v1/audio/speech"]);
+const ALLOWED = new Set(["/v1/models", "/v1/chat/completions", "/v1/videos/generations", "/v1/audio/speech", "/v1/sing"]);
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -490,7 +720,7 @@ Deno.serve(async (req) => {
   const base = (Deno.env.get("VERTAL_AI_BASE_URL") ?? "").replace(/\\/+$/, "");
   if (!key || !base) return Response.json({ error: { message: "Vertal AI não está ativo neste app.", code: "vertal_ai_inactive" } }, { status: 503, headers: cors });
   const path = new URL(req.url).pathname.replace(/^.*\\/vertal-ai/, "") || "/";
-  const ok = ALLOWED.has(path) || /^\\/v1\\/(videos|voice-jobs)\\/[A-Za-z0-9_.-]+$/.test(path);
+  const ok = ALLOWED.has(path) || /^\\/v1\\/(videos|voice-jobs|sing)\\/[A-Za-z0-9_.-]+$/.test(path);
   if (!ok) return Response.json({ error: { message: "Rota não encontrada.", code: "not_found" } }, { status: 404, headers: cors });
   const upstream = await fetch(\`\${base}\${path}\`, {
     method: req.method,
@@ -501,7 +731,7 @@ Deno.serve(async (req) => {
 });
 `;
   return [
-    { path: VERTAL_AI_PATHS.client, content: client, reason: "Vertal AI: helper de IA do app (texto, vídeo e voz) pelo proxy do projeto, sem chave no navegador" },
+    { path: VERTAL_AI_PATHS.client, content: client, reason: "Vertal AI: helper de IA do app (texto, vídeo, voz e cantar) pelo proxy do projeto, sem chave no navegador" },
     { path: VERTAL_AI_PATHS.server, content: server, reason: "Vertal AI: proxy de servidor para publicar com backend próprio (chave só no ambiente do servidor)" },
   ];
 }
@@ -555,7 +785,7 @@ export function applyVertalAiToRequirements<T extends RequirementLike>(reqs: T[]
       secrets: [],
       builtin: true,
       status: "connected",
-      connectPath: "/keys",
+      connectPath: "/vertal-code-ai",
     } as T);
   }
   return out;
@@ -654,7 +884,7 @@ export async function ensureProjectConnector(
     created = await deps.createKey(ownerId, { name: `${VERTAL_AI_LABEL} · ${label}`.slice(0, 60), monthlyCapCredits: cfg.monthlyCapCredits, rpm: cfg.rpm }, features);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
-    if (/limite de 10 chaves/i.test(msg)) return { ok: false, status: 409, code: "key_limit", message: "Você já tem 10 chaves ativas. Revogue uma em /keys para ativar a Vertal AI neste projeto." };
+    if (/limite de 10 chaves/i.test(msg)) return { ok: false, status: 409, code: "key_limit", message: "Você já tem 10 chaves ativas. Revogue uma em /vertal-code-ai para ativar a Vertal AI neste projeto." };
     return { ok: false, status: 503, code: "key_create_failed", message: "Não consegui criar a chave da Vertal AI agora. Nada foi cobrado." };
   }
 
@@ -668,7 +898,7 @@ export async function ensureProjectConnector(
   }
 
   try {
-    await deps.putSecret(ownerId, { envKey: names.apiKey, name: `${VERTAL_AI_LABEL} · ${label}`.slice(0, 80), boundTo: names.boundTo, description: "Chave da Vertal AI deste projeto (criada pelo conector). Revogue em /keys.", value: created.key });
+    await deps.putSecret(ownerId, { envKey: names.apiKey, name: `${VERTAL_AI_LABEL} · ${label}`.slice(0, 80), boundTo: names.boundTo, description: "Chave da Vertal AI deste projeto (criada pelo conector). Revogue em /vertal-code-ai.", value: created.key });
     await deps.putSecret(ownerId, { envKey: names.baseUrl, name: `${VERTAL_AI_LABEL} · URL`, boundTo: names.boundTo, description: "Base URL da Vertal AI para este projeto.", value: cfg.baseUrl });
   } catch {
     await deps.revokeKey(ownerId, created.id).catch(() => {});
@@ -728,7 +958,7 @@ export function vertalAiSteps(state: VertalAiState, info: { state?: unknown; cre
   if (state.mode === "active") {
     const out: VertalAiStep[] = [];
     if (info.created) {
-      out.push({ kind: "vertal_ai", status: "success", title: "Vertal AI ativada neste projeto", detail: "Chave do projeto criada e guardada no Cofre. Revogue quando quiser em /keys.", vertalAi: { active: true, created: true, video: state.connector.video } });
+      out.push({ kind: "vertal_ai", status: "success", title: "Vertal AI ativada neste projeto", detail: "Chave do projeto criada e guardada no Cofre. Revogue quando quiser em /vertal-code-ai.", vertalAi: { active: true, created: true, video: state.connector.video } });
     }
     out.push({
       kind: "vertal_ai",
@@ -749,4 +979,12 @@ export function vertalAiSteps(state: VertalAiState, info: { state?: unknown; cre
 export function withVertalAiHint(prompt: string, cfg: ConnectorConfig, userId: string | null | undefined): string {
   if (!connectorAllowed(cfg, userId) || !detectAiNeeds(prompt).any || explicitlyAsksOtherProvider(prompt)) return prompt;
   return `${prompt}\n\n[Vertal AI] ${VERTAL_AI_PREFERENCE_RULES} No código de servidor (edge function), leia ${VERTAL_AI_SECRET_API_KEY} e ${VERTAL_AI_SECRET_BASE_URL} do ambiente e chame ${"`${VERTAL_AI_BASE_URL}/v1/chat/completions`"} (modelo "vertal-code-ai") ou /v1/videos/generations; o navegador chama só essa função, nunca a API com a chave.`;
+}
+
+// CONNECTOR_PROJECT_TITLE (07/12/2026): public.projects tem "title", não "name". Usado pelo /connector do vertal-ai-api.
+/** Colunas de public.projects lidas pelo /connector (RLS do próprio Dev). */
+export const PROJECT_COLUMNS = "id, title";
+/** Nome do projeto para o rótulo da chave (title; vazio se não houver). */
+export function projectLabelOf(proj: { title?: unknown } | null | undefined): string {
+  return typeof proj?.title === "string" ? proj.title.trim().slice(0, 80) : "";
 }

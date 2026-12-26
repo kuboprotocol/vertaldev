@@ -425,6 +425,7 @@ describe("engine guard (vibe-code-agent)", () => {
     const touched = src.split("\n").map((l) => l.trim()).filter((l) => !l.startsWith("//") && !l.startsWith("/**") && /vertalAi|VertalAi|vertal_ai/i.test(l));
     expect(touched).toEqual([
       "import { applyVertalAiToRequirements, isVertalAiPath, vertalAiFilesFor, vertalAiPromptBlock, vertalAiSteps } from \"../_shared/vertalAiConnector.ts\";",
+      "import { vertalAiRouteProblems } from \"../_shared/vertalAiConnector.ts\"; // Vertal AI: auto-revisão da rota própria",
       "import { vertalAiForRequest } from \"../_shared/vertalAiConnectorStore.ts\";",
       "import { vertalAiAwarenessFor } from \"../_shared/vertalAiChatStore.ts\"; // Vertal AI: conectores do Dev (só nomes/status)",
       "import { sanitizeVertalAiReply, vertalAiFixEnvNames } from \"../_shared/vertalAiChat.ts\"; // Vertal AI: nunca pedir chave/env à mão",
@@ -435,6 +436,7 @@ describe("engine guard (vibe-code-agent)", () => {
       "vertalAiPromptBlock(vertalAi.state) +",
       "vertalAiAwareness +",
       "const vibeFastExcluded = [...vertalAiFilesFor(vertalAi.state), ...sniperpayFilesFor(sniperpay.state, sniperpay.cfg)].map((f) => f.path); // VIBE_FAST: o Vertal gera estes sozinho",
+      "for (const [p, list] of Object.entries(vertalAiRouteProblems(vertalAi.state, proposed))) (designProblems[p] ??= []).push(...list); // Vertal AI: IA por rota própria → helper (funciona no Preview); só pede correção",
       "if (vertalAi.state.mode === \"active\") for (const path of [...proposed.keys()]) if (isVertalAiPath(path)) proposed.delete(path);",
       "for (const f of vertalAiFilesFor(vertalAi.state)) proposed.set(f.path, { content: f.content, reason: f.reason }); // Vertal AI",
       "if (vertalAi.state.mode !== \"off\") for (const [p, f] of proposed) if (!isVertalAiPath(p)) proposed.set(p, { ...f, content: vertalAiFixEnvNames(f.content) }); // Vertal AI: VERTAL_API_KEY → VERTAL_AI_API_KEY",

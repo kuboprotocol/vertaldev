@@ -87,7 +87,9 @@ describe('chat e idioma', () => {
 describe('WhatsAppConnectPanel', () => {
   beforeEach(() => {
     invoke.mockReset()
-    invoke.mockImplementation(async (_fn: string, { body }: { body: { fluxos: { op: string; app: string } } }) => {
+    invoke.mockImplementation(async (fn: string, { body }: { body: { fluxos: { op: string; app: string } } }) => {
+      // WHATSAPP_NEGOCIO / NEGOCIO_AUTOMACOES: seções extras da tela; fora da flag o servidor responde 404 e elas somem.
+      if (fn === 'whatsapp-negocio') return { data: null, error: { context: new Response(JSON.stringify({ error: 'not_enabled' }), { status: 404 }) } }
       const op = body.fluxos
       if (op.op === 'describe') return { data: describeResp(op.app), error: null }
       if (op.op === 'test') return { data: { ok: true, result: { id: '123456789', displayPhoneNumber: '+1 555-000-1111', verifiedName: 'Loja Teste', qualityRating: 'GREEN', wabaName: null } }, error: null }
@@ -112,7 +114,7 @@ describe('WhatsAppConnectPanel', () => {
     expect(screen.getAllByText('Obrigatório.')).toHaveLength(2)
     fireEvent.change(screen.getByLabelText(/ID do número de telefone/), { target: { value: 'abc' } })
     expect(screen.getByText(/Use só os números do ID/)).toBeTruthy()
-    expect(invoke.mock.calls.filter((c) => (c[1] as { body: { fluxos: { op: string } } }).body.fluxos.op === 'test')).toHaveLength(0)
+    expect(invoke.mock.calls.filter((c) => c[0] === 'creative-router' && (c[1] as { body: { fluxos: { op: string } } }).body.fluxos.op === 'test')).toHaveLength(0)
   })
 
   it('"Testar conexão" mostra o nome do número', async () => {

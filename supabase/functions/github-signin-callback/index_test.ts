@@ -16,7 +16,7 @@ function makeReq(qs: Record<string, string>): Request {
   for (const [k, v] of Object.entries(qs)) u.searchParams.set(k, v)
   return new Request(u.toString(), {
     method: 'GET',
-    headers: { referer: 'https://kubovibe.dev/auth' },
+    headers: { referer: 'https://vertal.dev/auth' },
   })
 }
 
@@ -34,9 +34,10 @@ Deno.test('safeReturnPath: defaults non-internal paths to /dashboard', () => {
   assertEquals(safeReturnPath('/random-unlisted'), '/dashboard')
 })
 
-Deno.test('isAllowedOrigin: accepts kubovibe + vertal + lovable + localhost; rejects others', () => {
-  assert(isAllowedOrigin('https://kubovibe.dev'))
-  assert(isAllowedOrigin('https://www.kubovibe.dev'))
+Deno.test('isAllowedOrigin: accepts vertal + localhost; rejects kubovibe (fora do ar), lovable and others', () => {
+  assertEquals(isAllowedOrigin('https://kubovibe.dev'), false)
+  assertEquals(isAllowedOrigin('https://www.kubovibe.dev'), false)
+  assertEquals(isAllowedOrigin('https://x.lovable.app'), false)
   assert(isAllowedOrigin('https://vertal.dev'))
   assert(isAllowedOrigin('https://www.vertal.dev'))
   assert(isAllowedOrigin('http://localhost:3000'))

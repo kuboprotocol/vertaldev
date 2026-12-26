@@ -12,6 +12,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { clearStoredReferralCode, getStoredReferralCode, storeReferralCode } from '@/lib/referral'
 import { crmBuildFlagOn, isCrmRedirect } from '@/lib/vertalCrm/redirect'
 import { isVigiaMesasRedirect } from '@/lib/vigiaMesas/redirect'
+import { isSafeInternalRedirect } from '@/lib/authRedirect'
 import { authLang, authUi } from '@/lib/authI18n'
 import { SITE_FONT, siteRoot } from '@/components/site/siteUi'
 
@@ -49,8 +50,10 @@ const AuthPage = forwardRef<HTMLDivElement, any>((props, ref) => {
     if (crmBuildFlagOn() && isCrmRedirect(p)) return true
     // Vigia de Mesas (landing pública → cadastro → /creative/vigia-mesas): só com VITE_VERTAL_VIGIA_MESAS ligado.
     if (isVigiaMesasRedirect(p)) return true
-    return ALLOWED_REDIRECT_PREFIXES.some(
-      (pre) => p === pre || p.startsWith(pre + '/') || p.startsWith(pre + '?'),
+    return (
+      ALLOWED_REDIRECT_PREFIXES.some(
+        (pre) => p === pre || p.startsWith(pre + '/') || p.startsWith(pre + '?'),
+      ) || isSafeInternalRedirect(p)
     )
   }
   const safeRedirect = isAllowedRedirect(redirectParam) ? redirectParam : '/dashboard'

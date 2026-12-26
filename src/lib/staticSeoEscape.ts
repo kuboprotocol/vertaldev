@@ -9,7 +9,7 @@
  * Sem laço: no máximo uma tentativa por endereço por sessão (sessionStorage). Se mesmo assim cair no 404,
  * mostra o 404 normal.
  */
-import { normalizeStaticPath } from '@/config/staticSeoPages'
+import { LOCALE_PREFIX_RE, normalizeStaticPath } from '@/config/staticSeoPages'
 
 declare const __VERTAL_STATIC_SEO_PATHS__: string[] | undefined
 
@@ -95,4 +95,70 @@ export async function escapeToStaticPage(
   const replace = deps.replace ?? ((url: string) => window.location.replace(url))
   replace(staticReloadUrl(pathname, search, (deps.now ?? Date.now)()))
   return true
+}
+
+/**
+ * Página estática publicada DEPOIS do service worker do visitante (ex.: a documentação do Vertal Trade AI,
+ * 2026-12-09): o app antigo não a conhece, então `STATIC_SEO_PATHS` não ajuda. Aqui o 404 pergunta à rede
+ * (fetch comum não passa pelo fallback de navegação do service worker): se o servidor devolve HTML que
+ * não é o app (sem `id="root"`), é uma página estática de verdade e vale recarregar pela rede.
+ */
+export const SPA_SHELL_MARKER = 'id="root"'
+
+export async function isStaticPageOnNetwork(
+  pathname: string,
+  fetchImpl: typeof fetch | undefined = typeof fetch !== 'undefined' ? fetch : undefined,
+  timeoutMs = 4000,
+): Promise<boolean> {
+  if (!fetchImpl) return false
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null
+  try {
+    const res = await fetchImpl(pathname, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: { accept: 'text/html' },
+      signal: ctrl?.signal,
+    })
+    if (!res.ok) return false
+    if (!(res.headers.get('content-type') ?? '').includes('text/html')) return false
+    const body = await res.text()
+    return body.length > 0 && !body.includes(SPA_SHELL_MARKER)
+  } catch {
+    return false
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/**
+ * Para o 404: página conhecida → recarrega já; senão pergunta à rede e, se for página estática, recarrega
+ * (uma vez por endereço por sessão, como antes). Devolve true quando vai recarregar.
+ */
+export async function escapeIfStaticOnNetwork(
+  pathname: string,
+  search: string,
+  deps: StaticSeoEscapeDeps & { fetchImpl?: typeof fetch } = {},
+): Promise<boolean> {
+  const path = normalizeStaticPath(pathname)
+  const storage = deps.storage === undefined ? sessionStore() : deps.storage
+  if (!storage) return false
+  try {
+    if (storage.getItem(STATIC_SEO_ESCAPE_KEY + path) !== null) return false
+  } catch {
+    return false
+  }
+  if (!(await isStaticPageOnNetwork(pathname, deps.fetchImpl))) return false
+  return escapeToStaticPage(pathname, search, { ...deps, storage, paths: new Set([path]) })
+}
+
+/**
+ * App nativo (Capacitor): o servidor local devolve o index.html para todo endereço, então a página
+ * estática nunca chega. Documentação e páginas traduzidas abrem no site público.
+ */
+export function nativeStaticPageUrl(pathname: string, origin: string, paths: ReadonlySet<string> = STATIC_SEO_PATHS): string | null {
+  const path = normalizeStaticPath(pathname)
+  if (path === '/' || path === '/docs') return null
+  if (paths.has(path) || LOCALE_PREFIX_RE.test(path) || path.startsWith('/docs/')) return `${origin}${path}`
+  return null
 }

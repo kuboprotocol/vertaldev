@@ -35,6 +35,10 @@ const VertalNotebook = lazyWithRetry(() => import("@/components/notebook/VertalN
 // O Clock (relógio, alarmes, cronômetro, timer) carrega quando a aba é aberta.
 const VertalClock = lazyWithRetry(() => import("@/components/clock/VertalClock"));
 import { CreativeDesign } from "@/components/CreativeDesign";
+import { UniversalInput, type OpenToolRequest } from "@/components/universal/UniversalInput"; // UNIVERSAL_INPUT
+import { universalInputEnabled } from "@/lib/universalInput/flags"; // UNIVERSAL_INPUT
+import { PENDING_IMAGE_KEY } from "@/components/creative/toolRequests"; // UNIVERSAL_INPUT
+import { setPendingOfficeFile } from "@/lib/office/pendingFile"; // UNIVERSAL_INPUT
 import { AppTopBar, SITE_FONT, siteRootApp, surface } from "@/components/site";
 
 type ToolKey = "dashboard" | "chat" | "downloader" | "clips" | "avatar" | "shorts" | "music" | "ebook" | "emo" | "video_studio" | "unified_history" | "sheet" | "design" | "office" | "notebook" | "clock";
@@ -170,7 +174,7 @@ function CSVExportModalWrapper() {
 export default function CreativePage() {
   const { tool } = useParams<{ tool?: ToolKey }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { subscription, editsRemaining, refetch } = useSubscription();
   const [active, setActiveRaw] = useState<ToolKey>(() => (tool && MOVED_TO_DESIGN[tool] ? "design" : (tool as ToolKey) || "dashboard"));
   const [designOpen, setDesignOpen] = useState<DesignOpen | undefined>(() => (tool ? MOVED_TO_DESIGN[tool] : undefined));
@@ -183,6 +187,24 @@ export default function CreativePage() {
       return;
     }
     setActiveRaw(key as ToolKey);
+  };
+  // UNIVERSAL_INPUT: camada de compatibilidade. O Input Universal abre as ferramentas que já existem, do mesmo jeito
+  // que o menu (ManusLauncher): imagem anexada vai para o editor, documento para o Office.
+  const openFromUniversalInput = (req: OpenToolRequest) => {
+    if (req.target === "builder" || req.target === "builder_app") {
+      navigate(req.target === "builder_app" ? "/builder?mode=app" : "/builder");
+      return;
+    }
+    const image = req.attachments.find((a) => a.kind === "image" && a.previewUrl);
+    if (req.target === "image_editor" && image?.previewUrl) {
+      try { sessionStorage.setItem(PENDING_IMAGE_KEY, image.previewUrl); } catch { /* sem sessionStorage: o editor abre vazio */ }
+    }
+    const doc = req.attachments.find((a) => a.kind === "document" && a.file);
+    if (req.target === "office" && doc?.file) setPendingOfficeFile(doc.file);
+    const key = req.target === "chat" ? "chat" : req.target;
+    setActive(key);
+    // /creative/slides e /creative/image_editor abrem direto no Design Premium (MOVED_TO_DESIGN), mesmo remontando a página.
+    navigate(`/creative/${key}`);
   };
   const [history, setHistory] = useState<any[]>([]);
   const [filter, setFilter] = useState<"all" | "queued" | "processing" | "completed" | "failed">("all");
@@ -230,21 +252,9 @@ export default function CreativePage() {
   const [auditDateStart, setAuditDateStart] = useState("");
   const [auditDateEnd, setAuditDateEnd] = useState("");
 
-  const logAuditAction = useCallback(async (step: string, action: string, params: any = {}, correlationId?: string, traceId?: string) => {
-    if (!user) return;
-    try {
-      await supabase.from("creative_audit_trail").insert({
-        user_id: user.id,
-        step,
-        action,
-        params,
-        correlation_id: correlationId,
-        trace_id: traceId
-      });
-    } catch (e) {
-      console.error("Failed to log audit trail:", e);
-    }
-  }, [user]);
+  const logAuditAction = useCallback(async (_step: string, _action: string, _params: any = {}, _correlationId?: string, _traceId?: string) => {
+    // A trilha de auditoria só aceita gravação do servidor (RLS: service_role); gravar daqui dava 403 em toda abertura.
+  }, []);
   const [selectedAssetForInvestigation, setSelectedAssetForInvestigation] = useState<any | null>(null);
   const [investigationSearch, setInvestigationSearch] = useState("");
   const [investigationDateStart, setInvestigationDateStart] = useState("");
@@ -276,7 +286,7 @@ export default function CreativePage() {
 
   async function loadHistory(before: string | null = null) {
     if (!user) return;
-    if (simulationMode === "selection") {
+    if (isAdmin && simulationMode === "selection") {
       setIsLoadingHistory(true);
       setTimeout(() => {
         setIsLoadingHistory(false);
@@ -367,7 +377,7 @@ export default function CreativePage() {
         search_query: debouncedSearch,
         sort_order: sortOrder,
         timezone: selectedTimezone
-      });
+      }, { onConflict: "user_id" });
     };
     const t = setTimeout(savePrefs, 2000);
     return () => clearTimeout(t);
@@ -378,7 +388,7 @@ export default function CreativePage() {
   useEffect(() => {
     if (!user) return;
     const loadData = async () => {
-      const { data: prefs } = await supabase.from("creative_user_settings").select("*").eq("user_id", user.id).single();
+      const { data: prefs } = await supabase.from("creative_user_settings").select("*").eq("user_id", user.id).maybeSingle();
       if (prefs) {
         setFilter(prefs.filter as any);
         setSearchQuery(prefs.search_query);
@@ -390,14 +400,14 @@ export default function CreativePage() {
       const { data: p } = await supabase.from("creative_filter_presets").select("*").eq("user_id", user.id).order("created_at", { ascending: false });
       setPresets(p || []);
 
-      const { data: sch } = await supabase.from("creative_audit_schedules").select("*").eq("user_id", user.id).single();
+      const { data: sch } = await supabase.from("creative_audit_schedules").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (sch) {
         setAuditEmail(sch.email);
         setAuditTime(sch.schedule_time);
         setAuditInterval(sch.export_interval_days || 7);
       }
 
-      const { data: nPrefs } = await supabase.from("creative_notification_preferences").select("*").eq("user_id", user.id).single();
+      const { data: nPrefs } = await supabase.from("creative_notification_preferences").select("*").eq("user_id", user.id).maybeSingle();
       if (nPrefs) {
         setNotificationPrefs({
           notify_cancel: nPrefs.notify_cancel,
@@ -446,7 +456,7 @@ export default function CreativePage() {
     const idemKey = `rerun:${asset.id}:${attempt}`;
     if (!isBatch) setRerunningId(asset.id);
     try {
-      if (simulationMode === "execution") {
+      if (isAdmin && simulationMode === "execution") {
         const cId = crypto.randomUUID().slice(0, 8);
         await logAuditAction("Execution", "rerun_failed_simulated", { assetId: asset.id }, cId);
         throw new Error("Simulated execution failure");
@@ -880,7 +890,7 @@ export default function CreativePage() {
     const { error } = await supabase.from("creative_notification_preferences").upsert({
       user_id: user.id,
       ...newPrefs
-    });
+    }, { onConflict: "user_id" });
     if (error) toast.error("Could not save preferences");
   }
 
@@ -951,6 +961,7 @@ export default function CreativePage() {
           <Button variant="ghost" size="sm" className="rounded-full" onClick={() => navigate("/creative/presets")}>Presets</Button>
           <Button variant="ghost" size="sm" className="rounded-full" onClick={() => navigate("/creative/notifications")}>Notifications</Button>
           <span className="ml-2 font-mono text-[13px] text-muted-foreground sm:hidden">{editsRemaining} credits</span>
+          {isAdmin && (
           <div className="ml-auto flex items-center gap-1 border-l border-white/[0.06] pl-4">
             <label htmlFor="creative-simulate" className="mr-1 text-[11px] font-medium text-muted-foreground">Simulate failure</label>
             <select
@@ -965,6 +976,7 @@ export default function CreativePage() {
               <option value="execution">Execution</option>
             </select>
           </div>
+          )}
         </div>
       </div>
       <main id="main" className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
@@ -1068,6 +1080,12 @@ export default function CreativePage() {
 
           <TabsContent value="dashboard">
              <div className="space-y-6">
+               {universalInputEnabled() && (
+                 <UniversalInput
+                   creditsAvailable={typeof editsRemaining === "number" ? editsRemaining : undefined}
+                   onOpenTool={(req: OpenToolRequest) => openFromUniversalInput(req)}
+                 />
+               )}
                <button
                  type="button"
                  onClick={() => navigate("/creative/chat")}

@@ -6,7 +6,8 @@
   "main": "main.js",
   "scripts": {
     "sdk:honeygain": "bash ../scripts/fetch-sdk.sh honeygain electron && npm install --no-save ./vendor/honeygain-electron-sdk.tgz",
-    "sdk:cashraven": "bash ../scripts/fetch-sdk.sh cashraven electron && npm install --no-save ./vendor/cashraven-electron"
+    "sdk:cashraven": "bash ../scripts/fetch-sdk.sh cashraven electron && npm install --no-save ./vendor/cashraven-electron",
+    "sdk:earnfm": "bash ../scripts/fetch-sdk.sh earnfm electron && npm install --no-save ./vendor/earnfm-nodejs-sdk.tgz"
   },
   "engines": {
     "node": ">=18"

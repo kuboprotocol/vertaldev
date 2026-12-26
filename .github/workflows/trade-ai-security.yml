@@ -1,0 +1,77 @@
+# Vertal Trade AI · Fase 5 · varredura de segurança do módulo (não bloqueia o resto do repositório).
+#
+# Roda só quando arquivos do Trade AI mudam (ou na mão):
+#   1. Testes do Trade AI, incluindo o fuzz das ops (semente fixa) e o RLS de todas as tabelas trade_* no SQL.
+#   2. Procura de segredo nos arquivos do Trade AI: frase-semente BIP-39 de 12/24 palavras, chave privada hex de 64,
+#      chave Solana em base58 de 87–88 caracteres, seed Stellar (S… de 56). Exemplos de teste marcados ficam de fora.
+#   3. Auditoria das dependências de produção (npm audit, nível alto). Só relata; quem decide é o Laércio.
+# Somente leitura: nenhum segredo é usado, nada é gravado.
+name: Trade AI security
+
+on:
+  pull_request:
+    paths:
+      - "supabase/functions/_shared/vertalTrade/**"
+      - "supabase/manual/*vertal_trade_ai*"
+      - "src/lib/vertalTrade/**"
+      - "src/components/vertal-trade/**"
+      - "src/pages/VertalTradePage.tsx"
+      - "src/test/vertal-trade-*"
+      - ".github/workflows/trade-ai-security.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trade-ai-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trade-tests:
+    name: Trade AI · testes, fuzz e RLS
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Testes do Trade AI (inclui fuzz e RLS)
+        run: npx vitest run src/test/vertal-trade- src/test/trade-ai-docs-seo.test.ts
+
+  secret-grep:
+    name: Trade AI · procura de segredo
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Nada de semente, chave privada ou seed nos arquivos do Trade AI
+        run: |
+          set -euo pipefail
+          FILES=$(git ls-files 'supabase/functions/_shared/vertalTrade/*' 'src/lib/vertalTrade/*' 'src/components/vertal-trade/*' 'src/pages/VertalTradePage.tsx' 'supabase/manual/*vertal_trade_ai*')
+          hits=0
+          # chave privada EVM (0x + 64 hex) fora de constantes conhecidas (endereços têm 40 hex; hashes de teste ficam em src/test)
+          if grep -nE '(private|secret|seed|mnemonic)[A-Za-z_]*\s*[:=]\s*["'"'"'`](0x)?[0-9a-fA-F]{64}["'"'"'`]' $FILES; then hits=1; fi
+          # seed Stellar (S + 55 base32)
+          if grep -nE '["'"'"'`]S[A-Z2-7]{55}["'"'"'`]' $FILES; then hits=1; fi
+          # frase-semente BIP-39 literal (12+ palavras minúsculas seguidas dentro de aspas)
+          if grep -nE '["'"'"'`]([a-z]{3,8} ){11,23}[a-z]{3,8}["'"'"'`]' $FILES | grep -viE 'regex|test|exemplo|example'; then hits=1; fi
+          if [ "$hits" = "1" ]; then echo "::error::possível segredo nos arquivos do Trade AI"; exit 1; fi
+          echo "nenhum segredo encontrado em $(echo "$FILES" | wc -w) arquivos"
+
+  deps-audit:
+    name: Trade AI · auditoria de dependências (só relata)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: npm audit (produção, nível alto)
+        run: npm audit --omit=dev --audit-level=high || echo "::warning::npm audit encontrou vulnerabilidades altas (ver log)"

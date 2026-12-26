@@ -4,7 +4,7 @@ import { filesLang } from '@/lib/chatFiles/i18n';
 const pt = {
   plus: 'Anexar arquivos',
   send: 'Enviar arquivos',
-  sendHint: 'Imagens, MP3, MP4, PDF, docs, ZIP, código e +300 tipos',
+  sendHint: 'Imagens, MP3, MP4, PDF, docs, ZIP, código e +450 tipos',
   media: 'Fotos e vídeos',
   mediaHint: 'Da galeria do celular',
   folder: 'Enviar pasta',
@@ -30,7 +30,7 @@ type Texts = typeof pt;
 const en: Texts = {
   plus: 'Attach files',
   send: 'Upload files',
-  sendHint: 'Images, MP3, MP4, PDF, docs, ZIP, code and 300+ types',
+  sendHint: 'Images, MP3, MP4, PDF, docs, ZIP, code and 450+ types',
   media: 'Photos and videos',
   mediaHint: "From the phone's gallery",
   folder: 'Upload folder',
@@ -54,7 +54,7 @@ const en: Texts = {
 const es: Texts = {
   plus: 'Adjuntar archivos',
   send: 'Enviar archivos',
-  sendHint: 'Imágenes, MP3, MP4, PDF, docs, ZIP, código y +300 tipos',
+  sendHint: 'Imágenes, MP3, MP4, PDF, docs, ZIP, código y +450 tipos',
   media: 'Fotos y videos',
   mediaHint: 'De la galería del móvil',
   folder: 'Enviar carpeta',

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { emptyWorkspace, type Workspace } from '@/lib/notebook/model';
 import { loadWorkspace, saveWorkspace } from '@/lib/notebook/storage';
+import { registerLiveNotebook } from '@/lib/notebook/liveWorkspace';
 
 export type UpdateWorkspace = (fn: (ws: Workspace) => Workspace) => void;
 
@@ -55,6 +56,18 @@ export function useNotebookWorkspace() {
     },
     [flush],
   );
+
+  // O Vertal Chat grava aqui enquanto a tela está aberta (assim a tela não sobrescreve o que o chat salvou).
+  // Antes de carregar, a mudança entra depois da carga.
+  const pendingExternal = useRef<Array<(ws: Workspace) => Workspace>>([]);
+  useEffect(() => {
+    if (!ready) return registerLiveNotebook((fn) => pendingExternal.current.push(fn));
+    if (pendingExternal.current.length) {
+      const fns = pendingExternal.current.splice(0);
+      update((w) => fns.reduce((acc, fn) => fn(acc), w));
+    }
+    return registerLiveNotebook(update);
+  }, [ready, update]);
 
   return { ws, ready, saving, update };
 }

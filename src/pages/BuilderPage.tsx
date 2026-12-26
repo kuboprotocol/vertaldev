@@ -30,6 +30,7 @@ import { isBuilderDomainPurchase } from '../../supabase/functions/_shared/vertal
 import { VertalGrowthEntryButton } from '@/components/vertal-growth/VertalGrowthEntryButton' // Vertal Growth Team (não renderiza nada com VITE_VERTAL_GROWTH_TEAM desligado)
 import { BUILDER_DRAFT_INTERRUPTED, mergeSavedWithDraft, moveBuilderDraftToProject, readNewBuilderDraft, useBuilderDraftPersistence } from '@/lib/builderDraft' // BUILDER_DRAFT: o /builder não perde a conversa se a tela remontar/recarregar antes de salvar
 import { useVertalCrmGrowthShortcut } from '@/lib/vertalCrm/builderShortcut' // Atalhos "/crm" e "buscar clientes…" (só UI; desligado com VITE_VERTAL_BUILDER_SHORTCUTS e só para contas liberadas)
+import { builderAskAllowed, builderLangMessages } from '@/lib/builderAsk' // BUILDER_ASK (flag VITE_VERTAL_BUILDER_ASK; só a conta do Laércio)
 
 
 
@@ -260,7 +261,7 @@ const BuilderPage = forwardRef<HTMLDivElement, any>((props, ref) => {
         setFlowMode(detectedMode)
 
         streamChat({
-          messages: [userMsg],
+          messages: builderLangMessages([userMsg], builderAskAllowed(user?.id)), // BUILDER_ASK: linha de idioma só no que vai ao gerador (flag; off = igual)
           mode: detectedMode,
           onDelta: (chunk) => upsertAssistant(chunk),
           onDone: () => { const html = extractHtml(assistantSoFar); queuePreviewHtml(html); setIsLoading(false); if (html.includes('<')) saveProject(html, finalMessages) },
@@ -378,7 +379,7 @@ const BuilderPage = forwardRef<HTMLDivElement, any>((props, ref) => {
 
     try {
       await streamChat({
-        messages: newMessages,
+        messages: builderLangMessages(newMessages, builderAskAllowed(user?.id)), // BUILDER_ASK: linha de idioma só no que vai ao gerador (flag; off = igual)
         mode: flowMode,
         onDelta: (chunk) => upsertAssistant(chunk),
         onDone: () => { const html = extractHtml(assistantSoFar); queuePreviewHtml(html); setIsLoading(false); if (html.includes('<')) saveProject(html, finalMessages) },

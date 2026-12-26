@@ -41,7 +41,10 @@ import { createSandbox, e2bDomain, E2BError, killSandbox, navd, navdStream, setS
 import { mediaResult, parseMediaAction, signAudioTicket, verifyAudioTicket } from './navigatorAudio';
 import { decryptWithConnectorKey, encryptWithConnectorKey, EncKeyMissingError, randomPassword, randomToken } from './navigatorCrypto';
 import { isAllowedOrigin } from './spotifyRoutes';
+import { navdHumanCheck } from './navHumanCheck'; // caixinha "Não sou um robô": só com a flag VERTAL_NAV_HUMAN_CHECK_*
+import { loginCardFramedTask, loginCardUserTask, navdLoginCard, shouldSaveCookiesNow } from './navLoginCard'; // NAV_LOGIN_CARD: login no cartão em vez de parar
 import { kycAccess, type KycEnv } from './kycRoutes'; // idioma da resposta final do navd: só com a flag do KYC (conta do Laércio)
+import { handleInternalGrowth, NAVIGATOR_GROWTH_ROUTE } from './navigatorGrowth'; // WEB_GROWTH: leitura do Crescer na internet (NAVIGATOR_GROWTH=on; desligada por padrão)
 import { auditWriteKey, openAuditDetail, sealAuditDetail } from '../supabase/functions/_shared/navigatorAuditVault.ts';
 import { safeErrorMessage } from '../supabase/functions/_shared/logRedact.ts';
 import { getUserId, rpc, table, type SupabaseEnv } from './supabaseRest';
@@ -67,6 +70,8 @@ export interface NavigatorEnv extends SupabaseEnv, E2BEnv {
   NAVIGATOR_ENC_KEY?: string;
   /** Token interno compartilhado com a edge function kubo-secrets (fill_secret). */
   NAVIGATOR_INTERNAL_TOKEN?: string;
+  /** WEB_GROWTH: "on" liga a rota interna de leitura do Crescer na internet (creative-router → Worker). Desligada por padrão. */
+  NAVIGATOR_GROWTH?: string;
   /** Chave dedicada da auditoria cifrada (AES-256-GCM, 32 bytes). Ausente: usa NAVIGATOR_ENC_KEY/CONNECTOR_ENC_KEY (key_version 0). */
   NAVIGATOR_AUDIT_KEY?: string;
   /** OpenRouter: "deny" (padrão) só usa provedores que não guardam/treinam com os prompts. "allow" só em emergência. */
@@ -431,6 +436,9 @@ function sanitizeAuthView(v: ReturnType<typeof authPendingView>): Partial<Naviga
     ...(v.retry ? { retry: true } : {}),
     ...(v.connector ? { connector: v.connector } : {}),
     ...(v.saveAs ? { saveAs: v.saveAs as Record<string, string> } : {}),
+    ...(v.loginCard ? { loginCard: true } : {}), // NAV_LOGIN_CARD
+    ...(v.providers?.length ? { providers: v.providers } : {}),
+    ...(v.providersOnly ? { providersOnly: true, loginFields: [] } : {}),
   };
 }
 
@@ -564,6 +572,12 @@ async function authInput(
     if (asked.kind !== 'login') return fail(request, 'bad_request', { detail: 'kind' }, 400);
     res = await send('login', { connector: 'gmail' });
     await recordAudit(env, userId, row.id, 'connector_chosen', { name: 'Gmail', host });
+  } else if (a.kind === 'provider' || a.kind === 'manual') {
+    // NAV_LOGIN_CARD: só vale para o cartão que ofereceu a opção (o navd confere de novo).
+    if (asked.kind !== 'login' || asked.loginCard !== true) return fail(request, 'bad_request', { detail: 'kind' }, 400);
+    if (a.kind === 'provider' && !(Array.isArray(asked.providers) && asked.providers.includes(a.provider))) return fail(request, 'bad_request', { detail: 'provider' }, 400);
+    res = await send('login', a.kind === 'provider' ? { provider: a.provider } : { manual: true });
+    if (res.data.ok) await recordAudit(env, userId, row.id, 'login_entered', { host, ...(a.kind === 'provider' ? { provider: a.provider } : { manual: true }) });
   } else if (a.kind === 'login') {
     if (asked.kind !== 'login') return fail(request, 'bad_request', { detail: 'kind' }, 400);
     const value: Record<string, string> = {};
@@ -754,6 +768,7 @@ export async function handleNavigator(request: Request, env: NavigatorEnv, url: 
   if (request.method !== 'POST') return fail(request, 'bad_request', {}, 405);
   // Posts "via navegador": chamada servidor→servidor (sem JWT do usuário), com o token interno.
   if (route === NAVIGATOR_SOCIAL_ROUTE) return handleInternalSocial(request, env);
+  if (route === NAVIGATOR_GROWTH_ROUTE) return handleInternalGrowth(request, env, webGrowthHelpers); // WEB_GROWTH: servidor→servidor (token interno), só leitura
   if (!['start', 'task', 'status', 'input', 'takeover', 'release', 'stop', 'forget', 'settings', 'activity', 'audio-ticket', 'media'].includes(route)) return fail(request, 'bad_request', {}, 404);
 
   let userId: string | null;
@@ -1022,7 +1037,9 @@ async function withSession(request: Request, env: NavigatorEnv, userId: string, 
       // do KYC ligada para este usuário. Fora dela (ou pt) nada muda: navd e tarefa em português, como sempre.
       const replyLang = await navdReplyLang(env, request.headers.get('Authorization'), userId, body.lang);
       const pageRead = await navdPageRead(env, request.headers.get('Authorization'), userId);
-      const task = framedNavigatorTask(parsed.data.task, startUrl, { currentUrl, replyLang });
+      const humanCheck = await navdHumanCheck(env, request.headers.get('Authorization'), userId);
+      const loginCard = await navdLoginCard(env, request.headers.get('Authorization'), userId); // NAV_LOGIN_CARD (fora da flag = igual)
+      const task = loginCardFramedTask(framedNavigatorTask(loginCardUserTask(parsed.data.task, loginCard), startUrl, { currentUrl, replyLang }), loginCard);
       const model = pickNavigatorModel(parsed.data.model, { defaultModel: env.NAVIGATOR_MODEL, allowed: env.NAVIGATOR_ALLOWED_MODELS, provider });
       const res = await navd<{ ok?: boolean; runId?: string; error?: string }>(env, target, 'POST', '/task', {
         task, provider, apiKey: llmKey,
@@ -1030,6 +1047,8 @@ async function withSession(request: Request, env: NavigatorEnv, userId: string, 
         maxSteps: parsed.data.maxSteps, secrets: usable,
         ...(replyLang ? { lang: replyLang } : {}),
         ...(pageRead ? { pageRead: true } : {}),
+        ...(humanCheck ? { humanCheck: true } : {}),
+        ...(loginCard ? { loginCard: true } : {}),
       });
       if (res.status === 409) return fail(request, 'busy', {}, 409);
       // Defesa em profundidade: o navd também recusa senha/PIN/código com valor no texto.
@@ -1090,7 +1109,9 @@ async function withSession(request: Request, env: NavigatorEnv, userId: string, 
       for (const p of pending.filter((x) => x.kind === 'login' || x.kind === 'phone' || x.kind === 'code')) {
         const raw = raws.get(p.id) ?? {};
         Object.assign(p, sanitizeAuthView(authPendingView(p.kind as 'login' | 'phone' | 'code', raw)));
-        if (p.kind === 'login') {
+        if (p.kind === 'login' && p.providersOnly) {
+          // NAV_LOGIN_CARD: página só com "Entrar com Google/Apple…": o usuário escolhe no cartão (nada do Cofre aqui).
+        } else if (p.kind === 'login') {
           const r = await fulfillLoginFromVault(env, userId, row, target, p, raw);
           if (r.filled) autoFilled.add(p.id);
           else if (r.prefillUsername) p.prefillUsername = r.prefillUsername;
@@ -1106,7 +1127,10 @@ async function withSession(request: Request, env: NavigatorEnv, userId: string, 
       }
       const events = sanitizeEvents(res.data.events);
       let cookiesSaved: number | null = null;
-      if (events.some((e) => e.type === 'done')) cookiesSaved = await saveProfile(env, userId, target);
+      // Fim da tarefa (todos) ou, com NAV_LOGIN_CARD, logo depois do login/código: a sessão fica guardada para as próximas.
+      const evs = events as Array<{ type?: unknown; kind?: unknown }>;
+      const loginOn = !evs.some((e) => e.type === 'done') && shouldSaveCookiesNow(evs, true) ? await navdLoginCard(env, request.headers.get('Authorization'), userId) : false;
+      if (shouldSaveCookiesNow(evs, loginOn)) cookiesSaved = await saveProfile(env, userId, target);
       const pageUrl = typeof res.data.url === 'string' && normalizeNavigatorUrl(res.data.url) ? res.data.url : undefined;
       return json(request, {
         ok: true, status: 'ok', agentStatus: res.data.status, runId: res.data.runId, takeover: !!res.data.takeover,
@@ -1419,3 +1443,5 @@ export async function handleInternalSocial(request: Request, env: NavigatorEnv):
     return plain({ ok: false, status: e instanceof E2BError ? 'sandbox_error' : 'error', errorClass: q.op === 'post' ? 'unconfirmed' : 'transient' }, 502);
   }
 }
+// WEB_GROWTH: funções de sessão reaproveitadas pela rota interna de leitura (worker/navigatorGrowth.ts), sem duplicar a gestão.
+const webGrowthHelpers = { activeSessionOf, secretsOf, sealSecrets, endSession, recordAudit, loadProfileCookies, saveProfile, sessions, maxSessions, navKey, readBody } as unknown as Parameters<typeof handleInternalGrowth>[2]; // WEB_GROWTH

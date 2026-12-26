@@ -1,8 +1,17 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { decryptSecret } from '../_shared/connectorCrypto.ts'
-import { githubErrorCode, isGithubWrite, parseGithubOp, type GithubOp } from '../_shared/githubOps.ts'
+import { githubErrorCode, isGithubWrite, isGitmoonOnlyOp, parseGithubOp, type GithubOp } from '../_shared/githubOps.ts'
+// Vertal Chat → GitMoon: criar/listar repositórios no GitMoon da própria pessoa (fix 2026-12-20; gate 'gitmoon_connector').
+import { gitmoonCreateRepo, gitmoonListRepos } from '../_shared/gitmoonRepos.ts'
 import { exportProjectToGithub, filesFromGeneratedCode, projectDisplayTitle, type ExportFile } from '../_shared/githubExportProject.ts' // export_project (Vertal Chat auto-continue)
 import { autoContinueAllowed, loadAutoContinueConfig } from '../_shared/vertalChatAutoContinue.ts'
+// Vertal Chat → GitMoon: espelhar um repositório do GitHub no GitMoon (fix 2026-12-07; gate 'gitmoon_connector').
+import { gitmoonImportStatus, mirrorGithubToGitmoon, type GmFetch } from '../_shared/gitmoonMirror.ts'
+
+const GITMOON_SERVICE_API = Deno.env.get('GITMOON_API_URL') ?? 'https://gitmoon.dev/api/service/v1'
+// Vertal Apps · "Enviar para o GitLab" (ops gitlab_*; docs/VERTAL-APPS-INSTALAR.md). Não precisa do GitHub conectado.
+import { encryptSecret } from '../_shared/connectorCrypto.ts'
+import { gitlabConfigFrom, gitlabPushAllowed, isGitlabOpName, parseGitlabOp, runGitlabOp } from '../_shared/vertalAppsGitlab.ts'
 
 // github-repos
 //   GET/POST sem corpo          → lista os repositórios do usuário (comportamento antigo, intacto)
@@ -33,7 +42,11 @@ async function runGithubOp(op: GithubOp, token: string): Promise<{ status: numbe
   })
   switch (op.op) {
     case 'export_project':
-      // Tratado antes de chegar aqui (precisa do banco para ler os arquivos do projeto).
+    case 'mirror_to_gitmoon':
+    case 'gitmoon_import_status':
+    case 'gitmoon_create_repo':
+    case 'gitmoon_list_repos':
+      // Tratados antes de chegar aqui (precisam do banco: arquivos do projeto / chave do GitMoon).
       return { status: 400, body: { ok: false, code: 'bad_request' } }
     case 'list_repos': {
       const { res, data } = await gh('GET', `/user/repos?sort=updated&per_page=${op.max}&affiliation=owner,collaborator,organization_member`)
@@ -156,6 +169,65 @@ Deno.serve(async (req) => {
       })
     }
 
+    // Vertal Apps · GitLab: tratado antes da conexão do GitHub (a pessoa pode não ter GitHub). Flag + allowlist.
+    const vappsGitlabBody = req.method === 'POST' ? await req.clone().json().catch(() => null) : null
+    if (vappsGitlabBody && typeof vappsGitlabBody === 'object' && isGitlabOpName((vappsGitlabBody as Record<string, unknown>).op)) {
+      const gitlabJson = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      if (!gitlabPushAllowed(gitlabConfigFrom(Deno.env.toObject()), user.id)) return gitlabJson(403, { ok: false, code: 'not_enabled' })
+      const gitlabOp = parseGitlabOp(vappsGitlabBody)
+      if (!gitlabOp) return gitlabJson(400, { ok: false, code: 'bad_request' })
+      const gitlabOut = await runGitlabOp(gitlabOp, {
+        fetch: (u, init) => fetch(u, { ...init, signal: AbortSignal.timeout(30_000) }),
+        load: async (slug) => {
+          const { data } = await serviceClient.from('api_credentials').select('ciphertext, iv, tag').eq('user_id', user.id).eq('connector_slug', slug).maybeSingle()
+          return data ? await decryptSecret(data as { ciphertext: string; iv: string; tag: string }) : null
+        },
+        save: async (slug, plain) => {
+          const enc = await encryptSecret(plain)
+          const { error } = await serviceClient.from('api_credentials').upsert({ user_id: user.id, connector_slug: slug, ...enc, masked_hint: 'GitLab · Vertal Apps', updated_at: new Date().toISOString() }, { onConflict: 'user_id,connector_slug' })
+          if (error) throw new Error('gitlab_store_failed')
+        },
+        remove: async (slug) => { await serviceClient.from('api_credentials').delete().eq('user_id', user.id).eq('connector_slug', slug) },
+        projectFiles: (projectId) => loadProjectFiles(serviceClient, user.id, projectId),
+        clientSecret: Deno.env.get('FLUXOS_OAUTH_GITLAB_SECRET'),
+      }).catch((e) => ({ status: 500, body: { ok: false, code: 'gitlab_error', detail: e instanceof Error ? e.message.slice(0, 120) : 'erro' } as Record<string, unknown> }))
+      if (gitlabOp.op === 'gitlab_push' || gitlabOp.op === 'gitlab_auth_complete') console.log('github-repos', gitlabOp.op, user.id, gitlabOut.body.ok ? 'ok' : gitlabOut.body.code)
+      return gitlabJson(gitlabOut.status, gitlabOut.body)
+    }
+
+    // Vertal Chat → GitMoon (fix 2026-12-20): repositório no GitMoon da própria pessoa. Tratado antes da conexão do
+    // GitHub (a pessoa pode não ter GitHub). Chave de serviço só aqui no servidor; nunca vai ao modelo.
+    if (vappsGitlabBody && typeof vappsGitlabBody === 'object' && isGitmoonOnlyOp((vappsGitlabBody as Record<string, unknown>).op)) {
+      const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      const op = parseGithubOp(vappsGitlabBody)
+      if (!op || (op.op !== 'gitmoon_create_repo' && op.op !== 'gitmoon_list_repos')) return reply(400, { ok: false, code: 'bad_request' })
+      if (isGithubWrite(op) && (vappsGitlabBody as Record<string, unknown>).confirmed !== true) return reply(400, { ok: false, code: 'bad_request', detail: 'confirmation_required' })
+      const { data: allowed } = await serviceClient.rpc('vertal_config_allows', { p_key: 'gitmoon_connector', p_email: user.email ?? '' })
+      if (allowed !== true) return reply(403, { ok: false, code: 'gitmoon_not_enabled' })
+      const { data: cfgRows } = await serviceClient.rpc('get_gitmoon_sync_config')
+      const cfg = (Array.isArray(cfgRows) ? cfgRows[0] : cfgRows) as { service_key?: string } | null
+      const serviceKey = cfg?.service_key
+      if (!serviceKey) return reply(503, { ok: false, code: 'gitmoon_unavailable' })
+      const { data: gmCfg } = await serviceClient.from('vertal_ecosystem_config').select('value').eq('key', 'gitmoon_connector').maybeSingle()
+      const gmUrl = (gmCfg?.value as Record<string, unknown> | null)?.gitmoon_url
+      const startUrl = typeof gmUrl === 'string' ? gmUrl : null
+      const gm: GmFetch = async (path, init = {}) => {
+        const res = await fetch(`${GITMOON_SERVICE_API}${path}`, {
+          method: init.method ?? 'GET', body: init.body,
+          headers: { Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(30_000),
+        }).catch(() => null)
+        if (!res) return { status: 503, body: {} }
+        return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> }
+      }
+      const who = { userId: user.id, email: user.email ?? null, name: (user.user_metadata?.full_name as string | undefined) ?? null, gitmoonStartUrl: startUrl }
+      const out = op.op === 'gitmoon_create_repo'
+        ? await gitmoonCreateRepo(gm, { ...who, repo: { name: op.name, description: op.description, private: op.private, readme: op.readme } })
+        : await gitmoonListRepos(gm, { ...who, max: op.max })
+      console.log('github-repos op', op.op, user.id, out.body.ok ? 'ok' : out.body.code)
+      return reply(out.status, out.body)
+    }
+
     const { data: connection, error: connError } = await serviceClient
       .from('github_connections')
       .select('access_token_ciphertext, access_token_iv, access_token_tag')
@@ -195,6 +267,44 @@ Deno.serve(async (req) => {
         const exported = await exportProjectToGithub({ op, token, files: project.files, title: project.title })
         console.log('github-repos op export_project', user.id, exported.body.ok ? 'ok' : exported.body.code)
         return new Response(JSON.stringify(exported.body), { status: exported.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
+      if (op.op === 'mirror_to_gitmoon' || op.op === 'gitmoon_import_status') {
+        const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+        const { data: allowed } = await serviceClient.rpc('vertal_config_allows', { p_key: 'gitmoon_connector', p_email: user.email ?? '' })
+        if (allowed !== true) return reply(403, { ok: false, code: 'gitmoon_not_enabled' })
+        const { data: cfgRows } = await serviceClient.rpc('get_gitmoon_sync_config')
+        const cfg = (Array.isArray(cfgRows) ? cfgRows[0] : cfgRows) as { service_key?: string } | null
+        const serviceKey = cfg?.service_key
+        if (!serviceKey) return reply(503, { ok: false, code: 'gitmoon_unavailable' })
+        const { data: gmCfg } = await serviceClient.from('vertal_ecosystem_config').select('value').eq('key', 'gitmoon_connector').maybeSingle()
+        const gmUrl = (gmCfg?.value as Record<string, unknown> | null)?.gitmoon_url
+        const startUrl = typeof gmUrl === 'string' ? gmUrl : null
+        const gm: GmFetch = async (path, init = {}) => {
+          const res = await fetch(`${GITMOON_SERVICE_API}${path}`, {
+            method: init.method ?? 'GET', body: init.body,
+            headers: { Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(30_000),
+          }).catch(() => null)
+          if (!res) return { status: 503, body: {} }
+          return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> }
+        }
+        const out = op.op === 'gitmoon_import_status'
+          ? await gitmoonImportStatus({ gm }, { userId: user.id, importId: op.importId, repo: op.repo, gitmoonStartUrl: startUrl })
+          : await mirrorGithubToGitmoon({
+            gm,
+            gh: async (path) => {
+              const res = await fetch(`${GH}${path}`, { headers: ghHeaders(token), signal: AbortSignal.timeout(20_000) }).catch(() => null)
+              if (!res) return { status: 502, body: {} }
+              return { status: res.status, body: (await res.json().catch(() => ({}))) as Record<string, any> }
+            },
+            sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+            now: () => Date.now(),
+          }, {
+            repo: op.repo, githubToken: token, userId: user.id, email: user.email ?? null,
+            name: (user.user_metadata?.full_name as string | undefined) ?? null, mirror: op.mirror, gitmoonStartUrl: startUrl, waitMs: 40_000,
+          })
+        console.log('github-repos op', op.op, user.id, out.body.ok ? 'ok' : out.body.code, (out.body as Record<string, unknown>).import_status ?? '')
+        return reply(out.status, out.body)
       }
       const out = await runGithubOp(op, token)
       if (isGithubWrite(op)) console.log('github-repos op', op.op, user.id, out.body.ok ? 'ok' : out.body.code)

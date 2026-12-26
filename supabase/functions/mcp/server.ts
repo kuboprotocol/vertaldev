@@ -12,6 +12,7 @@ import {
   checkDesignBase64, designStoragePath, designTitleFromFileName, isFigcraftTemplate,
 } from "../_shared/figcraft.ts";
 import { FIGCRAFT_TEMPLATE_BYTES_B64 } from "../_shared/figcraftTemplates.generated.ts";
+import { EDITOR_TOOLS } from "./editorTools.ts"; // VERTAL_EDITOR: o "Opus" da Vertal pelo MCP (Claude/ChatGPT)
 
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 export const SERVER_INFO = { name: "vertal-vibe-dev", title: "Vertal Vibe Dev", version: "1.1.0" };
@@ -22,6 +23,9 @@ export const INSTRUCTIONS =
   "list_agent_jobs para acompanhar execuções dos agentes e credit_summary para saldo e uso de créditos. " +
   "Para o figCraft (editor de telas e protótipos): list_design_files, get_design_file, create_design_file " +
   "(com template ou base64) e update_design_file. Os designs aparecem no Painel Criativo e no Vertal Chat. " +
+  "Vídeo (Vertal AI Editor): video_edit edita um vídeo falado (gancho, legenda, números animados, B-roll, 3 variantes, " +
+  "formatos), video_edit_status acompanha, video_recipes/video_recipe_save guardam estilos e video_recipe_from_reference " +
+  "copia o estilo de um vídeo de referência. " +
   "Todas as ferramentas agem como o usuário dono da chave.";
 
 export type Scope = "read" | "write";
@@ -396,6 +400,8 @@ function decodeBase64(clean: string): Uint8Array {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes;
 }
+
+TOOLS.push(...(EDITOR_TOOLS as unknown as ToolDef[])); // VERTAL_EDITOR
 
 /** Decodifica base64 de um .figcraft enviado pelo cliente, com os mesmos limites do bucket. */
 function decodeDesignBase64(value: unknown): Uint8Array {

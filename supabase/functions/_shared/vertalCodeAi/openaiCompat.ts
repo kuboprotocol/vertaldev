@@ -176,6 +176,33 @@ export function completionSse(o: CompletionOut): string {
   return chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join("") + "data: [DONE]\n\n";
 }
 
+/** SSE real (07/12/2026): cabeçalho com o papel, um pedaço por trecho de texto e o fim com uso. */
+export interface SseMeta {
+  id: string;
+  model: string;
+  created: number;
+}
+const chunkBase = (o: SseMeta) => ({ id: o.id, object: "chat.completion.chunk", created: o.created, model: o.model });
+export function sseRole(o: SseMeta): string {
+  return `data: ${JSON.stringify({ ...chunkBase(o), choices: [{ index: 0, delta: { role: "assistant", content: "" }, finish_reason: null }] })}\n\n`;
+}
+export function sseDelta(o: SseMeta, text: string): string {
+  return `data: ${JSON.stringify({ ...chunkBase(o), choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })}\n\n`;
+}
+export function sseEnd(o: SseMeta, finishReason: string, promptTokens: number, completionTokens: number, costCredits?: number): string {
+  const end = {
+    ...chunkBase(o),
+    choices: [{ index: 0, delta: {}, finish_reason: normalizeFinish(finishReason) }],
+    usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens },
+    ...(costCredits !== undefined ? { vertal: { cost_credits: costCredits } } : {}),
+  };
+  return `data: ${JSON.stringify(end)}\n\ndata: [DONE]\n\n`;
+}
+/** Erro no meio do stream (já com status 200): formato que os SDKs da OpenAI leem como erro. */
+export function sseError(message: string, code: string): string {
+  return `data: ${JSON.stringify({ error: { message, type: "api_error", code } })}\n\ndata: [DONE]\n\n`;
+}
+
 function normalizeFinish(r: string): string {
   return r === "length" || r === "content_filter" ? r : "stop";
 }

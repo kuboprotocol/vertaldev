@@ -1,8 +1,8 @@
 // Processo principal (Electron) — Vertal Node com a camada de provedores (adapters/).
 //
 // Só UM SDK de compartilhamento roda por dispositivo, escolhido por NODE_SDK_PROVIDER
-// (padrão cashraven; honeygain aguardando aprovação, religável por config; pawns/bright/infatica/
-// earnfm são stubs desligados). O pacote dos outros provedores nem é carregado.
+// (padrão cashraven; honeygain aguardando aprovação, religável por config; earnfm implementado mas
+// desligado até NODE_SDK_EARNFM_APPROVED=1; pawns/bright/infatica são stubs desligados). O pacote dos outros provedores nem é carregado.
 //
 // Regras comuns a todos os provedores:
 //   * consentimento primeiro: activate() abre a tela de consentimento DO SDK (que nomeia o
@@ -14,6 +14,7 @@
 //   const { setupVertalNode } = require("./node-sdks/electron/main");
 //   const node = setupVertalNode({ app, ipcMain, getWindow: () => mainWindow });
 //   // depois do login no app: node.setAccessToken(session.access_token)
+//   // aceite do site (Dephin): setupDeepLink({ ..., onLink: (l) => l.consent && node.confirmFromSite(l.consent) })
 "use strict";
 
 const fs = require("node:fs");
@@ -21,6 +22,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const defaultConfig = require("./config");
 const { createAdapter } = require("./adapters");
+const { createDephinConsent, REF: DEPHIN_REF } = require("./dephin-consent");
 
 const CH = {
   activate: "vertal-node:activate",
@@ -55,7 +57,15 @@ function createStore(app) {
   };
 }
 
-function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adapter, loadModule, store }) {
+function safeCall(fn) {
+  try {
+    return fn();
+  } catch {
+    return undefined;
+  }
+}
+
+function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adapter, loadModule, store, dephin: dephinOverride }) {
   const kv = store || createStore(app);
   let deviceId = kv.get("deviceId");
   if (typeof deviceId !== "string") {
@@ -64,7 +74,8 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
   }
 
   const provider = adapter ? adapter.id : config.provider();
-  const sdk = adapter || createAdapter(provider, loadModule ? { loadModule } : undefined);
+  const approved = typeof config.providerApproved === "function" ? config.providerApproved(provider) : false;
+  const sdk = adapter || createAdapter(provider, loadModule ? { loadModule, approved } : { approved });
   const previous = kv.get("provider");
   if (previous && previous !== provider) {
     // Trocou de provedor: o SDK anterior não é mais carregado (logo, não roda). O consentimento
@@ -72,6 +83,22 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
     console.info(`[vertal-node] provedor trocado: ${previous} -> ${provider}`);
   }
   kv.set("provider", provider);
+
+  // Aceite único do Dephin (NODE_SDK_REQUIRE_DEPHIN_CONSENT=1; padrão desligado): o parceiro só inicia
+  // com o aceite "Dephin e parceiros" registrado no gateway. Ver dephin-consent.js.
+  const dephinRequired = typeof config.requireDephinConsent === "function" ? config.requireDephinConsent() : false;
+  const dephin =
+    dephinOverride ||
+    (dephinRequired
+      ? createDephinConsent({
+          gatewayUrl: config.dephinGatewayUrl(),
+          store: kv,
+          locale: safeCall(() => app.getLocale()),
+          loadModule: loadModule || require,
+        })
+      : null);
+  if (dephin) void dephin.flushPendingRevoke().catch(() => {});
+  const dephinOk = () => !dephin || dephin.granted();
 
   let accessToken = null;
   let timer = null;
@@ -82,6 +109,9 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
         store: kv,
         enableLogging: config.enableLogging,
         appId: typeof config.appId === "function" ? config.appId() : undefined,
+        // Pasta gravável do app e idioma (EarnFM: baseDir do SDK e idioma do texto de consentimento).
+        userDataDir: safeCall(() => app.getPath("userData")),
+        locale: safeCall(() => app.getLocale()),
       })
     : Promise.resolve();
 
@@ -102,6 +132,8 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
       // Diagnóstico opcional do adapter (ex.: Cash Raven: STOPPED|CONNECTING|SHARING|PAUSED|ERROR).
       sdkStatus: sdk.enabled && typeof sdk.status === "function" ? await sdk.status().catch(() => null) : null,
       signedIn: Boolean(accessToken),
+      // Aceite único do Dephin: null = não exigido; true/false = registrado ou não.
+      dephinConsent: dephin ? dephin.granted() : null,
       // Pausado pelo usuário (Pausar / Desativar): não religa sozinho ao abrir o app.
       paused: kv.get("userPaused") === true,
     };
@@ -166,12 +198,36 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
     void heartbeat();
   }
 
-  async function activate() {
+  /**
+   * Ativar. Com o aceite do Dephin exigido, sempre UM toque visível no app:
+   *   - parceiro ainda não aceito: o diálogo do parceiro (que já nomeia o parceiro e a empresa) vale
+   *     também como confirmação do Dephin;
+   *   - parceiro já aceito, Dephin ainda não: o aviso curto do Dephin.
+   * `consentRef` (vc_... do deep link) só liga o registro do app ao aceite feito no site.
+   */
+  async function activate(opts = {}) {
     await ready;
     if (!sdk.enabled) return state();
     const win = getWindow && getWindow();
+    if (dephin && !dephin.granted()) {
+      const list = await dephin.partners();
+      if (!list) return { ...(await state()), error: "dephin_gateway_unreachable" };
+      if (!dephin.granted()) {
+        const ref = typeof opts.consentRef === "string" && DEPHIN_REF.test(opts.consentRef) ? opts.consentRef : null;
+        const linkedRef = ref ? await dephin.siteRef(ref) : null;
+        const partnerWasOptedIn = await sdk.isOptedIn();
+        const tapped = partnerWasOptedIn
+          ? await dephin.confirm({ parent: win || undefined, list, fromSite: Boolean(linkedRef) })
+          : await sdk.requestConsent({ parent: win || undefined });
+        if (!tapped) return (await publish()) || state();
+        if (!(await dephin.recordGrant({ list, linkedRef }))) {
+          // Sem registro auditável não liga (a próxima tentativa mostra o aviso curto de novo).
+          return { ...(await state()), error: "dephin_consent_unrecorded" };
+        }
+      }
+    }
     const accepted = (await sdk.isOptedIn()) || (await sdk.requestConsent({ parent: win || undefined }));
-    if (accepted) {
+    if (accepted && dephinOk()) {
       kv.set("userPaused", false);
       if (!(await sdk.isRunning())) await sdk.start();
     }
@@ -192,14 +248,15 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
     await ready;
     kv.set("userPaused", true);
     await sdk.optOut();
+    if (dephin) await dephin.revoke().catch(() => {});
     void heartbeat();
     return (await publish()) || state();
   }
 
-  ipcMain.handle(CH.activate, () => activate());
+  ipcMain.handle(CH.activate, (_e, opts) => activate(opts && typeof opts === "object" ? { consentRef: opts.consentRef } : {}));
   ipcMain.handle(CH.start, async () => {
     await ready;
-    if (await sdk.isOptedIn()) {
+    if ((await sdk.isOptedIn()) && dephinOk()) {
       kv.set("userPaused", false);
       await sdk.start();
     }
@@ -228,14 +285,14 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
   void ready
     .then(async () => {
       if (kv.get("userPaused") === true) return;
-      if (sdk.enabled && (await sdk.isOptedIn()) && !(await sdk.isRunning())) await sdk.start();
+      if (sdk.enabled && dephinOk() && (await sdk.isOptedIn()) && !(await sdk.isRunning())) await sdk.start();
       void publish();
     })
     .catch((err) => console.error("[vertal-node] falha ao iniciar o SDK:", err && err.message ? err.message : err));
 
   app.on("before-quit", () => {
     if (timer) clearInterval(timer);
-    // Cash Raven exige dispose() ao sair; os outros adapters não precisam.
+    // Cash Raven exige dispose() ao sair; EarnFM usa para parar o servidor nativo (destroyServer).
     if (typeof sdk.dispose === "function") void Promise.resolve(sdk.dispose()).catch(() => {});
   });
 
@@ -245,6 +302,11 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
     deviceId,
     ready,
     activate,
+    /**
+     * Deep link do site com recibo (vertalnode://open?consent=vc_...): traz o aviso para o usuário
+     * confirmar com um toque. Use no onLink do setupDeepLink. Nada liga sem o toque.
+     */
+    confirmFromSite: (consentRef) => activate({ consentRef }),
     pause,
     optOut,
     state,

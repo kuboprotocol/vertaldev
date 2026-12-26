@@ -7,7 +7,7 @@ export default function PrivacyPage() {
     <SitePage>
       <article className="mx-auto max-w-3xl px-6 pb-24 pt-16 md:pt-24">
         <h1 className="text-4xl font-semibold tracking-[-0.025em] text-foreground md:text-5xl mb-3">Privacy Policy</h1>
-        <p className="text-[15px] text-muted-foreground mb-14">Last updated: December 6, 2026</p>
+        <p className="text-[15px] text-muted-foreground mb-14">Last updated: December 24, 2026</p>
 
         <div className="space-y-12 text-[17px] text-foreground/90 leading-relaxed">
           <section>
@@ -76,6 +76,7 @@ export default function PrivacyPage() {
             <ul className="list-disc pl-6 space-y-2 text-muted-foreground">
               <li><strong>Service Providers:</strong> Third-party services that help us operate the Platform (hosting, AI processing, analytics, advertising).</li>
               <li><strong>Rewards Partner:</strong> If you use Games on the rewards page, a rewards partner receives your user ID, IP address and browser details to show you game offers and verify the ones you complete.</li>
+              <li><strong>Bandwidth Sharing (Vertal Node, optional):</strong> Only if you accept the consent screen in the Vertal Node app, part of your idle internet connection is shared through the bandwidth partner named on that screen (Cash Raven, or EarnFM, operated by TeraShift GmbH, Switzerland). The partner's business customers send traffic through your connection, so your IP address may be visible to the websites they reach, and sharing can use your mobile data. The partner receives a pseudonymous device ID and your consent decision, never your files, messages, passwords or browsing. You can pause or turn it off at any time in the app, and turning it off is recorded with the partner.</li>
               <li><strong>Legal Requirements:</strong> When required by law, court order, or governmental authority.</li>
               <li><strong>Safety:</strong> To protect the rights, property, or safety of {APP_NAME}, our users, or the public.</li>
               <li><strong>Business Transfers:</strong> In connection with a merger, acquisition, or sale of assets.</li>

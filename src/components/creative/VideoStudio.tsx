@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { useCreativeCapabilities, visibleVideoTiers } from "@/lib/creativeCapabilities";
 import { useAuth } from "@/hooks/useAuth";
 import { useSubscription } from "@/hooks/useSubscription";
 import { uploadFile } from "@/lib/fileUpload";
@@ -22,6 +23,8 @@ import { Slider } from "@/components/ui/slider";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { chatImageAsFile, takeRecentSentImages } from "@/lib/chatFiles/sentMedia";
+import { MEDIA_WAIT_LIMITS, takeImagesForVideo, urlAsFile } from "@/lib/media/mediaClient"; // MEDIA_V2
 
 const ACCEPTED_IMAGES = ["image/jpeg", "image/png", "image/webp"];
 const ACCEPTED_AUDIO = ["audio/mpeg", "audio/mp3", "audio/wav", "audio/ogg", "audio/x-m4a", "audio/mp4", "audio/aac"];
@@ -62,6 +65,7 @@ const ERRORS: Record<string, string> = {
   invalid_image_url: "Falha ao validar as imagens enviadas. Tente novamente.",
   media_recorder_unsupported: "Seu navegador não suporta gravação de vídeo. Use Chrome, Edge ou Safari atualizados.",
   no_supported_video_format: "Seu navegador não suporta gravação de vídeo. Use Chrome, Edge ou Safari atualizados.",
+  timeout: "O vídeo demorou demais e parei de esperar. Os clipes que não terminaram têm os créditos devolvidos automaticamente.", // MEDIA_V2
 };
 const friendly = (code: string) => ERRORS[code] ?? (code.startsWith("rate_limit") ? "Muitas solicitações. Aguarde um minuto." : code);
 
@@ -85,6 +89,8 @@ export function VideoStudio() {
   const [style, setStyle] = useState<VideoStyleKey>("music");
   const [aspect, setAspect] = useState<VideoAspectKey>("9:16");
   const [tier, setTier] = useState<VideoTierKey>("express");
+  // Realista/Ultra usam o fal.ai: só aparecem quando o servidor tem a chave.
+  const caps = useCreativeCapabilities();
   const [title, setTitle] = useState("");
   const [motionPrompt, setMotionPrompt] = useState("");
   const [secondsPerImage, setSecondsPerImage] = useState(3);
@@ -117,7 +123,7 @@ export function VideoStudio() {
   const t = VIDEO_TIERS[tier];
   const estSeconds = t.engine === "local" ? images.length * secondsPerImage : images.length * t.clipSeconds;
 
-  const addImages = (files: FileList | null) => {
+  const addImages = (files: FileList | File[] | null) => {
     if (!files) return;
     const room = VIDEO_LIMITS.maxImages - images.length;
     const picked = Array.from(files).filter((f) => {
@@ -135,6 +141,24 @@ export function VideoStudio() {
     const next = picked.slice(0, room).map((file) => ({ id: crypto.randomUUID(), file, preview: URL.createObjectURL(file), caption: "" }));
     setImages((prev) => [...prev, ...next]);
   };
+
+  // Fotos enviadas pelo "+" do Vertal Chat entram direto como cenas (o chat abriu este painel para elas).
+  useEffect(() => {
+    const urls = takeImagesForVideo().slice(0, VIDEO_LIMITS.maxImages); // MEDIA_V2: "Fazer vídeo desta imagem" do cartão
+    const refs = urls.length ? [] : takeRecentSentImages().slice(0, VIDEO_LIMITS.maxImages);
+    if (!refs.length && !urls.length) return;
+    let alive = true;
+    const loads: Array<Promise<File | null>> = urls.length ? urls.map((u, i) => urlAsFile(u, `imagem-${i + 1}.png`)) : refs.map((r) => chatImageAsFile(r));
+    void Promise.all(loads).then((files) => {
+      const ok = files.filter((f): f is File => !!f);
+      if (!alive || !ok.length) return;
+      addImages(ok);
+      toast.success(urls.length ? "Usando a imagem do chat como primeira cena" : ok.length === 1 ? "Usando a foto que você enviou no chat" : `Usando as ${ok.length} fotos que você enviou no chat`);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const removeImage = (id: string) =>
     setImages((prev) => {
@@ -189,9 +213,13 @@ export function VideoStudio() {
   };
 
   const pollUntilDone = async (assetId: string): Promise<ClipState[]> => {
+    // MEDIA_V2: a espera tem prazo (antes girava para sempre se o servidor não respondesse). O servidor marca
+    // "timeout" e devolve os créditos de cada clipe que não terminou.
+    const startedAt = Date.now();
     for (;;) {
       await new Promise((r) => setTimeout(r, POLL_MS));
       if (!alive.current) throw new Error("cancelled");
+      if (Date.now() - startedAt > MEDIA_WAIT_LIMITS.videoMs) throw new Error("timeout");
       const s = await invokeStudio({ action: "status", asset_id: assetId });
       setClips(s.clips);
       const done = s.clips.filter((c) => c.status !== "queued").length;
@@ -295,7 +323,7 @@ export function VideoStudio() {
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => imageInput.current?.click()}><ImagePlus className="h-4 w-4 mr-1" /> Adicionar</Button>
               )}
             </div>
-            <input ref={imageInput} type="file" accept={ACCEPTED_IMAGES.join(",")} multiple className="hidden"
+            <input ref={imageInput} id="video-studio-images" type="file" accept={ACCEPTED_IMAGES.join(",")} multiple className="sr-only" tabIndex={-1}
               onChange={(e) => { addImages(e.target.files); e.target.value = ""; }} />
 
             {images.length === 0 ? (
@@ -358,7 +386,7 @@ export function VideoStudio() {
             </div>
             <div className="space-y-2">
               <Label className="text-xs">Trilha sonora (opcional)</Label>
-              <input ref={audioInput} type="file" accept={ACCEPTED_AUDIO.join(",")} className="hidden"
+              <input ref={audioInput} type="file" accept={ACCEPTED_AUDIO.join(",")} className="sr-only" tabIndex={-1}
                 onChange={(e) => { pickAudio(e.target.files); e.target.value = ""; }} />
               {audio ? (
                 <div className="flex items-center gap-2 rounded-lg border border-border/10 bg-background/50 p-2">
@@ -406,7 +434,7 @@ export function VideoStudio() {
 
           <Card className="p-5 bg-background/40 border-border/10 space-y-3">
             <Label className="text-xs font-bold uppercase tracking-wider opacity-70">5. Qualidade</Label>
-            {(Object.keys(VIDEO_TIERS) as VideoTierKey[]).map((k) => {
+            {visibleVideoTiers(VIDEO_TIERS, caps).map((k) => {
               const tt = VIDEO_TIERS[k];
               const q = quoteVideo(k, Math.max(1, images.length));
               return (

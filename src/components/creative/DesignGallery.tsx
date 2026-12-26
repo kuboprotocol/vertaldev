@@ -13,6 +13,27 @@ export interface DesignCopy {
   spec?: CanvasSpec;
 }
 
+/** Evento de janela: a biblioteca de designs mudou (guardou, publicou, despublicou, excluiu). */
+export const DESIGN_LIBRARY_CHANGED = 'vertal:design-library-changed';
+
+/** Avisa os outros mundos montados (Canvas, Galeria) para recarregar a lista. */
+export function notifyDesignLibraryChanged() {
+  try {
+    window.dispatchEvent(new CustomEvent(DESIGN_LIBRARY_CHANGED));
+  } catch {
+    /* sem janela (teste/SSR) */
+  }
+}
+
+/** Recarrega quando outra parte do Design Premium muda a biblioteca; os mundos ficam montados ao trocar de aba. */
+export function useDesignLibraryChanged(reload: () => void) {
+  useEffect(() => {
+    const handler = () => reload();
+    window.addEventListener(DESIGN_LIBRARY_CHANGED, handler);
+    return () => window.removeEventListener(DESIGN_LIBRARY_CHANGED, handler);
+  }, [reload]);
+}
+
 interface GalleryItem {
   id: string;
   name: string;
@@ -76,6 +97,7 @@ export function DesignGalleryFeed({ onOpenCopy }: { onOpenCopy: (copy: DesignCop
   useEffect(() => {
     void load();
   }, [load]);
+  useDesignLibraryChanged(load);
 
   const reuseDesign = async (item: GalleryItem) => {
     setBusyId(item.id);
@@ -142,6 +164,7 @@ export function MyPublishedDesigns() {
   useEffect(() => {
     void load();
   }, [load]);
+  useDesignLibraryChanged(load);
 
   const unpublish = async (item: GalleryItem) => {
     setBusyId(item.id);
@@ -155,7 +178,7 @@ export function MyPublishedDesigns() {
       return;
     }
     toast.success('Design despublicado.');
-    void load();
+    notifyDesignLibraryChanged();
   };
 
   if (userId === undefined) {

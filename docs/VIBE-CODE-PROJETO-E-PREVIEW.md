@@ -41,5 +41,5 @@ Testes: `src/test/vibe-project-binding.test.ts`, `src/test/vibe-instant-preview.
 ## Limites conhecidos
 
 - Imagens binárias importadas no código (png/jpg dentro de `src/`) viram string vazia no preview; SVG funciona.
-- Variáveis `import.meta.env.VITE_*` do app ficam vazias no preview (o app deve tratar a falta delas).
+- Variáveis do app: desde 07/12/2026 o preview usa .env do projeto + variáveis públicas do Cofre e substitutos só no preview; ver docs/VIBE-CODE-PREVIEW-AMBIENTE-E-CONTINUIDADE.md.
 - Sem `allow-same-origin`, `localStorage` do app é em memória (some ao recarregar o preview).

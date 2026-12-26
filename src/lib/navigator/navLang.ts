@@ -19,9 +19,17 @@ export function setNavigatorI18n(on: boolean): void {
   emit();
 }
 
+let langOnly = false; // CHAT_UI_LANG: idioma da conversa sem o KYC (flag própria, pode ser "*")
+/** Liga só o idioma (não muda navigatorKycFlagOn). */
+export function setChatUiLangEnabled(on: boolean): void {
+  if (langOnly === on) return;
+  langOnly = on;
+  emit();
+}
+
 /** null = flag desligada (textos de sempre). */
 export function navUiLang(): NavLang | null {
-  return enabled ? kycHandoffLang() : null;
+  return enabled || langOnly ? kycHandoffLang() : null;
 }
 
 function subscribe(fn: () => void): () => void {
@@ -66,5 +74,6 @@ export function navigatorActionLabel(op: string | undefined, lang: NavLang | nul
 /** Só para testes. */
 export function __resetNavigatorI18n(): void {
   enabled = false;
+  langOnly = false;
   emit();
 }

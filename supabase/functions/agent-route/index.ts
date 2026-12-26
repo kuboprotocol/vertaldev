@@ -85,6 +85,14 @@ Deno.serve(async (req) => {
   });
 
   const text = await upstream.text();
+  // Função do agente não publicada (ex.: agent-video-downloader, fora do limite de funções do projeto):
+  // o gateway responde 404 "Requested function was not found". Devolve um erro claro em vez de "agent_not_found" confuso.
+  if (upstream.status === 404 && /Requested function was not found|^[^{]/.test(text.trim())) {
+    return new Response(JSON.stringify({ error: "agent_unavailable" }), {
+      status: 503,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
   return new Response(text, {
     status: upstream.status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },

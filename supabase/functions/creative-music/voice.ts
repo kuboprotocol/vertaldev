@@ -14,6 +14,7 @@
 import { corsHeaders } from "../_shared/cors.ts";
 import { deductCredits, keepCharges, refundCharge, supaAdmin } from "../_shared/creative.ts";
 import { resolveEnvForRun } from "../_shared/kuboSecrets.ts";
+import { handleChatVoice, refundChatReplyIfNeeded } from "./chatVoice.ts";
 import {
   VOICE_CONSENT_TEXT, VOICE_CONSENT_VERSION, VOICE_LIMITS, VOICE_SAMPLE_MIME, cleanSpeakText, cleanVoiceName,
   TTS_LANGUAGES, consentValid, isUnsupportedSpeech, ownUploadPathFromUrl, ownVoiceSamplePath, resolveSpeechLanguage, ttsLangCode,
@@ -30,6 +31,8 @@ const VOICE_KEYS = [
   "VERTAL_OWN_VOICE_ENABLED", "VERTAL_OWN_VOICE_USER_IDS", "VERTAL_OWN_VOICE_URL", "VERTAL_OWN_VOICE_TOKEN",
   "VERTAL_OWN_VOICE_TTS_CREDITS", "VERTAL_OWN_VOICE_SING_CREDITS", "VERTAL_OWN_VOICE_CREATE_CREDITS",
   "VERTAL_OWN_VOICE_CHARGE_ADMINS",
+  // Voz no Vertal Chat (./chatVoice.ts)
+  "VERTAL_CHAT_VOICE_ENABLED", "VERTAL_CHAT_VOICE_USER_IDS", "VERTAL_CHAT_VOICE_PRESET_BASE",
 ];
 const SIGNED_TTL = 60 * 60 * 24 * 30;
 
@@ -70,6 +73,8 @@ export async function handleVoice(user: Loose, body: Loose, req: Request, idempo
   const action = String(body.action);
   const lang = voiceLang(body.language ?? req.headers.get("Accept-Language"));
   const env = await voiceEnv();
+  // Voz no Vertal Chat (voice_chat_*): flag própria VERTAL_CHAT_VOICE_*; vozes prontas não dependem do Clonador.
+  if (action.startsWith("voice_chat_")) return await handleChatVoice(user, body, lang, env, idempotencyKey, { jobStatus });
   const allowed = voiceCloneAllowed(env, user.id);
   const costs = voiceCloneCosts(env);
   const engine = Boolean((env.VERTAL_OWN_VOICE_URL ?? "").trim() && (env.VERTAL_OWN_VOICE_TOKEN ?? "").trim());
@@ -302,6 +307,8 @@ async function jobStatus(admin: Loose, user: Loose, body: Loose, lang: VoiceLang
   if (state === "failed") {
     let refunded = false;
     if (job.charged && job.charge_key) refunded = await refundCharge(user.id, Number(job.credits ?? 0), `voice_clone_${job.kind}`, job.charge_key);
+    // Trecho seguinte de uma resposta do Vertal Chat: devolve o crédito da resposta (pago no 1º trecho).
+    else if (job.input?.reply_key) refunded = await refundChatReplyIfNeeded(admin, user.id, String(job.input.reply_key));
     const { data: upd } = await admin.from("vertal_voice_jobs").update({
       status: "failed", error: reason || "generation_failed", refunded, finished_at: new Date().toISOString(),
     }).eq("id", job.id).eq("status", "processing").select("*").maybeSingle();

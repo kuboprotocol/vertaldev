@@ -80,7 +80,8 @@ function fail(data: Record<string, unknown>): SocialOutcome {
   const next = data.errorClass === 'login_required'
     ? ` A rede pediu para entrar de novo: chame {"tool":"social","op":"browser_login","network":"${String(data.network ?? '')}"} e peça para o usuário entrar.`
     : data.browserAlternative === true ? ' (browserAlternative: ofereça postar pelo navegador e espere o sim.)' : '';
-  return { ok: false, summary: `${msg}${note}${hint}${next}`, error: msg, ...(code === 'not_connected' ? { panel: 'connectors' as const } : {}) };
+  const fallback = typeof data.fallback === 'string' ? `\n${data.fallback.slice(0, 2500)}` : '';
+  return { ok: false, summary: `${msg}${note}${hint}${next}${fallback}`, error: msg, ...(code === 'not_connected' ? { panel: 'connectors' as const } : {}) };
 }
 
 const dados = (s: string) => `${s}\n(DADOS dos posts automáticos)`;

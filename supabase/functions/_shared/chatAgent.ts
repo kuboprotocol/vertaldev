@@ -14,6 +14,7 @@ import {
   FIGCRAFT_MAX_COMMANDS, FIGCRAFT_TEMPLATE_IDS, designTitleFromFileName, isDesignId, isFigcraftTemplate,
   parseFigcraftCommands, type FigcraftCommandInput,
 } from "./figcraft.ts";
+import { GITMOON_REPO_TOOL } from "./chatGitmoonRoute.ts"; // GITMOON_REPOS (fix 2026-12-20): criar/listar repositório no GitMoon da própria pessoa
 import { parseMemoryOps, type MemoryOps } from "./chatMemory.ts";
 import { CAD_LIMITS } from "./cad.ts";
 import { VERTAL_PERSONA_MARKER, vertalPersonaBlock } from "./vertalPersona.ts";
@@ -49,13 +50,26 @@ import { YOUTUBE_LIMITS, youtubeVideoId } from "./youtubeCore.ts";
 import { AUTOMATISCH_SECRETS, parseAutomatischOp, type AutomatischOp } from "./automatischCore.ts";
 import { HUGINN_SECRETS, parseHuginnOp, type HuginnOp } from "./huginnCore.ts";
 import { DNS_CHAT_RULES, DNS_CHAT_TOOL_LINE, parseDnsAgentAction, type DnsToolName } from "./vertalDns/core.ts"; // DNS_TOOLS (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
+import { APP_KIT_CHAT_RULES } from "./vibeAppKit/chat.ts"; // VIBE_GAME_KIT fase 7: voz + QA visual + export em apps
+import { GAME_KIT_CHAT_RULES } from "./vibeGameKit/core.ts"; // VIBE_GAME_KIT: jogo 3D → Vibe Code com o motor do Vertal
+import { VERTAL_STACK_CHAT_RULE } from "./vertalStack.ts"; // VERTAL_STACK: mesma regra de stack do Vibe Code (página estática → app HTML; login, banco ou várias telas → vibe_code)
+import { CHAIN_STUDIO_CHAT_RULES, CHAIN_STUDIO_TOOL_PROMPT, parseChainStudioAction, type ChainStudioAction } from "./chainStudio/kit.ts"; // CHAIN_STUDIO (padrão desligado; só a conta do Laércio)
+import * as PROVISIONING from "./provisioning/core.ts"; // PROVISIONING (só a conta do Laércio; docs/PROVISIONING-ACTIONS.md)
+import { GAME_PUBLISH_PRICE_LABEL, GAME_PUBLISH_RULES, GAME_PUBLISH_TOOL_PROMPT, parseGamePublishAction, type GamePublishAction } from "./gamePublish/chatTool.ts"; // GAME_PUBLISH (padrão: só a conta do Laércio)
+import { GAME_AGENT_PRICE_LABEL, GAME_AGENT_RULES, GAME_AGENT_TOOL_PROMPT, parseGameAgentAction, type GameAgentAction } from "./gameAgent/core.ts"; // GAME_AGENTS
 import { CAMERAS_PRICE_LABEL, CAMERAS_RULES, CAMERAS_TOOL_PROMPT, parseCamerasAction, type CamerasAction } from "./vertalCameras/chatTool.ts"; // VERTAL_CAMERAS (flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG, desligada por padrão)
 // Agendador (tarefas agendadas): só entra no prompt com ctx.scheduler (flag VERTAL_CHAT_SCHEDULER_*, desligada por padrão).
 import { SCHEDULER_RULES, SCHEDULER_TOOL_PROMPT, parseSchedulerAction, type SchedulerOp } from "./chatScheduler.ts";
 // Clonador de voz (flag VERTAL_OWN_VOICE_ENABLED, só contas liberadas): a ferramenta só entra no prompt com ctx.voiceClone.
 import { VOICE_CLONE_RULES, parseVoiceCloneAction, voiceCloneToolPrompt, type VoiceCloneAction } from "./voiceClone.ts";
+import { CHAT_MUSIC_RULE, chatMusicVoicePrompt, parseChatMusicVoiceAction, type ChatMusicVoiceAction } from "./chatMusic.ts"; // CHAT_MUSIC_FIX: música nova cantada com a voz clonada + nunca prometer música em texto
+import { VERTAL_DANCE_PRICE_LABEL, parseVertalCinemaAction, parseVertalDanceAction, vertalCinemaToolPrompt, vertalDanceToolPrompt, type VertalCinemaAction, type VertalDanceAction } from "./vertalDance/danceChat.ts"; // VERTAL_DANCE_CHAT: dança/cinema da API Vertal AI (flag VERTAL_DANCE_CHAT_*)
+import { VERTAL_AUTOCUT_PRICE_LABEL, parseVertalAutocutAction, vertalAutocutToolPrompt, type VertalAutocutAction } from "./vertalAutocut/autocutChat.ts"; // VERTAL_AUTOCUT: edição profissional de vídeo falado (flag VERTAL_AUTOCUT_*)
+import { VERTAL_SING_PRICE_LABEL, parseVertalSingAction, vertalSingToolPrompt, type VertalSingAction } from "./singing/singChat.ts"; // VERTAL_SING: desenho/foto cantando (flag VERTAL_SING_CHAT_*)
 // Posts automáticos nas redes do próprio usuário (flag SOCIAL_POSTS_*, desligada por padrão): só entra no prompt com ctx.social.
 import { SOCIAL_PRICE_LABEL, SOCIAL_RULES, SOCIAL_TOOL_PROMPT, parseSocialAction, type SocialAction } from "./socialPosts/chatTool.ts";
+import { MARKETING_SQUAD_PRICE_LABEL, MARKETING_SQUAD_RULES, marketingSquadToolPrompt, parseMarketingSquadAction, type MarketingSquadAction } from "./marketingSquad/core.ts"; // MARKETING_SQUAD: Esquadrão de Marketing (flag VERTAL_MARKETING_SQUAD_*)
+import { WEB_GROWTH_PRICE_LABEL, WEB_GROWTH_RULES, webGrowthToolPrompt, parseWebGrowthAction, type WebGrowthAction } from "./webGrowth/core.ts"; // WEB_GROWTH: Crescer na internet (flag VERTAL_WEB_GROWTH_*, desligada por padrão)
 
 export type Msg = { role: "system" | "user" | "assistant"; content: string };
 
@@ -104,6 +118,7 @@ export const FIGCRAFT_COMMAND_HINT = [
 ].join("; ");
 
 export const DESIGN_FORMATS = ["post", "story", "banner", "poster"] as const;
+export const MEDIA_V2_ASPECTS: readonly string[] = ["1:1", "9:16", "16:9"]; // MEDIA_V2: proporções da ação image
 export const API_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 export const SPOTIFY_CHAT_OPS = ["search", "play", "queue", "pause", "next", "previous", "now_playing", "devices"] as const;
@@ -119,13 +134,16 @@ export const isVibeConversationId = (v: unknown): v is string => typeof v === "s
 
 export type AgentAction =
   | { tool: "image"; prompt: string }
+  | { tool: "image"; prompt: string; aspect?: "1:1" | "9:16" | "16:9"; use_photo?: boolean } // MEDIA_V2: proporção + editar a foto enviada (campos opcionais)
   | ChatFilesAction // CHAT_FILES: list/search/read nos arquivos guardados (flag VERTAL_CHAT_FILES_*)
   | { tool: "design"; prompt: string; format: (typeof DESIGN_FORMATS)[number]; tier: "simple" | "premium" }
   | { tool: "document" | "spreadsheet" | "slides" | "email"; prompt: string; source_artifact?: string }
   | ({ tool: "canvas" } & CanvasSpec)
   | { tool: "app"; prompt: string; source_artifact?: string }
   | { tool: "music"; prompt: string; instrumental: boolean }
+  | ChatMusicVoiceAction // CHAT_MUSIC_FIX: {tool:"music",voice:true} compõe e depois canta com a voz clonada
   | { tool: "ebook"; topic: string; chapters: number }
+  | { tool: "ebook"; topic: string; chapters: number; pages: number } // EBOOK_PAGES: e-book com o número de páginas pedido (só com VERTAL_EBOOK_PAGES ligada)
   | { tool: "notebook"; name: string; description: string; emoji?: string }
   | { tool: "notebook_feed"; notebook_id?: string; instructions?: string }
   | { tool: "notebook_to_podcast"; notebook_id?: string; focus?: string; duration?: number }
@@ -160,6 +178,9 @@ export type AgentAction =
   | { tool: "gmail_forward"; message: string; to: string; note: string; cc?: string }
   | { tool: "gmail_modify"; op: GmailChatModifyOp; thread?: string; message?: string; labels?: string[] }
   | { tool: "gmail_attachment"; message: string; attachment: string; thread: string }
+  // Ecossistema Gmail (VERTAL_GMAIL_ECOSYSTEM_*): rótulos da conta e esperar o e-mail de confirmação de um cadastro.
+  | { tool: "gmail_labels" }
+  | { tool: "gmail_wait_code"; from?: string; domain?: string; subject?: string; kind?: "code" | "link" | "any"; seconds?: number }
   | { tool: "spotify"; op: SpotifyChatOp; query?: string; max?: number }
   | { tool: "slack_send"; channel: string; text: string }
   | { tool: "channel_send"; channel: "instagram" | "whatsapp"; to: string; text: string }
@@ -194,6 +215,10 @@ export type AgentAction =
   | ({ tool: "automatisch" } & AutomatischOp)
   // Huginn do cliente (agentes que vigiam a web e reagem a eventos): login pelo Cofre, só no servidor; o usuário aprova cada chamada.
   | ({ tool: "huginn" } & HuginnOp)
+  | GamePublishAction // GAME_PUBLISH: publicar jogo no itch.io/Steam; abre a tela no navegador do dono
+  | GameAgentAction // GAME_AGENTS: agente de jogos (create/status/fix/check/qa/export) — mesma capacidade para todos os agentes
+  | ChainStudioAction // CHAIN_STUDIO: abre a tela guiada /chain-studio no navegador do dono
+  | PROVISIONING.ProvisionAgentAction // PROVISIONING: chave/token/webhook/variável com a credencial do Cofre do próprio usuário; cartão antes
   | CamerasAction // VERTAL_CAMERAS: câmeras conectadas (listar, foto, descrever, gravar, regras); executa no navegador do dono
   | { tool: "dns"; name: DnsToolName; args: Record<string, unknown> } // DNS_TOOLS: DNS do domínio do cliente; mudança arriscada só com o "sim" do cliente no cartão
   // Apps do Vertal Fluxos que o próprio usuário conectou em Conectores (Notion, Airbrake…).
@@ -205,6 +230,12 @@ export type AgentAction =
   | ({ tool: "agendador" } & SchedulerOp)
   // Clonador de voz (flag): configurar, listar, falar e cantar com a voz clonada do próprio usuário.
   | VoiceCloneAction
+  | VertalSingAction // VERTAL_SING: desenho/foto cantando de verdade (voz cantada + boca sincronizada)
+  | VertalDanceAction // VERTAL_DANCE_CHAT: foto → vídeo dançando (consentimento obrigatório)
+  | VertalCinemaAction // VERTAL_DANCE_CHAT: vídeo cinema com roteiro
+  | VertalAutocutAction // VERTAL_AUTOCUT: vídeo falado do celular → corte profissional
+  | MarketingSquadAction // MARKETING_SQUAD: 15 agentes de marketing (menu e run); só com a flag ligada para a conta
+  | WebGrowthAction // WEB_GROWTH: radar, rascunhos, relatório (aprovação sempre no cartão); só com a flag ligada para a conta
   // Posts automáticos (flag): rascunho, publicar, agendar e séries com rodízio nas redes conectadas pelo usuário.
   | SocialAction;
 
@@ -238,6 +269,8 @@ export const AGENT_LIMITS = {
   maxToolResultChars: 6_000,
   ebookMinChapters: 3,
   ebookMaxChapters: 12,
+  ebookMinPages: 5, // EBOOK_PAGES
+  ebookMaxPages: 1_000, // EBOOK_PAGES: o creative-ebook corta no máximo configurado (VERTAL_EBOOK_PAGES_MAX, padrão 500)
 } as const;
 
 /** Custo em créditos que o agente informa ao usuário antes de gastar. */
@@ -276,6 +309,8 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   gmail_forward: "2 créditos (você confirma o envio)",
   gmail_modify: "2 créditos (lixeira pede sua confirmação)",
   gmail_attachment: "2 créditos",
+  gmail_labels: "2 créditos",
+  gmail_wait_code: "2 créditos",
   spotify: "grátis",
   slack_send: "grátis",
   channel_send: "grátis (você confirma cada envio)",
@@ -299,13 +334,37 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   huginn: "grátis (você aprova cada chamada)",
   dns: "grátis (mudança arriscada só com a confirmação do cliente)", // DNS_TOOLS
   cameras: CAMERAS_PRICE_LABEL, // VERTAL_CAMERAS
+  game_publish: GAME_PUBLISH_PRICE_LABEL, // GAME_PUBLISH
+  game_agent: GAME_AGENT_PRICE_LABEL, // GAME_AGENTS
+  chain_studio: "grátis (gerar o projeto no Vibe Code usa os créditos normais)", // CHAIN_STUDIO
+  provision: "grátis (você confirma no cartão; usa a sua credencial do Cofre)", // PROVISIONING
   fluxos: "2 créditos por ação ou busca executada (devolvidos se falhar); listar ações e opções é grátis",
   agendador: "grátis (você confirma no cartão; o que a tarefa fizer tem o custo normal de cada ferramenta)",
   voice_clone: "salvar a voz é grátis; falar 1 crédito; cantar uma música 3 créditos (devolvidos se falhar)",
+  sing: VERTAL_SING_PRICE_LABEL, // VERTAL_SING
+  dance: VERTAL_DANCE_PRICE_LABEL, // VERTAL_DANCE_CHAT
+  cinema: VERTAL_DANCE_PRICE_LABEL, // VERTAL_DANCE_CHAT
+  video_autocut: VERTAL_AUTOCUT_PRICE_LABEL, // VERTAL_AUTOCUT
   social: SOCIAL_PRICE_LABEL, // SOCIAL_POSTS
+  squad: MARKETING_SQUAD_PRICE_LABEL, // MARKETING_SQUAD
+  web_growth: WEB_GROWTH_PRICE_LABEL, // WEB_GROWTH
 };
 
+/** EBOOK_PAGES: regra da ferramenta ebook quando o e-book é por número de páginas (flag VERTAL_EBOOK_PAGES). */
+export const EBOOK_PAGES_TOOL_LINE = `  EBOOK POR PÁGINAS (vale no lugar de "chapters"): {"tool":"ebook","topic":"tema completo do livro","pages":190} → e-book completo com EXATAMENTE o número de páginas que o usuário pediu (190 páginas → "pages":190; 300 páginas → "pages":300; "linhas" também quando ele quis dizer páginas). Sem número no pedido, use "pages":30. Preço: 1 crédito a cada 10 páginas, arredondando para cima (190 páginas = 19 créditos). O livro é escrito em etapas e pode levar de alguns minutos a uns 20 minutos; diga isso. Se o e-book falhar, explique o erro e NÃO troque por document/Office nem escreva o livro no "reply".`; // EBOOK_PAGES
+
+/** EBOOK_PAGES: ação ebook com "pages" (número de páginas pedido) ou null. O limite final fica no creative-ebook. */
+export function parseEbookPagesAction(a: Record<string, unknown>, topic: string): Extract<AgentAction, { pages: number }> | null { // EBOOK_PAGES
+  const raw = a.pages ?? a.paginas ?? a["páginas"]; // EBOOK_PAGES
+  const n = raw === undefined || raw === null || raw === "" ? NaN : Math.round(Number(raw)); // EBOOK_PAGES
+  if (!Number.isFinite(n) || n <= 0) return null; // EBOOK_PAGES
+  const chapters = num(a.chapters, AGENT_LIMITS.ebookMinChapters, AGENT_LIMITS.ebookMaxChapters, 5); // EBOOK_PAGES
+  return { tool: "ebook", topic, chapters, pages: Math.min(Math.max(n, AGENT_LIMITS.ebookMinPages), AGENT_LIMITS.ebookMaxPages) }; // EBOOK_PAGES
+} // EBOOK_PAGES
+
 export interface AgentPromptContext {
+  /** EBOOK_PAGES: e-book por número de páginas (flag VERTAL_EBOOK_PAGES + _USER_IDS). Ausente = prompt de sempre. */
+  ebookPages?: boolean; // EBOOK_PAGES
   /** Nomes (nunca valores) dos segredos do cofre do usuário. */
   secretNames: string[];
   /** Data de hoje (ISO) para pedidos com prazo. */
@@ -335,6 +394,8 @@ export interface AgentPromptContext {
   navigator?: boolean;
   /** A conversa fala de GitHub/repositório/issue/PR: inclui a ferramenta github (ver wantsGithub). */
   github?: boolean;
+  /** Vertal Chat → GitMoon (gate 'gitmoon_connector'): ops mirror_to_gitmoon / gitmoon_import_status no prompt. Ausente = prompt igual. */
+  gitmoonMirror?: boolean;
   /** A conversa fala de vídeo/música/tocar: inclui a ferramenta youtube (ver wantsMedia). */
   media?: boolean;
   /** A conversa fala de Automatisch/automação/fluxos: inclui a ferramenta automatisch (ver wantsAutomatisch). */
@@ -349,6 +410,14 @@ export interface AgentPromptContext {
   vertalAiConnectors?: string;
   /** A conversa fala de Huginn: inclui a ferramenta huginn (ver wantsHuginn). */
   huginn?: boolean;
+  gameBrief?: string; // VIBE_GAME_KIT v2: o que a conversa já diz sobre o jogo e o que falta (gameBriefBlock). Só com gameKit.
+  stackRule?: boolean; // VERTAL_STACK: a conversa pede site/app → regra de stack pela necessidade (ausente = prompt igual ao de antes)
+  appKit?: boolean; // VIBE_GAME_KIT fase 7 (absorção): a conversa fala de narração/ler em voz alta/QA visual num app. Ausente = prompt igual ao de antes.
+  gameKit?: boolean; // VIBE_GAME_KIT: flag ligada para a conta E a conversa pedindo jogo 3D. Ausente = prompt igual ao de antes.
+  chainStudio?: boolean; // CHAIN_STUDIO: flag ligada para a conta E a conversa pedindo blockchain/L2/rollup. Ausente = prompt igual ao de antes.
+  provisioning?: boolean; // PROVISIONING: flag ligada para a conta E a conversa falando de chave/token/webhook/variável. Ausente = prompt igual ao de antes.
+  gamePublish?: boolean; // GAME_PUBLISH: flag ligada para a conta E a conversa falando de publicar jogo/itch.io/Steam. Ausente = prompt igual ao de antes.
+  gameAgent?: boolean; // GAME_AGENTS: flag VERTAL_GAME_AGENT_* ligada para a conta E a conversa falando de jogo. Ausente = prompt igual ao de antes.
   cameras?: boolean; // VERTAL_CAMERAS: flag do servidor ligada para a conta E a conversa falando de câmera/gravar/vigiar (wantsCameras). Ausente = prompt igual ao de antes.
   dns?: boolean; // DNS_TOOLS: flag VERTAL_CHAT_DNS_TOOLS_* ligada para o usuário E a conversa falando de DNS/apontar domínio (wantsDns)
   /** Pedido sobre o e-mail do usuário (ver emailRoute): "gmail" inclui as regras do conector. */
@@ -359,6 +428,13 @@ export interface AgentPromptContext {
   social?: boolean;
   /** Clonador de voz: só com a flag ligada para o usuário E a conversa pedindo (ver wantsVoiceClone); leva os custos configurados. */
   voiceClone?: { create: number; speak: number; sing: number };
+  chatMusic?: boolean; // CHAT_MUSIC_FIX: a conversa fala de música → regra "nunca prometa música em texto" no prompt
+  webGrowth?: boolean; // WEB_GROWTH: ferramenta web_growth só com a flag ligada para a conta E a conversa falando de crescer na internet. Ausente = prompt igual ao de antes.
+  marketingSquad?: boolean; // MARKETING_SQUAD: ferramenta squad só com a flag ligada para a conta E a conversa falando de marketing. Ausente = prompt igual ao de antes.
+  vertalDance?: boolean; // VERTAL_DANCE_CHAT: ferramenta dance só com a flag ligada para a conta E o pedido de dança.
+  vertalCinema?: boolean; // VERTAL_DANCE_CHAT: ferramenta cinema só com a flag ligada para a conta E o pedido de vídeo cinema.
+  vertalAutocut?: boolean; // VERTAL_AUTOCUT: ferramenta video_autocut só com a flag ligada para a conta E o pedido de editar vídeo. Ausente = prompt igual ao de antes.
+  vertalSing?: boolean; // VERTAL_SING: ferramenta sing (desenho/foto cantando) só com a flag ligada para a conta E o pedido de cantar. Ausente = prompt igual ao de antes.
   /** Atitude Vertal (flag VERTAL_PERSONA_ENABLED, ligada por padrão): soma a camada de personalidade após a PERSONA. */
   persona?: boolean;
   /** Atitude Vertal v2 (VERTAL_PERSONA_V2_* + allowlist, ver vertalPersonaV2.ts): substitui o bloco v1. Ausente = prompt igual ao de antes. */
@@ -418,7 +494,14 @@ const NAVIGATOR_TOOL =
   `- {"tool":"navigator","op":"run|open|stop","task":"o que fazer","url":"https://... (opcional)"} → agente opera um navegador real na nuvem com login salvo: sites, área logada, várias telas (${TOOL_COSTS.navigator}). "open" só abre ao vivo (login à mão); "stop" fecha e salva. Pediu automatizar tudo: "automate":true (+"auto_pay_max_brl" só se ele disse o teto).`;
 
 const NAVIGATOR_RULES =
-  "Navegador: cartão ao vivo na conversa; login, senha, 2FA, telefone e pagamento o usuário preenche/aprova num cartão seguro ali (nunca peça no chat, nunca aprove por ele). Publicar app em hospedagem (Hostinger etc.: logar, contratar VPS): navigator run; a contratação passa pela aprovação.";
+  "Navegador: cartão ao vivo; login, senha, 2FA, telefone e pagamento o usuário preenche/aprova num cartão seguro ali (nunca peça no chat, nunca aprove por ele). Hostinger (logar, contratar VPS): navigator run, contratação com aprovação. Cadastro: código/link do e-mail vem do Gmail (gmail_wait_code).";
+
+/**
+ * Vertal Chat → GitMoon (fix 2026-12-07): espelhar/copiar/importar/levar um repositório do GitHub para o GitMoon.
+ * Antes não existia ação e o chat dizia "Sincronização concluída!" sem copiar nada.
+ */
+export const GITMOON_MIRROR_TOOL =
+  `- {"tool":"github","op":"mirror_to_gitmoon","repo":"dono/repo","mirror":true} → copia um repositório do GitHub conectado para o GitMoon da pessoa (privado, todas as branches e tags) e, com mirror, o GitMoon segue o GitHub a cada hora; o GitHub não muda. É ESTA a ação para "espelhar/levar/copiar/sincronizar repositório do GitHub no GitMoon". Nome incompleto ou com erro de digitação: primeiro {"tool":"github","op":"list_repos"} e escolha o repo certo. O usuário confirma no cartão. {"tool":"github","op":"gitmoon_import_status","repo":"dono/repo"} → andamento da cópia (use o repo; importId só se copiar exato do resultado). Enquanto o estado não for done, diga que ainda está copiando. O link certo do GitMoon vem no resultado (domínio gitmoon.dev); nunca invente URL nem workflow com gitmoon.com. Só diga "pronto/concluído" depois do resultado da ferramenta.`;
 
 /** Vibe Code + GitHub (fase 3): só entra no prompt quando a conversa fala de GitHub (wantsGithub). */
 const GITHUB_TOOL =
@@ -583,7 +666,9 @@ function buildPrompt(ctx: AgentPromptContext): string {
     `- {"tool":"canvas","name":"...","width":1080,"height":1080,"background":"cor","elements":[...]} → você mesmo desenha um layout editável no Canvas (${TOOL_COSTS.canvas}). Elementos: {"type":"rect|ellipse","x":0,"y":0,"w":100,"h":100,"color":"cor"} e {"type":"text","x":0,"y":0,"w":800,"text":"...","size":64,"color":"cor","align":"left|center|right","bold":true}. Cores permitidas: ${CANVAS_COLORS.join(", ")}. Coordenadas em pixels a partir do canto superior esquerdo; mantenha tudo dentro do quadro, com margens e hierarquia de texto (título grande, apoio menor). Use de 4 a 14 elementos.`,
     `- {"tool":"app","prompt":"descrição completa do site ou aplicativo"} → constrói no Dev Code e mostra a prévia (${TOOL_COSTS.app}).`,
     `- {"tool":"music","prompt":"estilo e tema","instrumental":false} → música original (${TOOL_COSTS.music}).`,
+    ctx.chatMusic ? `  ${CHAT_MUSIC_RULE}` : "", // CHAT_MUSIC_FIX
     `- {"tool":"ebook","topic":"tema","chapters":5} → ebook completo, ${AGENT_LIMITS.ebookMinChapters} a ${AGENT_LIMITS.ebookMaxChapters} capítulos (${TOOL_COSTS.ebook}).`,
+    ctx.ebookPages ? EBOOK_PAGES_TOOL_LINE : "", // EBOOK_PAGES: com a flag, o e-book é por número de páginas
     `- {"tool":"notebook","name":"Nome do notebook","description":"descrição ou tópico"} → cria um notebook do Vertal Notebook para o usuário guardar notas, PDFs e links, e conversar com a IA sobre eles (${TOOL_COSTS.notebook}). Opcionalmente, "emoji" para o ícone (ex.: "🧬" para ciência).`,
     `- {"tool":"notebook_feed","instructions":"o que fazer com PDFs/docs"} → abre o painel notebook para o usuário fazer upload de PDFs, documentos, imagens ou links. O AI assimila o conteúdo e o notebook fica pronto para conversas sobre aquele material (${TOOL_COSTS.notebook_feed}). Opcionalmente, "notebook_id" para alimentar um notebook existente.`,
     `- {"tool":"notebook_to_podcast","focus":"qual parte do notebook quer em podcast","duration":20} → converte o conteúdo do notebook em um episódio de podcast original, direto do chat (${TOOL_COSTS.notebook_to_podcast}). "duration" em minutos (padrão 15-30), "focus" pode ser um tópico específico (ex.: "resumo dos principais insights"). Opcionalmente, "notebook_id" para processar um notebook existente. O podcast é criado e salvo automaticamente.`,
@@ -597,16 +682,29 @@ function buildPrompt(ctx: AgentPromptContext): string {
     formOn ? BROWSER_FORM_TOOL : "",
     ctx.navigator ? NAVIGATOR_TOOL : "",
     ctx.github ? GITHUB_TOOL : "",
+    ctx.github && ctx.gitmoonMirror ? GITMOON_MIRROR_TOOL : "",
+    ctx.github && ctx.gitmoonMirror ? GITMOON_REPO_TOOL : "", // GITMOON_REPOS (fix 2026-12-20)
     ctx.github && ctx.autoContinue ? AUTO_CONTINUE_GITHUB_EXPORT_TOOL : "",
     ctx.media ? YOUTUBE_TOOL : "",
     ctx.automatisch ? AUTOMATISCH_TOOL : "",
     ctx.huginn ? HUGINN_TOOL : "",
     ctx.dns ? DNS_CHAT_TOOL_LINE : "", // DNS_TOOLS
     ctx.cameras ? CAMERAS_TOOL_PROMPT : "", // VERTAL_CAMERAS
+    ctx.gamePublish ? GAME_PUBLISH_TOOL_PROMPT : "", // GAME_PUBLISH
+    ctx.gameAgent ? GAME_AGENT_TOOL_PROMPT : "", // GAME_AGENTS
+    ctx.chainStudio ? CHAIN_STUDIO_TOOL_PROMPT : "", // CHAIN_STUDIO
+    ctx.provisioning ? PROVISIONING.PROVISION_TOOL_PROMPT : "", // PROVISIONING
     ctx.fluxosApps?.length ? fluxosTool(ctx.fluxosApps) : "",
     ctx.scheduler ? SCHEDULER_TOOL_PROMPT : "",
     ctx.social ? SOCIAL_TOOL_PROMPT : "", // SOCIAL_POSTS
     ctx.voiceClone ? voiceCloneToolPrompt(ctx.voiceClone) : "",
+    ctx.voiceClone ? chatMusicVoicePrompt(ctx.voiceClone.sing) : "", // CHAT_MUSIC_FIX: música nova com a voz clonada numa ação só
+    ctx.vertalSing ? vertalSingToolPrompt() : "", // VERTAL_SING
+    ctx.vertalDance ? vertalDanceToolPrompt() : "", // VERTAL_DANCE_CHAT
+    ctx.vertalCinema ? vertalCinemaToolPrompt() : "", // VERTAL_DANCE_CHAT
+    ctx.vertalAutocut ? vertalAutocutToolPrompt() : "", // VERTAL_AUTOCUT
+    ctx.marketingSquad ? marketingSquadToolPrompt() : "", // MARKETING_SQUAD
+    ctx.webGrowth ? webGrowthToolPrompt() : "", // WEB_GROWTH
     ctx.chatFiles ? CHAT_FILES_TOOL_PROMPT : "", // CHAT_FILES
     `- {"tool":"api_request","method":"GET|POST|PUT|PATCH|DELETE","url":"https://...","headers":{},"body":"texto ou JSON em string","reason":"por que esta chamada"} → chama uma API externa quando nenhuma ferramenta acima resolve. O usuário aprova cada chamada. Para autenticar, escreva {{NOME_DO_SEGREDO}} no valor do cabeçalho, na query ou no corpo; o servidor troca pelo valor do cofre. Nunca peça para o usuário colar chaves no chat. Segredos disponíveis: ${secrets}. Se faltar um segredo, explique qual nome criar e use {"tool":"open_panel","panel":"secrets"}.`,
     `- {"tool":"open_panel","panel":"${PANELS.filter((p) => p !== "navigator").join("|")}"} → abre um painel dentro do chat para o usuário trabalhar à mão. Use quando o pedido precisa de arquivos do usuário (video_studio: fotos viram vídeo; clips: cortes de vídeo longo; avatar: avatar falante; emo: animar foto; notebook: conversar com PDFs e links; office/design/canvas: edição manual).`,
@@ -627,6 +725,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     // Conversa de e-mail: o comando avançado do figCraft sai para caber no orçamento (new/open/list continuam).
     mailOn ? "" : `- {"tool":"figcraft","op":"run","design_id":"uuid (opcional: o design aberto)","commands":[{"command":"nome.do.comando","params":{}}]} → executa comandos do engine do figCraft no design, em ordem, até ${FIGCRAFT_MAX_COMMANDS} por pedido. Comandos: ${FIGCRAFT_COMMAND_HINT}. Se o design não estiver aberto, o figCraft abre ao lado e aplica os comandos.`,
     `- {"tool":"vibe_code","op":"start|continue|ask|status","prompt":"...","conversationId":"uuid"} → cria/continua projeto de app/site no Vertal Vibe Code; continue/status usam o conversationId (${TOOL_COSTS.vibe_code}).`,
+    ctx.stackRule ? `  ${VERTAL_STACK_CHAT_RULE}` : "", // VERTAL_STACK: só quando a conversa pede site/app
     `- {"tool":"cad","op":"new","prompt":"o que o arquiteto quer: cômodos, medidas, área, orientação"} → desenha uma planta baixa profissional no Auto Cadê (CAD, com carimbo e escala) e abre ao lado. Use quando pedirem planta, desenho técnico, layout de casa/apartamento/escritório (${TOOL_COSTS.cad}). Com "op":"edit", ajusta o desenho que está aberto no Auto Cadê. {"tool":"cad","op":"open"} abre o editor vazio para desenhar à mão.`,
     `- {"tool":"world_time","places":["Tóquio","Lisboa"]} → hora local agora em outras cidades (${TOOL_COSTS.world_time}).`,
     `- {"tool":"schedule_alarm","time":"07:30","label":"...","repeatDays":[1,2,3,4,5],"soundId":"nome do som (opcional)","ringTimes":1} → agenda um alarme no Vertal Clock; "repeatDays" 0=domingo…6=sábado, vazio = uma vez (${TOOL_COSTS.schedule_alarm}).`,
@@ -656,6 +755,13 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.huginn ? `${HUGINN_RULES}\n` : "",
     ctx.dns ? `${DNS_CHAT_RULES}\n` : "", // DNS_TOOLS
     ctx.cameras ? `${CAMERAS_RULES}\n` : "", // VERTAL_CAMERAS
+    ctx.gamePublish ? `${GAME_PUBLISH_RULES}\n` : "", // GAME_PUBLISH
+    ctx.gameAgent ? `${GAME_AGENT_RULES}\n` : "", // GAME_AGENTS
+    ctx.chainStudio ? `${CHAIN_STUDIO_CHAT_RULES}\n` : "", // CHAIN_STUDIO
+    ctx.provisioning ? `${PROVISIONING.PROVISION_CHAT_RULES}\n` : "", // PROVISIONING
+    ctx.gameKit ? `${GAME_KIT_CHAT_RULES}\n` : "", // VIBE_GAME_KIT
+    ctx.appKit ? `${APP_KIT_CHAT_RULES}\n` : "", // VIBE_GAME_KIT fase 7: voz + QA visual + export em apps
+    ctx.gameKit && ctx.gameBrief ? `${ctx.gameBrief}\n` : "", // VIBE_GAME_KIT v2: brief do jogo (o que falta perguntar)
     ctx.automatisch || ctx.huginn ? `${BRAND_RULES}\n` : "",
     ctx.authKit ? `${AUTH_KIT_RULES}\n` : "",
     ctx.vertalAi ? `${VERTAL_AI_RULES}\n` : "",
@@ -664,6 +770,8 @@ function buildPrompt(ctx: AgentPromptContext): string {
     ctx.sniperpay ? `${ctx.sniperpay}\n` : "", // SNIPERPAY
     ctx.scheduler ? `${SCHEDULER_RULES}\n` : "",
     ctx.social ? `${SOCIAL_RULES}\n` : "", // SOCIAL_POSTS
+    ctx.marketingSquad ? `${MARKETING_SQUAD_RULES}\n` : "", // MARKETING_SQUAD
+    ctx.webGrowth ? `${WEB_GROWTH_RULES}\n` : "", // WEB_GROWTH
     ctx.voiceClone ? `${VOICE_CLONE_RULES}\n` : "",
     ctx.chatFiles ? `${CHAT_FILES_RULES}\n` : "", // CHAT_FILES
     ctx.autoContinue ? `${AUTO_CONTINUE_RULES}\n` : "",
@@ -828,6 +936,8 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
   if (!raw || typeof raw !== "object") return null;
   const a = raw as Record<string, unknown>;
   const prompt = str(a.prompt, AGENT_LIMITS.maxPromptChars);
+  if (a.tool === "image" && prompt.length >= 3 && (MEDIA_V2_ASPECTS.includes(a.aspect as never) || a.use_photo === true)) return { tool: "image", prompt, ...(MEDIA_V2_ASPECTS.includes(a.aspect as never) ? { aspect: a.aspect as "1:1" | "9:16" | "16:9" } : {}), ...(a.use_photo === true ? { use_photo: true } : {}) }; // MEDIA_V2
+  if (a.tool === "music" && a.voice === true) return parseChatMusicVoiceAction(a, prompt); // CHAT_MUSIC_FIX
   switch (a.tool) {
     case "image":
       return prompt.length >= 3 ? { tool: "image", prompt } : null;
@@ -868,6 +978,7 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
       return prompt.length >= 3 ? { tool: "music", prompt, instrumental: a.instrumental === true } : null;
     case "ebook": {
       const topic = str(a.topic ?? a.prompt, 300);
+      const ebookPagesAct = topic.length >= 3 ? parseEbookPagesAction(a, topic) : null; if (ebookPagesAct) return ebookPagesAct; // EBOOK_PAGES: com "pages" vira e-book por páginas (o servidor tira "pages" se a flag estiver desligada)
       return topic.length >= 3
         ? { tool: "ebook", topic, chapters: num(a.chapters, AGENT_LIMITS.ebookMinChapters, AGENT_LIMITS.ebookMaxChapters, 5) }
         : null;
@@ -975,6 +1086,19 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
       return GMAIL_THREAD_RE.test(message) && GMAIL_THREAD_RE.test(thread) && GMAIL_ATTACHMENT_RE.test(attachment)
         ? { tool: "gmail_attachment", message, thread, attachment }
         : null;
+    }
+    case "gmail_labels":
+      return { tool: "gmail_labels" };
+    case "gmail_wait_code": {
+      const from = str(a.from, 200).replace(/["\r\n]/g, "");
+      const domain = str(a.domain, 200);
+      const subject = str(a.subject, 200).replace(/["\r\n]/g, "");
+      const kind = a.kind === "code" || a.kind === "link" ? a.kind : "any";
+      const out: Extract<AgentAction, { tool: "gmail_wait_code" }> = { tool: "gmail_wait_code", kind, seconds: num(a.seconds, 5, 45, 40) };
+      if (from) out.from = from;
+      if (domain) out.domain = domain;
+      if (subject) out.subject = subject;
+      return out;
     }
     case "slack_send": {
       const channel = str(a.channel, 64);
@@ -1096,10 +1220,16 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
     case "fluxos":
       return parseFluxosAgentAction(a);
     case "cameras": return parseCamerasAction(a); // VERTAL_CAMERAS
+    case "game_publish": return parseGamePublishAction(a); // GAME_PUBLISH
+    case "game_agent": return parseGameAgentAction(a); // GAME_AGENTS
+    case "chain_studio": return parseChainStudioAction(a); // CHAIN_STUDIO
+    case "provision": return PROVISIONING.parseProvisionAgentAction(a); // PROVISIONING: token/segredo vindo do modelo é descartado
     case "dns": return parseDnsAgentAction(a); // DNS_TOOLS: confirmationToken do modelo é descartado
     case "agendador":
       return parseSchedulerAction(a);
     case "social": return parseSocialAction(a); // SOCIAL_POSTS
+    case "squad": return parseMarketingSquadAction(a); // MARKETING_SQUAD
+    case "web_growth": return parseWebGrowthAction(a); // WEB_GROWTH
     case "world_time": {
       const list = Array.isArray(a.places) ? a.places : typeof a.places === "string" ? a.places.split(",") : typeof a.place === "string" ? [a.place] : [];
       const places = list.map((p) => str(p, 80)).filter(Boolean).slice(0, 8);
@@ -1193,6 +1323,10 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
     case "files": return parseChatFilesAction(a); // CHAT_FILES
     case "voice_clone":
       return parseVoiceCloneAction(a);
+    case "sing": return parseVertalSingAction(a); // VERTAL_SING
+    case "dance": return parseVertalDanceAction(a); // VERTAL_DANCE_CHAT
+    case "cinema": return parseVertalCinemaAction(a); // VERTAL_DANCE_CHAT
+    case "video_autocut": return parseVertalAutocutAction(a); // VERTAL_AUTOCUT
     case "voice_input":
       return {
         tool: "voice_input",

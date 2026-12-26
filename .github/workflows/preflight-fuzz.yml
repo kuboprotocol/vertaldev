@@ -799,9 +799,20 @@ jobs:
           # mesma run continuam subindo artefatos durante a paginação. Então
           # MERGED_COUNT pode ficar acima de TOTAL_COUNT sem que nada se perca.
           # Página perdida aparece como MERGED_COUNT menor que o total.
+          # Só existe "página perdida" quando andamos menos páginas do que
+          # total_count exige (100 por página). Com todas as páginas lidas e
+          # ainda faltando item, é a lista da API atrasada em relação ao
+          # total_count (consistência eventual; run 1840, PR #472 falhou assim
+          # com 10 de 11 numa página só) — vira aviso, e o match estrito abaixo
+          # (com a checagem direta do artefato) continua decidindo.
+          PAGES_WALKED=$((PAGE - 1))
           if [ -n "${TOTAL_COUNT}" ] && [ "${TOTAL_COUNT}" != "0" ] \
              && [ "${MERGED_COUNT}" -lt "${TOTAL_COUNT}" ]; then
-            fail "Pagination accounting mismatch: merged ${MERGED_COUNT} artifacts but API total_count=${TOTAL_COUNT} — at least one page was lost"
+            PAGES_NEEDED=$(( (TOTAL_COUNT + 99) / 100 ))
+            if [ "${PAGES_WALKED}" -lt "${PAGES_NEEDED}" ]; then
+              fail "Pagination accounting mismatch: merged ${MERGED_COUNT} artifacts but API total_count=${TOTAL_COUNT} — walked ${PAGES_WALKED} of ${PAGES_NEEDED} page(s), at least one page was lost"
+            fi
+            echo "::warning title=Artifact list lagging::merged ${MERGED_COUNT} of total_count=${TOTAL_COUNT} after reading all ${PAGES_WALKED} page(s); the run's artifact list is still catching up (eventual consistency)"
           fi
 
           # Extract the artifact id embedded in SUMMARY_URL (last path segment
@@ -819,6 +830,30 @@ jobs:
             | select(.name == $name and (.id|tostring) == $id and (.expired|not))
             | "\(.name)|\(.id)|\(.archive_download_url)"
           ' "${MERGED}" | head -n 1)
+
+          # A lista de artefatos da run é eventualmente consistente: um artefato
+          # recém-enviado pode faltar nela por alguns segundos (run 1839 falhou
+          # assim, PR #471). Sem match, confere o próprio artefato pela API,
+          # exigindo nome, id, não expirado e que pertença a ESTA run.
+          if [ -z "${MATCH}" ]; then
+            for attempt in 1 2 3 4 5 6; do
+              ONE=$(curl -sS --max-time 30 \
+                -H "Authorization: Bearer ${GH_TOKEN}" \
+                -H "Accept: application/vnd.github+json" \
+                -H "X-GitHub-Api-Version: 2022-11-28" \
+                -H "User-Agent: preflight-fuzz-summary-verifier" \
+                "${API_ARTIFACT_URL}" || true)
+              MATCH=$(printf '%s' "${ONE}" | jq -r --arg name "${EXPECTED_ARTIFACT_NAME}" --arg id "${ARTIFACT_ID_FROM_URL}" --arg run "${GH_RUN_ID}" '
+                select(.name == $name and (.id|tostring) == $id and (.expired|not) and ((.workflow_run.id|tostring) == $run))
+                | "\(.name)|\(.id)|\(.archive_download_url)"
+              ' 2>/dev/null || true)
+              if [ -n "${MATCH}" ]; then
+                echo "Matched ${EXPECTED_ARTIFACT_NAME} via the artifact API (attempt ${attempt}); run list was still catching up."
+                break
+              fi
+              sleep 5
+            done
+          fi
 
           if [ -z "${MATCH}" ]; then
             fail "No artifact in run ${GH_RUN_ID} matches BOTH name='${EXPECTED_ARTIFACT_NAME}' AND id=${ARTIFACT_ID_FROM_URL} (and is not expired) — searched ${MERGED_COUNT} artifacts across $((PAGE - 1)) page(s)"

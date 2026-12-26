@@ -5,6 +5,7 @@
 
 import Stripe from "npm:stripe@^18";
 import { createClient } from "npm:@supabase/supabase-js@^2";
+import { safeReturnUrl } from "../_shared/siteUrl.ts";
 
 
 const corsHeaders = {
@@ -75,10 +76,9 @@ Deno.serve(async (req: Request) => {
     const accountLink = await stripeClient.accountLinks.create({
       account: account_id,
       type: "account_onboarding",
-      refresh_url: refresh_url || "https://kubovibe.dev/connect",
-      return_url:
-        return_url ||
-        `https://kubovibe.dev/connect?accountId=${account_id}`,
+      // Só volta para vertal.dev (kubovibe.dev saiu do ar; URLs de fora caem no padrão).
+      refresh_url: safeReturnUrl(refresh_url, "/connect"),
+      return_url: safeReturnUrl(return_url, `/connect?accountId=${encodeURIComponent(account_id)}`),
     });
 
     return new Response(JSON.stringify({ url: accountLink.url }), {

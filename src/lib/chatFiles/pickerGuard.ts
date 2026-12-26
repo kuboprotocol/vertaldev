@@ -116,3 +116,70 @@ export function normalizePickedFile(file: File): File {
     return file;
   }
 }
+
+// Bug 2026-12-08 (Android/Chrome, Realme): foto escolhida no celular sem extensão no nome E sem tipo (ex.: "1000012345",
+// type "" — acontece com alguns apps de galeria/arquivos via content://) virava "Tipo que o chat não abre": ficava
+// guardada só para baixar, o chat não via a imagem e ela não seguia para Avatar/Video Studio. Agora os primeiros bytes
+// dizem o tipo (JPEG, PNG, GIF, WEBP, HEIC/HEIF, AVIF, MP4/MOV, PDF) e o arquivo ganha nome e tipo certos.
+
+interface SniffHit { mime: string; ext: string }
+
+function ascii(b: Uint8Array, from: number, len: number): string {
+  let s = '';
+  for (let i = from; i < from + len && i < b.length; i++) s += String.fromCharCode(b[i]);
+  return s;
+}
+
+/** Tipo pelo começo do arquivo (assinatura). null = não reconhecido. */
+export function sniffFileHead(b: Uint8Array): SniffHit | null {
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' };
+  if (b.length >= 8 && b[0] === 0x89 && ascii(b, 1, 3) === 'PNG') return { mime: 'image/png', ext: 'png' };
+  if (b.length >= 6 && ascii(b, 0, 4) === 'GIF8') return { mime: 'image/gif', ext: 'gif' };
+  if (b.length >= 12 && ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 4) === 'WEBP') return { mime: 'image/webp', ext: 'webp' };
+  if (b.length >= 5 && ascii(b, 0, 5) === '%PDF-') return { mime: 'application/pdf', ext: 'pdf' };
+  if (b.length >= 12 && ascii(b, 4, 4) === 'ftyp') {
+    const brand = ascii(b, 8, 4).toLowerCase();
+    if (['heic', 'heix', 'heim', 'heis', 'hevc', 'hevx'].includes(brand)) return { mime: 'image/heic', ext: 'heic' };
+    if (['mif1', 'msf1', 'heif'].includes(brand)) return { mime: 'image/heif', ext: 'heif' };
+    if (['avif', 'avis'].includes(brand)) return { mime: 'image/avif', ext: 'avif' };
+    if (brand === 'qt  ') return { mime: 'video/quicktime', ext: 'mov' };
+    if (brand.startsWith('3gp')) return { mime: 'video/3gpp', ext: '3gp' };
+    return { mime: 'video/mp4', ext: 'mp4' };
+  }
+  return null;
+}
+
+/** Primeiros bytes do arquivo (Blob.arrayBuffer; FileReader onde ele não existe). */
+function readHead(file: Blob, len: number): Promise<Uint8Array> {
+  const part = file.slice(0, len);
+  if (typeof part.arrayBuffer === 'function') return part.arrayBuffer().then((b) => new Uint8Array(b));
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(new Uint8Array(r.result as ArrayBuffer));
+    r.onerror = () => reject(r.error);
+    r.readAsArrayBuffer(part);
+  });
+}
+
+/** Precisa olhar os bytes? (nome e tipo não dizem o que é o arquivo). */
+export function needsSniff(file: File): boolean {
+  return !describeChatFile(file.name, file.type).known;
+}
+
+/**
+ * normalizePickedFile + assinatura: arquivo ainda sem tipo reconhecido tem os primeiros bytes lidos; reconhecido,
+ * vira um File com a extensão e o tipo certos (mesmo conteúdo). Falha ao ler = o arquivo como veio.
+ */
+export async function sniffPickedFile(file: File): Promise<File> {
+  const n = normalizePickedFile(file);
+  if (!needsSniff(n)) return n;
+  try {
+    const head = await readHead(n, 16);
+    const hit = sniffFileHead(head);
+    if (!hit || !describeChatFile(`x.${hit.ext}`).known) return n;
+    const base = String(n.name ?? '').trim() || 'arquivo';
+    return new File([n], `${base}.${hit.ext}`, { type: hit.mime, lastModified: n.lastModified });
+  } catch {
+    return n;
+  }
+}

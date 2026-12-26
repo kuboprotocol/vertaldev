@@ -18,6 +18,8 @@ const BASE = {
   VERTAL_OLLAMA_MAX_INPUT_TOKENS: '3000',
   VERTAL_CEREBRAS_KEY: 'cb',
   VERTAL_GEMINI_KEY: 'gm',
+  // Prazos antigos (75 s VM / 60 s GPU) testados aqui; a cadeia rápida (padrão) tem testes próprios.
+  VERTAL_CODE_AI_FAST_CHAIN: 'false',
 };
 const CFG = {
   VERTAL_OLLAMA_URL_2: 'https://gpu.modal.run',
@@ -61,6 +63,19 @@ describe('grátis extras · ordem da cadeia', () => {
   it('Livre (cadeia de coordenação/Decide) fica igual: sem os grátis extras', () => {
     const l = ids(buildOptionChain(env(), { option: 'livre', effort: 'low' }));
     expect(l.some((i) => i.startsWith('vca-veloz') || i.startsWith('vca-leve-free'))).toBe(false);
+  });
+
+  it('Livre do USUÁRIO: grátis com cota entram só no fim (reserva para 429 do OpenRouter), nunca pago', () => {
+    const l = buildOptionChain(env(), { option: 'livre', effort: 'low', userRun: true });
+    const li = ids(l);
+    const firstReserve = li.findIndex((i) => i.startsWith('vca-veloz') || i.startsWith('vca-leve-free'));
+    expect(firstReserve).toBeGreaterThan(0);
+    // a cadeia de antes vem inteira antes da reserva, na mesma ordem
+    expect(li.slice(0, firstReserve)).toEqual(ids(buildOptionChain(env(), { option: 'livre', effort: 'low' })));
+    expect(l.every((m) => m.cost !== 'paid')).toBe(true);
+    // kill switch
+    const off = ids(buildOptionChain(env({ VERTAL_CODE_AI_LIVRE_RESERVE: 'false' }), { option: 'livre', effort: 'low', userRun: true }));
+    expect(off.some((i) => i.startsWith('vca-veloz') || i.startsWith('vca-leve-free'))).toBe(false);
   });
 
   it('sem chave, ou VERTAL_FREE_TIER_ENABLED=false: nada muda', () => {

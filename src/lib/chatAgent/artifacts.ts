@@ -31,7 +31,7 @@ export type Artifact =
   | (Base & { kind: 'canvas'; spec: CanvasSpec })
   | (Base & { kind: 'app'; html: string; prompt: string; projectId?: string })
   /** Projeto delegado ao Vibe Code: abre a conversa lá (/vibe-code?conversation=<id>). */
-  | (Base & { kind: 'vibe'; conversationId: string; summary: string; files: string[] })
+  | (Base & { kind: 'vibe'; conversationId: string; summary: string; files: string[]; /** Total real de arquivos (files guarda até 40). */ fileCount?: number; /** Gravados (commit) e não só na prévia. */ applied?: boolean })
   | (Base & { kind: 'music'; tracks: Array<{ title: string; audioUrl: string; imageUrl?: string }>; prompt: string })
   | (Base & { kind: 'spotify'; query: string; tracks: Array<{ id: string; title: string; artist: string; imageUrl?: string }> })
   /** Vídeos do YouTube com player embutido (fase 3). O primeiro toca no cartão. */
@@ -49,6 +49,7 @@ export type Artifact =
   | (Base & { kind: 'emo'; description?: string })
   | (Base & { kind: 'podcast_studio'; topic: string; duration?: number; style?: string; podcastId?: string })
   | (Base & { kind: 'download'; url: string; format: string })
+  | (Base & { kind: 'video'; videoUrl: string; posterUrl?: string; prompt: string }) // VERTAL_SING: desenho/foto cantando (MP4 com música)
   | (Base & { kind: 'api'; method: string; host: string; status: number; ok: boolean; body: string })
   | (Base & { kind: 'navigator' } & NavigatorArtifactData)
   /** Formulário de site lido/preenchido/enviado pelo navegador na nuvem. */
@@ -191,6 +192,7 @@ export const KIND_LABEL: Record<ArtifactKind, string> = {
   emo: 'Animação',
   podcast_studio: 'Podcast',
   download: 'Download',
+  video: 'Vídeo cantando', // VERTAL_SING
   api: 'Resposta da API',
   browser_form: 'Formulário',
   navigator: 'Navegador',

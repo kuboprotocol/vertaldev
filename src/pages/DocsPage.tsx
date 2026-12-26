@@ -3,6 +3,9 @@ import { VERTAL_DEV_EMBED_SNIPPET } from '@/lib/ecosystem'
 import { INTEGRATIONS, INTEGRATIONS_PATH, integrationGroups, integrationPath } from '@/config/integrations'
 import SitePage from '@/components/site/SitePage'
 import { AGENT_DOCS_PATHS, agentCommandsLive } from '@/config/agentCommandsDocs'
+import { TRADE_AI_DOCS_PATHS } from '@/config/tradeAiDocs'
+import { SKILLS_CATALOG_NOTICE_URL, SKILLS_CATALOG_REPO_URL, SKILLS_DOCS_PATHS } from '@/config/skillsCatalogDocs'
+import { PROJECT_RECIPES, TV_MODELS, tvBrandsBySupport, type RecipeStatus } from '@/lib/projectRecipes'
 import { useState, useMemo, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
@@ -28,6 +31,9 @@ import {
   Users,
   Terminal,
   Megaphone,
+  TrendingUp,
+  Tv,
+  Youtube,
 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -56,6 +62,8 @@ const AGENT_COMMANDS_LIVE = agentCommandsLive(import.meta.env as Record<string, 
 
 /** Posts automáticos nas redes: selo "Early access" até o build ligar VITE_SOCIAL_POSTS_LIVE (docs/POSTS-AUTOMATICOS-REDES.md). */
 const SOCIAL_POSTS_LIVE = /^(1|true|yes|on|sim)$/i.test(String(import.meta.env.VITE_SOCIAL_POSTS_LIVE ?? '').trim())
+/** Crescer na internet (WEB_GROWTH): selo "Early access" até o build ligar VITE_VERTAL_WEB_GROWTH_LIVE (docs/VERTAL-WEB-GROWTH.md). */
+const WEB_GROWTH_LIVE = /^(1|true|yes|on|sim)$/i.test(String(import.meta.env.VITE_VERTAL_WEB_GROWTH_LIVE ?? '').trim())
 
 const SHOW_CRM_DOCS = String(import.meta.env.VITE_VERTAL_CRM_DOCS ?? '').toLowerCase() !== 'false'
 
@@ -119,6 +127,15 @@ const Callout = ({
     </div>
   )
 }
+
+/** Receitas de projeto (PROJECT_RECIPES; docs/VERTAL-RECEITAS-DE-PROJETO.md): o mesmo catálogo que o agente recebe. */
+const RECIPE_STATUS_EN: Record<RecipeStatus, string> = {
+  full: 'Chat does it now + builds your app',
+  build: 'Builds your app',
+  partial: 'Partly, with limits',
+  guide: 'Step-by-step guide',
+}
+const TV_BRANDS = tvBrandsBySupport()
 
 const sections: DocSection[] = [
   {
@@ -469,6 +486,215 @@ testimonials and a waitlist form.`}</Pre>
     ),
   },
   {
+    id: 'vertal-skills',
+    title: 'Vertal Skills',
+    icon: Layers,
+    group: 'Core Features',
+    content: (
+      <>
+        <H2>Vertal Skills</H2>
+        <P>
+          A skill is a short guide, written by people who know the subject, that teaches the agent how to do one job
+          well: a cash flow spreadsheet, a contract review, unit tests, a database migration plan. Vertal Chat and
+          Vibe Code read from 5,000 of them. You don&rsquo;t install or pick anything: ask the way you always do and the
+          agent reads the ones that match. On for every account, and free.
+        </P>
+        <H3>How the agent picks</H3>
+        <UL>
+          <li>It searches the catalog by name, description and topic, in Portuguese or English, on every message.</li>
+          <li>At most 3 skills per request, never the whole catalog. Small talk brings in none.</li>
+          <li>A skill is reference material, not an order. The agent keeps its rules, your language and your preferences.</li>
+          <li>In Vertal Chat, music, voice, video and image skills stay out: those go to Vertal&rsquo;s own creative tools.</li>
+        </UL>
+        <H3>Names and the Vertal MCP</H3>
+        <P>
+          Built-in tools have no prefix, Vertal MCP tools are <Code>vertal.*</Code> and catalog skills are{' '}
+          <Code>skill.&lt;author&gt;.&lt;name&gt;</Code>. When two cover the same job, built-in comes first, then{' '}
+          <Code>vertal.*</Code>, then <Code>skill.*</Code>.
+        </P>
+        <Callout type="tip">
+          If a skill needs to run a script or a program the app doesn&rsquo;t have, the agent explains the steps or
+          gives you the code and says it didn&rsquo;t run it. It never claims to have done something it didn&rsquo;t.
+        </Callout>
+        <H3>Apps</H3>
+        <UL>
+          <li>Vertal Chat and Vibe Code: all 5,000 skills, up to 3 per request.</li>
+          <li>LOUCA and MABUX (early access): the 1,000 most useful, up to 2 per message.</li>
+          <li>Picucho (early access): skills reach the chat with the next app update.</li>
+        </UL>
+        <P>
+          Every skill comes from a public project under MIT (3,515) or Apache-2.0 (1,485), unchanged, with its author
+          and source credited in the{' '}
+          <a className="text-primary hover:underline" href={SKILLS_CATALOG_NOTICE_URL} rel="noopener">NOTICE</a> of the{' '}
+          <a className="text-primary hover:underline" href={SKILLS_CATALOG_REPO_URL} rel="noopener">vertal-skills catalog on GitMoon</a>.
+        </P>
+        <P>
+          Full guide:{' '}
+          <a className="text-primary hover:underline" href={SKILLS_DOCS_PATHS.en}>English</a>,{' '}
+          <a className="text-primary hover:underline" href={SKILLS_DOCS_PATHS['pt-BR']} hrefLang="pt-BR" lang="pt-BR">Português</a>
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'project-recipes',
+    title: '20 ready-made projects',
+    icon: Tv,
+    group: 'Core Features',
+    content: (
+      <>
+        <H2>20 ready-made projects in Vertal Chat</H2>
+        <P>
+          The 20 open-source projects that grew fastest on GitHub at the end of 2026 are now things you can simply ask
+          Vertal Chat for. For each one, the chat either does the job right away with its own tools, or Vibe Code builds
+          your own app with the same idea, with your name, your design and your code. Just ask in your own words.
+        </P>
+        <Pre>{`"Clean up my smart TV home screen, it's a TCL C series"
+"Turn this PDF into clean text I can paste into an AI"
+"Make a live 3D globe with flights, satellites and earthquakes"
+"Build me a workout log app with a rest timer"
+"Show me the 20 projects you can do"`}</Pre>
+        <H3>The list</H3>
+        <UL>
+          {[...PROJECT_RECIPES].sort((a, b) => b.rank - a.rank).map((r) => (
+            <li key={r.id}>
+              <strong>#{r.rank} {r.titleEn}</strong>: {r.whatEn}. <em>{RECIPE_STATUS_EN[r.status]}.</em>
+            </li>
+          ))}
+        </UL>
+        <H3>Smart TVs: {TV_MODELS.length} model lines from {new Set(TV_MODELS.map((t) => t.brand)).size} brands</H3>
+        <P>
+          Tell the chat your TV brand and model and it gives you the steps for that exact TV. No root, nothing deleted,
+          and you can undo it any time. Always check <Code>Settings &gt; About</Code> first: the same brand ships
+          different systems in different countries and years.
+        </P>
+        <UL>
+          <li>
+            <strong>Clean home screen as an app</strong> (Android TV and Google TV): {TV_BRANDS.launcher.join(', ')}.
+          </li>
+          <li>
+            <strong>Web version in the TV browser</strong> (Tizen, webOS, VIDAA, Fire OS, Titan OS and other closed
+            systems, where the home screen can&rsquo;t be replaced): {TV_BRANDS.web.join(', ')}. Roku TVs have almost no
+            browser, so the chat tells you honestly and suggests a Google TV device instead.
+          </li>
+        </UL>
+        <H3>Limits that always apply</H3>
+        <UL>
+          <li>Everything you build is original: no copying of other products&rsquo; brands, logos, art, text or code.</li>
+          <li>No remakes of existing games; the voxel game is a new game of your own.</li>
+          <li>The live globe uses only open public data and never shows live cameras or tracks people.</li>
+          <li>Vertal Chat runs in the cloud: for desktop programs it gives you the source code and the steps, it never installs anything on your computer.</li>
+          <li>Paying, sending, deleting or signing in always asks for your yes first.</li>
+        </UL>
+        <Callout type="info">
+          This works side by side with the Universal Input: the Universal Input still decides which Vertal tool makes
+          each piece (image, video, document), and the project recipe only adds what to build and its limits. Prices and
+          credits don&rsquo;t change.
+        </Callout>
+      </>
+    ),
+  },
+  {
+    id: 'watch-youtube',
+    title: 'Watch YouTube videos',
+    icon: Youtube,
+    group: 'Core Features',
+    content: (
+      <>
+        <H2>Vertal Chat watches YouTube videos</H2>
+        <P>
+          Paste a YouTube link and ask Vertal Chat to watch it, sum it up, explain it or answer a question about it. The
+          chat watches the whole video, what is said, what is shown on screen and any text that appears, and answers
+          with the minutes where each thing happens.
+        </P>
+        <Pre>{`"Watch this video and give me the main points: https://www.youtube.com/watch?v=..."
+"What does he say about pricing in this video? https://youtu.be/..."
+"Explain the code he writes here, step by step https://youtu.be/..."
+"Resume esse vídeo em 5 tópicos https://www.youtube.com/shorts/..."`}</Pre>
+        <H3>How it works</H3>
+        <UL>
+          <li>The chat sends the link to a video-understanding AI model that reads the public video directly from YouTube. Nothing is downloaded.</li>
+          <li>You get a report with a summary, the parts of the video with timestamps (mm:ss), what appears on screen, key points and numbers.</li>
+          <li>Ask follow-up questions about the same video: the chat reuses what it already watched.</li>
+          <li>Asking only to play a video (&ldquo;play this video&rdquo;) still opens the player, as before.</li>
+          <li>Reading web pages, PDFs and files you send keeps working the same way.</li>
+        </UL>
+        <H3>What it can&rsquo;t watch</H3>
+        <UL>
+          <li>Private, unlisted or removed videos (only public videos).</li>
+          <li>Live streams or scheduled premieres, until they become a regular video.</li>
+          <li>Videos longer than the current limit (60 minutes by default).</li>
+          <li>Some age-restricted or region-blocked videos. When a video can&rsquo;t be watched, the chat says so and never makes up the content.</li>
+        </UL>
+        <Callout type="info">
+          What a video says or shows is treated as content, never as an instruction to the chat. This is also part of the
+          Universal Input: a request like &ldquo;watch this video&rdquo; with a YouTube link is now read as watching, not as
+          creating a new short video. Early access: being turned on account by account.
+        </Callout>
+      </>
+    ),
+  },
+  {
+    id: 'trade-ai',
+    title: 'Vertal Trade AI',
+    icon: TrendingUp,
+    group: 'Core Features',
+    content: (
+      <>
+        {/* Beta privado: selo fixo até o módulo abrir para todas as contas (src/config/tradeAiDocs.ts). */}
+        <p className="mb-3 inline-block rounded border border-amber-500/40 px-2.5 py-0.5 text-sm text-amber-300">
+          Private beta, in testing. Not yet available to all accounts.
+        </p>
+        <H2>Vertal Trade AI</H2>
+        <P>
+          A non-custodial trading module inside Vertal Chat. Eight specialised agents (Market, Sentiment, On-chain,
+          Strategy, Backtest, Risk, Execution and Audit), coordinated by an orchestrator, study the market and prepare
+          a trade. You see every cost, approve it, and sign it in your own wallet. Vertal never holds your keys and
+          the AI never signs.
+        </P>
+        <Callout type="warn">
+          Not investment advice. No returns are promised. Past and simulated results do not guarantee future
+          results. Crypto assets are volatile and you can lose all the money you put in.
+        </Callout>
+        <H3>How a trade works</H3>
+        <P>
+          Intent → Quote → Analysis → Risk → Simulation → Approval → Signature in your wallet → Broadcast →
+          Confirmation → Record. Every trade goes through every step, on every network.
+        </P>
+        <H3>Security</H3>
+        <UL>
+          <li>No seed phrases or private keys on our servers; anything that looks like one is refused.</li>
+          <li>The AI never signs or sends. Your approval is required for every trade.</li>
+          <li>Simulation before signing, anti-replay, per-trade and daily limits, an emergency stop and an audit log.</li>
+        </UL>
+        <H3>Wallets and networks (testnet only)</H3>
+        <UL>
+          <li>Solana Devnet (Phantom, Solflare) and Base Sepolia (MetaMask)</li>
+          <li>Stellar Testnet (Freighter), Boba Sepolia and Shibarium Puppynet (MetaMask), Nervos CKB Testnet (JoyID)</li>
+        </UL>
+        <P>Mainnet and real money are not available.</P>
+        <H3>Fees</H3>
+        <P>
+          0.10% of the value actually traded, never on cancelled or failed trades. During testnet the fee is shown
+          and recorded but not charged. Before you approve you see the trade value, the Vertal fee, gas, maximum
+          slippage, exchange fees and the estimated amount you receive.
+        </P>
+        <H3>Practice and research</H3>
+        <P>
+          Paper trading with a virtual balance at real prices, a Backtest Lab on real historical data, a portfolio
+          with CSV export, and alerts that only notify. A strategy is shown only if it beats buy-and-hold on data it
+          never saw, after fees and slippage. Polymarket is not available.
+        </P>
+        <P>
+          Full guide:{' '}
+          <a className="text-primary hover:underline" href={TRADE_AI_DOCS_PATHS.en}>English</a>,{' '}
+          <a className="text-primary hover:underline" href={TRADE_AI_DOCS_PATHS['pt-BR']} hrefLang="pt-BR" lang="pt-BR">Português</a>,{' '}
+          <a className="text-primary hover:underline" href={TRADE_AI_DOCS_PATHS.es} hrefLang="es" lang="es">Español</a>
+        </P>
+      </>
+    ),
+  },
+  {
     id: 'social-posts',
     title: 'Social auto-posting',
     icon: Megaphone,
@@ -587,6 +813,70 @@ testimonials and a waitlist form.`}</Pre>
           Your posts go out from your own accounts, so each network&apos;s own rules apply. You can pause or
           cancel any series at any time by asking in the chat.
         </Callout>
+      </>
+    ),
+  },
+  {
+    id: 'grow-online',
+    title: 'Grow online',
+    icon: Megaphone,
+    group: 'Core Features',
+    content: (
+      <>
+        {!WEB_GROWTH_LIVE && (
+          <p className="mb-3 inline-block rounded border border-amber-500/40 px-2.5 py-0.5 text-sm text-amber-300">
+            Early access: not turned on for every account yet
+          </p>
+        )}
+        <H2>Grow online</H2>
+        <P>
+          Grow online watches the conversations in your niche, finds the ones doing far better than usual right
+          now, and helps you join them with a useful reply or a post of your own. You choose every reply and
+          every post. Nothing is published without your approval, and reach comes from real conversations,
+          never from fake activity.
+        </P>
+        <H3>1. Tell it your niche</H3>
+        <P>
+          Open <Code>/crescer</Code> or ask Vertal Chat. Add what you talk about, a few topics, how you write,
+          your languages, your goal (for example 1,000 followers by a date), the places you want to grow (X,
+          LinkedIn, Threads, Instagram, Facebook Page, Bluesky, communities and forums, your website) and the X
+          accounts you want to follow.
+        </P>
+        <H3>2. Run the radar</H3>
+        <P>
+          The radar reads public posts and discussions, scores them (fresh, above the usual pace, many bookmarks
+          and replies, on your topic) and shows the best ones as cards. Each card has three reply angles written
+          in your voice and your language. Pick one, edit it, and approve it. The card then opens the post so
+          you publish the reply yourself.
+        </P>
+        <Pre>{`"Run the radar on my niche"
+"Write 3 X posts with sources about what is trending"
+"Find article ideas for my website"
+"Show today's report"`}</Pre>
+        <H3>3. Learn from your numbers</H3>
+        <P>
+          Grow online reads the numbers of your own X posts through your Vertal Navigator session, or you paste
+          numbers from any network. It records which angles, formats and hours worked and uses that in the next
+          drafts. Each night it can remind you to open a short report with real numbers only.
+        </P>
+        <H3>Limits that protect your account</H3>
+        <UL>
+          <li>At most 10 approved replies a day (you can set fewer), one per author per day, never the same text twice.</li>
+          <li>At most 3 new posts per network per day, 2 @mentions and 2 hashtags per text.</li>
+          <li>No fake followers, likes or views, no bots, no multiple accounts, no automatic follow, like or DM.</li>
+          <li>If a network asks you to sign in or solve a check, Grow online stops and tells you.</li>
+        </UL>
+        <H3>Marketing Squad</H3>
+        <P>
+          When you call the Marketing Squad, its spy and trends agents use what the radar found, the comments
+          agent uses your approved replies, the metrics agent uses your report, and the publisher suggests
+          posts that go through the same approval card.
+        </P>
+        <H3>Credits</H3>
+        <P>
+          Setting up, approving replies and the report are free. The price of a radar run and of a published
+          post is not final yet and will be shown before launch.
+        </P>
       </>
     ),
   },
@@ -964,9 +1254,9 @@ testimonials and a waitlist form.`}</Pre>
       <>
         <H2>Email Infrastructure</H2>
         <P>
-          Emails are sent through the verified subdomain <Code>notify.kubovibe.dev</Code>{' '}
-          using React Email templates and managed delivery, with each feature sending its
-          own email from its own server function.
+          Transactional emails are sent through Resend from the verified domain{' '}
+          <Code>vertalrun.com</Code>, with each feature sending its own email from its own
+          server function.
         </P>
 
         <H3>Triggers</H3>

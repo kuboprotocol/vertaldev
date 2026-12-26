@@ -504,7 +504,7 @@ export function phoneView(rec: KycHandoffRecord, now: number) {
   const r = withExpiry(rec, now);
   return {
     status: r.status, kind: r.kind, vendor: r.vendor, vendorPhoneUrl: r.vendorPhoneUrl, pageUrl: r.liveCameraOnly && !r.vendorPhoneUrl ? r.pageUrl : null,
-    uploadSlots: r.uploadSlots.map((s) => ({ slot: s.slot, label: s.label, side: s.side })), liveCameraOnly: r.liveCameraOnly,
+    uploadSlots: r.uploadSlots.map((s) => ({ slot: s.slot, label: s.label, side: s.side, ...(wantsPhotoOnly(s.accept) ? { photoOnly: true } : {}) })), liveCameraOnly: r.liveCameraOnly,
     lang: r.lang, linkExpiresAt: r.linkExpiresAt, sent: r.files.map((f) => ({ slot: f.slot, name: f.name, size: f.size, side: f.side })),
   };
 }
@@ -694,4 +694,48 @@ export function isKycStopText(text: string | null | undefined): boolean {
   const t = String(text ?? "");
   if (/^Parei(:| na etapa de verifica)/.test(t.trim()) && /(verifica[cç][aã]o|celular|identidade|arquivo)/i.test(t)) return true;
   return kycStopReasonOf(t) !== null; // frase já trocada para en/es (idioma da conversa)
+}
+
+// ─── Página mudou depois do link (caso X 09/12) ──────────────────────────
+// Espelho de accepts_mime / wants_photo_only / rearm_slot em navd_kyc.py.
+/** O campo (atributo accept) aceita este tipo? accept vazio = qualquer arquivo. */
+export function acceptsMime(accept: string | null | undefined, mime: string): boolean {
+  const a = String(accept ?? "").toLowerCase().trim();
+  if (!a) return true;
+  const m = String(mime ?? "").toLowerCase();
+  const ext = KYC_FILE_TYPES[m]?.ext ?? "";
+  for (const part of a.split(",").map((x) => x.trim()).filter(Boolean)) {
+    if (part === m || part === "*/*") return true;
+    if (part.endsWith("/*") && m.startsWith(part.slice(0, -1))) return true;
+    if (part.startsWith(".") && ext && (part.slice(1) === ext || (ext === "jpg" && (part === ".jpeg" || part === ".jpg")))) return true;
+  }
+  return false;
+}
+
+/** Campo que aceita foto e NÃO aceita PDF (o X, por exemplo): PDF tem que virar foto antes. */
+export function wantsPhotoOnly(accept: string | null | undefined): boolean {
+  return !!String(accept ?? "").trim() && acceptsMime(accept, "image/jpeg") && !acceptsMime(accept, "application/pdf");
+}
+
+/**
+ * A página do site mudou enquanto o link estava aberto: o MESMO link passa a valer para os campos de arquivo da
+ * página nova (em vez de "o site mudou de página"). Só re-arma se a passagem está viva, a URL mudou e a página
+ * nova tem campo de arquivo. Arquivos já colocados na página antiga saem da conta (a página nova pede de novo).
+ */
+export function rearmHandoff(rec: KycHandoffRecord, probe: KycProbe | null | undefined, now: number): KycHandoffRecord | null {
+  const fresh = withExpiry(rec, now);
+  if (isEnded(fresh.status) || !probe) return null;
+  const url = safePageUrl(probe.url ?? null);
+  const slots = uploadSlotsFrom(probe);
+  if (!url || !slots.length) return null;
+  const sameSlots = JSON.stringify(slots.map((s) => [s.slot, s.accept])) === JSON.stringify(fresh.uploadSlots.map((s) => [s.slot, s.accept]));
+  if (url === fresh.pageUrl && sameSlots) return null;
+  return {
+    ...fresh, pageUrl: url, uploadSlots: slots, liveCameraOnly: false,
+    files: url === fresh.pageUrl ? fresh.files.filter((f) => slots.some((s) => s.slot === f.slot)) : [],
+    status: fresh.status === "applied" ? "opened" : fresh.status,
+    // Mais um tempo para a pessoa terminar no celular (nunca além do registro).
+    linkExpiresAt: Math.min(Math.max(fresh.linkExpiresAt, now + 5 * 60_000), fresh.createdAt + KYC_LIMITS.recordTtlMs - 60_000),
+    reason: "rearmed", updatedAt: now,
+  };
 }

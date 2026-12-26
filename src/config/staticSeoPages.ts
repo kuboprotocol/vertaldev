@@ -60,6 +60,8 @@ export function pwaNavigateFallbackDenylist(staticPaths: readonly string[]): Reg
     /^\/(vertal-)?vibe-bank(\/|$)/,
     // figCraft: mesmo motivo do photocraft (editor WebAssembly em public/figcraft).
     /^\/figcraft(\/|$)/,
+    // Vertal Webmail (public/webmail, Gmail no navegador, client-side): página estática, nunca o index.html do React.
+    /^\/webmail(\/|$)/,
     // API do Worker (ex.: /api/spotify/callback, volta do OAuth do Spotify): precisa chegar ao servidor.
     /^\/api(\/|$)/,
     // "KYC no celular" (/k/<token>): sempre da rede, para valer o Permissions-Policy camera=(self) do Worker

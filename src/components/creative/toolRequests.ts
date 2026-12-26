@@ -9,7 +9,8 @@ export const PENDING_IMAGE_KEY = "creative_pending_image";
 type ToolMetadata = Record<string, unknown>;
 export const TOOL_REQUESTS: Record<ToolKey, (prompt: string, metadata: ToolMetadata) => { fn: string; body: ToolMetadata }> = {
   chat: (prompt) => ({ fn: "creative-router", body: { tool: "chat", messages: [{ role: "user", content: prompt }] } }),
-  nano_banana: (prompt, m) => ({ fn: "creative-router", body: { tool: "image", prompt, metadata: m } }),
+  // source "creative_panel": o servidor usa a GPU própria (FLUX) primeiro e o Nano Banana de reserva.
+  nano_banana: (prompt, m) => ({ fn: "creative-router", body: { tool: "image", prompt, metadata: { ...m, source: "creative_panel" } } }),
   downloader: (prompt, m) => ({ fn: "creative-download", body: { url: prompt.trim(), format: m.format ?? "mp4" } }),
   clips: (prompt) => ({ fn: "creative-clips", body: { transcript: prompt } }),
   avatar: (prompt, m) => ({ fn: "creative-video", body: { mode: "avatar", prompt, duration: m.duration ?? 30 } }),

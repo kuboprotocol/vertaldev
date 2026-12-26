@@ -7,7 +7,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { cn } from '@/lib/utils';
 import { useChatFilesAccess } from './useChatFilesAccess';
 import { addFiles, getAttachments, removeAttachment, subscribeAttachments, useAttachments, type Attachment } from '@/lib/chatFiles/composerStore';
-import { holdPageForPicker, normalizePickedFile, releasePickerHold, syncAttachmentsBusy } from '@/lib/chatFiles/pickerGuard';
+import { holdPageForPicker, needsSniff, normalizePickedFile, releasePickerHold, sniffPickedFile, syncAttachmentsBusy } from '@/lib/chatFiles/pickerGuard';
 import { MOBILE_MEDIA_ACCEPT, pickOptions, readDevice } from '@/lib/vibeFiles/picker';
 import { filesText, formatBytes } from '@/lib/chatFiles/i18n';
 import { chatFilesConversation, openChatFile, openChatFilesLibrary } from './events';
@@ -156,14 +156,21 @@ export function ChatFilesBar({ value, onChange, ids }: { value: string; onChange
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  const take = (files: File[]) => {
-    if (!user?.id || !files.length) return;
+  const add = (userId: string, files: File[]) => {
     const t = filesText();
     const before = getAttachments().length;
-    const errors = addFiles(user.id, files.map(normalizePickedFile), chatFilesConversation());
+    const errors = addFiles(userId, files, chatFilesConversation());
     errors.forEach((e) => toast.error(e));
     const after = getAttachments().length;
     if (after > before && !valueRef.current.trim()) onChangeRef.current(after > 1 ? t.defaultPromptMany : t.defaultPromptOne);
+  };
+  /** Devolve uma promessa só quando algum arquivo precisa ter o tipo lido pelos bytes (foto do celular sem nome/tipo). */
+  const take = (files: File[]): void | Promise<void> => {
+    if (!user?.id || !files.length) return;
+    const userId = user.id;
+    const normalized = files.map(normalizePickedFile);
+    if (!normalized.some(needsSniff)) return add(userId, normalized);
+    return Promise.all(normalized.map(sniffPickedFile)).then((list) => add(userId, list), () => add(userId, normalized));
   };
   const takeRef = useRef(take);
   takeRef.current = take;
@@ -211,7 +218,7 @@ export function ChatFilesBar({ value, onChange, ids }: { value: string; onChange
       e.preventDefault();
       depth = 0;
       setDragging(false);
-      takeRef.current(Array.from(e.dataTransfer?.files ?? []));
+      void takeRef.current(Array.from(e.dataTransfer?.files ?? []));
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', over);
@@ -235,8 +242,10 @@ export function ChatFilesBar({ value, onChange, ids }: { value: string; onChange
     onChange: (e: ChangeEvent<HTMLInputElement>) => {
       const list = Array.from(e.target.files ?? []);
       e.target.value = '';
-      take(list); // os anexos entram (e seguram a página) antes de soltar a trava do seletor
-      releasePickerHold();
+      // os anexos entram (e seguram a página) antes de soltar a trava do seletor
+      const pending = take(list);
+      if (pending) void pending.finally(releasePickerHold);
+      else releasePickerHold();
     },
   };
   return (

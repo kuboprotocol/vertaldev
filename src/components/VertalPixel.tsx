@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
-import { hashedId, isCustomerAppPath, type VertalWindow } from '@/lib/vertalPixel';
+import { hashedId, hidesConsentBanner, isCustomerAppPath, type VertalWindow } from '@/lib/vertalPixel';
 import { exposeConsentGlobal, mountConsentBanner, onConsentGranted } from '@/lib/vertal-consent';
 
 const PRIVACY_HREF = '/privacy';
@@ -22,6 +22,7 @@ export function VertalPixel() {
   const started = useRef(false);
   const ready = useRef(false);
   const last = useRef('');
+  const bannerOn = useRef(false);
   const uid = useRef<string | undefined>(undefined);
   uid.current = user?.id;
 
@@ -34,7 +35,8 @@ export function VertalPixel() {
         .catch(() => null)) as { on?: boolean; src?: string; appId?: string } | null;
       if (!cfg?.on || !cfg.src || !cfg.appId) return;
       exposeConsentGlobal(PRIVACY_HREF);
-      if (!isCustomerAppPath(window.location.pathname)) mountConsentBanner({ privacyHref: PRIVACY_HREF });
+      bannerOn.current = true;
+      if (!hidesConsentBanner(window.location.pathname)) mountConsentBanner({ privacyHref: PRIVACY_HREF });
       onConsentGranted(() => void start(cfg as { src: string; appId: string }));
     })();
     const start = async (cfg: { src: string; appId: string }) => {
@@ -84,9 +86,11 @@ export function VertalPixel() {
     };
   }, [pathname]);
 
-  // Banner nunca aparece dentro dos apps dos clientes.
+  // Banner nunca aparece dentro dos apps dos clientes nem no Dona Maria Pix;
+  // volta (se ainda faltar a escolha) ao sair dessas telas.
   useEffect(() => {
-    if (isCustomerAppPath(pathname)) document.getElementById('vertal-consent')?.remove();
+    if (hidesConsentBanner(pathname)) document.getElementById('vertal-consent')?.remove();
+    else if (bannerOn.current) mountConsentBanner({ privacyHref: PRIVACY_HREF });
   }, [pathname]);
 
   // Id do usuário logado: só o hash.

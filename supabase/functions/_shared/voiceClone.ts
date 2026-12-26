@@ -10,7 +10,7 @@
 //
 // Liga/desliga (tudo DESLIGADO por padrão; sem as chaves abaixo nada muda para ninguém):
 //   VERTAL_OWN_VOICE_ENABLED=true          liga o recurso
-//   VERTAL_OWN_VOICE_USER_IDS="uuid,uuid"  quem pode usar (vazio = só a conta do Laércio)
+//   VERTAL_OWN_VOICE_USER_IDS="uuid,uuid"  quem pode usar (vazio = só a conta do Laércio; "*" = todos os logados)
 //   VERTAL_OWN_VOICE_URL / _TOKEN          endereço e token do app Modal vertal-voice
 //   VERTAL_OWN_VOICE_TTS_CREDITS (1), VERTAL_OWN_VOICE_SING_CREDITS (3), VERTAL_OWN_VOICE_CREATE_CREDITS (0)
 // Podem ir no segredo JSON VERTAL_GPU_CONFIG (lido por voiceEnvFrom) (o projeto está no limite de 100 segredos) ou no cofre da conta dona.
@@ -72,10 +72,16 @@ export function voiceEnvFrom(env: Env): Env {
   }
   if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return out;
   for (const [k, v] of Object.entries(cfg as Record<string, unknown>)) {
-    if (!/^VERTAL_OWN_VOICE_[A-Z_]+$/.test(k) || (out[k] ?? "").trim()) continue;
+    // VERTAL_CHAT_VOICE_* (voz no Vertal Chat, _shared/chatVoice.ts) vem do mesmo segredo.
+    if (!/^VERTAL_(OWN|CHAT)_VOICE_[A-Z_]+$/.test(k) || (out[k] ?? "").trim()) continue;
     if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") out[k] = String(v);
   }
   return out;
+}
+
+/** "*" na lista = todos os usuários logados (decisão do Laércio, 2026-12-07). Consentimento continua exigido. */
+export function voiceCloneAllUsers(env: Env): boolean {
+  return (env.VERTAL_OWN_VOICE_USER_IDS ?? "").split(/[\s,;]+/).some((s) => s.trim() === "*");
 }
 
 export function voiceCloneUserIds(env: Env): string[] {
@@ -86,6 +92,7 @@ export function voiceCloneUserIds(env: Env): string[] {
 /** Liberado para este usuário? Precisa da flag ligada E estar na lista (padrão: só o Laércio). */
 export function voiceCloneAllowed(env: Env, userId: string | null | undefined): boolean {
   if (!userId || !truthy(env.VERTAL_OWN_VOICE_ENABLED)) return false;
+  if (voiceCloneAllUsers(env)) return true;
   return voiceCloneUserIds(env).includes(userId.toLowerCase());
 }
 
@@ -222,7 +229,7 @@ export function voiceCloneToolPrompt(costs: { create: number; speak: number; sin
 }
 
 export const VOICE_CLONE_RULES =
-  "Clonador de voz: \"clona minha voz\", \"canta com a minha voz\", \"versão da música com a minha voz\" → voice_clone (nunca open_panel voice, que é só um ditado). Se ele ainda não tem voz salva, use op setup e explique em 1 frase que ele grava a amostra e confirma o consentimento; depois ele pede de novo. Com voz salva e uma música na conversa, use op sing com o id do artefato da música. Só clone a voz do próprio usuário ou de quem autorizou: nunca de famosos ou terceiros sem autorização.";
+  "Clonador de voz: \"clona minha voz\", \"canta com a minha voz\", \"versão da música com a minha voz\" → voice_clone (nunca open_panel voice, que é só um ditado). Se ele ainda não tem voz salva, use op setup e explique em 1 frase que ele grava a amostra e confirma o consentimento; depois ele pede de novo. Com voz salva e uma música na conversa, use op sing com o id do artefato da música. Música NOVA com a minha voz (\"cria uma música com a minha voz clonada\") é UMA ação music com \"voice\":true (compõe e canta em seguida), nunca texto prometendo a música. Só clone a voz do próprio usuário ou de quem autorizou: nunca de famosos ou terceiros sem autorização.";
 
 /** Mensagens curtas do Clonador no idioma do usuário (pt-BR padrão). */
 export const VOICE_MESSAGES: Record<VoiceLang, Record<string, string>> = {

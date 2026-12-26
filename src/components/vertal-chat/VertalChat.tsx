@@ -1,8 +1,12 @@
 // Vertal Chat: layout único que envolve o Painel Criativo.
 // Barra lateral (conversas e painéis), conversa no centro e, ao lado, o que o agente
 // criou ou o painel aberto (Office, Design Premium, Canvas, Notebook…).
+import { useMediaV2MakeVideo } from '@/lib/media/useMediaV2MakeVideo'; // MEDIA_V2
+import { LongRunResumeBanner } from './LongRunResumeBanner'; // LONG_RUN: retomar tarefa longa cortada
+import { hiddenStepsLine } from '@/lib/longRun/steps'; // LONG_RUN: contador de passos fora da tela
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { takeBuilderAsk } from '@/lib/builderAsk'; // BUILDER_ASK
 import {
   AlertCircle, ArrowLeft, ArrowUp, Check, ChevronDown, Coins, Columns2, ExternalLink, LayoutGrid, Loader2,
   Maximize2, MessageSquare, MessageSquarePlus, Cable, MoreHorizontal, PanelLeft, Pencil, Pin, PinOff, Plus, ShieldCheck, Square, Trash2, X, Mic, Brain,
@@ -26,7 +30,12 @@ import { NavigatorApprovalDialog } from './NavigatorApprovalDialog';
 import { VertalNavigatorInline } from './VertalNavigatorCard';
 import { previewHtml } from '@/lib/chatAgent/previewHtml';
 import { DomainBuyChatSlot } from '@/components/domain-buy/DomainBuySlots'; // DOMAIN_BUY: cartão "compro o domínio pra você"
+import { AgentPayChatSlot } from '@/components/agent-pay/AgentPaySlots'; // AGENT_PAY: cartão do pedido do Vertal Agent Pay
 import { VertalAiOfferCard } from '@/components/vertal-ai/VertalAiOfferCard'; // Vertal AI: cartão de um clique no chat
+import { ThinkingLabel } from './ThinkingLabel'; // CHAT_LANG: "Pensando…" no idioma da conversa
+import { useNavLang } from '@/lib/navigator/navLang'; // CHAT_CHROME_LANG: cabeçalho do painel e aviso no idioma da conversa
+import { kindLabel } from '@/lib/chatAgent/chatCardLang'; // CHAT_CHROME_LANG
+import { chatDisclaimerText, chatLiveHeader } from './chatChromeLang'; // CHAT_CHROME_LANG
 import { toast } from 'sonner';
 import { DICTATION_ERROR_TEXT, useDictation } from '@/lib/voice/useDictation';
 import { VertalCodeAiEntryButton } from '@/components/vertal-code-ai/VertalCodeAiEntryButton';
@@ -43,11 +52,21 @@ import { VertalCrmEntryButton } from '@/components/vertal-crm/VertalCrmEntryButt
 import { useVertalCrmAccess, VERTAL_CRM_ROUTE } from '@/lib/vertalCrm/client';
 // VertalWallet (MetaMask; servidor = ação "wallet" do VERTAL Code AI): botão "Trader" e comando "compre 0.01 ETH de UNI quando cair 5%" (não renderiza/age com VITE_VERTAL_METAMASK desligado).
 import { VertalWalletEntryButton } from '@/components/vertal-wallet/VertalWalletEntryButton'; // VERTAL Code AI · ação wallet
+import { VertalTradeEntryButton } from '@/components/vertal-trade/VertalTradeEntryButton'; // VERTAL Code AI · ação trade_ai (Vertal Trade AI)
+import { ChatPlusSlot } from '@/components/picucho/ChatPlusSlot'; // VERTAL Code AI · ação picucho (melhorias do chat: escolhas, /btw, 10x, /swarm; desligado sem VITE_VERTAL_CHAT_PLUS)
+import { chatPlusIntercept } from '@/lib/picucho/chatPlus'; // VERTAL Code AI · ação picucho (/btw e /swarm)
+import { PicuchoEntryButton } from '@/components/picucho/PicuchoParts'; // VERTAL Code AI · ação picucho (botão Picucho)
+import { ChatLowCreditSlot } from '@/components/persona-kit/ChatLowCreditSlot'; // VERTAL Code AI · ação persona_kit (aviso de crédito baixo; desligado sem VITE_VERTAL_CHAT_LOW_CREDIT)
+import { AgentKitSlot } from '@/components/agent-kit/AgentKitSlot'; // VERTAL Code AI · Agent Kit (botão Criar agente + janela; desligado sem VITE_VERTAL_AGENT_KIT)
+import { agentKitIntercept } from '@/lib/agentKit/client'; // VERTAL Code AI · Agent Kit ("crie um agente que…")
 // Preset do chat (marca, textos e contexto do agente): a mesma tela vira outro produto sem duplicar código (ex.: Dona Maria Pix).
 import type { VertalChatPreset } from './chatPreset';
 import { isVertalTraderCommand as isVertalWalletTraderCommand, useVertalWalletAccess, vertalTraderHrefFromChat as vertalWalletTraderHref } from '@/lib/vertalWallet/client'; // VERTAL Code AI · ação wallet
 import { ChatFilesBar, ChatFilesMenuItems, chatFilesPickerIds } from './files/ChatFilesComposer'; // CHAT_FILES: + → Enviar arquivos (flag VERTAL_CHAT_FILES_*)
 import { ChatFilesUserMessage } from './files/ChatFilesUserMessage'; // CHAT_FILES
+import { MarketingSquadMenuItems } from './MarketingSquadMenu'; // MARKETING_SQUAD: + → Esquadrão de Marketing (só conta liberada)
+import { WebGrowthMenuItems } from './WebGrowthMenu'; // WEB_GROWTH: + → Crescer na internet (só conta liberada)
+import { ChatVoiceReplyButton, ChatVoiceSettingsButton, chatVoiceUnlockOnSend, useChatDictationLang, useChatVoiceAutoRead } from './voice/ChatVoice'; // CHAT_VOICE: Ouvir/Parar, leitura automática e voz (flag VERTAL_CHAT_VOICE_*)
 
 const SIDEBAR_KEY = 'vertal-chat-sidebar';
 const CHAT_ONLY_KEY = 'vertal-chat-only';
@@ -95,6 +114,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
   const presetRef = useRef(preset);
   presetRef.current = preset;
   const navigate = useNavigate();
+  const chromeLang = useNavLang(); // CHAT_CHROME_LANG: null (flag do idioma desligada) = textos de sempre
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
   const vertalProspectorAccess = useVertalProspectorAccess(); // Vertal Prospector (desligado por padrão)
@@ -147,6 +167,8 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
     [navigate],
   );
 
+  useMediaV2MakeVideo(() => openPanel('video_studio')); // MEDIA_V2: "Fazer vídeo desta imagem" no cartão → Video Studio com a imagem como 1ª cena
+
   const setChatOnly = useCallback((value: boolean) => {
     setChatOnlyState(value);
     try {
@@ -177,6 +199,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
     },
   });
 
+  useChatVoiceAutoRead(chat.messages, chat.conversationId); // CHAT_VOICE: lê respostas novas se "Falar automaticamente" estiver ligado
   const artifacts = useMemo(() => chat.messages.flatMap((m) => m.extras.artifacts), [chat.messages]);
   const openArtifact = side?.type === 'artifact' ? artifacts.find((a) => a.id === side.id) : undefined;
 
@@ -206,6 +229,28 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
     else openPanel(tool as PanelKey);
   }, [openPanel, searchParams, setSearchParams]);
 
+  // BUILDER_ASK (07/12): pergunta de conta/ferramenta feita no /builder chega aqui pela aba (sessionStorage, nunca pelo
+  // endereço) e vai sozinha numa conversa nova, depois que a conversa anterior terminou de abrir.
+  const [builderAsk, setBuilderAsk] = useState<{ text: string; phase: 'new' | 'send' } | null>(null);
+  useEffect(() => {
+    if (searchParams.get('from') !== 'builder') return;
+    const text = takeBuilderAsk();
+    setSearchParams({}, { replace: true });
+    if (text) setBuilderAsk({ text, phase: 'new' });
+  }, [searchParams, setSearchParams]);
+  useEffect(() => {
+    if (!builderAsk || !user?.id || chat.loadingConversation || chat.busy) return;
+    if (builderAsk.phase === 'new') {
+      chat.newConversation();
+      setBuilderAsk({ ...builderAsk, phase: 'send' });
+      return;
+    }
+    if (chat.conversationId === null && chat.messages.length === 0) {
+      setBuilderAsk(null);
+      void chat.send(builderAsk.text);
+    }
+  }, [builderAsk, chat, user?.id]);
+
   useEffect(() => {
     try {
       window.localStorage.setItem(SIDEBAR_KEY, sidebarOpen ? 'open' : 'closed');
@@ -227,6 +272,8 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
   }, [input]);
 
   const submit = () => {
+    if (chatPlusIntercept(input)) { setInput(''); return; } // VERTAL Code AI · ação picucho: /btw e /swarm (roda mesmo com o chat ocupado; desligado = false)
+    if (agentKitIntercept(input)) { setInput(''); return; } // VERTAL Code AI · Agent Kit: "crie um agente que…" abre os cartões do kit (desligado/sem liberação = false)
     if (!input.trim() || chat.busy) return;
     if (dictation.listening) dictation.stop();
     if (vertalGrowthAccess === 'allowed' && isVertalGrowthCommand(input)) return navigate(vertalGrowthHrefFromChat(input)); // Vertal Growth Team: "buscar clientes para meu app X" abre a equipe (só liberado)
@@ -235,6 +282,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
     if (vertalWalletTraderAccess === 'allowed' && isVertalWalletTraderCommand(input)) return navigate(vertalWalletTraderHref(input)); // VertalWallet Trader: ordem vai para a MetaMask (testnet, só liberado; VERTAL Code AI · ação wallet)
     const text = input;
     setInput('');
+    chatVoiceUnlockOnSend(); // CHAT_VOICE: o toque em Enviar libera o áudio no celular para ler a resposta
     void chat.send(text);
   };
 
@@ -250,8 +298,9 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
 
   // Microfone: ditado direto na caixa de mensagem. O texto falado entra depois do que já estava escrito.
   const dictationBaseRef = useRef('');
+  const dictationLang = useChatDictationLang(); // CHAT_VOICE: ditado no idioma da conversa (pt-BR sem a flag)
   const dictation = useDictation({
-    lang: 'pt-BR',
+    lang: dictationLang,
     onText: (spoken) => {
       const base = dictationBaseRef.current;
       setInput(base ? `${base}${/\s$/.test(base) ? '' : ' '}${spoken}` : spoken);
@@ -335,6 +384,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
       inputRef={inputRef}
       onVoice={voiceInput}
       listening={dictation.listening}
+      voiceTools={<ChatVoiceSettingsButton onOpenCloner={() => openPanel('voice_clone')} />} // CHAT_VOICE
       placeholder={preset?.placeholder}
       ariaLabel={`Mensagem para ${brandName}`}
       starters={preset?.starters}
@@ -371,7 +421,8 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
           sideOpen && (focus ? 'hidden' : side?.type === 'panel' ? 'hidden xl:flex xl:w-[420px] xl:shrink-0' : 'hidden lg:flex lg:flex-1'),
         )}
       >
-        <header className="flex h-14 shrink-0 items-center gap-2 px-3 sm:px-4">
+        {preset?.shellBar}{/* VERTAL_APP_SHELL: barra do layout novo do Vertal Dev (só com o preset da tela principal) */}
+        <header data-testid="vertal-chat-header" className="flex h-14 shrink-0 items-center gap-2 overflow-x-auto overscroll-x-contain px-3 [scrollbar-width:none] sm:px-4 [&::-webkit-scrollbar]:hidden">{/* CHAT_MOBILE_HEADER: no celular a barra rola (antes "Só no chat" e créditos ficavam fora da tela) */}
           <button
             type="button"
             onClick={() => navigate('/creative')}
@@ -409,13 +460,16 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
           <VertalGrowthEntryButton from="chat" />
           <VertalCrmEntryButton />
           <VertalWalletEntryButton />{/* VERTAL Code AI · ação wallet: não renderiza nada com VITE_VERTAL_METAMASK desligado */}
+          <VertalTradeEntryButton />{/* VERTAL Code AI · ação trade_ai: não renderiza nada com VITE_VERTAL_TRADE desligado */}
+          <PicuchoEntryButton />{/* VERTAL Code AI · ação picucho: não renderiza nada com VITE_VERTAL_PICUCHO desligado */}
+          <AgentKitSlot from="chat" />{/* VERTAL Code AI · Agent Kit: não renderiza nada com VITE_VERTAL_AGENT_KIT desligado */}
           <button
             type="button"
             onClick={() => setChatOnly(!chatOnly)}
             aria-pressed={chatOnly}
             title={chatOnly ? 'Tudo fica na conversa. Clique para voltar a abrir ao lado.' : 'Manter tudo só na tela do chat'}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition',
+              'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition',
               chatOnly ? 'border-primary/60 bg-primary/15 text-primary' : 'border-border/60 text-foreground/80 hover:border-primary/50',
             )}
           >
@@ -425,7 +479,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
           <button
             type="button"
             onClick={() => navigate('/pricing')}
-            className="inline-flex items-center gap-1.5 rounded-full border border-border/60 px-3 py-1.5 text-xs font-medium text-foreground/80 hover:border-primary/50"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border/60 px-3 py-1.5 text-xs font-medium text-foreground/80 hover:border-primary/50"
             aria-label={`${chat.credits} créditos. Ver planos`}
           >
             <Coins className="h-3.5 w-3.5 text-primary" aria-hidden />
@@ -442,6 +496,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
                 {preset?.greeting ? preset.greeting(firstName || undefined) : <>{firstName ? `Olá, ${firstName}.` : 'Olá.'} O que vamos criar?</>}
               </h2>
               {composer}
+              <div className="mt-4 empty:hidden"><ChatPlusSlot messages={chat.messages} busy={chat.busy} onSend={(chatPlusText) => void chat.send(chatPlusText)} onFill={fill} /></div>{/* VERTAL Code AI · ação picucho: /btw e /swarm também numa conversa nova (antes só com mensagens na tela) */}
               <ul className="mt-6 grid gap-2 sm:grid-cols-2">
                 {suggestions.map((s) => (
                   <li key={s.title}>
@@ -478,8 +533,12 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
                     onOpenMemory={() => setMemoryOpen(true)}
                   />
                 ))}
+                <LongRunResumeBanner info={chat.longRunResume} busy={chat.busy} onResume={chat.resumeLongRun} onDismiss={chat.dismissLongRunResume} /> {/* LONG_RUN: tarefa longa cortada → Retomar */}
                 {chat.vertalAiOffer && <VertalAiOfferCard projectId={null} needsVideo={chat.vertalAiOffer.video} disabled={chat.busy} onActivated={(vertalAiPrompt) => void chat.send(vertalAiPrompt)} />}
                 <DomainBuyChatSlot onFollowUp={(domainBuyText) => void chat.send(domainBuyText)} /> {/* DOMAIN_BUY: só aparece com a ação domain_buy (flag no servidor) ou ?buy_domain= */}
+                <AgentPayChatSlot userTurns={chat.messages.filter((m) => m.role === 'user').length} /> {/* AGENT_PAY: só com a ação agent_pay (flag no servidor), só no turno do pedido */}
+                <ChatPlusSlot messages={chat.messages} busy={chat.busy} onSend={(chatPlusText) => void chat.send(chatPlusText)} onFill={fill} /> {/* VERTAL Code AI · ação picucho: não renderiza nada sem VITE_VERTAL_CHAT_PLUS + servidor */}
+                <ChatLowCreditSlot turns={chat.messages.filter((m) => m.role === 'user').length} /> {/* VERTAL Code AI · ação persona_kit: crédito baixo + recarga em um toque; nada sem VITE_VERTAL_CHAT_LOW_CREDIT + servidor */}
                 <div ref={endRef} />
               </div>
             </div>
@@ -494,7 +553,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
                 )}
                 {composer}
                 <p className="mt-2 text-center text-[11px] text-muted-foreground">
-                  {preset?.disclaimer ?? 'O Vertal Chat pode errar. Cada criação usa os créditos da ferramenta correspondente.'}
+                  {preset?.disclaimer ?? chatDisclaimerText(chromeLang)}
                 </p>
               </div>
             </div>
@@ -531,10 +590,10 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
             </button>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">
-                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.label ?? '' : side?.type === 'live' ? 'Construindo aplicativo…' : openArtifact?.title ?? 'Artefato'}
+                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.label ?? '' : side?.type === 'live' ? chatLiveHeader(chromeLang).title : openArtifact?.title ?? chatLiveHeader(chromeLang).artifact}
               </p>
               <p className="truncate text-[11px] text-muted-foreground">
-                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.hint ?? '' : side?.type === 'live' ? 'Prévia ao vivo' : openArtifact ? KIND_LABEL[openArtifact.kind] : ''}
+                {side?.type === 'panel' && panel ? PANEL_BY_KEY[panel.key]?.hint ?? '' : side?.type === 'live' ? chatLiveHeader(chromeLang).hint : openArtifact ? kindLabel(openArtifact.kind, KIND_LABEL[openArtifact.kind], chromeLang) : ''}
               </p>
             </div>
             <button
@@ -806,11 +865,13 @@ function MessageRow({
     <div className="space-y-3">
       {thinking && (
         <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
-          <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Pensando…
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> <ThinkingLabel />
         </p>
       )}
       {message.text && <ChatMarkdown text={message.text} />}
+      {message.text && <ChatVoiceReplyButton messageId={message.id} text={message.text} pending={message.pending} />} {/* CHAT_VOICE */}
       <VertalNavigatorInline pending={message.pending} turnStartedAt={message.turnStartedAt} />
+      {(message.stepsHidden ?? 0) > 0 && <p className="text-xs text-muted-foreground">{hiddenStepsLine(message.stepsHidden ?? 0, (message.stepsHidden ?? 0) + (message.steps?.length ?? 0))}</p>} {/* LONG_RUN: lista mostra os últimos ~30 */}
       {message.steps && message.steps.length > 0 && (
         <ul className="space-y-1.5" role="status" aria-live="polite">
           {message.steps.map((s, i) => (
@@ -870,7 +931,7 @@ function MessageRow({
 // ─── Compositor ──────────────────────────────────────────────────────────
 
 function Composer({
-  value, onChange, onSubmit, onFill, busy, onStop, inputRef, onVoice, listening = false,
+  value, onChange, onSubmit, onFill, busy, onStop, inputRef, onVoice, listening = false, voiceTools,
   placeholder = 'Peça o que quiser: um post, uma planilha, um app…', ariaLabel = 'Mensagem para o Vertal Chat', starters = STARTERS,
 }: {
   placeholder?: string;
@@ -886,6 +947,8 @@ function Composer({
   inputRef: React.RefObject<HTMLTextAreaElement>;
   onVoice?: () => void;
   listening?: boolean;
+  /** CHAT_VOICE: botão da voz das respostas (só aparece com a flag). */
+  voiceTools?: React.ReactNode;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -964,6 +1027,8 @@ function Composer({
               )}
             >
               <ChatFilesMenuItems ids={pickerIds} onDone={() => setMenuOpen(false)} />{/* CHAT_FILES */}
+              <MarketingSquadMenuItems onPick={(text) => { setMenuOpen(false); onFill(text); }} />{/* MARKETING_SQUAD */}
+              <WebGrowthMenuItems onPick={(text) => { setMenuOpen(false); onFill(text); }} />{/* WEB_GROWTH */}
               <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Pedir ao chat</p>
               <ul>
                 {starters.map((s) => (
@@ -1001,6 +1066,7 @@ function Composer({
           {listening && <span className="absolute inset-0 animate-ping rounded-full bg-red-500/25" aria-hidden />}
           <Mic className="relative h-4 w-4" />
         </button>
+        {voiceTools /* CHAT_VOICE */}
         <span className="flex-1" />
         {busy && onStop ? (
           <button

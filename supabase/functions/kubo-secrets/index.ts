@@ -17,6 +17,11 @@
 //   POST { action: "targets" }
 //   POST { action: "plan", target?: slug, env_keys?: string[] }
 //   POST { action: "overview" }
+//   POST { action: "public_env", keys: ["VITE_…"] } → { env } só de variáveis públicas (Preview do Vibe Code)
+// PROVISIONING (flag VERTAL_PROVISIONING_*; padrão só a conta do Laércio; docs/PROVISIONING-ACTIONS.md):
+//   POST { action: "provision_catalog" }                       → ações liberadas + o que falta no Cofre (só nomes)
+//   POST { action: "provision_prepare", params }              → texto do cartão + token assinado (nada executa)
+//   POST { action: "provision_execute", params, token }       → executa com o token do cartão; segredo novo vai pro Cofre
 // Autenticação: JWT do usuário logado (getUser). Acesso aos dados: service role,
 // com as regras de dono e convidado aplicadas aqui. Nenhum cliente lê as tabelas.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
@@ -38,9 +43,21 @@ import {
   summarizePlan,
   validateValue,
 } from "../_shared/kuboSecretsCore.ts";
-import { audit, listVisibleSecrets, SECRET_COLUMNS, type SecretRowRecord } from "../_shared/kuboSecrets.ts";
+import { audit, listVisibleSecrets, resolveEnvForRun, SECRET_COLUMNS, type SecretRowRecord } from "../_shared/kuboSecrets.ts";
+import { PUBLIC_ENV_RE } from "../_shared/vibeContinuity.ts";
 import { isTotpSecretName, parseTotpSeed, totpNow } from "../_shared/totp.ts";
 import { secretMatchesHost } from "../_shared/navigatorCore.ts";
+import { provisionCatalog, provisionCheck, provisionExecute, provisionPrepare, type ProvisionDeps } from "../_shared/provisioning/server.ts"; // PROVISIONING
+
+/**
+ * Valor do segredo: do corpo (padrão) ou, com value_from_header:true, do cabeçalho X-Kubo-Secret-Value.
+ * O cabeçalho serve a ferramentas que injetam o valor na rede (cofre de credenciais do dono), para o
+ * valor nunca passar por arquivo, log ou chat. Mesmas regras do corpo: só create/rotate do próprio dono.
+ */
+function secretValueFrom(req: Request, body: Body): unknown {
+  if ((body as Record<string, unknown>).value_from_header === true) return req.headers.get("x-kubo-secret-value") ?? undefined;
+  return body.value;
+}
 
 function json(body: unknown, status = 200, extra: Record<string, string> = {}) {
   return new Response(JSON.stringify(body), {
@@ -246,7 +263,7 @@ Deno.serve(async (req) => {
       case "create": {
         const parsed = parseSecretFields(body, { partial: false });
         if (!parsed.ok) return fail(parsed.error);
-        const value = validateValue(body.value);
+        const value = validateValue(secretValueFrom(req, body));
         if (!value.ok) return fail(value.error);
 
         const enc = await encryptSecret(value.data);
@@ -287,7 +304,7 @@ Deno.serve(async (req) => {
         if (idErr) return fail(idErr);
         if (!row) return fail("Segredo não encontrado", 404);
         if (row.owner_id !== userId) return fail("Só o dono pode trocar o valor", 403);
-        const value = validateValue(body.value);
+        const value = validateValue(secretValueFrom(req, body));
         if (!value.ok) return fail(value.error);
 
         const enc = await encryptSecret(value.data);
@@ -461,6 +478,16 @@ Deno.serve(async (req) => {
       }
 
       // ── Orquestrador ────────────────────────────────────────────────────
+      // Preview do Vibe Code (VIBE_PREVIEW_ENV, 2026-12-07): valores de variáveis PÚBLICAS do app (VITE_*, NEXT_PUBLIC_*…)
+      // que o usuário guardou no Cofre. Nome fora desses prefixos nunca sai daqui (segredo de servidor fica no servidor).
+      case "public_env": {
+        const keys = Array.isArray(body.keys) ? [...new Set((body.keys as unknown[]).map((k) => String(k)).filter((k) => PUBLIC_ENV_RE.test(k)))].slice(0, 50) : [];
+        if (!keys.length) return json({ env: {}, missing: [] });
+        const resolved = await resolveEnvForRun(admin, userId, keys, { target: "vibe-preview" });
+        const env = Object.fromEntries(Object.entries(resolved.env).filter(([k]) => PUBLIC_ENV_RE.test(k)));
+        return json({ env, missing: resolved.missing });
+      }
+
       case "targets": {
         return json({ targets: ORCHESTRATION_TARGETS });
       }
@@ -532,6 +559,24 @@ Deno.serve(async (req) => {
           needs_attention: targets.filter((t) => t.status !== "ready").length,
           checked_at: now.toISOString(),
         });
+      }
+
+      // PROVISIONING: fora da flag/allowlist responde 404 not_enabled (nada muda para as outras ações).
+      case "provision_catalog":
+      case "provision_check":
+      case "provision_prepare":
+      case "provision_execute": {
+        const deps: ProvisionDeps = {
+          admin, userId, env: Deno.env.toObject(), fetch: (u, i) => fetch(u, i),
+          cipher: { encrypt: encryptSecret, decrypt: decryptSecret },
+          signingSecret: Deno.env.get("CONNECTOR_ENC_KEY") ?? "", mask: maskSecret,
+          providerEnv: Deno.env.get("GITMOON_API_V1_URL") ? { gitmoonApiUrl: Deno.env.get("GITMOON_API_V1_URL") } : undefined,
+        };
+        const out = action === "provision_catalog" ? await provisionCatalog(deps)
+          : action === "provision_check" ? await provisionCheck(deps)
+          : action === "provision_prepare" ? await provisionPrepare(deps, body.params)
+          : await provisionExecute(deps, { params: body.params, token: body.token });
+        return json(out.body, out.status);
       }
 
       default:

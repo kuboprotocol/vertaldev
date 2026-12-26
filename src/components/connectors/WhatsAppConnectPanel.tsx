@@ -10,6 +10,8 @@ import { Badge } from '@/components/ui/badge'
 import { callFluxosApps, type FluxosDescribe } from '@/lib/fluxos/apps'
 import { useSchedulerUiLang } from '@/lib/chatScheduler/client'
 import { FluxosConnectPanel } from '@/components/connectors/FluxosConnectPanel'
+import { WhatsAppReceivePanel } from '@/components/connectors/WhatsAppReceivePanel' // WHATSAPP_NEGOCIO
+import { AutomacoesPanel } from '@/components/connectors/AutomacoesPanel' // NEGOCIO_AUTOMACOES
 import {
   cleanWhatsAppValues, validateWhatsAppToken, waLang, waTestErrorText, WA_UI,
   WHATSAPP_OAUTH_APP, WHATSAPP_TOKEN_APP, type WaField, type WaValues,
@@ -214,6 +216,9 @@ export function WhatsAppConnectPanel() {
           </div>
         )}
       </Card>
+
+      {tokenConnected && <WhatsAppReceivePanel lang={lang} />}
+      <AutomacoesPanel lang={lang} />
 
       <Card className="p-6 space-y-4">
         <h3 className="font-semibold text-sm">{t.guideTitle}</h3>

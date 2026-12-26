@@ -8,7 +8,7 @@ const { handleRequest, __setDeps, workerName, workerSource } = await import("./i
 const USER = "11111111-1111-1111-1111-111111111111";
 const PID = "abcdef12-3456-7890-abcd-ef1234567890";
 
-function setup(opts: { env?: Record<string, string>; project?: any; uploadStatus?: number } = {}) {
+function setup(opts: { env?: Record<string, string>; project?: any; uploadStatus?: number; vault?: any; vaultFile?: any; user?: string; quota?: number } = {}) {
   const updates: any[] = [];
   const calls: { method: string; url: string }[] = [];
   const project = opts.project === undefined
@@ -16,13 +16,17 @@ function setup(opts: { env?: Record<string, string>; project?: any; uploadStatus
     : opts.project;
   const admin = {
     from: () => ({
-      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: project }) }) }),
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: project }), limit: () => ({ maybeSingle: async () => ({ data: opts.vaultFile ?? null }) }) }) }),
       update: (patch: any) => ({ eq: async () => (updates.push(patch), { error: null }) }),
     }),
+    rpc: async (name: string) =>
+      name === "get_cloudflare_publish_config" ? { data: opts.vault ?? [], error: null }
+        : name === "vgk_quota_take" && opts.quota !== undefined ? { data: opts.quota, error: null }
+        : { data: null, error: { code: "x" } },
   };
   const env = opts.env ?? { CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "acc" };
   __setDeps({
-    getUser: async (h: string | null) => (h === "Bearer ok" ? { id: USER } : null),
+    getUser: async (h: string | null) => (h === "Bearer ok" ? { id: opts.user ?? USER } : null),
     admin: () => admin,
     env: (k: string) => env[k],
     fetch: async (url: string, init?: RequestInit) => {
@@ -62,6 +66,13 @@ Deno.test("503 when Cloudflare is not configured", async () => {
   assertEquals((await setup({ env: {} }).call({ project_id: PID })).status, 503);
 });
 
+Deno.test("falls back to Supabase Vault when env is unset", async () => {
+  const t = setup({ env: {}, vault: [{ api_token: "vt", account_id: "vacc" }] });
+  const r = await t.call({ project_id: PID });
+  assertEquals(r.status, 200);
+  assert(t.calls.every((c) => c.url.includes("/accounts/vacc/")));
+});
+
 Deno.test("404 for someone else's project", async () => {
   const t = setup({ project: { id: PID, user_id: "other", title: "x", generated_code: "<p>" } });
   assertEquals((await t.call({ project_id: PID })).status, 404);
@@ -80,4 +91,51 @@ Deno.test("upload failure does not mark the project published", async () => {
   const t = setup({ uploadStatus: 403 });
   assertEquals((await t.call({ project_id: PID })).status, 502);
   assertEquals(t.updates.length, 0);
+});
+
+// PUBLISH_WEB_VAULT
+const OWNER = "5441b397-7be8-44fc-87e8-8057fdb79a0e";
+const vaultProject = (uid: string) => ({ id: PID, user_id: uid, title: "Jogo", generated_code: null });
+
+Deno.test("vault project: owner publishes body.html when the project has vault files", async () => {
+  const t = setup({ user: OWNER, project: vaultProject(OWNER), vaultFile: { path: "index.html" } });
+  const r = await t.call({ project_id: PID, html: "<h1>jogo</h1>" });
+  assertEquals(r.status, 200);
+  assertEquals(r.body.url, "https://vertal-jogo-abcdef12.kubo.workers.dev");
+});
+
+Deno.test("vault project: flag off or other user keeps no_code", async () => {
+  const off = setup({ user: OWNER, project: vaultProject(OWNER), vaultFile: { path: "a" }, env: { CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "acc", VERTAL_PUBLISH_WEB_VAULT_ENABLED: "false" } });
+  assertEquals((await off.call({ project_id: PID, html: "<p>" })).status, 400);
+  const other = setup({ project: vaultProject(USER), vaultFile: { path: "a" } });
+  assertEquals((await other.call({ project_id: PID, html: "<p>" })).status, 400);
+});
+
+Deno.test("vault project: no vault files → no_code; generated_code wins over body.html", async () => {
+  const none = setup({ user: OWNER, project: vaultProject(OWNER) });
+  assertEquals((await none.call({ project_id: PID, html: "<p>" })).status, 400);
+  const t = setup({ user: OWNER, project: { id: PID, user_id: OWNER, title: "x", generated_code: "<b>orig</b>" }, vaultFile: { path: "a" } });
+  assertEquals((await t.call({ project_id: PID, html: "<p>novo</p>" })).status, 200);
+});
+
+Deno.test("publishWebVaultAllowed reads env and VERTAL_GPU_CONFIG", async () => {
+  const { publishWebVaultAllowed } = await import("./index.ts");
+  assert(publishWebVaultAllowed(() => undefined, OWNER));
+  assert(!publishWebVaultAllowed(() => undefined, USER));
+  assert(publishWebVaultAllowed((k) => (k === "VERTAL_GPU_CONFIG" ? JSON.stringify({ VERTAL_PUBLISH_WEB_VAULT_ENABLED: "all" }) : undefined), USER));
+  assert(!publishWebVaultAllowed((k) => (k === "VERTAL_PUBLISH_WEB_VAULT_ENABLED" ? "false" : undefined), OWNER));
+});
+
+Deno.test("rollout: any user publishes a vault game within the daily quota; over it → 429; kill switch → 503", async () => {
+  const allEnv = { CLOUDFLARE_API_TOKEN: "t", CLOUDFLARE_ACCOUNT_ID: "acc", VERTAL_PUBLISH_WEB_VAULT_ENABLED: "all" };
+  const ok = setup({ project: vaultProject(USER), vaultFile: { path: "a" }, env: allEnv, quota: 1 });
+  assertEquals((await ok.call({ project_id: PID, html: "<p>jogo</p>" })).status, 200);
+  const over = setup({ project: vaultProject(USER), vaultFile: { path: "a" }, env: allEnv, quota: 0 });
+  const r = await over.call({ project_id: PID, html: "<p>jogo</p>" });
+  assertEquals(r.status, 429);
+  assertEquals(r.body.error, "daily_quota");
+  const nofn = setup({ project: vaultProject(USER), vaultFile: { path: "a" }, env: allEnv });
+  assertEquals((await nofn.call({ project_id: PID, html: "<p>jogo</p>" })).status, 429); // fail-closed without the SQL function
+  const killed = setup({ project: vaultProject(USER), vaultFile: { path: "a" }, env: { ...allEnv, VERTAL_GPU_CONFIG: JSON.stringify({ VERTAL_VGK_KILL: "web" }) }, quota: 1 });
+  assertEquals((await killed.call({ project_id: PID, html: "<p>jogo</p>" })).status, 503);
 });

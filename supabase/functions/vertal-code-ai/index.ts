@@ -23,6 +23,7 @@
 // Não escreve em ai_gateway_runs (para não mexer na saúde/roteamento do Vibe Code) e
 // não cobra créditos na v1 (modelos grátis). Chaves só por variável de ambiente.
 
+import { aspectFromPrompt, aspectPixels, mediaV2Allowed, normalizeAspect } from "../_shared/media/mediaV2.ts"; // MEDIA_V2
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { memoryImportVcaHistory } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: Configurações → Memória (flag VERTAL_MEMORY_IMPORT_*)
 import {
@@ -56,7 +57,7 @@ import {
 } from "../_shared/vertalCodeAi/router.ts";
 import { isSafePath } from "../_shared/vibeAgentCore.ts";
 import { type ModelReply, runVertalCodeAi, type VcaEvent, type VcaPlan } from "../_shared/vertalCodeAi/core.ts";
-import { runChain } from "../_shared/vertalCodeAi/chainRunner.ts";
+import { modelLatency, ownHealth, runChain } from "../_shared/vertalCodeAi/chainRunner.ts";
 import {
   CEREBRAS_MODELS_URL,
   FreeQuotaMonitor,
@@ -90,6 +91,34 @@ import { handleWallet } from "../_shared/vertalWallet/handler.ts";
 import { withWeb3Hint } from "../_shared/vertalWallet/web3Template.ts";
 import { handleWalletFluxos } from "../_shared/vertalWallet/fluxos.ts";
 import { recoverPersonalSign, supabaseWalletStore } from "../_shared/vertalWallet/deno.ts";
+// Vertal Trade AI (aditivo, desligado: VERTAL_TRADE_* no VERTAL_GPU_CONFIG). Ação "trade_ai". Nunca assina nada.
+import { expandTradeEnv } from "../_shared/vertalTrade/config.ts";
+import { handleTradeAi } from "../_shared/vertalTrade/handler.ts";
+import { supabasePhase3Store, supabasePhase4Store, supabasePhase5Store, supabasePhase7Store, supabaseTradeStore, verifyEd25519 } from "../_shared/vertalTrade/deno.ts";
+import { cronAuthorized, runScheduledTick } from "../_shared/vertalTrade/phase5.ts";
+import type { TradeDeps } from "../_shared/vertalTrade/handler.ts";
+import { safeFrom, sendViaResend, VERTAL_EMAIL_REPLY_TO } from "../_shared/vertalEmail/resend.ts";
+// Picucho (aditivo, desligado: VERTAL_PICUCHO_* no VERTAL_GPU_CONFIG). Ação "picucho". Não cobra, não envia, não compra.
+import { expandPicuchoEnv } from "../_shared/picucho/config.ts";
+import { handlePicucho, type PicuchoTier } from "../_shared/picucho/handler.ts";
+// LOUCA · Crazy Woman Chat (aditivo, desligado: VERTAL_LOUCA_* no VERTAL_GPU_CONFIG). Ação "louca". Não cobra, só lê o saldo.
+import { expandLoucaEnv } from "../_shared/louca/config.ts";
+import { handleLouca } from "../_shared/louca/handler.ts";
+import { gameAgentAllowed } from "../_shared/gameAgent/core.ts"; // GAME_AGENTS
+import { buildLoucaFilesContext, isLoucaFilesEnabled } from "../_shared/louca/files.ts"; // LOUCA_FILES: "+" da LOUCA
+import { chatFilesAllowed, loadChatFilesConfig } from "../_shared/chatFiles/config.ts"; // LOUCA_FILES
+import { supabaseChatFilesStore } from "../_shared/chatFiles/store.ts"; // LOUCA_FILES
+import { referenceTopUp } from "../_shared/louca/persona.ts";
+// Persona Kit · aviso de crédito baixo no Vertal Chat (VERTAL_CHAT_LOW_CREDIT_*; desligado; só lê o saldo).
+import { expandChatCreditEnv, handleChatCredit, isChatLowCreditEnabled } from "../_shared/personaKit/chatCredit.ts";
+// Vertal Chat · extensão do navegador (aditivo, desligado: VERTAL_CHAT_EXTENSION_* no VERTAL_GPU_CONFIG). Ação
+// "chat_extension": status, código de uso único para a extensão abrir a própria sessão, passo do agente nas abas do usuário.
+import { expandChatExtEnv } from "../_shared/vertalChatExtension/config.ts";
+import { handleChatExtension } from "../_shared/vertalChatExtension/handler.ts";
+import { isTradeEnabled as isTradeEnabledForChatExt } from "../_shared/vertalTrade/config.ts";
+// Vertal Agent Kit (aditivo, desligado: VERTAL_AGENT_KIT_* no VERTAL_GPU_CONFIG). Ação "agent_kit". Não cobra, não envia, não compra.
+import { expandAgentKitEnv } from "../_shared/agentKit/core.ts";
+import { handleAgentKit, type AgentKitStore } from "../_shared/agentKit/handler.ts";
 // Vertal Prospector (aditivo, desligado por padrão: VERTAL_PROSPECTOR_ENABLED + VERTAL_PROSPECTOR_USER_IDS).
 import { isProspectorEnabled } from "../_shared/vertalProspector/core.ts";
 import { handleProspector } from "../_shared/vertalProspector/handler.ts";
@@ -128,6 +157,10 @@ import { type BillingRuntime, chargeUsage, listNotices, markNoticeRead, usageSta
 import { anticloneTrap } from "../_shared/anticlone/edge.ts";
 // DNS_TOOLS: ferramentas de DNS do cliente no VERTAL Code AI (flag VERTAL_CODE_DNS_TOOLS_*, desligada por padrão).
 import { dnsToolsCodeAiEdge } from "../_shared/vertalDns/edge.ts";
+import { videoFreeAllowed, videoPricePerSecond, videoSeconds } from "../_shared/media/videoFree.ts"; // VIDEO_FREE_DAILY + VIDEO_PER_SECOND
+import { loadVideoApiConfig, planVideo, videoEnvFrom } from "../_shared/vertalCodeAi/videoApi.ts"; // VIDEO_PER_SECOND: vídeo de 5–10 s na rota /video
+import { imageCredits, isVcaOpenFor, sensesCredits, textCredits, VCA_OPEN_ACTIONS, vcaOpenInsufficient, vcaOpenPrices, vcaOpenPriceTable } from "../_shared/vertalCodeAi/openAccess.ts"; // VCA_OPEN
+import { videoAttach, videoJobExpired, videoJobRow, videoQuoteFor, videoSettleById, videoSettleRow, videoStart } from "../_shared/media/videoFreeEdge.ts"; // VIDEO_FREE_DAILY
 import { domainBuyCodeAiEdge } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: {action:"domain_buy", op, …} (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
 
 // Cliente do Supabase e módulo TypeScript sem tipos gerados (mesmo padrão do vibe-code-agent).
@@ -279,6 +312,11 @@ async function callChain(
     fetch: (url, init) => fetch(url, init),
     env: env(),
     cooldown: selfHostedCooldown,
+    // Própria fria vai para depois do Ollama Cloud + ping de aquecimento (VERTAL_CODE_AI_OWN_HEALTH_SKIP="false" desliga).
+    health: ownHealth,
+    // Própria mais lenta (p50) que o Ollama Cloud vai para depois dele (VERTAL_CODE_AI_LATENCY_ORDER="false" desliga).
+    latency: modelLatency,
+    defer: (p) => (globalThis as Loose).EdgeRuntime?.waitUntil?.(p),
     quota: freeQuota,
     log: (m) => console.log(m),
     warn: (m) => console.warn(m),
@@ -514,6 +552,19 @@ async function mediaEstimate(admin: Loose, userId: string, kind: "image" | "vide
   return { ...base, credits: r.credits, charged: r.status === "charged" || r.status === "accrued", free: r.status === "free" || undefined };
 }
 
+/**
+ * LOUCA / Persona Kit: saldo existente (subscriptions) + recarga de referência (maior entrada dos últimos 30 dias em
+ * credit_transactions, sem devoluções/recompensas). Só leitura; null quando não há assinatura ativa.
+ */
+async function readCreditState(admin: Loose, userId: string): Promise<{ balance: number; reference: number | null } | null> {
+  const { data: sub } = await admin.from("subscriptions").select("edits_limit, edits_used").eq("user_id", userId).eq("is_active", true).maybeSingle();
+  if (!sub) return null;
+  const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const { data: tx } = await admin.from("credit_transactions").select("delta, reason").eq("user_id", userId).gt("delta", 0).gte("created_at", since).order("created_at", { ascending: false }).limit(60);
+  const balance = (Number(sub.edits_limit) || 0) - (Number(sub.edits_used) || 0);
+  return { balance, reference: referenceTopUp(((tx ?? []) as Loose[]).map((x) => ({ delta: Number(x.delta), reason: x.reason })), Number(sub.edits_limit) || null) };
+}
+
 /** Cobrança v2 para esta conta, ou null (interruptor desligado / conta fora da lista). */
 function vcaBillingRuntime(admin: Loose, userId: string): BillingRuntime | null {
   const benv = expandBillingEnv(env());
@@ -530,7 +581,7 @@ function vcaBillingRuntime(admin: Loose, userId: string): BillingRuntime | null 
   };
 }
 
-Deno.serve(async (req) => {
+const vcaHandle = async (req: Request): Promise<Response> => {
   // Anti-clone canary (VERTAL_CANARY_ENABLED, off by default; docs/VERTAL-ANTICLONE.md): off = null right away.
   const trap = await anticloneTrap(req, "vertal-code-ai", () => json(401, { error: "invalid_token" }));
   if (trap) return trap;
@@ -538,6 +589,8 @@ Deno.serve(async (req) => {
   if (new URL(req.url).searchParams.get("app") === "crm") return handleVertalCrmRequest(req);
   // MetaMask → Vertal Fluxos (só leitura, chave vfk1); desligado = 404.
   if (new URL(req.url).searchParams.get("app") === "wallet") return handleVertalWalletFluxosRequest(req);
+  // Vertal Trade AI · Fase 5: disparo do pg_cron (agentes do paper agendados + avisos por e-mail). Sem a chave certa = 404.
+  if (new URL(req.url).searchParams.get("app") === "trade_cron") return handleTradeCronRequest(req);
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
   if (!isVcaEnabled(env())) return json(404, { error: "vertal_code_ai_disabled" });
@@ -552,10 +605,15 @@ Deno.serve(async (req) => {
   if (userErr || !userRes?.user) return json(401, { error: "invalid_token" });
   const userId: string = userRes.user.id;
   // Lista de liberação: quem não está nela não vê nada (mesma resposta de "desligado").
-  if (!isVcaUserAllowed(env(), userId)) return json(404, { error: "vertal_code_ai_disabled" });
+  // VCA_OPEN: fora da lista entra como conta "aberta" (VERTAL_GPU_CONFIG.VERTAL_CODE_AI_OPEN="all"), com cobrança em créditos.
+  const vcaFull = isVcaUserAllowed(env(), userId);
+  if (!vcaFull && !isVcaOpenFor(Deno.env.toObject(), userId)) return json(404, { error: "vertal_code_ai_disabled" });
   const admin: Loose = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
     auth: { persistSession: false },
   });
+  // Conta aberta e não-admin = paga em créditos. Lista antiga e admin seguem exatamente como antes.
+  const vcaOpenCharged = !vcaFull && !(await admin.rpc("is_admin", { p_user_id: userId }).then((r: Loose) => !!r?.data).catch(() => false));
+  const vcaOpenP = vcaOpenPrices(Deno.env.toObject());
   await loadFreeKeys(admin);
 
   let body: Record<string, Loose>;
@@ -565,7 +623,23 @@ Deno.serve(async (req) => {
     return json(400, { error: "invalid_json_body" });
   }
   const action = body.action ?? "run";
-  if (action === "status") return json(200, { enabled: true, allowed: true });
+  if (!vcaFull && !VCA_OPEN_ACTIONS.has(String(action))) return json(404, { error: "vertal_code_ai_disabled" }); // VCA_OPEN
+  if (action === "status") {
+    return json(200, { enabled: true, allowed: true, ...(vcaOpenCharged ? { open: true, prices: vcaOpenPriceTable(vcaOpenP, videoPricePerSecond(Deno.env.toObject())) } : {}) });
+  }
+  // VCA_OPEN: Sentidos / Novela / Decide cobram antes (preço fixo da tabela); erro na resposta devolve (vcaOpenPre).
+  if (vcaOpenCharged && ["senses", "novela", "decide", "decide_analyze"].includes(String(action))) {
+    const credits = sensesCredits(vcaOpenP, String(action), body.op);
+    if (credits > 0) {
+      const key = `vca_open:${action}:${String(body.op ?? "")}:${userId}:${typeof body.requestId === "string" && /^[\w-]{8,64}$/.test(body.requestId) ? body.requestId : crypto.randomUUID()}`.slice(0, 200);
+      const d = await vcaDebit(admin, userId, credits, `vertal_code_ai:${action}${body.op ? `:${String(body.op).slice(0, 16)}` : ""}`, key, { op: body.op ?? null });
+      if (!d.ok) {
+        const bal = await vcaBalance(admin, userId);
+        return d.insufficient || bal < credits ? json(402, vcaOpenInsufficient(credits, bal, String(body.lang ?? "pt"))) : json(500, { error: "charge_failed" });
+      }
+      vcaOpenPre.set(req, { userId, credits, key, action: String(action) });
+    }
+  }
 
   // DNS_TOOLS: {action:"dns", op:"call", name, args} | {action:"dns", op:"confirm", pending, userText}.
   // A confirmação só aplica com "sim" explícito escrito pelo cliente (userText = a mensagem dele, nunca do modelo).
@@ -722,6 +796,217 @@ Deno.serve(async (req) => {
       return json(500, { error: "wallet_failed" });
     }
   }
+  // Vertal Trade AI: 404 se VERTAL_TRADE_ENABLED/lista não liberar este usuário. Não muda nada do resto.
+  if (action === "trade_ai") {
+    try {
+      const r = await handleTradeAi(body, {
+        ...tradePhase5Deps(admin, userId),
+        env: expandTradeEnv(expandWalletEnv(env())),
+        userId,
+        store: supabaseTradeStore(admin),
+        phase3Store: supabasePhase3Store(admin), // Fase 3 (paper, alertas, laboratório, monitoramento; cada um com flag)
+        phase4Store: supabasePhase4Store(admin), // Fase 4 (histórico verificável; flag VERTAL_TRADE_TRACK_RECORD)
+        phase7Store: supabasePhase7Store(admin), // Fase 7 (recibos da taxa na rede + painel admin; flags VERTAL_TRADE_FEE_RECONCILE / _ADMIN_FEES)
+        evmWallet: supabaseWalletStore(admin),
+        fetch,
+        hmac: hmacHex,
+        verifyEd25519,
+        origin: req.headers.get("Origin"),
+        // Analista com IA (Fase 2, VERTAL_TRADE_AI_ANALYST): mesma cadeia grátis-primeiro da Vertal AI Gateway; só monta a
+        // cadeia se o analista for chamado. Falha = texto determinístico.
+        // Fase 4: o Trade Chat (VERTAL_TRADE_CHAT) usa a mesma cadeia só para traduzir o texto em JSON (sem decidir nada).
+        // Fase 6: o analista com fontes citadas (VERTAL_TRADE_AI_ANALYST_V2) usa a mesma cadeia.
+        callModel: body.op === "analyst" || body.op === "analyst_v2" || body.op === "chat_intent" ? async (messages, o) => {
+          const chain = buildChain(env(), { effort: "low", liveFreeIds: await liveFreeIds() });
+          if (!chain.length) throw new Error("no_model_configured");
+          return callChain(chain, messages as VcaChatMessage[], { ...o, effort: "low", deadline: Date.now() + 45_000 });
+        } : undefined,
+      });
+      return json(r.status, r.body);
+    } catch (e) {
+      console.error("[vertal-trade-ai] falhou:", e instanceof Error ? e.message : e);
+      return json(500, { error: "trade_ai_failed" });
+    }
+  }
+  // Persona Kit · crédito baixo no Vertal Chat: 404 se VERTAL_CHAT_LOW_CREDIT_ENABLED/lista não liberar. Só leitura.
+  if (action === "persona_kit") {
+    try {
+      const lang = typeof body.lang === "string" && /^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(body.lang) ? body.lang : null;
+      const ccEnv = expandChatCreditEnv(env());
+      const r = handleChatCredit(ccEnv, userId, isChatLowCreditEnabled(ccEnv, userId) ? await readCreditState(admin, userId) : null, lang);
+      return json(r.status, r.body);
+    } catch (e) {
+      console.error("[persona-kit] falhou:", e instanceof Error ? e.message : e);
+      return json(502, { error: "persona_kit_failed" });
+    }
+  }
+  // LOUCA: 404 se VERTAL_LOUCA_ENABLED/lista não liberar este usuário. Mesma cadeia de modelos do Picucho (só lida).
+  if (action === "louca") {
+    try {
+      const loucaEnv = expandLoucaEnv(env());
+      // LOUCA_FILES: anexos do "+" (mesmo Vertal Chat · Arquivos). Precisa das duas listas: LOUCA_FILES e CHAT_FILES.
+      const filesOn = !!userId && isLoucaFilesEnabled(loucaEnv, userId) && chatFilesAllowed(loadChatFilesConfig(Deno.env.toObject()), userId);
+      const filesStore = filesOn ? supabaseChatFilesStore(admin) : null;
+      const r = await handleLouca(body, {
+        env: loucaEnv,
+        userId,
+        ...(userId && gameAgentAllowed(Deno.env.toObject(), userId, "louca") ? { gameAgent: true } : {}), // GAME_AGENTS: jogo pedido à LOUCA → agente de jogos (allowlist da LOUCA continua valendo)
+        ...(filesStore && userId ? {
+          files: {
+            context: (ids: string[]) => buildLoucaFilesContext(ids, {
+              getFile: (id) => filesStore.getFile(id, userId),
+              readChunks: (id, from, count) => filesStore.readChunks(id, userId, from, count),
+              listChildren: (parentId, limit) => filesStore.listFiles(userId, { parentId, limit, offset: 0 }),
+            }),
+          },
+        } : {}),
+        // Só leitura do saldo que já existe (subscriptions) e das entradas dos últimos 30 dias (credit_transactions).
+        credits: () => readCreditState(admin, userId),
+        llm: async (messages, o) => {
+          const promptTokens = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 4) + o.maxTokens;
+          const opt = { promptTokens, liveFreeIds: await liveFreeIds() };
+          const seenIds = new Set<string>();
+          const chain = [...buildOptionChain(env(), { ...opt, option: "code", effort: o.serious ? "high" : "low" }), ...buildOptionChain(env(), { ...opt, option: "livre", effort: "low" })]
+            .filter((m) => m.id !== "vca-self-hosted")
+            .filter((m) => (seenIds.has(m.id) ? false : (seenIds.add(m.id), true)));
+          if (!chain.length) throw new Error("no_model");
+          const reply = await callChain(chain, messages as VcaChatMessage[], { json: false, maxTokens: o.maxTokens, effort: o.serious ? "high" : "low", deadline: Date.now() + o.timeoutMs });
+          return { content: reply.content, label: reply.label };
+        },
+      });
+      return json(r.status, r.body);
+    } catch (e) {
+      console.error("[louca] falhou:", e instanceof Error ? e.message : e);
+      return json(502, { error: "louca_failed" });
+    }
+  }
+  // Picucho: 404 se VERTAL_PICUCHO_ENABLED/lista não liberar este usuário. Não muda nada do resto (cadeias só lidas).
+  if (action === "picucho") {
+    try {
+      const r = await handlePicucho(body, {
+        env: expandPicuchoEnv(env()),
+        userId,
+        fetch,
+        llm: async (tier: PicuchoTier, messages, o) => {
+          const promptTokens = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 4) + o.maxTokens;
+          const live = await liveFreeIds();
+          // A LLM pequena da VM (1,5B) não segura HTML/JSON longos: o Picucho começa nos modelos maiores da opção.
+          // PICUCHO_FAST_CHAIN (09/12): "fast" falhava na hora só com a cadeia "livre" (grátis ocupados) → Agente e Enxame
+          // davam "picucho_failed". Agora: cadeia "code" com esforço baixo (Ollama Cloud rápido → grátis com cota) e a
+          // "livre" no fim como reserva. Só o Picucho usa isto; as opções do VERTAL Code AI/Vibe Code não mudam.
+          const opt = { promptTokens, liveFreeIds: live };
+          const primary = buildOptionChain(env(), { ...opt, option: "code", effort: tier === "build" ? "high" : "low" });
+          const reserve = tier === "fast" ? buildOptionChain(env(), { ...opt, option: "livre", effort: "low" }) : [];
+          const seenIds = new Set<string>();
+          const chain = [...primary, ...reserve]
+            .filter((m) => m.id !== "vca-self-hosted")
+            .filter((m) => (seenIds.has(m.id) ? false : (seenIds.add(m.id), true)));
+          if (!chain.length) throw new Error("no_model");
+          const reply = await callChain(chain, messages as VcaChatMessage[], { json: o.json, maxTokens: o.maxTokens, effort: tier === "build" ? "high" : "low", deadline: Date.now() + o.timeoutMs });
+          return { content: reply.content, label: reply.label };
+        },
+      });
+      return json(r.status, r.body);
+    } catch (e) {
+      console.error("[picucho] falhou:", e instanceof Error ? e.message : e);
+      return json(502, { error: "picucho_failed" });
+    }
+  }
+  // Vertal Chat · extensão: 404 se VERTAL_CHAT_EXTENSION_ENABLED/lista não liberar este usuário. Não muda nada do resto.
+  if (action === "chat_extension") {
+    try {
+      const chatExtEnv = expandChatExtEnv(env());
+      const r = await handleChatExtension(body, {
+        env: chatExtEnv,
+        userId,
+        // Código de uso único (magic link gerado SEM enviar e-mail): a extensão troca por uma sessão PRÓPRIA dela,
+        // separada da sessão do site (sair na extensão não derruba o site e vice-versa). Nunca senha.
+        createPairToken: async () => {
+          const email = userRes.user.email as string | undefined;
+          if (!email) return null;
+          const { data, error } = await admin.auth.admin.generateLink({ type: "magiclink", email });
+          const tokenHash = data?.properties?.hashed_token as string | undefined;
+          if (error || !tokenHash) {
+            console.error("[chat-extension] pair falhou:", error?.message ?? "sem hashed_token");
+            return null;
+          }
+          return { tokenHash, email };
+        },
+        tradeAllowed: () => isTradeEnabledForChatExt(expandTradeEnv(env()), userId),
+        callModel: body.op === "agent_step" ? async (messages, o) => {
+          const chain = buildChain(env(), { effort: "low", liveFreeIds: await liveFreeIds() });
+          if (!chain.length) throw new Error("no_model_configured");
+          return callChain(chain, messages as VcaChatMessage[], { ...o, effort: "low", deadline: Date.now() + 40_000 });
+        } : undefined,
+      });
+      return json(r.status, r.body);
+    } catch (e) {
+      console.error("[chat-extension] falhou:", e instanceof Error ? e.message : e);
+      return json(500, { error: "chat_extension_failed" });
+    }
+  }
+  // Vertal Agent Kit: 404 se VERTAL_AGENT_KIT_ENABLED/lista não liberar este usuário. Projeto novo pela sessão do usuário (RLS),
+  // GitMoon pelo gitmoon-sync com a sessão do dono, Vertal.app Pages pela chave vt_ do config. Cadeias de modelo só lidas.
+  if (action === "agent_kit") {
+    try {
+      const store: AgentKitStore = {
+        insertProject: async (row) => {
+          const { data, error } = await userClient.from("projects").insert({ ...row, user_id: userId }).select("id").maybeSingle();
+          if (error) console.error("[agent-kit] projeto:", error.message);
+          return data ?? null;
+        },
+        addFiles: async (projectId, files) => {
+          await admin.from("vibe_project_files").insert(files.map((f) => ({ user_id: userId, project_id: projectId, path: f.path, content: f.content, version: 1, source: "agent_kit" })));
+        },
+        markPublished: async (projectId, url) => {
+          await userClient.from("projects").update({ is_published: true, published_url: url, published_at: new Date().toISOString() }).eq("id", projectId);
+        },
+        listAgentProjects: async () => {
+          const { data } = await userClient.from("projects").select("id, title, generated_code, updated_at, published_url")
+            .eq("user_id", userId).like("title", "Agente · %").like("generated_code", '%id="vertal-agent"%')
+            .order("created_at", { ascending: true }).limit(200);
+          return data ?? [];
+        },
+        gitmoonState: async (projectId) => {
+          const { data } = await admin.from("gitmoon_sync").select("repository_id, repository_full_name, head_sha").eq("project_id", projectId).maybeSingle();
+          return data ?? null;
+        },
+      };
+      const r = await handleAgentKit(body, {
+        env: expandAgentKitEnv(env()),
+        userId,
+        store,
+        fetch,
+        newId: () => crypto.randomUUID(),
+        origin: "https://vertal.dev",
+        gitmoonSync: async (projectId) => {
+          const resp = await fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/gitmoon-sync`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}`, apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? "", "Content-Type": "application/json" },
+            body: JSON.stringify({ project_id: projectId }),
+          });
+          const b = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+          return { ok: resp.ok && !b.error, status: resp.status, body: b };
+        },
+        llm: async (messages, o) => {
+          const promptTokens = Math.ceil(messages.reduce((n, m) => n + m.content.length, 0) / 4) + o.maxTokens;
+          const live = await liveFreeIds();
+          const opt = { promptTokens, liveFreeIds: live };
+          const seenIds = new Set<string>();
+          const chain = [...buildOptionChain(env(), { ...opt, option: "code", effort: "low" }), ...buildOptionChain(env(), { ...opt, option: "livre", effort: "low" })]
+            .filter((m) => m.id !== "vca-self-hosted")
+            .filter((m) => (seenIds.has(m.id) ? false : (seenIds.add(m.id), true)));
+          if (!chain.length) throw new Error("no_model");
+          const reply = await callChain(chain, messages as VcaChatMessage[], { json: o.json, maxTokens: o.maxTokens, effort: "low", deadline: Date.now() + o.timeoutMs });
+          return { content: reply.content, label: reply.label };
+        },
+      });
+      return json(r.status, r.body);
+    } catch (e) {
+      console.error("[agent-kit] falhou:", e instanceof Error ? e.message : e);
+      return json(502, { error: "agent_kit_failed" });
+    }
+  }
   const origin = ORIGINS.includes(body.origin) ? body.origin : "vertal_code_ai";
 
   // Projeto do usuário (RLS decide se ele pode ver). Sem projeto = cofre pessoal (project_id nulo).
@@ -863,7 +1148,7 @@ Deno.serve(async (req) => {
     const deadline = Date.now() + deadlineMs;
     const chainOpts = { effort, needsVision: images.length > 0, promptTokens: Math.ceil(prompt.length / 3.5), liveFreeIds: await liveFreeIds() };
     // Engenheiros: a cadeia de sempre da opção escolhida (própria primeiro, grátis, pago só com ALLOW_PAID).
-    const engineerChain = option === "auto" && !modelId ? buildChain(env(), chainOpts) : buildOptionChain(env(), { ...chainOpts, option, modelId });
+    const engineerChain = option === "auto" && !modelId ? buildChain(env(), chainOpts) : buildOptionChain(env(), { ...chainOpts, option, modelId, userRun: true });
     if (!engineerChain.length) return json(503, { error: "no_model_configured" });
     const coordChain = await coordinatorChain(chainOpts.promptTokens);
     const coord = coordChain.length ? coordChain : engineerChain;
@@ -1000,6 +1285,17 @@ Deno.serve(async (req) => {
     return json(200, { applied, conflicts, skipped });
   }
 
+  // VIDEO_FREE_DAILY: preço/aviso antes de gerar {action:"video_quote", seconds?} → {cost, balance, enough, free_today_available, max_free_seconds:10, …}.
+  // Fora da flag (VERTAL_VIDEO_FREE_DAILY_*; vazio = só a conta do Laércio) → 404 e o vídeo segue como antes.
+  if (action === "video_quote") {
+    const e = env();
+    if (!isVcaMediaEnabled(e)) return json(404, { error: "vertal_code_ai_media_disabled" });
+    if (!videoFreeAllowed(e, userId)) return json(404, { error: "video_free_daily_disabled" });
+    const m0 = videoModels(e)[0];
+    const qSecs = videoSeconds(body.seconds, m0?.seconds ?? 4); // VIDEO_PER_SECOND: cotação da duração pedida (2–10 s)
+    return json(200, await videoQuoteFor(admin, e, userId, { requestedSeconds: Number(body.seconds) || null, modelSeconds: qSecs, retailCredits: m0 ? retailCredits(mediaCostUsd(m0), "video") : 0 }));
+  }
+
   if (action === "image" || action === "video" || action === "video_status" || action === "video_content") {
     const e = env();
     if (!isVcaMediaEnabled(e)) return json(404, { error: "vertal_code_ai_media_disabled" });
@@ -1014,7 +1310,25 @@ Deno.serve(async (req) => {
         .slice(0, 2);
       const fails: string[] = [];
       const imgStart = Date.now();
-      for (const m of imageModels(e)) {
+      // MEDIA_V2: proporção pedida (1:1, 9:16, 16:9…) — só com a flag; sem ela, quadrado como antes.
+      const v2Aspect = mediaV2Allowed(e, userId) ? (normalizeAspect(body.aspect) ?? aspectFromPrompt(mprompt)) : null;
+      // VCA_OPEN: conta aberta só tenta os modelos que o saldo paga (própria 1, reserva paga 3); cobra depois do sucesso.
+      const imgPrice = (m: { provider?: string } & Parameters<typeof mediaCostUsd>[0]) => imageCredits(vcaOpenP, m.provider === "own" ? "own" : "paid", mediaCostUsd(m));
+      let imgChain = imageModels(e);
+      if (vcaOpenCharged) {
+        const bal = await vcaBalance(admin, userId);
+        const affordable = imgChain.filter((m) => imgPrice(m) <= bal);
+        if (!affordable.length) return json(402, vcaOpenInsufficient(Math.min(...imgChain.map(imgPrice)), bal, String(body.lang ?? "pt")));
+        imgChain = affordable;
+      }
+      const imgReq = typeof body.requestId === "string" && /^[\w-]{8,64}$/.test(body.requestId) ? body.requestId : crypto.randomUUID();
+      const openImageCharge = async (m: Parameters<typeof imgPrice>[0]) => {
+        if (!vcaOpenCharged) return {};
+        const credits = imgPrice(m);
+        const d = await vcaDebit(admin, userId, credits, "vertal_code_ai:image", `vca_open:image:${userId}:${imgReq}`.slice(0, 200), { model: (m as { id?: string }).id ?? null });
+        return { charged: d.ok ? credits : 0, credits };
+      };
+      for (const m of imgChain) {
         const t0 = Date.now();
         if (m.provider === "own") {
           // Própria (GPU): só texto → imagem; com imagem de referência vai direto para a de sempre.
@@ -1027,7 +1341,7 @@ Deno.serve(async (req) => {
               method: "POST",
               headers: { Authorization: `Bearer ${(e[m.keyEnv ?? ""] ?? "").trim()}`, "Content-Type": "application/json" },
               signal: AbortSignal.timeout(Number(e.VERTAL_OWN_IMAGE_TIMEOUT_MS) || 70_000),
-              body: JSON.stringify(ownImageRequestBody(mprompt)),
+              body: JSON.stringify(ownImageRequestBody(mprompt, v2Aspect ? aspectPixels(v2Aspect) : null)),
             });
             if (!r.ok) {
               fails.push(`${m.id}:${r.status}`);
@@ -1042,7 +1356,9 @@ Deno.serve(async (req) => {
             const usd = mediaCostUsd(m);
             console.log(`[vertal-code-ai] image ok ${m.id} (${m.model}) ms=${Date.now() - t0} est_usd=${usd.toFixed(6)}`);
             vcaDlMedia(admin, userId, body, { mediaType: "image", ok: true, latencyMs: Date.now() - imgStart, cost: "self_hosted", label: m.label, fellBack: fails.some((f) => !f.includes(":skip(")), costUsd: usd, referenceImages: refs.length, outputs: 1, videoSeconds: null });
+            const oc = await openImageCharge(m); // VCA_OPEN
             return json(200, {
+              ...oc,
               images: [img],
               text: "",
               model: { id: m.id, label: m.label, cost: "self_hosted" },
@@ -1059,7 +1375,7 @@ Deno.serve(async (req) => {
             headers: orHeaders,
             // Se a própria já gastou tempo, a de sempre fica com o que sobra (nunca mais de 90 s).
             signal: AbortSignal.timeout(Math.max(20_000, Math.min(90_000, 140_000 - (Date.now() - imgStart)))),
-            body: JSON.stringify({ ...imageRequestBody(m, mprompt, refs), usage: { include: true } }),
+            body: JSON.stringify({ ...imageRequestBody(m, mprompt, refs, v2Aspect), usage: { include: true } }),
           });
           if (!r.ok) {
             fails.push(`${m.id}:${r.status}`);
@@ -1075,7 +1391,9 @@ Deno.serve(async (req) => {
           const usd = typeof d?.usage?.cost === "number" ? d.usage.cost : mediaCostUsd(m);
           console.log(`[vertal-code-ai] image ok ${m.id} (${m.model}) ms=${Date.now() - t0} cost_usd=${usd.toFixed(6)}`);
           vcaDlMedia(admin, userId, body, { mediaType: "image", ok: true, latencyMs: Date.now() - imgStart, cost: "paid", label: m.label, fellBack: fails.some((f) => !f.includes(":skip(")), costUsd: usd, referenceImages: refs.length, outputs: Math.min(2, out.images.length), videoSeconds: null });
+          const oc = await openImageCharge(m); // VCA_OPEN
           return json(200, {
+            ...oc,
             images: out.images.slice(0, 2),
             text: out.text.slice(0, 2_000),
             model: { id: m.id, label: m.label, cost: "paid" },
@@ -1092,16 +1410,41 @@ Deno.serve(async (req) => {
 
     if (action === "video") {
       if (!mprompt) return json(400, { error: "empty_prompt" });
+      // VIDEO_FREE_DAILY: reserva o grátis do dia ou debita o preço de sempre ANTES do motor; sem saldo → 402 insufficient_credits.
+      const vfM0 = videoModels(e)[0];
+      const vSecs = videoSeconds(body.seconds, vfM0?.seconds ?? 4); // VIDEO_PER_SECOND
+      const vf = videoFreeAllowed(e, userId) ? await videoStart(admin, e, userId, { requestedSeconds: Number(body.seconds) || null, modelSeconds: vSecs, retailCredits: vfM0 ? retailCredits(mediaCostUsd(vfM0), "video") : 0, app: typeof body.app === "string" ? body.app : null }) : null;
+      if (vf && !vf.ok) return json(vf.status, vf.body);
+      const vfOut = vf?.ok ? { billing: vf.quote, charged: vf.credits, free: vf.mode === "free" } : {}; // VIDEO_FREE_DAILY
       const fails: string[] = [];
       const vidStart = Date.now(); // VERTAL Code AI · Data Library (latência até o envio do trabalho)
-      for (const m of videoModels(e)) {
+      for (const m0 of videoModels(e)) {
+        // VIDEO_PER_SECOND: a própria gera a duração cobrada (até 5 s em /submit; 6–10 s em /video, cenas de 5 s com teto de GPU).
+        // Os modelos pagos de reserva só fazem 4 s: entram apenas quando o pedido é de 4 s.
+        if (m0.provider !== "own" && vSecs !== (m0.seconds ?? 4)) {
+          fails.push(`${m0.id}:skip(seconds)`);
+          continue;
+        }
+        const m = m0.provider === "own" ? { ...m0, seconds: vSecs } : m0;
         if (m.provider === "own") {
           try {
-            const r = await fetch(`${m.url}/submit`, {
+            let ownPath = "/submit";
+            let ownBody: Record<string, unknown> = ownVideoRequestBody(m, mprompt);
+            if (vSecs > 5) {
+              const vcfg = loadVideoApiConfig(videoEnvFrom(Deno.env.toObject()));
+              const planned = planVideo(vcfg, "ai", vSecs);
+              if (!planned.ok) {
+                fails.push(`${m.id}:${planned.code}`);
+                continue;
+              }
+              ownPath = "/video";
+              ownBody = { mode: "ai", seconds: vSecs, prompt: mprompt.slice(0, 1_500), budget_gpu_s: planned.plan.budgetGpuS, max_clips: planned.plan.clips, steps: planned.plan.steps, clip_seconds: planned.plan.clipSeconds };
+            }
+            const r = await fetch(`${m.url}${ownPath}`, {
               method: "POST",
               headers: { Authorization: `Bearer ${(e[m.keyEnv ?? ""] ?? "").trim()}`, "Content-Type": "application/json" },
               signal: AbortSignal.timeout(30_000),
-              body: JSON.stringify(ownVideoRequestBody(m, mprompt)),
+              body: JSON.stringify(ownBody),
             });
             if (!r.ok) {
               fails.push(`${m.id}:${r.status}`);
@@ -1116,7 +1459,9 @@ Deno.serve(async (req) => {
             const usd = mediaCostUsd(m);
             console.log(`[vertal-code-ai] video submitted ${m.id} (${m.model}) est_usd=${usd.toFixed(4)}`);
             vcaDlMedia(admin, userId, body, { mediaType: "video", ok: true, latencyMs: Date.now() - vidStart, cost: "self_hosted", label: m.label, fellBack: fails.length > 0, costUsd: usd, referenceImages: 0, outputs: 1, videoSeconds: m.seconds ?? null });
+            if (vf?.ok) await videoAttach(admin, vf.rowId, `${VCA_OWN_JOB_PREFIX}${d.id}`); // VIDEO_FREE_DAILY
             return json(202, {
+              ...vfOut,
               job: await signJob(userId, `${VCA_OWN_JOB_PREFIX}${d.id}`),
               status: "pending",
               model: { id: m.id, label: m.label, cost: "self_hosted" },
@@ -1147,7 +1492,9 @@ Deno.serve(async (req) => {
           const usd = mediaCostUsd(m);
           console.log(`[vertal-code-ai] video submitted ${m.id} (${m.model}) est_usd=${usd.toFixed(4)}`);
           vcaDlMedia(admin, userId, body, { mediaType: "video", ok: true, latencyMs: Date.now() - vidStart, cost: "paid", label: m.label, fellBack: fails.length > 0, costUsd: usd, referenceImages: 0, outputs: 1, videoSeconds: m.seconds ?? null });
+          if (vf?.ok) await videoAttach(admin, vf.rowId, d.id); // VIDEO_FREE_DAILY
           return json(202, {
+            ...vfOut,
             job: await signJob(userId, d.id),
             status: d.status ?? "pending",
             model: { id: m.id, label: m.label, cost: "paid" },
@@ -1158,12 +1505,20 @@ Deno.serve(async (req) => {
         }
       }
       console.warn(`[vertal-code-ai] video failed: ${fails.join(",")}`);
+      const vfBack = vf?.ok ? await videoSettleById(admin, vf.rowId, "failed") : null; // VIDEO_FREE_DAILY: devolve crédito/cota
       vcaDlMedia(admin, userId, body, { mediaType: "video", ok: false, latencyMs: Date.now() - vidStart, cost: null, label: null, fellBack: fails.length > 1, costUsd: 0, referenceImages: 0, outputs: 0, videoSeconds: null });
-      return json(502, { error: "vca_media_failed" });
+      return json(502, { error: "vca_media_failed", ...(vfBack ? { refunded: vfBack.refunded, free_restored: vfBack.released } : {}) });
     }
 
     const jobId = await verifyJob(userId, typeof body.job === "string" ? body.job : "");
     if (!jobId) return json(404, { error: "job_not_found" });
+    // VIDEO_FREE_DAILY: trabalho reservado pela regra nova → fecha no fim (devolve se falhar ou passar de 15 min) e não cobra de novo.
+    const vfRow = action === "video_status" && videoFreeAllowed(e, userId) ? await videoJobRow(admin, userId, jobId) : null;
+    if (vfRow && videoJobExpired(vfRow)) {
+      const s = await videoSettleRow(admin, vfRow, "failed");
+      return json(200, { status: "failed", url: null, needsProxy: false, error: "video_timeout", refunded: s.refunded, free_restored: s.released });
+    }
+    const vfEnd = async (st: string) => (vfRow && ["completed", "failed", "cancelled", "expired"].includes(st) ? await videoSettleRow(admin, vfRow, st === "completed" ? "done" : "failed") : null); // VIDEO_FREE_DAILY
     if (jobId.startsWith(VCA_OWN_JOB_PREFIX)) {
       // Job do vídeo próprio (GPU): status e bytes vêm do endpoint próprio, sempre pelo nosso proxy.
       const own = videoModels(e).find((m) => m.provider === "own");
@@ -1177,8 +1532,10 @@ Deno.serve(async (req) => {
           return json(502, { error: "vca_media_failed", status: r.status });
         }
         const status = ownVideoStatus(await r.json());
-        const ownEstimate = status === "completed" ? await mediaEstimate(admin, userId, "video", mediaCostUsd(own), jobId) : undefined;
+        const vfS = await vfEnd(status); // VIDEO_FREE_DAILY
+        const ownEstimate = status === "completed" && !vfRow ? await mediaEstimate(admin, userId, "video", mediaCostUsd(own), jobId) : undefined;
         return json(200, {
+          ...(vfS ? { refunded: vfS.refunded, free_restored: vfS.released } : {}),
           status,
           estimate: ownEstimate,
           url: null,
@@ -1204,12 +1561,14 @@ Deno.serve(async (req) => {
       const signed = Array.isArray(d?.urls) && typeof d.urls[0] === "string" ? d.urls[0] : null;
       const usd = typeof d?.usage?.cost === "number" ? d.usage.cost : null;
       if (status === "completed" && usd !== null) console.log(`[vertal-code-ai] video done cost_usd=${usd}`);
+      const vfS = await vfEnd(status); // VIDEO_FREE_DAILY
       return json(200, {
+        ...(vfS ? { refunded: vfS.refunded, free_restored: vfS.released } : {}),
         status,
         url: status === "completed" ? signed : null,
         needsProxy: status === "completed" && !signed,
         error: ["failed", "cancelled", "expired"].includes(status) ? "vca_media_failed" : undefined,
-        estimate: usd !== null ? (status === "completed" ? await mediaEstimate(admin, userId, "video", usd, jobId) : { usd, credits: retailCredits(usd, "video"), charged: false }) : undefined,
+        estimate: usd !== null ? (status === "completed" && !vfRow ? await mediaEstimate(admin, userId, "video", usd, jobId) : { usd, credits: retailCredits(usd, "video"), charged: false }) : undefined,
       });
     }
     // video_content: repassa os bytes (o link sem assinatura exige a nossa chave).
@@ -1269,7 +1628,7 @@ Deno.serve(async (req) => {
     liveFreeIds: await liveFreeIds(),
   };
   // Sem opção/modelo fixo: exatamente a cadeia de antes.
-  let chain = option === "auto" && !modelId ? buildChain(env(), chainOpts) : buildOptionChain(env(), { ...chainOpts, option, modelId });
+  let chain = option === "auto" && !modelId ? buildChain(env(), chainOpts) : buildOptionChain(env(), { ...chainOpts, option, modelId, userRun: true });
   // Teste (só admin): skipModels pula ids, provedores ("ollama", "ollama_cloud"…) ou custos ("self_hosted")
   // para provar que a cadeia cai para o próximo. Ignorado para quem não é admin.
   if (Array.isArray(body.skipModels) && body.skipModels.length) {
@@ -1280,6 +1639,17 @@ Deno.serve(async (req) => {
     }
   }
   if (!chain.length) return json(503, { error: "no_model_configured" });
+  // VCA_OPEN: texto nos grátis e na própria da VM = grátis. Com saldo abaixo do mínimo, a cadeia fica só com eles.
+  const vcaFreeModel = (m: { cost: string; id: string }) => m.cost === "free" || m.id === "vca-self-hosted";
+  if (vcaOpenCharged) {
+    const bal = await vcaBalance(admin, userId);
+    if (bal < vcaOpenP.textMin) {
+      const freeOnly = chain.filter(vcaFreeModel);
+      if (!freeOnly.length) return json(402, vcaOpenInsufficient(vcaOpenP.textMin, bal, String(body.lang ?? "pt")));
+      chain = freeOnly;
+    }
+  }
+  const vcaOpenUse = { paidCalls: 0, paidUsd: 0, gpuCalls: 0 };
 
   // VERTAL Code AI → Data Library: null sem config (padrão). Consentimento consultado em paralelo; o pedido não espera.
   const vcaDl = vcaDataLibrary(admin, userId, body);
@@ -1354,6 +1724,14 @@ Deno.serve(async (req) => {
               vcaDlRun?.modelCall(reply);
               usedCosts.push(reply.cost as CostClass);
               usedUsd += Number(reply.usage?.costUsd ?? 0) || 0;
+              if (vcaOpenCharged) { // VCA_OPEN: o que este pedido gastou de verdade (grátis/VM não contam)
+                const used = chain.find((m) => m.label === reply.label);
+                if (used?.id === "vca-self-hosted-2") vcaOpenUse.gpuCalls++;
+                else if (used ? !vcaFreeModel(used) : reply.cost === "paid") {
+                  vcaOpenUse.paidCalls++;
+                  vcaOpenUse.paidUsd += Number(reply.usage?.costUsd ?? 0) || 0;
+                }
+              }
               return reply;
             },
             listPaths: async () => [...(await getFiles()).keys()],
@@ -1364,6 +1742,13 @@ Deno.serve(async (req) => {
           },
         );
         vcaDlRun?.finished({ ok: true, filesChanged: result.changes.length, verified: result.verified, codeExcerpt: result.changes.find((c) => c.after)?.after ?? null });
+        if (vcaOpenCharged) { // VCA_OPEN: cobra uma vez no fim, pelo que foi usado (mín. 1 crédito; custo real × 1,69 se maior)
+          const credits = textCredits(vcaOpenP, vcaOpenUse);
+          if (credits > 0) {
+            const d = await vcaDebit(admin, userId, credits, `vertal_code_ai:${mode}`, `vca_open:run:${inAppChargeKey(userId, mode, requestId)}`.slice(0, 200), { mode, origin, request_id: requestId, ...vcaOpenUse });
+            send({ kind: "charge", status: d.ok ? "ok" : "failed", credits });
+          } else send({ kind: "charge", status: "ok", credits: 0 });
+        }
         if (chargeOn && billingRt && usedCosts.length) {
           const r = await chargeUsage(billingRt, {
             userId,
@@ -1413,4 +1798,87 @@ Deno.serve(async (req) => {
     },
   });
   return new Response(stream, { headers: { ...corsHeaders, "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } });
+};
+
+// VCA_OPEN: crédito cobrado antes de uma ação de Sentidos/Novela/Decide volta se a ação responder erro (≥ 400).
+const vcaOpenPre = new WeakMap<Request, { userId: string; credits: number; key: string; action: string }>();
+Deno.serve(async (req) => {
+  const res = await vcaHandle(req);
+  const pre = vcaOpenPre.get(req);
+  if (pre && res.status >= 400) {
+    const admin: Loose = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+    await vcaRefund(admin, pre.userId, pre.credits, pre.key, { action: pre.action, status: res.status });
+  }
+  return res;
 });
+
+// ─── VCA_OPEN: saldo / débito / devolução (mesmas RPCs atômicas do vídeo, com chave de idempotência) ───
+async function vcaBalance(admin: Loose, userId: string): Promise<number> {
+  const { data: sub } = await admin.from("subscriptions").select("edits_limit, edits_used").eq("user_id", userId).eq("is_active", true).maybeSingle();
+  return sub ? (Number(sub.edits_limit) || 0) - (Number(sub.edits_used) || 0) : 0;
+}
+
+async function vcaDebit(admin: Loose, userId: string, amount: number, reason: string, key: string, meta: Record<string, unknown>): Promise<{ ok: boolean; insufficient: boolean }> {
+  if (!(amount > 0)) return { ok: true, insufficient: false };
+  const { data, error } = await admin.rpc("execute_atomic_credit_deduction", {
+    _user_id: userId, _amount: amount, _reason: reason, _category: "vertal_code_ai", _metadata: { ...meta, vca_open: true }, _idempotency_key: key,
+  });
+  if (error || !(data as { success?: boolean } | null)?.success) {
+    const insufficient = /insufficient_credits|subscription_not_found/i.test(String(error?.message ?? (data as Loose)?.error ?? ""));
+    if (!insufficient) console.error("[vca-open] debit failed:", error?.message ?? data);
+    return { ok: false, insufficient: insufficient || !error };
+  }
+  return { ok: true, insufficient: false };
+}
+
+async function vcaRefund(admin: Loose, userId: string, amount: number, key: string, meta: Record<string, unknown>): Promise<boolean> {
+  if (!(amount > 0)) return true;
+  const { error } = await admin.rpc("execute_atomic_credit_topup", {
+    _user_id: userId, _amount: amount, _reason: "refund:vertal_code_ai", _category: "vertal_code_ai_refund", _metadata: { ...meta, vca_open: true }, _idempotency_key: `${key}:refund`,
+  });
+  if (error) console.error("[vca-open] refund failed:", error.message ?? error);
+  return !error;
+}
+
+// ─── Vertal Trade AI · Fase 5 ───
+/** Peças da Fase 5 por usuário: banco, is_admin, e-mail pelo Resend que já existe (nenhum segredo novo). */
+function tradePhase5Deps(admin: Loose, userId: string): Pick<TradeDeps, "phase5Store" | "isAdmin" | "sendEmail" | "userEmail"> {
+  return {
+    phase5Store: supabasePhase5Store(admin),
+    isAdmin: async () => {
+      const { data } = await admin.rpc("is_admin", { p_user_id: userId });
+      return data === true;
+    },
+    sendEmail: async (m) => {
+      const key = (Deno.env.get("RESEND_API_KEY") ?? "").trim();
+      const r = await sendViaResend(key, { from: safeFrom("Vertal Trade AI"), to: m.to, subject: m.subject, text: m.text, html: m.html, replyTo: VERTAL_EMAIL_REPLY_TO, idempotencyKey: m.idempotencyKey, tags: { feature: "trade_alert" } }, fetch as never);
+      return r.sent ? { sent: true } : { sent: false, reason: r.reason };
+    },
+    userEmail: async () => {
+      const { data } = await admin.auth.admin.getUserById(userId);
+      return data?.user?.email ?? null;
+    },
+  };
+}
+
+/** POST ?app=trade_cron com x-vertal-trade-cron = VERTAL_TRADE_CRON_KEY (dentro do VERTAL_GPU_CONFIG). Só simulado/aviso. */
+async function handleTradeCronRequest(req: Request): Promise<Response> {
+  const tenv = expandTradeEnv(expandWalletEnv(env()));
+  if (req.method !== "POST" || !cronAuthorized(tenv, req.headers.get("x-vertal-trade-cron"))) return json(404, { error: "not_found" });
+  const admin: Loose = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+  try {
+    const out = await runScheduledTick({
+      env: tenv, p5: supabasePhase5Store(admin), now: Date.now,
+      runFor: (userId, body) => handleTradeAi({ ...body }, {
+        ...tradePhase5Deps(admin, userId),
+        env: tenv, userId,
+        store: supabaseTradeStore(admin), phase3Store: supabasePhase3Store(admin), phase4Store: supabasePhase4Store(admin),
+        evmWallet: supabaseWalletStore(admin), fetch, hmac: hmacHex, verifyEd25519, origin: null,
+      }),
+    });
+    return json(200, out);
+  } catch (e) {
+    console.error("[vertal-trade-cron] falhou:", e instanceof Error ? e.message : e);
+    return json(500, { error: "trade_cron_failed" });
+  }
+}

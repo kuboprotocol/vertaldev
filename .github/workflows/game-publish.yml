@@ -1,0 +1,43 @@
+# Publicar jogo (itch.io + Steam + versão para PC) · executor. Ver docs/PUBLICAR-JOGO.md.
+# Pega o próximo envio na fila do Vertal (autenticado só pelo token OIDC deste workflow na main), monta e envia.
+# Disparado na hora pelo Vertal quando o Vault tem game_publish_github_token; senão, pelo agendamento.
+# Repositório público: o executor mascara todo segredo e todo nome do usuário antes de qualquer saída.
+name: Publicar jogo (executor)
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Id do envio (opcional; vazio = próximo da fila)"
+        required: false
+        default: ""
+  schedule:
+    - cron: "*/10 * * * *"
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: game-publish-${{ github.event.inputs.job_id || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.repository == 'kuboprotocol/vertaldev' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/game-publish
+            .env
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Executor
+        env:
+          JOB_ID: ${{ github.event.inputs.job_id }}
+        run: node scripts/game-publish/runner.mjs

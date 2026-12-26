@@ -203,6 +203,7 @@ export function isParallelSafe(action: AgentAction): boolean {
     case "gmail_search":
     case "gmail_read":
     case "gmail_attachment":
+    case "gmail_labels":
     case "channel_inbox":
       return true;
     case "spotify":

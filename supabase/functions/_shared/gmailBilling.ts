@@ -3,6 +3,7 @@
 // chat manda `chatCharge` (uuid, também a chave de idempotência da cobrança).
 import { deductCredits } from "./creative.ts";
 import { CHAT_CHARGE_RE, GMAIL_SECRETARY_COST, gmailChargeError } from "./gmailOps.ts";
+import { gmailEcosystemAllowed, loadGmailEcosystemConfig } from "./gmailEcosystem.ts";
 
 export { GMAIL_SECRETARY_COST };
 
@@ -18,6 +19,8 @@ export async function chargeGmailChat(
 ): Promise<null | { status: number; error: string }> {
   if (!chatCharge) return null;
   if (!CHAT_CHARGE_RE.test(chatCharge)) return { status: 400, error: "invalid_input" };
+  // Ecossistema Gmail (VERTAL_GMAIL_ECOSYSTEM_*, só allowlist): ações do chat sem cobrança.
+  if (gmailEcosystemAllowed(loadGmailEcosystemConfig(Deno.env.toObject()), user.email)) return null;
   const ded = await deductCredits(user.id, GMAIL_SECRETARY_COST, `chat_gmail_${op}`, { source: "vertal_chat", op }, user.email, `gmail:${chatCharge}`);
   return ded.ok ? null : gmailChargeError(ded);
 }

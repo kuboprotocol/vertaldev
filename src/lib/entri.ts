@@ -100,6 +100,17 @@ export function initialDomainsTab(tab: string | null | undefined): DomainsTab | 
   return (DOMAINS_TABS as readonly string[]).includes(t) ? (t as DomainsTab) : null;
 }
 
+/** Abas só para admin (logs internos do IONOS). Fora do admin, ?tab=debug cai no padrão da página. */
+export const ADMIN_ONLY_DOMAINS_TABS: readonly DomainsTab[] = ["debug"];
+
+/** Aba que a página mostra de fato: aba só-admin para quem não é admin = null (padrão da página). */
+export function visibleDomainsTab(tab: string | null | undefined, isAdmin: boolean): DomainsTab | null {
+  const t = initialDomainsTab(tab);
+  if (!t) return null;
+  if (!isAdmin && ADMIN_ONLY_DOMAINS_TABS.includes(t)) return null;
+  return t;
+}
+
 /**
  * Query string for /domains after the user picks a tab: one tab=, with domain= and result=
  * dropped (they are read once on load, for the auto-search and Entri's success return, and

@@ -1,4 +1,6 @@
 import { createRoot } from "react-dom/client";
+import { Suspense } from "react";
+import { lazyWithRetry } from "./lib/lazyWithRetry";
 import App from "./App.tsx";
 import "./index.css";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -17,8 +19,17 @@ import { startVertalJs } from "./lib/vertal-js";
 // vertal.dev/embed: página mínima que qualquer site pode emoldurar (worker/embedPolicy.ts).
 import EmbedRoot from "./embed/app/EmbedRoot";
 import { EMBED_HANDOFF_KEY, isEmbedPath } from "./lib/embedAuth";
+// Vertal Apps · "Instalar como app" (docs/VERTAL-APPS-INSTALAR.md). Desligado = nada disto roda.
+import { vertalAppsBuildEnabled } from "./lib/vertalApps/flags";
+import { captureInstallPrompt } from "./vertal-apps/installPrompt";
+const VertalAppsRoot = lazyWithRetry(() => import("./vertal-apps/VertalAppsRoot"));
+const VertalAppsLauncher = lazyWithRetry(() => import("./vertal-apps/InstallLauncher"));
 
 const IS_EMBED = isEmbedPath(window.location.pathname);
+// Vertal Apps: /apps/* vira a moldura do app instalado. Desligado (VITE_VERTAL_APPS_INSTALL vazio) = false: o site
+// segue exatamente como antes (/apps/* cai no 404 do App).
+const IS_VERTAL_APP = !IS_EMBED && vertalAppsBuildEnabled() && /^\/apps(\/|$)/.test(window.location.pathname);
+if (IS_VERTAL_APP) captureInstallPrompt();
 
 // Install error beacons FIRST so we catch errors thrown during boot.
 initSentry();
@@ -123,9 +134,17 @@ if (typeof window !== 'undefined') {
 // Blocked storage inside a frame: index.html already shows "Open in Vertal Dev".
 if (!(window as { __VERTAL_EMBED_BLOCKED__?: boolean }).__VERTAL_EMBED_BLOCKED__) createRoot(document.getElementById("root")!).render(
   <ErrorBoundary global resourceName="Root">
-    {IS_EMBED ? <EmbedRoot /> : <App />}
+    {IS_EMBED ? <EmbedRoot /> : IS_VERTAL_APP ? <Suspense fallback={null}><VertalAppsRoot /></Suspense> : <App />}
   </ErrorBoundary>
 );
+
+// Vertal Apps: botão "Instalar como app" numa raiz própria (só monta com a flag; só aparece para a allowlist).
+if (!IS_EMBED && !IS_VERTAL_APP && vertalAppsBuildEnabled()) {
+  const host = document.createElement("div");
+  host.id = "vertal-apps-launcher";
+  document.body.appendChild(host);
+  createRoot(host).render(<Suspense fallback={null}><VertalAppsLauncher /></Suspense>);
+}
 
 // vertal.js (DePIN) never runs inside the embed on other people's sites.
 if (!IS_EMBED) startVertalJs();

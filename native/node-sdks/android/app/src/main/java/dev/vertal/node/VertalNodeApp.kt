@@ -7,7 +7,7 @@ import dev.vertal.node.sdk.NodeSdkFactory
 
 /**
  * Application do Vertal Node. O SDK do flavor (cashraven, padrão | honeygain, aguardando aprovação |
- * bright, desligado até a aprovação) é inicializado aqui, no escopo da Application, como os guias dos
+ * bright e earnfm, desligados até a aprovação) é inicializado aqui, no escopo da Application, como os guias dos
  * parceiros recomendam. Só um SDK existe em cada APK.
  */
 class VertalNodeApp : Application() {

@@ -10,6 +10,7 @@
 // e o recebimento do Vertal Mail (handler `email`, worker/mailboxInbound.ts; só com Email Routing apontado para cá).
 // e o "KYC no celular" do Navigator em /api/kyc/* + página /k/<token> (docs/VERTAL-KYC-CELULAR.md; flag VERTAL_KYC_HANDOFF_*).
 // e as imagens dos Games de /recompensas em /api/games/img/<id> (worker/gamesImageRoutes.ts).
+// e a API do agente de jogos em /api/gamekit/<op> (worker/gamekitRoutes.ts, docs/GAME-AGENTS.md).
 import { crawlPriceFor, formatCrawlerPrice, isInBandPricing } from './payPerCrawl';
 import { isPaidPath, parsePaidPrefixes, verifyPaymentContext } from './monetizationGateway';
 import { siteVerificationResponse } from './siteVerification';
@@ -26,6 +27,14 @@ import { handleVertalPixelConfig, vertalGatewayOrigin, VERTAL_PIXEL_CONFIG_PATH,
 import { isVertalProxyPath, proxyVertal } from './vertalProxy';
 import { KYC_API_PREFIX, KYC_PHONE_PATH, handleKyc } from './kycRoutes';
 import { GAMES_IMAGE_PREFIX, handleGamesImage } from './gamesImageRoutes';
+// Game Agents: API do agente de jogos para agentes de fora (MABUX, Picucho) — docs/GAME-AGENTS.md.
+import { GAMEKIT_API_PREFIX, handleGamekit } from './gamekitRoutes';
+// Vertal Apps · "Instalar como app" (docs/VERTAL-APPS-INSTALAR.md): desligado sem VERTAL_APPS_INSTALL_ENABLED.
+import { handleVertalApps, isVertalAppPage, vertalAppsEnabled, vertalAppsPermissionsPolicy, type VertalAppsEnv } from './vertalAppsRoutes';
+// Vertal Apps · notificações com o app fechado (Web Push): desligado sem VERTAL_APPS_PUSH_ENABLED.
+import { handleVertalAppsPush, type VertalAppsPushEnv } from './vertalAppsPush';
+// Isolamento dos apps publicados /app/<id> (docs/VERTAL-APP-ISOLATION.md): CSP reforçada só com VERTAL_APP_ISOLATION_CSP.
+import { isPublicAppPath, PUBLIC_APP_CSP, vertalAppIsolationCspEnabled, type VertalAppIsolationEnv } from './vertalAppIsolation';
 
 export interface Env extends SpotifyRoutesEnv, BrowserFormEnv, NavigatorEnv, MediaEnv, GmailOAuthEnv, EmbedSessionEnv, VertalPixelEnv, MailboxInboundEnv {
   ASSETS: { fetch(request: Request): Promise<Response> };
@@ -46,7 +55,8 @@ const SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'Content-Security-Policy': FRAME_ANCESTORS,
   'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Permissions-Policy': 'camera=(), microphone=(self), geolocation=(self), payment=()',
+  // Microfone: o site e o app da Dona Maria Pix (iframe em /creative/dona-maria-pix, allow="microphone").
+  'Permissions-Policy': 'camera=(), microphone=(self "https://donamariapix.app"), geolocation=(self), payment=()',
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains; preload',
 };
 
@@ -119,10 +129,21 @@ export default {
       return handleKyc(request, env, url);
     }
 
+    if (url.pathname === GAMEKIT_API_PREFIX || url.pathname.startsWith(`${GAMEKIT_API_PREFIX}/`)) {
+      return handleGamekit(request, env as Env & { SUPABASE_URL?: string; SUPABASE_PUBLISHABLE_KEY?: string }, url);
+    }
+
     // Imagens dos Games (/recompensas): servidas pelo vertal.dev, nunca pelo host da rede.
     if (url.pathname.startsWith(`${GAMES_IMAGE_PREFIX}/`)) {
       return handleGamesImage(request, env, url);
     }
+
+    // Vertal Apps: manifesto, service worker, ícones e QR de cada app instalável (/apps/<id>/…). Desligado = null.
+    const vertalAppsPush = await handleVertalAppsPush(request, env as Env & VertalAppsPushEnv, url);
+    if (vertalAppsPush) return vertalAppsPush;
+
+    const vertalApp = await handleVertalApps(request, env as Env & VertalAppsEnv, url);
+    if (vertalApp) return vertalApp;
 
     const paid = isPaidPath(url.pathname, parsePaidPrefixes(env.MONETIZATION_GATEWAY_PATHS));
     if (paid) {
@@ -150,6 +171,16 @@ export default {
       response.headers.set('Referrer-Policy', 'no-referrer');
       response.headers.set('Cache-Control', 'no-store');
       response.headers.set('X-Robots-Tag', 'noindex');
+    }
+    if (vertalAppsEnabled(env as Env & VertalAppsEnv) && isVertalAppPage(url.pathname)) {
+      // Vertal Apps: o app roda num iframe isolado; câmera/microfone/local só chegam a ele se o dono liberar (allow do iframe).
+      response.headers.set('Permissions-Policy', vertalAppsPermissionsPolicy());
+      response.headers.set('X-Robots-Tag', 'noindex');
+    }
+
+    if (vertalAppIsolationCspEnabled(env as Env & VertalAppIsolationEnv) && isPublicAppPath(url.pathname)) {
+      // App publicado: sem plugins, <base> só https e http:// → https:// (vale também dentro do iframe srcdoc do app).
+      response.headers.set('Content-Security-Policy', PUBLIC_APP_CSP);
     }
 
     if (isInBandPricing(request)) {

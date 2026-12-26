@@ -18,6 +18,17 @@ export function isCustomerAppPath(path: string): boolean {
   return /^\/(app|embed)(\/|$)/.test(path);
 }
 
+/**
+ * Telas onde o banner de cookies do vertal.dev não aparece: apps dos clientes e
+ * apps de tela cheia com campo de digitação embaixo (Dona Maria Pix), onde o
+ * banner cobria o input no celular (07/12/2026).
+ */
+export const NO_CONSENT_BANNER_PATHS = [/^\/creative\/dona-maria-pix(\/|$)/];
+
+export function hidesConsentBanner(path: string): boolean {
+  return isCustomerAppPath(path) || NO_CONSENT_BANNER_PATHS.some((re) => re.test(path));
+}
+
 function v(): V | undefined {
   if (typeof window === 'undefined') return undefined;
   const w = window as VertalWindow;

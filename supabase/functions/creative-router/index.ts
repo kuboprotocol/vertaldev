@@ -3,6 +3,8 @@ import { getUser, deductCredits, recordAsset, sanitizeError, withRefundOnFailure
 import { z } from "npm:zod@3";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { runGateway, GatewayError, emptyOutputFallbackProviders } from "../_shared/aiGateway.ts";
+import { handleImageV2, mediaV2Allowed } from "../_shared/media/imageV2.ts"; // MEDIA_V2
+import { agentEmptyDiag, type EmptyDiagInput } from "../_shared/agentEmptyDiag.ts"; // SPEED_FIX
 import { emptyOutputFallbackReply, loadProjectRecallConfig, projectRecallAllowed } from "../_shared/chatProjectRecall.ts"; // PROJECT_RECALL
 import { loadProjectRecall } from "../_shared/chatProjectRecallStore.ts"; // PROJECT_RECALL
 import {
@@ -39,6 +41,7 @@ import {
 } from "../_shared/agentesFluxos.ts";
 import { handleChatBrainOp, loadChatBrain, saveChatBrain } from "../_shared/chatBrain.ts";
 import { memoryImportChatMessage, memoryImportEdge } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: Configurações → Memória (flag VERTAL_MEMORY_IMPORT_*, só a allowlist)
+import { notebookSkillsChatMessage, notebookSkillsEdge } from "../_shared/notebookSkills/server.ts"; // NOTEBOOK_SKILLS: chat → Notebook → skills (flag VERTAL_NOTEBOOK_SKILLS_*, só a allowlist)
 import { callWithTierFallback, chooseAgentTier, ORCHESTRATOR_LIMITS, type AgentTier } from "../_shared/chatOrchestrator.ts";
 import {
   AGENT_LIMITS,
@@ -95,14 +98,27 @@ import {
 import { validatePublicUrl } from "../_shared/security.ts";
 import { wantsAuthKit } from "../_shared/vertalAuthKit.ts";
 import { connectorAllowed, detectAiNeeds, loadConnectorConfig } from "../_shared/vertalAiConnector.ts"; // Vertal AI
-import { applyVertalAiChat, attachChatProject, lastChatAppProjectId } from "../_shared/vertalAiChat.ts"; // Vertal AI no chat: app com IA → Vibe Code com o conector
+import { chatReadUrlFixEnabled, ensureReadUrlAction, readUrlLang } from "../_shared/chatReadUrl.ts"; // CHAT_READ_URL
+import { applyVertalAiChat, attachChatProject, lastChatApp, wantsVertalAiApp } from "../_shared/vertalAiChat.ts"; import { vibeFreshProjectEnabled } from "../_shared/vibeFreshProject.ts"; // Vertal AI no chat: app com IA → Vibe Code com o conector
 import { loadVertalAiChat } from "../_shared/vertalAiChatStore.ts"; // Vertal AI: conectores do Dev (só nomes/status)
 import { decodeImageDataUrl, generateChatImage } from "../_shared/chatImage.ts";
+import { generateCreativeImage } from "../_shared/creativeImageGen.ts";
 import { GMAIL_SECRETARY_COST } from "../_shared/gmailBilling.ts";
 // Agendador do Vertal Chat: desligado por padrão (VERTAL_CHAT_SCHEDULER_ENABLED + VERTAL_CHAT_SCHEDULER_USER_IDS).
 import { schedulerAllowed, wantsScheduler } from "../_shared/chatScheduler.ts";
 // Clonador de voz: só com VERTAL_OWN_VOICE_ENABLED + conta na lista (padrão: só o Laércio); senão nada muda.
 import { voiceCloneAllowed, voiceCloneCosts, voiceEnvFrom, wantsVoiceClone } from "../_shared/voiceClone.ts";
+import { vertalSingChatAllowed, vertalSingEnvFrom, wantsVertalSing } from "../_shared/singing/singCore.ts"; // VERTAL_SING
+import { filterVertalAutocut, wantsVertalAutocut } from "../_shared/vertalAutocut/autocutChat.ts"; // VERTAL_AUTOCUT
+import { autocutAllowedFor } from "../creative-video/autocut.ts"; // VERTAL_AUTOCUT (flag no segredo, VERTAL_GPU_CONFIG ou Vault)
+import { guardVertalDanceActions, vertalDanceChatAllowed, vertalDanceChatEnvFrom, wantsVertalCinema, wantsVertalDance } from "../_shared/vertalDance/danceChat.ts"; // VERTAL_DANCE_CHAT
+import { ensureVertalSingAction, isAppRequest as isVertalSingAppRequest } from "../_shared/singing/singChat.ts"; // VERTAL_SING
+import { marketingSquadEdge } from "../_shared/marketingSquad/edge.ts"; // MARKETING_SQUAD: Esquadrão de Marketing (15 agentes)
+import { ensureMarketingSquadAction, marketingSquadAllowed, marketingSquadEnvFrom, wantsMarketingSquad } from "../_shared/marketingSquad/core.ts"; // MARKETING_SQUAD
+import { webGrowthEdge, webGrowthSquadContext } from "../_shared/webGrowth/edge.ts"; // WEB_GROWTH: Crescer na internet (flag VERTAL_WEB_GROWTH_*, desligada por padrão)
+import { webGrowthAllowed, webGrowthEnvFrom, wantsWebGrowth } from "../_shared/webGrowth/core.ts"; // WEB_GROWTH
+import { supabaseGrowthStore } from "../_shared/webGrowth/store.ts"; // WEB_GROWTH
+import { makeNavigatorRead as webGrowthNavigatorRead } from "../_shared/webGrowth/navigator.ts"; // WEB_GROWTH: leitura pela sessão do usuário no Navigator (Worker NAVIGATOR_GROWTH=on)
 import { vertalPersonaEnabled, withVertalPersona } from "../_shared/vertalPersona.ts";
 import { guardPersonaV2Reply, loadPersonaV2Config, personaV2Allowed, stripEngineFields } from "../_shared/vertalPersonaV2.ts";
 import { domainDeskUrlFrom } from "../_shared/vertalDomainDesk.ts"; // DOMAIN_DESK
@@ -115,17 +131,52 @@ import { DONA_MARIA_PAYMENT_PROVIDERS, DONA_MARIA_PERSONA, DONA_MARIA_PUBLISH_TA
 import { sniperpayChatBlockFor } from "../_shared/sniperpayStore.ts"; // SNIPERPAY: app brasileiro com pagamento → conector nativo (flag VERTAL_SNIPERPAY_ENABLED)
 import { chatFilesAllowedFor, handleChatFilesRequest } from "../_shared/chatFiles/server.ts"; // CHAT_FILES: arquivos do Vertal Chat (flag VERTAL_CHAT_FILES_*)
 import { wantsChatFiles } from "../_shared/chatFiles/prompt.ts"; // CHAT_FILES
+import { navHumanCheckAccessResponse } from "../_shared/navHumanCheck.ts"; // NAV_HUMAN_CHECK: caixinha "Não sou um robô" no Navigator (flag VERTAL_NAV_HUMAN_CHECK_*)
+import { NAV_LOGIN_CARD_CHAT_RULE, loadNavLoginCardConfig, navLoginCardAccessResponse, navLoginCardAllowed } from "../_shared/navLoginCard.ts"; // NAV_LOGIN_CARD: login no cartão seguro em vez de parar (flag VERTAL_NAV_LOGIN_CARD_*)
 import { KYC_CHAT_RULE, kycAccessResponse, kycAllowed, loadKycConfig, wantsKycHelp } from "../_shared/kycHandoff.ts"; // KYC_HANDOFF: "Continuar no celular" (flag VERTAL_KYC_HANDOFF_*)
 import { dnsToolsAllowed, loadDnsToolsConfig, wantsDns } from "../_shared/vertalDns/core.ts"; // DNS_TOOLS: DNS do cliente (flag VERTAL_CHAT_DNS_TOOLS_*, desligada por padrão)
 import { dnsToolsEdge } from "../_shared/vertalDns/edge.ts"; // DNS_TOOLS: chave vt_ só no Cofre, lida no servidor
+import { gamePublishAllowedFor, gamePublishEdge, gamePublishRunnerEdge } from "../_shared/gamePublish/edge.ts"; // GAME_PUBLISH: itch.io + Steam (padrão: só a conta do Laércio)
 import { camerasAllowedFor, camerasEdge } from "../_shared/vertalCameras/edge.ts"; // VERTAL_CAMERAS: flag VERTAL_CAMERAS_* no VERTAL_GPU_CONFIG (desligada por padrão)
 import { wantsCameras } from "../_shared/vertalCameras/chatTool.ts"; // VERTAL_CAMERAS
+import { wantsGamePublish } from "../_shared/gamePublish/chatTool.ts"; // GAME_PUBLISH
+import { chainStudioEdge } from "../_shared/chainStudio/edge.ts"; // CHAIN_STUDIO: Vertal Chain Studio (flag VERTAL_CHAIN_STUDIO_*; padrão desligado)
+import { chainStudioAllowed, chainStudioConfig, wantsChainStudioChat } from "../_shared/chainStudio/kit.ts"; // CHAIN_STUDIO
+import * as PROVISIONING from "../_shared/provisioning/core.ts"; // PROVISIONING (flag VERTAL_PROVISIONING_*; padrão só a conta do Laércio)
+import { appQaRequest } from "../_shared/vibeAppKit/appQaServer.ts"; // VIBE_GAME_KIT fase 7 (absorção): QA visual de qualquer app do Vibe Code
+import { wantsAppKitChat } from "../_shared/vibeAppKit/chat.ts"; // VIBE_GAME_KIT fase 7
+import { wantsStackRule } from "../_shared/vertalStack.ts"; // VERTAL_STACK: regra de stack pela necessidade só quando a conversa pede site/app
+import { gameQaRequest } from "../_shared/vibeGameKit/qaServer.ts"; // VIBE_GAME_KIT v3.6 Auto-QA: visão nos quadros do self-test
+import { gameAgentEdge } from "../_shared/gameAgent/edge.ts"; // GAME_AGENTS: agente de jogos para todos os agentes (flag VERTAL_GAME_AGENT_*, interruptor VERTAL_VGK_KILL agent)
+import { expandLoucaEnv } from "../_shared/louca/config.ts"; // GAME_AGENTS: allowlist da LOUCA
+import { isLoucaVibeEnabled } from "../_shared/louca/vibe.ts"; // GAME_AGENTS
+import { gameAgentAllowed, wantsGameAgent } from "../_shared/gameAgent/core.ts"; // GAME_AGENTS
+import { gameKitAllowed, gameKitConfig, wantsGameKitChat } from "../_shared/vibeGameKit/core.ts"; // VIBE_GAME_KIT
+import { gameBriefBlock } from "../_shared/vibeGameKit/core.ts"; // VIBE_GAME_KIT v2: brief do jogo no Vertal Chat
 import { domainBuyChatTurn, domainBuyEdge, domainBuyRememberCountry } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: "compro o domínio pra você" (flag VERTAL_DOMAIN_BUY_*, desligada por padrão)
 import { domainBuyCountryFromHeaders } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: país do pedido pelos cabeçalhos (cf-ipcountry pode não chegar no Supabase → Accept-Language)
 import { socialPostsEdge, socialPostsServiceEdge, socialPostsTickEdge } from "../_shared/socialPosts/edge.ts"; // SOCIAL_POSTS: posts automáticos (flag SOCIAL_POSTS_*, desligada por padrão)
 import { wantsSocial } from "../_shared/socialPosts/chatTool.ts"; // SOCIAL_POSTS
 import { socialPostsAllowed } from "../_shared/socialPosts/core.ts"; // SOCIAL_POSTS
+import { socialReadinessEdge } from "../_shared/socialPosts/edge.ts"; // SOCIAL_READY: estado real da postagem automática no X (flag + conexão) vira regra do chat; VERTAL_SOCIAL_READY=off desliga
+import { whatsappNegocioReadinessEdge } from "../_shared/whatsappNegocio/edge.ts"; import { wantsWhatsApp } from "../_shared/whatsappNegocio/core.ts"; // WHATSAPP_NEGOCIO: WhatsApp Business do próprio cliente (API oficial) como regra do chat; flag VERTAL_WHATSAPP_NEGOCIO_*, desligada por padrão
+import { automacoesChatRuleEdge } from "../_shared/negocioAutomacoes/edge.ts"; import { wantsAutomacoes } from "../_shared/negocioAutomacoes/core.ts"; // NEGOCIO_AUTOMACOES: estado das automações do negócio como regra do chat; flag VERTAL_AUTOMACOES_*, desligada por padrão
 import { domainBuyRememberTimeZone } from "../_shared/vertalDomainBuy/edge.ts"; // DOMAIN_BUY: fuso IANA do navegador → país da moeda (o idioma não decide a moeda)
+import { agentPayChatTurn, agentPayEdge } from "../_shared/vertalAgentPay/edge.ts"; // AGENT_PAY: Vertal Agent Pay — pedido com cartão e "Pagar" (flag VERTAL_AGENT_PAY_*, desligada por padrão)
+import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; // VERTAL_SKILLS_CATALOG
+import { motorKey } from "../_shared/skillsMotor/vault.ts"; // VERTAL_SKILLS_MOTOR
+import { catalogIdsFrom, hasDeliverable, isComplaint, loadMotorConfig, motorMessage, motorReport, motorRoute, scrubSkillNames } from "../_shared/skillsMotor/motor.ts"; // VERTAL_SKILLS_MOTOR
+import { universalInputAgentMessage } from "../_shared/universalInput/server.ts"; // UNIVERSAL_INPUT_AGENT: Input Universal como ferramenta do agente (passos com a ação exata + skills ligadas; VERTAL_UNIVERSAL_INPUT_AGENT=off desliga)
+import { projectRecipesMessage } from "../_shared/projectRecipes/server.ts"; // PROJECT_RECIPES: 20 receitas de projeto (o que montar + limites) como DADOS ao lado do Input Universal; VERTAL_PROJECT_RECIPES=off desliga
+import { youtubeWatchAgentMessage, youtubeWatchOnFor, youtubeWatchOp } from "../_shared/youtubeWatch/server.ts"; // YOUTUBE_WATCH: o chat assiste o vídeo do YouTube (fala, imagem, texto na tela) pelo link; VERTAL_YOUTUBE_WATCH desligada por padrão
+import { ensureYoutubeWatchAction } from "../_shared/youtubeWatch/core.ts"; // YOUTUBE_WATCH: garante a leitura do vídeo pedido na 1ª rodada
+import { ebookPagesAllowed, ebookPagesConfig } from "../_shared/ebookPages/core.ts"; // EBOOK_PAGES: e-book com o número de páginas pedido (VERTAL_EBOOK_PAGES desligada por padrão)
+import { flagEnvReady as ebookPagesFlagEnv } from "../_shared/vertalFlags/db.ts"; // EBOOK_PAGES
+import { agentBudgetFor, loadLongRunConfig, longRunAllowed } from "../_shared/agentLongRun.ts"; // LONG_RUN: até 2000 passos por pedido (flag VERTAL_AGENT_LONG_RUN_*)
+import { chatLangLockEnabled, langLockLine, replyOffLanguage, translateInstruction, userLang } from "../_shared/chatLangLock.ts"; // CHAT_LANG_LOCK: tudo no idioma do usuário
+import { chatGitmoonRouteEnabled, ensureGitmoonCreateAction, gitmoonCreateAlreadyTried } from "../_shared/chatGitmoonRoute.ts"; // GITMOON_REPOS: "crie um repositório no GitMoon" vira gitmoon_create_repo
+import { gitmoonReplyFix } from "../_shared/chatGitmoonRoute.ts"; // GITMOON_REPOS: ação certa + frase "não consigo" → aviso neutro
+import { chatMusicFixEnabled, ensureChatMusicAction, mentionsMusic } from "../_shared/chatMusic.ts"; // CHAT_MUSIC_FIX: pedido de música vira a ação music (nunca só promessa em texto)
 
 const InputSchema = z.object({
   messages: z.array(z.object({
@@ -190,6 +241,9 @@ Deno.serve(withRefundOnFailure(async (req) => {
   if (req.headers.get("x-vertal-social-key")) return await socialPostsTickEdge(req);
   // Posts automáticos · ponte para a Dona Maria (mesmas conexões do Vertal Fluxos; chave de serviço; flag própria).
   if (req.headers.get("x-vertal-social-service")) return await socialPostsServiceEdge(req);
+  // GAME_PUBLISH: o executor (GitHub Actions, workflow game-publish.yml da main) se autentica com o token OIDC do GitHub.
+  if (req.headers.get("x-vertal-game-runner")) return await gamePublishRunnerEdge(req, { admin: supaAdmin(), json: jsonResponse }); // GAME_PUBLISH
+  if (req.headers.get("x-vertal-game-runner-key")) return await gamePublishRunnerEdge(req, { admin: supaAdmin(), json: jsonResponse }); // VIBE_GAME_KIT · GAME_PUBLISH: executor no GitMoon Action (chave x-vertal-game-runner-key)
 
   const user = await getUser(req.headers.get("Authorization"));
   if (!user) {
@@ -204,18 +258,51 @@ Deno.serve(withRefundOnFailure(async (req) => {
     const body = await req.json();
     // Vertal Chat: busca/leitura na web e memória. Grátis (sem créditos), com
     // limite próprio por usuário; fica aqui porque o projeto está no teto de edge functions.
+    if (body?.tool === "agent_op") { const youtubeWatched = await youtubeWatchOp(user, body?.op_input ?? {}).catch(() => null); if (youtubeWatched) return jsonResponse(...youtubeWatched); } // YOUTUBE_WATCH: web_read de link do YouTube com a flag ligada → assiste o vídeo; senão null e segue a leitura de sempre
     if (body?.tool === "agent_op") return jsonResponse(...(await handleChatBrainOp(user, body?.op_input ?? {})));
     if (body?.tool === "memory_import") return await memoryImportEdge(user, body?.memory_import ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, warn: (m) => console.warn(m) }); // MEMORY_IMPORT: tela Configurações → Memória, grátis; fora da allowlist → 404
+    if (body?.tool === "notebook_skills") return await notebookSkillsEdge(user, body?.notebook_skills ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, warn: (m) => console.warn(m) }); // NOTEBOOK_SKILLS: compartilhar/apagar skills anônimas, grátis; fora da allowlist → 404
     if (body?.tool === "chat_files") return jsonResponse(...(await handleChatFilesRequest(user, body?.files ?? {}))); // CHAT_FILES: grátis, limite por usuário; fora da allowlist responde 404
     if (body?.tool === "kyc_access") return jsonResponse(...kycAccessResponse(user?.id, Deno.env.toObject())); // KYC_HANDOFF: só lê a flag; fora da allowlist responde 404
+    if (body?.tool === "nav_human_check_access") return jsonResponse(...navHumanCheckAccessResponse(user?.id, Deno.env.toObject())); // NAV_HUMAN_CHECK: só lê a flag; fora da allowlist responde 404
+    if (body?.tool === "nav_login_card_access") return jsonResponse(...navLoginCardAccessResponse(user?.id, Deno.env.toObject())); // NAV_LOGIN_CARD: só lê a flag; fora da allowlist responde 404
     // Vertal Fluxos: conectar apps do catálogo por usuário e rodar ações/buscas (chat cobra por ação).
     if (body?.tool === "fluxos_apps") return await handleFluxosApps(user, body?.fluxos ?? {});
     if (body?.tool === "social_posts") return await socialPostsEdge(user, body?.social ?? {}); // SOCIAL_POSTS: fora da flag/allowlist → 404
+    if (body?.tool === "marketing_squad") return await marketingSquadEdge(user, body?.squad ?? {}, { // MARKETING_SQUAD: fora da flag/allowlist → 404; 1 crédito por agente, devolvido se falhar
+      env: Deno.env.toObject(), json: jsonResponse, rateLimit: enforceRateLimit, // MARKETING_SQUAD
+      deduct: (amount, meta, key, chargeAdmins) => deductCredits(user.id, amount, "creative_marketing_squad", meta, user.email, key, { chargeAdmins }), // MARKETING_SQUAD
+      model: async (msgs) => (await runGateway({ messages: msgs, kind: "marketing", tier: "flash", json: true, temperature: 0.6, maxTokens: 3500, noCache: true })).content, // MARKETING_SQUAD
+      web: (input) => handleChatBrainOp(user, input), // MARKETING_SQUAD
+      growthContext: (agentId) => webGrowthSquadContext(user, agentId, { env: Deno.env.toObject(), store: supabaseGrowthStore(supaAdmin()) }), // MARKETING_SQUAD + WEB_GROWTH: espião/tendências/atendimento/analista/publicador recebem o radar e o relatório ("" sem a flag)
+      gameAgent: gameAgentAllowed(Deno.env.toObject(), user.id, "squad"), // GAME_AGENTS: Esquadrão pode sugerir anúncio jogável (o chat oferece; nada roda sozinho)
+      balance: async (chargeAdmins) => { const a = supaAdmin(); const { data: adm } = await a.rpc("is_admin", { p_user_id: user.id }); if (adm && !chargeAdmins) return null; const { data: sub } = await a.from("subscriptions").select("edits_limit,edits_used").eq("user_id", user.id).eq("is_active", true).maybeSingle(); return sub ? Math.max(0, Number(sub.edits_limit ?? 0) - Number(sub.edits_used ?? 0)) : 0; }, // MARKETING_SQUAD: saldo para o plano avisar antes de rodar (admin sem cobrança = null)
+    }, idempotencyKey); // MARKETING_SQUAD
+    if (body?.tool === "web_growth") return await webGrowthEdge(user, body?.growth ?? {}, { // WEB_GROWTH: fora da flag/allowlist → 404; radar 2 créditos só com VERTAL_WEB_GROWTH_CHARGE=true (proposta)
+      env: Deno.env.toObject(), json: jsonResponse, rateLimit: enforceRateLimit, store: supabaseGrowthStore(supaAdmin()), fetch: (u, init) => fetch(u, { ...init, signal: AbortSignal.timeout(20_000) }), // WEB_GROWTH
+      deduct: (amount, meta, key) => deductCredits(user.id, amount, "creative_web_growth", meta, user.email, key), // WEB_GROWTH
+      model: async (msgs) => (await runGateway({ messages: msgs, kind: "marketing", tier: "flash", json: true, temperature: 0.6, maxTokens: 2500, noCache: true })).content, // WEB_GROWTH
+      web: (input) => handleChatBrainOp(user, input), // WEB_GROWTH: a mesma busca/leitura grátis do chat
+      navigatorRead: webGrowthNavigatorRead((k) => Deno.env.get(k)), // WEB_GROWTH: sem NAVIGATOR_INTERNAL_TOKEN = sem Navigator (cai para a busca pública)
+      socialPublish: async (args) => { const r = await socialPostsEdge(user, args); return { status: r.status, body: await r.json().catch(() => ({})) }; }, // WEB_GROWTH: post novo sai pela ferramenta social de sempre (approved:true só depois do cartão)
+    }, idempotencyKey); // WEB_GROWTH
+    if (body?.tool === "app_qa") { const [st, out] = await appQaRequest(user, body?.app ?? {}); return jsonResponse(st, out); } // VIBE_GAME_KIT fase 7: QA visual de apps (cota app_qa_vision, interruptor VERTAL_VGK_KILL app_qa)
+    if (body?.tool === "game_qa") { const [st, out] = await gameQaRequest(user, body?.game ?? {}); return jsonResponse(st, out); } // VIBE_GAME_KIT v3.6 Auto-QA (cota diária, interruptor VERTAL_VGK_KILL qa)
+    if (body?.tool === "chain_studio") return await chainStudioEdge(user, body?.chain ?? {}, { env: Deno.env.toObject(), json: jsonResponse, rateLimit: enforceRateLimit }); // CHAIN_STUDIO: fora da flag/allowlist → 404; só valida/planeja, não grava nem cobra
+    if (body?.tool === "gamekit") return await gameAgentEdge(user, body?.gamekit ?? {}, { // GAME_AGENTS: fora da flag/allowlist → 404; nenhum preço novo (Vibe Code de sempre + cotas do Game Kit)
+      env: Deno.env.toObject(), admin: supaAdmin(), json: jsonResponse, rateLimit: enforceRateLimit, // GAME_AGENTS
+      vibe: (vb) => fetch(`${Deno.env.get("SUPABASE_URL")}/functions/v1/vibe-code-agent`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: req.headers.get("Authorization") ?? "", apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? "" }, body: JSON.stringify(vb) }), // GAME_AGENTS: com o JWT do próprio usuário (créditos de sempre)
+      gameQa: (raw) => gameQaRequest(user, raw), // GAME_AGENTS
+      publish: (raw) => gamePublishEdge(user, raw, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }), // GAME_AGENTS
+      loucaAllowed: (id) => isLoucaVibeEnabled(expandLoucaEnv(Deno.env.toObject()), id), // GAME_AGENTS: LOUCA só na allowlist dela
+    }); // GAME_AGENTS
+    if (body?.tool === "game_publish") return await gamePublishEdge(user, body?.game ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // GAME_PUBLISH: fora da flag/allowlist → 404
     if (body?.tool === "cameras") return await camerasEdge(user, body?.cameras ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // VERTAL_CAMERAS: fora da flag/allowlist → 404
     if (body?.tool === "dns") return await dnsToolsEdge(user, body?.dns ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse }); // DNS_TOOLS: fora da flag/allowlist → 404
     if (body?.tool === "domain_buy") domainBuyRememberCountry(user.id, domainBuyCountryFromHeaders(req.headers)); // DOMAIN_BUY: moeda do cartão do pedido quando o cf-ipcountry não vem (só guarda o país; flag off → nada usa)
     if (body?.tool === "domain_buy") domainBuyRememberTimeZone(user.id, body?.domain_buy?.timeZone); // DOMAIN_BUY: fuso do navegador mandado pelo cartão (o corpo também leva; só guarda)
     if (body?.tool === "domain_buy") return await domainBuyEdge(user, body?.domain_buy ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, requestCountry: req.headers.get("cf-ipcountry") }); // DOMAIN_BUY: cartão do pedido; fora da flag/allowlist → 404 (grátis, cobra só o domínio depois do "Aprovar")
+    if (body?.tool === "agent_pay") return await agentPayEdge(user, body?.agent_pay ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, requestCountry: req.headers.get("cf-ipcountry") }); // AGENT_PAY: cartão do pedido; fora da flag/allowlist → 404 (cobra só no toque em "Pagar")
     const parsed = InputSchema.safeParse(body);
     if (!parsed.success) {
       return new Response(JSON.stringify({ error: "invalid_input", details: parsed.error.flatten() }), {
@@ -311,7 +398,7 @@ async function handleChat(userId: string, messages: any[], requestedModel?: stri
     headers: {
       "Authorization": `Bearer ${OPENROUTER_KEY}`,
       "Content-Type": "application/json",
-      "HTTP-Referer": "https://kubovibe.dev",
+      "HTTP-Referer": "https://vertal.dev",
       "X-Title": "KUBO Vibe",
     },
     body: JSON.stringify({
@@ -368,6 +455,10 @@ async function handleChat(userId: string, messages: any[], requestedModel?: stri
  * cobrado mesmo assim. Falha → 502/503 e o withRefundOnFailure devolve o crédito.
  */
 async function handleImage(userId: string, prompt: string, metadata?: any, cost?: number, whiteLabel = false) {
+  // Painel Criativo · Imagem: GPU própria (FLUX) primeiro, Nano Banana via OpenRouter de reserva (como o
+  // Vertal Imagem). O Vertal Chat continua no caminho de antes.
+  if (metadata?.source === "creative_panel") return await handlePanelImage(userId, prompt, cost, whiteLabel);
+  if (mediaV2Allowed(Deno.env.toObject(), userId)) return await handleImageV2(userId, prompt, metadata, cost, whiteLabel); // MEDIA_V2
   const gen = await generateChatImage({ prompt, apiKey: Deno.env.get("OPENROUTER_API_KEY") });
   if (!gen.ok) {
     console.warn("[creative-router] image failed:", { error: gen.error, detail: gen.detail, attempts: gen.attempts });
@@ -389,6 +480,25 @@ async function handleImage(userId: string, prompt: string, metadata?: any, cost?
   }).catch(console.error);
 
   return jsonResponse(200, stripEngineMeta({ ok: true, image_url: imageUrl, engine: "openrouter", model: gen.model }, whiteLabel)); // PERSONA_V21
+}
+
+/** Imagem do Painel Criativo: FLUX próprio → Nano Banana (OpenRouter), hospedada em public-assets/<user>/chat/. */
+async function handlePanelImage(userId: string, prompt: string, cost?: number, whiteLabel = false) {
+  const { image, fails } = await generateCreativeImage(prompt, Deno.env.toObject(), { shape: "square" });
+  if (!image) {
+    console.warn("[creative-router] panel image failed:", fails.join(", "));
+    return jsonResponse(fails.every((f) => /not_configured|no_key/.test(f)) ? 503 : 502, { error: "image_generation_failed" });
+  }
+  const imageUrl = (await rehostChatImage(image.url, userId)) ?? image.url;
+  const engine = image.provider === "own" ? "vertal" : image.provider;
+  await recordAsset(userId, {
+    tool: "nano_banana",
+    prompt: prompt.slice(0, 1000),
+    output_url: imageUrl.startsWith("data:") ? undefined : imageUrl,
+    credits_spent: cost ?? 1,
+    metadata: { engine, model: image.model, ms: image.ms, source: "creative_panel" },
+  }).catch(console.error);
+  return jsonResponse(200, stripEngineMeta({ ok: true, image_url: imageUrl, engine, model: image.model }, whiteLabel));
 }
 
 /** Sobe a imagem gerada para `uploads/<user>/chat/`. Devolve a URL pública ou null. */
@@ -591,7 +701,8 @@ async function handleOfficeEmail(user: { id: string; email?: string | null }, ra
 
 // ─── Modo de conversa (resposta JSON, sem streaming) ─────────────────────
 
-const CHAT_JSON_MODEL = "openai/gpt-3.5-turbo";
+// openai/gpt-3.5-turbo saiu da OpenRouter (404 em todo pedido, 2026-12-08); gpt-4o-mini é o substituto mais barato.
+const CHAT_JSON_MODEL = "openai/gpt-4o-mini";
 const CHAT_FREE_PER_DAY = 5;
 const CHAT_JSON_MAX_MESSAGES = 40;
 const CHAT_JSON_MAX_CHARS = 8_000;
@@ -684,6 +795,7 @@ const AgentInput = z.object({
     persona: z.literal(DONA_MARIA_PERSONA).optional(),
     payment_provider: z.enum(DONA_MARIA_PAYMENT_PROVIDERS).optional(),
     store_id: z.string().uuid().optional(),
+    notebook_skills: z.array(z.record(z.any())).max(5).optional(), // NOTEBOOK_SKILLS: skills do Notebook do próprio usuário (DADOS; limpas de novo no servidor)
   }).optional(),
   // Última rodada de ferramentas do turno: o modelo tem de responder, sem novas ações.
   final: z.boolean().optional(),
@@ -693,6 +805,7 @@ const AgentInput = z.object({
   // pelo Vibe Code (só leitura/pesquisa/imagem, sem vibe_code: profundidade 1).
   origin: z.string().max(20).optional(),
   auto_continue: z.boolean().optional(), // AUTO_CONTINUE: o cliente sabe abrir um novo ciclo de ferramentas sozinho
+  long_run: z.boolean().optional(), // LONG_RUN: o cliente sabe tocar tarefa longa (até VERTAL_AGENT_MAX_STEPS passos) com detecção de laço
 });
 
 /** Data e hora no fuso do usuário, por extenso. Fuso inválido cai para UTC. */
@@ -732,6 +845,7 @@ async function handleAgentChat(
   const origin = parseChatOrigin(agent.data.origin);
   if (!origin) return fail(400, "invalid_origin");
   const delegated = origin === "vibe_code";
+  const ebookPagesOn = !delegated && await ebookPagesFlagEnv().then((env) => ebookPagesAllowed(ebookPagesConfig(env), user.id)).catch(() => false); // EBOOK_PAGES: desligada → false e nada muda
   const autoContinueCfg = loadAutoContinueConfig(Deno.env.toObject()); // AUTO_CONTINUE
   const autoContinueOn = !delegated && autoContinueAllowed(autoContinueCfg, user.id); // AUTO_CONTINUE (fora da allowlist nada muda)
   const personaV2On = !delegated && personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), user.id); // PERSONA_V2 (fora da allowlist nada muda)
@@ -753,6 +867,8 @@ async function handleAgentChat(
   }
   const domainBuyChat = !delegated && results.length === 0 && agent.data.context?.persona !== DONA_MARIA_PERSONA ? await domainBuyChatTurn({ env: Deno.env.toObject(), admin: supaAdmin(), userId: user.id, messages: all, strictRouting }).catch(() => null) : null; // DOMAIN_BUY: pedido de compra de domínio responde sem modelo (flag off → null, nada muda)
   if (domainBuyChat) return jsonResponse(200, { reply: domainBuyChat.reply, actions: domainBuyChat.actions, creditsCharged: cost }); // DOMAIN_BUY: oferta + cartão "compro pra você" (só cobra no "Aprovar")
+  const agentPayChat = !delegated && results.length === 0 && agent.data.context?.persona !== DONA_MARIA_PERSONA ? await agentPayChatTurn({ env: Deno.env.toObject(), userId: user.id, messages: all }).catch(() => null) : null; // AGENT_PAY: pedido de compra numa loja ligada responde sem modelo (flag off → null, nada muda)
+  if (agentPayChat) return jsonResponse(200, { reply: agentPayChat.reply, actions: agentPayChat.actions, creditsCharged: cost }); // AGENT_PAY: abre o cartão do pedido (só cobra no toque em "Pagar")
   // PROJECT_RECALL: projetos do usuário (nome aproximado, código salvo, GitMoon, histórico) entre conversas.
   // Só para a allowlist (VERTAL_CHAT_PROJECT_RECALL_*); fora dela nada muda.
   const recallOn = !delegated && agent.data.context?.persona !== DONA_MARIA_PERSONA &&
@@ -778,7 +894,8 @@ async function handleAgentChat(
     firstRound: results.length === 0,
     hasPlan: !!agent.data.plan,
     delegated,
-  });
+    previous: all.slice(0, -1).slice(-4), // "sim"/"ok"/"splittpecas" no meio de um pedido não é trivial (fix 2026-12-07)
+  }) && !wantsVertalAiApp([[...all].reverse().find((m) => m.role === "user")?.content ?? ""]).on; // VERTAL_AI_CHATBOT (07/12): "chatbot com IA para pizzaria" ia pelo prompt curto, sem o cartão Ativar Vertal AI
 
   // Só os NOMES dos segredos vão para o modelo; os valores ficam no cofre.
   let secretNames: string[] = [];
@@ -810,11 +927,21 @@ async function handleAgentChat(
   const navigatorOn = !delegated && mailRoute !== "gmail" && (wantsNavigator([...all.slice(-8), ...results.slice(-6)]) || kycChatOn);
   // Fase 3: GitHub (Vibe Code) e YouTube só entram no prompt quando a conversa pede.
   const githubOn = !delegated && wantsGithub([...all.slice(-8), ...results.slice(-6)]);
+  // Vertal Chat → GitMoon (fix 2026-12-07): ação de espelhar repo do GitHub no GitMoon só para a lista 'gitmoon_connector'.
+  const gitmoonMirrorOn = githubOn && user.email ? await supaAdmin().rpc("vertal_config_allows", { p_key: "gitmoon_connector", p_email: user.email }).then((r: { data: unknown }) => r.data === true, () => false) : false;
   const mediaOn = wantsMedia([...all.slice(-6), ...results.slice(-4)]);
   const automatischOn = !delegated && wantsAutomatisch([...all.slice(-8), ...results.slice(-6)]);
   const huginnOn = !delegated && wantsHuginn([...all.slice(-8), ...results.slice(-6)]);
   const dnsAllowed = !delegated && dnsToolsAllowed(loadDnsToolsConfig(Deno.env.toObject(), "chat"), user.id); // DNS_TOOLS
   const camerasOk = !delegated && camerasAllowedFor(Deno.env.toObject(), user.id); // VERTAL_CAMERAS (fora da allowlist nada muda)
+  const gamePublishOn = !delegated && wantsGamePublish(all.filter((m) => m.role === "user").map((m) => m.content).slice(-6)) && await gamePublishAllowedFor(Deno.env.toObject(), supaAdmin(), user.id).catch(() => false); // GAME_PUBLISH: só a conversa que fala de publicar jogo E conta liberada; senão o prompt é o mesmo
+  const gameKitOn = !delegated && gameKitAllowed(gameKitConfig(Deno.env.toObject()), user.id) && wantsGameKitChat(all.filter((m) => m.role === "user").map((m) => String(m.content))); // VIBE_GAME_KIT: senão o prompt é o mesmo
+  const gameAgentOk = !delegated && gameAgentAllowed(Deno.env.toObject(), user.id, "chat"); // GAME_AGENTS: flag VERTAL_GAME_AGENT_* (exige o Game Kit) e interruptor agent/agent_chat
+  const gameAgentOn = gameAgentOk && (gameKitOn || wantsGameAgent([...all.filter((m) => m.role === "user").map((m) => String(m.content)).slice(-6), ...results.slice(-4)])); // GAME_AGENTS: senão o prompt é o mesmo
+  const chainStudioOk = !delegated && chainStudioAllowed(chainStudioConfig(Deno.env.toObject()), user.id); // CHAIN_STUDIO
+  const chainStudioOn = chainStudioOk && wantsChainStudioChat(all.filter((m) => m.role === "user").map((m) => String(m.content))); // CHAIN_STUDIO: senão o prompt é o mesmo
+  const provisioningOk = !delegated && PROVISIONING.provisioningAllowed(PROVISIONING.provisioningConfig(Deno.env.toObject()), user.id); // PROVISIONING
+  const provisioningOn = provisioningOk && PROVISIONING.wantsProvisioning(all.filter((m) => m.role === "user").map((m) => String(m.content))); // PROVISIONING: senão o prompt é o mesmo
   const camerasOn = camerasOk && wantsCameras(all.filter((m) => m.role === "user").map((m) => m.content).slice(-6)); // VERTAL_CAMERAS: senão o prompt é o mesmo
   const dnsOn = dnsAllowed && wantsDns(all.filter((m) => m.role === "user").map((m) => m.content)); // DNS_TOOLS: senão o prompt é o mesmo
   // Login com Google gerenciado pelo Vertal: a oferta só entra quando o Dev fala de login.
@@ -839,6 +966,21 @@ async function handleAgentChat(
   const voiceEnv = voiceEnvFrom(Deno.env.toObject());
   const voiceCloneOk = !delegated && voiceCloneAllowed(voiceEnv, user.id);
   const voiceCloneOn = voiceCloneOk && wantsVoiceClone([...all.slice(-6), ...results.slice(-4).map((r) => JSON.stringify(r))]);
+  const chatMusicFixOn = !delegated && chatMusicFixEnabled(Deno.env.toObject()); // CHAT_MUSIC_FIX (kill switch VERTAL_CHAT_MUSIC_FIX=false)
+  const vertalSingOk = !delegated && vertalSingChatAllowed(vertalSingEnvFrom(Deno.env.toObject()), user.id); // VERTAL_SING: desenho/foto cantando (flag + allowlist)
+  const vertalSingText = [...all].reverse().find((m) => m.role === "user")?.content ?? ""; // VERTAL_SING
+  const vertalDanceOk = !delegated && vertalDanceChatAllowed(vertalDanceChatEnvFrom(Deno.env.toObject()), user.id); // VERTAL_DANCE_CHAT: dança/cinema (flag + allowlist; padrão só a conta do Laércio)
+  const vertalDanceUserTexts = all.filter((m) => m.role === "user").slice(-6).map((m) => String(m.content ?? "")); // VERTAL_DANCE_CHAT
+  const vertalDanceOn = vertalDanceOk && vertalDanceUserTexts.some(wantsVertalDance); // VERTAL_DANCE_CHAT
+  const vertalCinemaOn = vertalDanceOk && vertalDanceUserTexts.some(wantsVertalCinema); // VERTAL_DANCE_CHAT
+  const vertalAutocutAsked = !delegated && vertalDanceUserTexts.slice(-3).some(wantsVertalAutocut); // VERTAL_AUTOCUT: só consulta a flag quando o pedido é de editar vídeo
+  const vertalAutocutOk = vertalAutocutAsked && await autocutAllowedFor(supaAdmin(), user.id).catch(() => false); // VERTAL_AUTOCUT: flag + allowlist (padrão só a conta do Laércio)
+  const vertalAutocutOn = vertalAutocutOk; // VERTAL_AUTOCUT
+  const vertalSingOn = vertalSingOk && wantsVertalSing(vertalSingText) && !isVertalSingAppRequest(vertalSingText); // VERTAL_SING: app que canta segue para o Vibe Code (helper sing)
+  const marketingSquadOk = !delegated && marketingSquadAllowed(marketingSquadEnvFrom(Deno.env.toObject()), user.id); // MARKETING_SQUAD (fora da allowlist nada muda)
+  const marketingSquadOn = marketingSquadOk && wantsMarketingSquad(all.filter((m) => m.role === "user").map((m) => m.content)); // MARKETING_SQUAD: senão o prompt é o mesmo
+  const webGrowthOk = !delegated && webGrowthAllowed(webGrowthEnvFrom(Deno.env.toObject()), user.id); // WEB_GROWTH (fora da allowlist nada muda)
+  const webGrowthOn = webGrowthOk && (wantsWebGrowth(all.filter((m) => m.role === "user").map((m) => m.content)) || marketingSquadOn); // WEB_GROWTH: conversa de crescer na internet (ou do Esquadrão); senão o prompt é o mesmo
   const chatFilesOk = !delegated && chatFilesAllowedFor(user.id); // CHAT_FILES (fora da allowlist nada muda)
   const chatFilesOn = chatFilesOk && wantsChatFiles([...all.slice(-8), ...results.slice(-6)]); // CHAT_FILES
   // Dona Maria Pix: só com a flag do servidor E a conversa vindo da subpágina; senão o prompt é o mesmo.
@@ -861,6 +1003,7 @@ async function handleAgentChat(
     memoryEnabled: brain.memoryEnabled, memories: brain.memories, summary: brain.summary,
   }, TRIVIAL_CHAT_CONTRACT) : buildAgentSystemPrompt({
     secretNames,
+    ...(ebookPagesOn ? { ebookPages: true } : {}), // EBOOK_PAGES
     today: new Date().toISOString().slice(0, 10),
     localNow: now.text,
     timezone: now.timezone,
@@ -876,11 +1019,20 @@ async function handleAgentChat(
     navigator: navigatorOn,
     email: mailRoute,
     github: githubOn,
+    ...(gitmoonMirrorOn ? { gitmoonMirror: true } : {}), // Vertal Chat → GitMoon (gate gitmoon_connector)
     media: mediaOn,
     automatisch: automatischOn,
     huginn: huginnOn,
     ...(dnsOn ? { dns: true } : {}), // DNS_TOOLS
     ...(camerasOn ? { cameras: true } : {}), // VERTAL_CAMERAS
+    ...(gamePublishOn ? { gamePublish: true } : {}), // GAME_PUBLISH
+    ...(gameKitOn ? { gameKit: true } : {}), // VIBE_GAME_KIT
+    ...(gameAgentOn ? { gameAgent: true } : {}), // GAME_AGENTS
+    ...(!delegated && !gameKitOn && wantsAppKitChat(all.filter((m) => m.role === "user").map((m) => String(m.content))) ? { appKit: true } : {}), // VIBE_GAME_KIT fase 7 (absorção): narração / QA visual / export em apps
+    ...(!delegated && !gameKitOn && wantsStackRule(all.filter((m) => m.role === "user").map((m) => String(m.content))) ? { stackRule: true } : {}), // VERTAL_STACK: mesma regra de stack do Vibe Code quando a conversa pede site/app
+    ...(chainStudioOn ? { chainStudio: true } : {}), // CHAIN_STUDIO
+    ...(provisioningOn ? { provisioning: true } : {}), // PROVISIONING
+    ...(gameKitOn ? { gameBrief: gameBriefBlock(all.filter((m) => m.role === "user").map((m) => String(m.content)).slice(-10)) } : {}), // VIBE_GAME_KIT v2: brief do jogo
     authKit: authKitOn,
     ...(vertalAiOn ? { vertalAi: true } : {}),
     ...(vertalAiChat ? { vertalAi: vertalAiOn || vertalAiChat.ctx.mode !== "off", vertalAiConnectors: vertalAiChat.block } : {}),
@@ -894,7 +1046,14 @@ async function handleAgentChat(
       ? { scheduler: true }
       : {}),
     ...(voiceCloneOn ? { voiceClone: voiceCloneCosts(voiceEnv) } : {}),
+    ...(chatMusicFixOn && mentionsMusic(all.filter((m) => m.role === "user").slice(-3).map((m) => m.content)) ? { chatMusic: true } : {}), // CHAT_MUSIC_FIX
+    ...(vertalSingOn ? { vertalSing: true } : {}), // VERTAL_SING
+    ...(vertalDanceOn ? { vertalDance: true } : {}), // VERTAL_DANCE_CHAT
+    ...(vertalCinemaOn ? { vertalCinema: true } : {}), // VERTAL_DANCE_CHAT
+    ...(vertalAutocutOn ? { vertalAutocut: true } : {}), // VERTAL_AUTOCUT
     ...(chatFilesOn ? { chatFiles: true } : {}), // CHAT_FILES
+    ...(marketingSquadOn ? { marketingSquad: true } : {}), // MARKETING_SQUAD
+    ...(webGrowthOn ? { webGrowth: true } : {}), // WEB_GROWTH
     ...(!delegated && socialPostsAllowed((k) => Deno.env.get(k), user) && wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content)) ? { social: true } : {}), // SOCIAL_POSTS: senão o prompt é o mesmo
   }) + (delegated ? DELEGATED_CHAT_PROMPT : "");
   const system = withPersonaV3(projectRecall?.block ? `${systemBase}\n\n${projectRecall.block}` : systemBase, personaV3On, [...all].reverse().find((m) => m.role === "user")?.content) + (kycChatOn ? `\n\n${KYC_CHAT_RULE}` : ""); // PROJECT_RECALL + PERSONA_V3 (bloco curto no fim + idioma; desligada = igual) // KYC_HANDOFF: regra no fim (flag desligada = igual)
@@ -902,6 +1061,23 @@ async function handleAgentChat(
   const autoContinueSegmentEnd = autoContinueOn && agent.data.auto_continue === true && agent.data.final === true && !brain.planPhase; // AUTO_CONTINUE: fim de ciclo do cliente → próximas ações voltam e o cliente segue sozinho
   const memoryImportMsg = delegated ? null : await memoryImportChatMessage(supaAdmin(), Deno.env.toObject(), user.id); // MEMORY_IMPORT: memória importada como DADOS (mensagem separada, nunca no system); fora da allowlist → null sem ler nada
   if (memoryImportMsg) brain.window = [memoryImportMsg, ...brain.window]; // MEMORY_IMPORT: entra antes do histórico; sem memória o array é o mesmo
+  const notebookSkillsMsg = delegated ? null : await notebookSkillsChatMessage(supaAdmin(), Deno.env.toObject(), user.id, [...all].reverse().find((m) => m.role === "user")?.content ?? "", agent.data.context?.notebook_skills).catch(() => null); // NOTEBOOK_SKILLS: skills como DADOS (mensagem separada, nunca no system); fora da allowlist → null sem ler nada
+  if (notebookSkillsMsg) brain.window = [notebookSkillsMsg, ...brain.window]; // NOTEBOOK_SKILLS: entra antes do histórico; sem skill relacionada o array é o mesmo
+  const skillsCatalogMsg = delegated ? null : await skillsCatalogChatMessage(Deno.env.toObject(), [...all].reverse().find((m) => m.role === "user")?.content ?? "", { surface: "chat", available: navigatorOn ? ["browser", "web"] : ["web"], log: (m) => console.log(m) }).catch(() => null); // VERTAL_SKILLS_CATALOG: até 3 skills (skill.*) como REFERÊNCIA em mensagem separada; VERTAL_SKILLS_CATALOG=off → nada muda
+  // VERTAL_SKILLS_MOTOR: o motor comum escolhe sozinho (aprendida > catálogo), vira plano executável com as ferramentas do chat; off → igual a antes
+  const motorCfg = loadMotorConfig({ ...Deno.env.toObject(), VERTAL_SKILLS_MOTOR_KEY: delegated ? "" : await motorKey(Deno.env.toObject(), supaAdmin()).catch(() => "") }, "vertaldev");
+  const motorUserText = [...all].reverse().find((m) => m.role === "user")?.content ?? "";
+  const motorRt = delegated || !motorCfg.enabled ? null : await motorRoute(motorCfg, motorUserText, catalogIdsFrom(skillsCatalogMsg?.content)).catch(() => null);
+  const motorMsg = motorRt ? motorMessage(motorRt, skillsCatalogMsg?.content ?? null, ["vibe_code (cria app/site de verdade)", "office_ai/docs/pdf/slide (planilha, documento, apresentação)", "image", "video", "music", "web_read", ...(navigatorOn ? ["navegador"] : []), "api_request", "plan"]) : null;
+  if (motorMsg ?? skillsCatalogMsg) brain.window = [(motorMsg ?? skillsCatalogMsg)!, ...brain.window]; // VERTAL_SKILLS_CATALOG + VERTAL_SKILLS_MOTOR
+  const universalInputAgentMsg = delegated || results.length ? null : await universalInputAgentMessage(supaAdmin(), Deno.env.toObject(), user.id, motorUserText, { surface: "chat", catalogContent: skillsCatalogMsg?.content, window: brain.window, learnedId: motorRt?.learned?.id, log: (m) => console.log(m) }).catch(() => null); // UNIVERSAL_INPUT_AGENT: o pedido lido pelo Input Universal vira passos com a ação exata de cada ferramenta + skills já escolhidas ligadas a cada passo (DADOS, mensagem separada; só na 1ª rodada do turno; off → null)
+  if (universalInputAgentMsg) brain.window = [universalInputAgentMsg, ...brain.window]; // UNIVERSAL_INPUT_AGENT: entra antes do histórico; pedido sem peça → null e o array é o mesmo
+  const projectRecipesMsg = delegated || results.length ? null : projectRecipesMessage(Deno.env.toObject(), user.id, motorUserText, { surface: "chat", context: all.filter((m) => m.role === "user").slice(-4, -1).map((m) => (typeof m.content === "string" ? m.content : "")).join("\n"), log: (m) => console.log(m) }); // PROJECT_RECIPES: pedido de um dos 20 projetos (ex.: tela limpa da TV + modelo) vira o que montar e os limites (DADOS; só na 1ª rodada do turno; off → null)
+  if (projectRecipesMsg) brain.window = [projectRecipesMsg, ...brain.window]; // PROJECT_RECIPES: entra antes do histórico, depois do Input Universal (que manda na ferramenta de cada peça)
+  const youtubeWatchOn = !delegated && await youtubeWatchOnFor(user.id); // YOUTUBE_WATCH: flag VERTAL_YOUTUBE_WATCH (+ _USER_IDS), do Supabase ou da tabela vertal_flags; desligada → false e nada muda
+  const youtubeWatchMsg = youtubeWatchOn && !results.length ? await youtubeWatchAgentMessage(user.id, motorUserText) : null; // YOUTUBE_WATCH: pedido "assista/resuma/explique <link do YouTube>" vira DADOS: usar web_read no link (o servidor assiste), não o player
+  if (youtubeWatchMsg) brain.window = [youtubeWatchMsg, ...brain.window]; // YOUTUBE_WATCH: entra antes do histórico; sem link do YouTube → null e o array é o mesmo
+  const navLoginOn = !delegated && navLoginCardAllowed(loadNavLoginCardConfig(Deno.env.toObject()), user.id) && (navigatorOn || wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content))); // NAV_LOGIN_CARD: fora da allowlist o prompt é o mesmo
   const convo = results.length
     ? [...brain.window, { role: "user" as const, content: formatToolResults(results, { final }) }]
     : brain.window;
@@ -911,6 +1087,16 @@ async function handleAgentChat(
     if (langLine) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n${langLine}` };
   }
 
+  const langLockOn = !delegated && chatLangLockEnabled(Deno.env.toObject()); // CHAT_LANG_LOCK (kill switch VERTAL_CHAT_LANG_LOCK=false)
+  const chatUserLang = userLang(all.filter((m) => m.role === "user").map((m) => m.content)); // CHAT_LANG_LOCK
+  if (langLockOn && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n${langLockLine(chatUserLang)}` }; // CHAT_LANG_LOCK: frases entre ferramentas também
+  if (navLoginOn && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${NAV_LOGIN_CARD_CHAT_RULE}` }; // NAV_LOGIN_CARD: regra perto do pedido (não escrever "pare no login"; lembrete ≠ postagem)
+  const socialReadyLine = !delegated && wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content)) ? await socialReadinessEdge(user) : null; // SOCIAL_READY: só quando a conversa fala de postar nas redes; erro/off → null
+  if (socialReadyLine && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${socialReadyLine}` }; // SOCIAL_READY: pronta → série com aprovação única (nada de lembrete); faltando → lista do que falta
+  const whatsappNegocioLine = !delegated && wantsWhatsApp(all.filter((m) => m.role === "user").map((m) => m.content)) ? await whatsappNegocioReadinessEdge(user) : null; // WHATSAPP_NEGOCIO: só quando a conversa fala de WhatsApp e a flag está ligada para a conta; erro/off → null
+  if (whatsappNegocioLine && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${whatsappNegocioLine}` }; // WHATSAPP_NEGOCIO: o que já funciona, o que falta e nunca WhatsApp Web por script
+  const automacoesLine = !delegated && wantsAutomacoes(all.filter((m) => m.role === "user").map((m) => m.content)) ? await automacoesChatRuleEdge(user) : null; // NEGOCIO_AUTOMACOES: só quando a conversa fala de automações/canais e a flag está ligada; erro/off → null
+  if (automacoesLine && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${automacoesLine}` }; // NEGOCIO_AUTOMACOES: o que está ligado, pedidos de horário e resumo diário pelo Agendador
   // Orquestrador v2: flash por padrão; "pro" na síntese do plano e na 1ª rodada de pedido complexo.
   const lastUserText = [...all].reverse().find((m) => m.role === "user")?.content ?? "";
   const route = chooseAgentTier({
@@ -928,6 +1114,7 @@ async function handleAgentChat(
     maxTokens: trivialV21 ? Math.min(800, ORCHESTRATOR_LIMITS.maxTokens[tier]) : ORCHESTRATOR_LIMITS.maxTokens[tier], // PERSONA_V21
     contextChars: 78_000,
     noCache: true,
+    /* SPEED_FIX */ onDiag: (d: EmptyDiagInput) => { if (parseAgentOutput(d.content).status === "empty") console.warn(`[creative-router] agent_chat vazio: ${agentEmptyDiag(d)}`); }, // SPEED_FIX: por que volta "vazio" (sem texto nos logs)
   });
 
   try {
@@ -1084,14 +1271,33 @@ async function handleAgentChat(
     if (autoContinueKeep?.length && vertalAiChat) actions = applyVertalAiChat({ actions: autoContinueKeep, reply: "", ctx: vertalAiChat.ctx }).actions as typeof actions; // AUTO_CONTINUE
     // Projeto atual da conversa: vibe_code sem projectId leva o do último app criado aqui (caso SunkAI).
     if (actions.length) {
-      const chatProject = attachChatProject(actions, lastChatAppProjectId(all.filter((m) => m.role === "assistant").map((m) => m.content)));
+      const chatApp = lastChatApp(all.filter((m) => m.role === "assistant").map((m) => m.content)); // VIBE_FRESH_PROJECT: app novo não herda o projeto do app anterior
+      const chatProject = attachChatProject(actions, chatApp?.projectId ?? null, { chatAppTitle: chatApp?.title, freshProject: vibeFreshProjectEnabled(Deno.env.toObject()) });
       if (chatProject.attached) { actions = chatProject.actions as typeof actions; console.warn(`[creative-router] agent_chat projeto do app anexado a ${chatProject.attached} ação(ões) vibe_code`); }
     }
+    { const readFix = ensureReadUrlAction({ enabled: !delegated && chatReadUrlFixEnabled(Deno.env.toObject()), firstRound: results.length === 0, final, lastUserText, actions, reply: turn.reply, lang: readUrlLang(lastUserText, detectLang(lastUserText)) }); if (readFix.replyFixed) turn = { ...turn, reply: readFix.reply }; /* CHAT_READ_URL: sem "não consigo ler" antes de ler */ if (readFix.forced) { actions = readFix.actions as typeof actions; turn = { ...turn, reply: readFix.reply }; console.warn("[creative-router] agent_chat web_read garantido para o link pedido"); } } // CHAT_READ_URL: "Read <url>" sempre lê a página (kill switch VERTAL_CHAT_READ_URL_FIX)
+    { const ytWatch = ensureYoutubeWatchAction({ enabled: youtubeWatchOn, firstRound: results.length === 0, final, lastUserText, actions }); if (ytWatch.forced) { actions = ytWatch.actions as typeof actions; console.warn("[creative-router] agent_chat leitura do vídeo do YouTube garantida"); } } // YOUTUBE_WATCH: "assista <link>" sempre assiste o vídeo (flag desligada → igual)
     if (brain.planPhase) actions = actions.filter((a) => a.tool !== "plan");
     // Clonador de voz: conta fora da lista nunca recebe a ação (o creative-music também recusa).
     if (!voiceCloneOk) actions = actions.filter((a) => a.tool !== "voice_clone");
+    if (!vertalSingOk) actions = actions.filter((a) => a.tool !== "sing"); // VERTAL_SING: conta fora da lista nunca recebe a ação
+    if (!vertalDanceOk) actions = actions.filter((a) => a.tool !== "dance" && a.tool !== "cinema"); // VERTAL_DANCE_CHAT: conta fora da lista nunca recebe a ação
+    actions = filterVertalAutocut(actions as never, vertalAutocutOk) as typeof actions; // VERTAL_AUTOCUT: conta fora da lista nunca recebe a ação
+    { const g = guardVertalDanceActions({ actions: actions as never, userTexts: vertalDanceUserTexts }); if (g.reply) { actions = g.actions as typeof actions; turn = { ...turn, reply: g.reply }; console.warn("[creative-router] VERTAL_DANCE_CHAT: ação segurada (consentimento/segurança)"); } else actions = g.actions as typeof actions; } // VERTAL_DANCE_CHAT: consentimento escrito + sem menores/celebridades/sexual
+    { const vertalSingFix = ensureVertalSingAction({ enabled: vertalSingOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (vertalSingFix.forced) { actions = vertalSingFix.actions as typeof actions; console.warn("[creative-router] VERTAL_SING: pedido de cantar virou a ação sing"); } } // VERTAL_SING
+    { const musicFix = ensureChatMusicAction({ enabled: chatMusicFixOn && !final, firstRound: results.length === 0, lastUserText, reply: turn.reply ?? "", actions: actions as never, voiceOk: voiceCloneOk }); actions = musicFix.actions as typeof actions; if (musicFix.forced || musicFix.merged) console.warn(`[creative-router] CHAT_MUSIC_FIX: ${musicFix.forced ? "pedido/promessa de música virou a ação music" : "music + voice_clone sing viraram music com voice"}`); } // CHAT_MUSIC_FIX
+    { const gmFix = ensureGitmoonCreateAction({ enabled: !delegated && gitmoonMirrorOn && chatGitmoonRouteEnabled(Deno.env.toObject()), lastUserText, actions: actions as never, final, firstRound: results.length === 0, alreadyTried: gitmoonCreateAlreadyTried(results as never) }); if (gmFix.forced) { actions = gmFix.actions as typeof actions; console.warn(`[creative-router] GITMOON_REPOS: pedido de repositório no GitMoon virou gitmoon_create_repo (${gmFix.replaced} ação(ões) trocada(s))`); } } // GITMOON_REPOS (fix 2026-12-20)
+    { const gmReply = gitmoonReplyFix(String(turn.reply ?? ""), actions as never, chatUserLang); if (gmReply) { turn = { ...turn, reply: gmReply }; console.warn("[creative-router] GITMOON_REPOS: frase de recusa trocada (a ação gitmoon_create_repo está na rodada)"); } } // GITMOON_REPOS
     if (!chatFilesOk) actions = actions.filter((a) => a.tool !== "files"); // CHAT_FILES
+    if (!marketingSquadOk) actions = actions.filter((a) => a.tool !== "squad"); // MARKETING_SQUAD: conta fora da lista nunca recebe a ação
+    if (!webGrowthOk) actions = actions.filter((a) => a.tool !== "web_growth"); // WEB_GROWTH: conta fora da lista nunca recebe a ação
+    { const squadFix = ensureMarketingSquadAction({ enabled: marketingSquadOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (squadFix.forced) { actions = squadFix.actions as typeof actions; console.warn("[creative-router] MARKETING_SQUAD: pedido explícito do esquadrão virou a ação squad"); } } // MARKETING_SQUAD
+    if (!ebookPagesOn) actions = actions.map((a) => (a.tool === "ebook" && "pages" in a ? (({ pages: _ebookPages, ...rest }) => rest)(a) : a)) as typeof actions; // EBOOK_PAGES: flag desligada → e-book de sempre (capítulos)
     if (!camerasOk) actions = actions.filter((a) => a.tool !== "cameras"); // VERTAL_CAMERAS: conta fora da lista nunca recebe a ação
+    if (!gamePublishOn) actions = actions.filter((a) => a.tool !== "game_publish"); // GAME_PUBLISH: idem
+    if (!gameAgentOk) actions = actions.filter((a) => a.tool !== "game_agent"); // GAME_AGENTS: conta fora da lista nunca recebe a ação
+    if (!chainStudioOk) actions = actions.filter((a) => a.tool !== "chain_studio"); // CHAIN_STUDIO: conta fora da lista nunca recebe a ação
+    if (!provisioningOk) actions = actions.filter((a) => a.tool !== "provision"); // PROVISIONING: conta fora da lista nunca recebe a ação
     if (!dnsAllowed) actions = actions.filter((a) => a.tool !== "dns"); // DNS_TOOLS: conta fora da lista nunca recebe a ação
     // Pedido do Vibe Code: só leitura/pesquisa/imagem, filtrado AQUI no servidor (nunca vibe_code).
     const originFilter = filterActionsForOrigin(actions, origin);
@@ -1123,7 +1329,24 @@ async function handleAgentChat(
       actions = v3Finish.actions as unknown as typeof actions;
       if (v3Finish.fixes.length) console.warn(`[creative-router] persona_v3: ${v3Finish.fixes.join(", ")}`);
     }
-    return jsonResponse(200, stripEngineFields({
+    if (motorCfg.enabled && !delegated) { // VERTAL_SKILLS_MOTOR: aprende com o que deu certo de verdade; reclamação rebaixa
+      const okSteps = results.filter((r) => r.ok).map((r) => ({ tool: String(r.tool), ok: true }));
+      const prevUser = all.filter((m) => m.role === "user").slice(-2, -1)[0]?.content;
+      const jobs: Promise<unknown>[] = [];
+      if (!actions.length && okSteps.length) jobs.push(motorReport(motorCfg, { text: motorUserText, outcome: "success", steps: okSteps, learned_id: motorRt?.learned?.id }));
+      else if (!actions.length && !results.length && !motorRt?.refuse && hasDeliverable(after.reply)) jobs.push(motorReport(motorCfg, { text: motorUserText, outcome: "success", steps: [{ tool: "resposta_entregavel", ok: true }], learned_id: motorRt?.learned?.id }));
+      if (!results.length && prevUser && isComplaint(motorUserText)) jobs.push(motorReport(motorCfg, { text: prevUser, outcome: "fail" }));
+      if (jobs.length) {
+        const p = Promise.allSettled(jobs);
+        const rt = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+        if (rt?.waitUntil) rt.waitUntil(p); else await p;
+      }
+    }
+    const motorScrub = <T extends Record<string, unknown>>(o: T): T => (motorCfg.enabled && typeof o.reply === "string" ? { ...o, reply: scrubSkillNames(o.reply) } : o); // VERTAL_SKILLS_MOTOR: nunca mostra nome de skill
+    const longRunCfg = loadLongRunConfig(Deno.env.toObject()); // LONG_RUN
+    const longRunOn = !delegated && agent.data.long_run === true && longRunAllowed(longRunCfg, user.id); // LONG_RUN
+    if (langLockOn) { const langVisible = v3Finish?.reply ?? v21Finish?.reply ?? v2Guard?.reply ?? after.reply; if (typeof langVisible === "string" && replyOffLanguage(langVisible, chatUserLang)) { try { const langTr = await runGateway({ messages: [{ role: "system", content: translateInstruction(chatUserLang) }, { role: "user", content: langVisible }], kind: "chat", tier: "flash", json: false, temperature: 0, maxTokens: 1_500, contextChars: 12_000, noCache: true }); const langFixed = String(langTr.content ?? "").trim(); if (langFixed && !replyOffLanguage(langFixed, chatUserLang)) { for (const langObj of [after, v2Guard, v21Finish, v3Finish]) if (langObj && typeof (langObj as { reply?: unknown }).reply === "string") (langObj as { reply: string }).reply = langFixed; console.warn(`[creative-router] CHAT_LANG_LOCK: resposta reescrita em ${chatUserLang}`); } } catch (langErr) { console.warn("[creative-router] CHAT_LANG_LOCK: reescrita falhou:", sanitizeError(langErr)); } } } // CHAT_LANG_LOCK: texto visível no idioma do usuário (1 chamada curta, mesma cota)
+    return jsonResponse(200, motorScrub(stripEngineFields({
       reply: after.reply, actions, provider: gw.provider, model: gw.model, creditsCharged: cost,
       tier: gw.tier, ...(route.tier === "pro" ? { escalated: route.reason } : {}), ...(retried ? { retried: true } : {}),
       ...(vertalAiOut ? { reply: applyVertalAiChat({ actions: [], reply: after.reply, ctx: vertalAiChat!.ctx }).reply } : {}),
@@ -1136,7 +1359,8 @@ async function handleAgentChat(
       ...(v21Finish ? { reply: v21Finish.reply, actions } : {}), // PERSONA_V21
       ...(v3Finish ? { reply: v3Finish.reply, actions, persona_v3: true } : {}), // PERSONA_V3
       ...(trivialV21 ? { fast: true } : {}), // PERSONA_V21: prompt curto
-    }, personaV2On)); // PERSONA_V2: sem provider/model do motor no payload
+      ...(longRunOn ? { agent_budget: agentBudgetFor(longRunCfg) } : {}), // LONG_RUN: o cliente segue até max_steps (sem preço novo: cada rodada cobra como hoje)
+    }, personaV2On))); // PERSONA_V2: sem provider/model do motor no payload
   } catch (err) {
     if (err instanceof GatewayError) return fail(503, "ai_unavailable");
     if (freeSlot) await releaseChatSlot(user.id);
@@ -1220,6 +1444,7 @@ async function handleApiRequest(user: { id: string; email?: string | null }, raw
     });
   } catch (e) {
     const timedOut = e instanceof DOMException && e.name === "TimeoutError";
+    if (!timedOut && /dns|lookup|name or service not known|no such host|failed to resolve|getaddrinfo/i.test(String((e as Error)?.message ?? e))) return jsonResponse(200, { ok: false, status: 0, error: "host_not_found", body: "" }); // API_HOST_FIX: host que não existe (ex.: api.gitmoon.dev)
     return jsonResponse(200, { ok: false, status: 0, error: timedOut ? "timeout" : "network_error", body: "" });
   }
 

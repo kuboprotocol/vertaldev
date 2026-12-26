@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, Suspense } from "react";
+import { lazyWithRetry } from "@/lib/lazyWithRetry"; // CHAIN_STUDIO: aba Rede sob demanda
 import { useLocation } from "react-router-dom";
 import { 
   Bot, 
@@ -13,10 +14,12 @@ import {
   Tablet,
   Smartphone,
   Activity,
-  Brain
+  Brain,
+  Boxes
 } from "lucide-react";
 import { VibeSidebar } from "./VibeSidebar";
 import { VibeTopBar } from "./VibeTopBar";
+import { useVibeUiT } from "@/lib/vibeUiText"; // VIBE_UI_I18N: abas e títulos no idioma do usuário
 import { VibeCodeAgentChat } from "./VibeCodeAgentChat";
 import { VibeConnectorPanel } from "./VibeConnectorPanel";
 import { VibeDomainsPanel } from "./VibeDomainsPanel";
@@ -38,6 +41,12 @@ import type { VibeConversationsApi } from "@/hooks/useVibeConversations";
 import { cn } from "@/lib/utils";
 import { vibeConversationFromSearch } from "@/lib/chatAgent/vibeBridge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { PublishGameButton } from "@/components/game-publish/PublishGameButton"; // GAME_PUBLISH: some fora da flag/allowlist
+import { useChainProject } from "@/lib/chainStudio/project"; // CHAIN_STUDIO
+import { CS_UI, chainUiLang } from "@/lib/chainStudio/ui"; // CHAIN_STUDIO
+import { getSchedulerLangSetting, useSchedulerUiLang } from "@/lib/chatScheduler/client"; // CHAIN_STUDIO: idioma da aba
+
+const ChainStudioPanel = lazyWithRetry(() => import("./ChainStudioPanel").then((m) => ({ default: m.ChainStudioPanel }))); // CHAIN_STUDIO: aba "Rede" só em projeto do Chain Studio + conta liberada (carrega sob demanda)
 
 export default function VibeCodeLayout() {
   const [activeTab, setActiveTab] = useState("agent");
@@ -173,6 +182,14 @@ export default function VibeCodeLayout() {
   );
 }
 
+/** CHAIN_STUDIO: relê o projeto quando chega mensagem nova ou o agente termina (o kit grava chain-studio.json no fim). */
+function chainRefreshKey(conversations: VibeConversationsApi): string {
+  const msgs = conversations.messages as Array<{ content?: string; steps?: Array<{ kind?: string }> }>;
+  const last = msgs[msgs.length - 1];
+  const commits = (last?.steps ?? []).filter((st) => st.kind === "commit").length;
+  return `${conversations.activeId ?? ""}:${msgs.length}:${last?.content ? 1 : 0}:${commits}`;
+}
+
 function DesktopView({
   activeTab,
   projectId,
@@ -193,6 +210,10 @@ function DesktopView({
 }) {
   const vibeInstantPreviewState = useVibeInstantPreview(); // VIBE_INSTANT_PREVIEW: estado publicado pelo VibeCodeLayout
   projectId = vibeInstantPreviewRequestProject(projectId, vibeInstantPreviewState); // VIBE_INSTANT_PREVIEW: conversa de um projeto → os pedidos saem com esse projeto (sem o aviso "o pedido veio com o projeto…")
+  const chain = useChainProject(projectId || null, chainRefreshKey(conversations)); // CHAIN_STUDIO: projeto comum → nada muda
+  const chainAppLang = useSchedulerUiLang(); // CHAIN_STUDIO
+  const vibeUiT = useVibeUiT(); // VIBE_UI_I18N
+  const chainLabel = CS_UI[chainUiLang(getSchedulerLangSetting(), chain.project?.marker.spec.lang, chainAppLang)].tab; // CHAIN_STUDIO: Ajustes → idioma do pedido → app
   if (activeTab === 'agent' || activeTab === 'files' || activeTab === 'code') {
     return (
       <div className="grid h-[calc(100vh-8rem)] gap-6 lg:grid-cols-[400px_1fr_260px]">
@@ -203,13 +224,17 @@ function DesktopView({
           openedPath={openedFile?.path ?? null}
         />
         <div className="flex flex-col gap-6 min-w-0">
-          <Tabs value={centerTab} onValueChange={setCenterTab} className="flex-1 flex flex-col min-h-0">
+          <Tabs value={centerTab} onValueChange={setCenterTab} className="flex-1 flex flex-col min-h-[480px]">{/* VIBE_HEALTH: Live Preview não encolhe a uma faixa quando o painel de conectores ocupa a coluna */}
+            <div className="flex flex-wrap items-center justify-between gap-2">{/* GAME_PUBLISH: linha das abas + botão Publicar jogo */}
             <TabsList className="bg-white/5 border border-white/10">
-              <TabsTrigger value="code">Código</TabsTrigger>
-              <TabsTrigger value="preview">Live Preview</TabsTrigger>
-              <TabsTrigger value="console">Console</TabsTrigger>
-              <TabsTrigger value="network">Network</TabsTrigger>
+              <TabsTrigger value="code">{vibeUiT.tabCode}</TabsTrigger>
+              <TabsTrigger value="preview">{vibeUiT.tabPreview}</TabsTrigger>
+              <TabsTrigger value="console">{vibeUiT.tabConsole}</TabsTrigger>
+              <TabsTrigger value="network">{vibeUiT.tabNetwork}</TabsTrigger>
+              {chain.project && <TabsTrigger value="chain" data-testid="vibe-chain-tab">{chainLabel}</TabsTrigger>}{/* CHAIN_STUDIO */}
             </TabsList>
+            <PublishGameButton projectId={projectId} />{/* GAME_PUBLISH */}
+            </div>
             <TabsContent value="code" className="mt-4 min-h-0 flex-1 overflow-hidden rounded-2xl border border-border/40 bg-card/20">
               <VibeCodeViewer file={openedFile} />
             </TabsContent>
@@ -219,15 +244,20 @@ function DesktopView({
             <TabsContent value="console" className="mt-4 min-h-0 flex-1 overflow-hidden rounded-2xl border border-border/40 bg-card/20">
               <VibePreviewConsole />
             </TabsContent>
-            <TabsContent value="network" className="mt-4 flex-1 rounded-2xl border border-dashed border-border/40 flex items-center justify-center">
-              <p className="text-xs text-muted-foreground/60">Aba de rede em breve.</p>
+            <TabsContent value="network" className="mt-4 flex-1 rounded-2xl border border-dashed border-border/40 flex items-center justify-center data-[state=inactive]:hidden">{/* VIBE_HEALTH: aba Rede fechada não divide a altura com o Live Preview */}
+              <p className="text-xs text-muted-foreground/60">{vibeUiT.networkSoon}</p>
             </TabsContent>
+            {chain.project && (
+              <TabsContent value="chain" className="mt-4 min-h-0 flex-1 overflow-hidden rounded-2xl border border-border/40 bg-card/20">
+                <Suspense fallback={null}><ChainStudioPanel project={chain.project} /></Suspense>
+              </TabsContent>
+            )}{/* CHAIN_STUDIO */}
           </Tabs>
           <VibeConnectorPanel projectId={projectId || undefined} />
         </div>
         <div className="flex min-h-0 flex-col gap-4">
           <div className="flex h-56 min-h-0 flex-col rounded-2xl border border-border/40 bg-card/20 p-3">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Conversas</h3>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{vibeUiT.conversations}</h3>
             <VibeConversationList
               api={conversations}
               className="min-h-0 flex-1"
@@ -235,7 +265,7 @@ function DesktopView({
               onNew={conversations.startNew}
             />
           </div>
-          <VibeCheckpointTimeline projectRepo={undefined} />
+          <VibeCheckpointTimeline projectRepo={projectId ? `cofre:${projectId}` : undefined} projectId={projectId || undefined} />{/* VIBE_HEALTH: só os checkpoints DESTE projeto (antes listava os de todos e o rollback ia sem projeto) */}
         </div>
       </div>
     );
@@ -284,6 +314,14 @@ function MobileView({
 }) {
   const vibeInstantPreviewState = useVibeInstantPreview(); // VIBE_INSTANT_PREVIEW: estado publicado pelo VibeCodeLayout
   projectId = vibeInstantPreviewRequestProject(projectId, vibeInstantPreviewState); // VIBE_INSTANT_PREVIEW: conversa de um projeto → os pedidos saem com esse projeto (sem o aviso "o pedido veio com o projeto…")
+  const chain = useChainProject(projectId || null, chainRefreshKey(conversations)); // CHAIN_STUDIO
+  const chainAppLang = useSchedulerUiLang(); // CHAIN_STUDIO
+  const chainLabel = CS_UI[chainUiLang(getSchedulerLangSetting(), chain.project?.marker.spec.lang, chainAppLang)].tab; // CHAIN_STUDIO: Ajustes → idioma do pedido → app
+  const chainButton = chain.project && activeTab === 'agent' ? (
+    <button type="button" onClick={() => setActiveTab('chain')} className="mb-2 inline-flex items-center gap-1.5 self-start rounded-md border border-white/10 px-3 py-1.5 text-[13px] text-foreground" data-testid="vibe-chain-tab-mobile">
+      <Boxes className="h-4 w-4" aria-hidden />{chainLabel}
+    </button>
+  ) : null; // CHAIN_STUDIO: no celular, atalho acima do chat (a barra de baixo fica igual)
   switch (activeTab) {
     case 'agent':
       // The chat's message list scrolls inside its own box, so it needs a bounded height
@@ -291,6 +329,7 @@ function MobileView({
       // the full transcript and the page is too heavy to scroll.
       return (
         <div className="flex h-[calc(100dvh-10rem)] min-h-[420px] min-w-0 flex-col">
+          {chainButton}
           <VibeCodeAgentChat
             projectId={projectId}
             conversations={conversations}
@@ -320,6 +359,13 @@ function MobileView({
           <VibeLivePreview />
         </div>
       );
+    case 'chain': // CHAIN_STUDIO
+      return chain.project ? (
+        <div className="min-h-[420px] overflow-hidden rounded-2xl border border-border/40 bg-card/20">
+          <button type="button" onClick={() => setActiveTab('agent')} className="px-5 pt-4 text-[13px] text-primary">← Agente</button>
+          <Suspense fallback={null}><ChainStudioPanel project={chain.project} /></Suspense>
+        </div>
+      ) : null;
     default:
       return (
         <div className="py-20 text-center">

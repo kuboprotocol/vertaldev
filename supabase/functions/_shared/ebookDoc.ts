@@ -17,7 +17,8 @@ export interface EbookDoc {
 
 /** Limites do editor (criação vai até EBOOK_MAX_CHAPTERS; o editor permite adicionar mais). */
 export const EBOOK_EDITOR_MAX_CHAPTERS = 20;
-export const EBOOK_MAX_CHAPTER_CHARS = 30_000;
+// EBOOK_PAGES: livros de até 500 páginas em 20 capítulos (~6.250 palavras, ~40 mil caracteres cada) precisam caber no editor.
+export const EBOOK_MAX_CHAPTER_CHARS = 90_000;
 
 const CHAPTER_HEADING = /^#\s+Cap[ií]tulo\s+\d+\s*[—–:-]\s*(.+)$/;
 

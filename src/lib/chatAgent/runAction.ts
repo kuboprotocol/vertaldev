@@ -1,8 +1,17 @@
 // Executa as ações do agente do Vertal Chat usando as MESMAS funções dos painéis
 // (creative-router, creative-design, generate-code…). Cobrança, limites e permissões
 // são os de cada ferramenta: o chat não tem atalho por fora.
+import { mediaV2BuildOn } from '@/lib/media/mediaClient'; // MEDIA_V2
+import { runImageV2Action } from '@/lib/media/chatImageAction'; // MEDIA_V2
 import { supabase } from '@/integrations/supabase/client';
 import { functionErrorCode } from '@/lib/functionError';
+import { runVertalSingAction, vertalSingUiLang } from '@/lib/vertalSing/chatSing'; // VERTAL_SING: desenho/foto cantando
+import { vertalSingActionLabel } from '../../../supabase/functions/_shared/singing/singChat'; // VERTAL_SING
+import { runVertalDanceAction, vertalDanceActionLabel } from '@/lib/vertalDance/chatDance'; // VERTAL_DANCE_CHAT: dança/cinema da API Vertal AI
+import { runVertalAutocutAction } from '@/lib/vertalAutocut/chatAutocut'; // VERTAL_AUTOCUT: edição profissional de vídeo falado
+import { vertalAutocutActionLabel } from '../../../supabase/functions/_shared/vertalAutocut/autocutChat'; // VERTAL_AUTOCUT
+import { runMarketingSquad, squadActionLabel } from '@/lib/marketingSquad/runSquad'; // MARKETING_SQUAD: Esquadrão de Marketing (15 agentes)
+import { runWebGrowth, webGrowthActionLabel } from '@/lib/webGrowth/runWebGrowth'; // WEB_GROWTH: Crescer na internet (cartão de aprovação para responder/publicar)
 import { streamChat, type Msg as CodeMsg } from '@/lib/streamChat';
 import { splitProseAndCode } from '@/lib/builderTurn';
 import type { AgentAction, GmailChatModifyOp, PanelKey, ToolResult } from './contract';
@@ -30,16 +39,24 @@ import { getNavigatorState, runNavigatorTask, startNavigator, stopNavigator } fr
 import { eventsForTask, formatCents } from '@/lib/navigator/navigatorCore';
 import { chatFilesActionLabel, runChatFilesAction } from '@/lib/chatFiles/agentTool'; // CHAT_FILES: ferramenta files (list/search/read)
 import { navigatorStepLines } from '@/lib/navigator/describe';
+import { appPromptWithLang, cardText } from '@/lib/chatAgent/chatCardLang'; // CHAT_CARD_LANG
 import { navigatorActionLabel, navigatorReplyLangLine, navUiLang } from '@/lib/navigator/navLang'; // flag: passos e resposta no idioma da conversa (null = de sempre)
 import { isKycStopText, type KycStopReason } from '../../../supabase/functions/_shared/kycHandoff'; // KYC no celular
 import { maskSecretLike } from '../../../supabase/functions/_shared/secretMask';
 import { callGithubOp, describeGithubOp, isGithubWrite } from '@/lib/github/client';
 import type { GithubOp } from '../../../supabase/functions/_shared/githubOps';
+import { gitmoonActionLabel, hostNotFoundSummary, isGitmoonOnlyOp, runGitmoonOp } from '@/lib/gitmoon/chatGitmoonOps'; // GITMOON_REPOS + API_HOST_FIX (fix 2026-12-20)
 import { searchYoutube, youtubeVideoId } from '@/lib/media/youtube';
 import { callAutomatischOp } from '@/lib/automatisch/client';
 import { runDns } from '@/lib/vertalDns/runDns'; // DNS_TOOLS
 import { runCameras } from '@/lib/vertalCameras/runCameras'; // VERTAL_CAMERAS (flag do servidor; executa no navegador do dono)
+import { runGamePublish } from '@/lib/gamePublish/runGamePublish'; // GAME_PUBLISH (flag do servidor; abre a tela no navegador do dono)
+import { runGameAgent } from '@/lib/gameAgent/runGameAgent'; // GAME_AGENTS (flag do servidor; agente de jogos em todos os modos do chat)
+import { runChainStudio } from '@/lib/chainStudio/runChainStudio';
+import { runProvision } from '@/lib/provisioning/runProvision'; // PROVISIONING
+import { chainCardLine, chainCardTitle, resolveChainSpecPrompt, type ResolvedChainPrompt } from '@/lib/chainStudio/specPrompt'; // CHAIN_STUDIO: ficha sem chain ID → o Vertal escolhe um livre antes do Vibe Code // CHAIN_STUDIO (flag do servidor; abre /chain-studio no navegador do dono)
 import { domainBuyActionLabel, runDomainBuyAction, type DomainBuyAction } from '@/lib/domainBuy/runDomainBuy'; // DOMAIN_BUY: cartão "compro o domínio pra você"
+import { agentPayActionLabel, runAgentPayAction, type AgentPayAction } from '@/lib/agentPay/runAgentPay'; // AGENT_PAY: cartão do pedido do Vertal Agent Pay
 import { callFluxosApps, type FluxosDescribe } from '@/lib/fluxos/apps';
 import { runSocial, socialActionLabel } from '@/lib/socialPosts/runSocial'; // SOCIAL_POSTS
 import {
@@ -54,6 +71,9 @@ import type { ApprovalLabels } from '../../../supabase/functions/_shared/chatSch
 // Clonador de voz (flag no servidor): só chega aqui para contas liberadas.
 import { voiceMessage } from '../../../supabase/functions/_shared/voiceClone';
 import { VoiceCloneError, browserVoiceLang, listVoices, startSing, startSpeak, waitVoiceJob } from '@/lib/voiceClone/client';
+import { chatMusicActionLabel, chatMusicFixClientOn, runChatMusic } from '@/lib/chatMusic/runChatMusic'; // CHAT_MUSIC_FIX: música (e música com a voz clonada) com erro honesto e canto em seguida
+import { voiceServerLang as chatMusicLang } from '@/lib/voiceClone/i18n'; // CHAT_MUSIC_FIX
+import { runEbookPages } from '@/lib/ebookPages/client'; // EBOOK_PAGES: e-book com o número de páginas pedido, escrito em etapas no servidor
 
 export interface ApiApprovalRequest {
   method: string;
@@ -292,13 +312,24 @@ export async function runVibeCode(action: Extract<AgentAction, { tool: 'vibe_cod
       lastReply ? `Última resposta: ${lastReply.slice(0, 1200)}` : '',
     ].filter(Boolean).join(' ');
     return {
-      artifact: { id: previous?.id ?? ctx.newId(), kind: 'vibe', title: row.title, conversationId: row.id, summary: row.summary ?? lastReply.slice(0, 600), files: previous?.files ?? [] },
+      artifact: { id: previous?.id ?? ctx.newId(), kind: 'vibe', title: row.title, conversationId: row.id, summary: row.summary ?? lastReply.slice(0, 600), files: previous?.files ?? [], ...(previous?.fileCount ? { fileCount: previous.fileCount } : {}) },
       result: { tool, ok: true, summary },
       needsFollowUp: true,
     };
   }
 
-  const body = vibeCodeRequestBody(action, ctx.chatConversationId);
+  // CHAIN_STUDIO: ficha com "Chain ID:" vazio → chain ID livre (conferido ao vivo) escrito na ficha antes de sair. Sem ficha = igual.
+  let chainNote = '';
+  let chainCard: ResolvedChainPrompt | null = null; // CHAIN_STUDIO: o cartão mostra "nome · chain ID N" (a ficha cortada escondia o número)
+  if ('prompt' in action && typeof action.prompt === 'string' && /CHAIN SPEC/i.test(action.prompt)) {
+    const rc = await resolveChainSpecPrompt(action.prompt);
+    if (rc.spec) chainCard = rc;
+    if (rc.prompt !== action.prompt) {
+      action = { ...action, prompt: rc.prompt };
+      chainNote = ` Chain ID escolhido pelo Vertal: ${rc.chainId}${rc.check === 'free' ? ' (livre no chainid.network)' : ''}; mostre esse número na resposta.`;
+    }
+  }
+  const body = vibeCodeRequestBody(action, ctx.chatConversationId, navUiLang()); // VIBE_USER_LANG: idioma da conversa (null = nada muda)
   if (!body) return fail(tool, 'Pedido ao Vibe Code inválido.');
   const { data: auth } = await supabase.auth.getSession();
   const token = auth?.session?.access_token;
@@ -349,22 +380,25 @@ export async function runVibeCode(action: Extract<AgentAction, { tool: 'vibe_cod
     if (late) {
       out.reply = late.reply;
       for (const f of late.files) if (!out.files.includes(f)) out.files.push(f);
+      if (late.applied) out.applied = true;
     } else {
       stillRunning = true;
       out.reply = vibeStillRunningReply();
     }
   }
   const reply = out.reply || out.done || 'Pedido enviado ao Vibe Code.';
-  const files = [...new Set([...(previous?.files ?? []), ...out.files])].slice(0, 40);
-  const title = out.title ?? previous?.title ?? titleFrom(action.prompt);
-  const filesNote = out.files.length ? ` Prévia com ${out.files.length} arquivo(s): ${out.files.slice(0, 8).join(', ')}.` : '';
+  const allFiles = [...new Set([...(previous?.files ?? []), ...out.files])];
+  const files = allFiles.slice(0, 40); // a lista do cartão mostra até 40; a contagem é a real
+  const fileCount = Math.max(allFiles.length, previous?.fileCount ?? 0);
+  const title = chainCard?.spec ? chainCardTitle(chainCard.spec) : out.title ?? previous?.title ?? titleFrom(action.prompt); // CHAIN_STUDIO
+  const filesNote = (out.files.length ? ` ${out.applied ? 'Aplicados' : 'Prévia com'} ${out.files.length} arquivo(s): ${out.files.slice(0, 8).join(', ')}.` : '') + chainNote;
   return {
-    artifact: { id: previous?.id ?? ctx.newId(), kind: 'vibe', title, conversationId, summary: reply.slice(0, 2000), files },
+    artifact: { id: previous?.id ?? ctx.newId(), kind: 'vibe', title, conversationId, summary: (chainCard?.spec ? `${chainCardLine(chainCard.spec, chainCard.check)}\n\n${reply}` : reply).slice(0, 2000), files, fileCount, ...(out.applied ? { applied: true } : {}) },
     result: {
       tool,
       ok: !out.error,
       summary: stillRunning
-        ? `Vibe Code (conversa ${conversationId}): o build continua em segundo plano e ainda não terminou; nenhum arquivo pronto até agora. Diga isso ao usuário com honestidade e ofereça checar com {"tool":"vibe_code","op":"status","conversationId":"${conversationId}"}.`
+        ? `Vibe Code (conversa ${conversationId}): o build continua em segundo plano e ainda não terminou; nenhum arquivo pronto até agora. Diga isso ao usuário com honestidade e ofereça checar com {"tool":"vibe_code","op":"status","conversationId":"${conversationId}"}.${chainNote}`
         : `Vibe Code (conversa ${conversationId}): ${reply.slice(0, 1500)}${filesNote} Para seguir, use {"tool":"vibe_code","op":"continue","conversationId":"${conversationId}"}.`,
     },
   };
@@ -383,12 +417,17 @@ async function runApp(action: Extract<AgentAction, { tool: 'app' }>, ctx: Action
         { role: 'user', content: action.prompt },
       ]
     : [{ role: 'user', content: action.prompt }];
+  // CHAT_CARD_LANG (07/12): app no idioma da conversa — só a última mensagem que vai ao gerador ganha a linha (flag; pt/null = igual).
+  const appLang = navUiLang();
+  const genMessages: CodeMsg[] = appLang && appLang !== 'pt'
+    ? messages.map((m, i) => (i === messages.length - 1 ? { ...m, content: appPromptWithLang(m.content, appLang) } : m))
+    : messages;
 
   await ctx.chargeAppEdit();
   let text = '';
   let streamError: string | null = null;
   await streamChat({
-    messages,
+    messages: genMessages, // CHAT_CARD_LANG
     mode: 'flow',
     onDelta: (chunk) => {
       text += chunk;
@@ -423,6 +462,7 @@ async function runApp(action: Extract<AgentAction, { tool: 'app' }>, ctx: Action
 }
 
 async function runMusic(action: Extract<AgentAction, { tool: 'music' }>, ctx: ActionContext): Promise<ActionOutcome> {
+  if (chatMusicFixClientOn()) return (await runChatMusic(action, { invoke: (fn, opts) => supabase.functions.invoke(fn, opts), newId: ctx.newId, lang: chatMusicLang(), sing: (music, voiceId) => runVoiceClone({ tool: 'voice_clone', op: 'sing', source_artifact: music.id, ...(voiceId ? { voice_id: voiceId } : {}) }, { ...ctx, artifacts: [...ctx.artifacts, music] }) })) as ActionOutcome; // CHAT_MUSIC_FIX
   const { data, error } = await supabase.functions.invoke('creative-music', {
     body: { action: 'generate', prompt: action.prompt, instrumental: action.instrumental },
     headers: idem(),
@@ -532,6 +572,7 @@ async function runApi(action: Extract<AgentAction, { tool: 'api_request' }>, ctx
   }
   const status = Number(data?.status ?? 0);
   const body = String(data?.body ?? '');
+  if (data?.error === 'host_not_found') return { artifact: { id: ctx.newId(), kind: 'api', title: `${action.method} ${host}`, method: action.method, host, status: 0, ok: false, body: hostNotFoundSummary(host) }, result: { tool: 'api_request', ok: false, summary: hostNotFoundSummary(host) }, needsFollowUp: true }; // API_HOST_FIX: host que não existe (ex.: api.gitmoon.dev)
   const note = data?.error === 'timeout' ? 'A API não respondeu em 20 segundos.' : data?.error ? 'Falha de rede ao chamar a API.' : '';
   return {
     artifact: { id: ctx.newId(), kind: 'api', title: `${action.method} ${host}`, method: action.method, host, status, ok: !!data?.ok, body: body || note },
@@ -735,6 +776,7 @@ function receiptsSummary(receipts: Array<{ kind: string; store?: string; total?:
 export async function runGithub(action: Extract<AgentAction, { tool: 'github' }>, ctx: ActionContext): Promise<ActionOutcome> {
   const { tool: _tool, ...op } = action;
   const ghOp = op as GithubOp;
+  if (isGitmoonOnlyOp(ghOp.op)) return runGitmoonOp(ghOp, ctx.approveApi); // GITMOON_REPOS: repositório no GitMoon da própria pessoa (sem GitHub, sem chave no modelo)
   if (isGithubWrite(ghOp)) {
     const ok = await ctx.approveApi({
       method: 'GITHUB', url: describeGithubOp(ghOp), host: 'GitHub (sua conta conectada)',
@@ -1119,6 +1161,7 @@ async function gmailFailure(tool: AgentAction['tool'], error: unknown, fallback:
   const code = await functionErrorCode(error);
   if (code === 'insufficient_credits' || code === 'deduction_failed') return followUp(tool, false, GMAIL_NO_CREDITS, GMAIL_NO_CREDITS);
   if (code?.startsWith('rate_limit_exceeded')) return followUp(tool, false, 'Muitos pedidos em pouco tempo. Aguarde um minuto e tente de novo.');
+  if (code === 'gmail_ecosystem_off') return followUp(tool, false, GMAIL_ECO_OFF, GMAIL_ECO_OFF);
   if (code === 'gmail_needs_reconsent') return { ...followUp(tool, false, GMAIL_RECONSENT), panel: 'connectors' };
   if (code === 'label_not_found') return followUp(tool, false, 'Esse rótulo não existe no Gmail.');
   if (code === 'attachment_not_found') return followUp(tool, false, 'Esse anexo não está nesse e-mail.');
@@ -1183,6 +1226,34 @@ async function runGmailModify(action: Extract<AgentAction, { tool: 'gmail_modify
   if (error) return gmailFailure('gmail_modify', error, 'Não foi possível organizar no Gmail agora.');
   const labels = action.labels?.length ? ` "${action.labels.join('", "')}"` : '';
   return followUp('gmail_modify', true, `Pronto: ${what} ficou ${GMAIL_MODIFY_DONE[action.op]}${labels}.`);
+}
+
+/** Ecossistema Gmail (VERTAL_GMAIL_ECOSYSTEM_*, só allowlist): resposta 403 gmail_ecosystem_off fora dela. */
+const GMAIL_ECO_OFF = 'Essa função do Gmail ainda não está liberada para esta conta.';
+
+async function runGmailLabels(): Promise<ActionOutcome> {
+  const account = await gmailAccount();
+  if (!account) return { ...followUp('gmail_labels', false, NOT_CONNECTED('O Gmail')), panel: 'connectors' };
+  const { data, error } = await supabase.functions.invoke('gmail-list-messages', { body: { accountId: account.id, chatCharge: crypto.randomUUID(), labels: true } });
+  if (error) return gmailFailure('gmail_labels', error, 'Não foi possível ler os rótulos do Gmail agora.');
+  const labels = ((data?.labels ?? []) as Array<{ name: string; type: string }>);
+  const user = labels.filter((l) => l.type !== 'system').map((l) => l.name);
+  return followUp('gmail_labels', true, `Conta ${account.email}. Rótulos seus (${user.length}): ${user.join(', ') || '(nenhum)'}. Do sistema: INBOX, STARRED, IMPORTANT, SENT, DRAFT, SPAM, TRASH.`);
+}
+
+async function runGmailWaitCode(action: Extract<AgentAction, { tool: 'gmail_wait_code' }>): Promise<ActionOutcome> {
+  const account = await gmailAccount();
+  if (!account) return { ...followUp('gmail_wait_code', false, NOT_CONNECTED('O Gmail')), panel: 'connectors' };
+  const { data, error } = await supabase.functions.invoke('gmail-list-messages', {
+    body: {
+      accountId: account.id, chatCharge: crypto.randomUUID(),
+      waitCode: { from: action.from, domain: action.domain, subject: action.subject, kind: action.kind ?? 'any', timeoutSec: action.seconds ?? 40, sinceMs: Date.now() - 15 * 60_000 },
+    },
+  });
+  if (error) return gmailFailure('gmail_wait_code', error, 'Não foi possível ler o Gmail agora.');
+  const d = (data ?? {}) as { found?: boolean; code?: string | null; link?: string | null; from?: string; subject?: string; threadId?: string };
+  if (!d.found) return followUp('gmail_wait_code', true, `Nenhum e-mail de confirmação chegou ainda em ${account.email}. Peça ao site para reenviar e tente de novo.`);
+  return followUp('gmail_wait_code', true, `E-mail de ${d.from ?? '?'} ("${d.subject ?? ''}", thread: ${d.threadId ?? '?'}). ${d.code ? `Código: ${d.code}. ` : ''}${d.link ? `Link de confirmação: ${d.link}` : ''}`.trim());
 }
 
 async function runGmailAttachment(action: Extract<AgentAction, { tool: 'gmail_attachment' }>): Promise<ActionOutcome> {
@@ -1326,9 +1397,12 @@ async function runMcp(action: Extract<AgentAction, { tool: 'mcp_call' }>, ctx: A
 /** Executa uma ação. Nunca lança: falhas voltam em `error`. */
 export async function runAction(action: AgentAction, ctx: ActionContext): Promise<ActionOutcome> {
   try {
+    if ((action as { tool: string }).tool === 'squad') return (await runMarketingSquad(action as never, { userId: ctx.userId, newId: ctx.newId, onProgress: ctx.onProgress, approveApi: ctx.approveApi as never })) as unknown as ActionOutcome; // MARKETING_SQUAD: com o cartão de preço (o total aparece e só roda com Aprovar)
     if ((action as { tool: string }).tool === 'domain_buy') return await runDomainBuyAction(action as unknown as DomainBuyAction); // DOMAIN_BUY: só abre o cartão (cobra só no "Aprovar" do cliente)
+    if ((action as { tool: string }).tool === 'agent_pay') return await runAgentPayAction(action as unknown as AgentPayAction); // AGENT_PAY: só abre o cartão (cobra só no toque em "Pagar")
     switch (action.tool) {
       case 'image': {
+        if (mediaV2BuildOn()) return (await runImageV2Action(action, ctx)) as unknown as ActionOutcome; // MEDIA_V2: proporção, foto enviada, pedido melhorado
         const { data, error } = await supabase.functions.invoke('creative-router', {
           body: { tool: 'image', prompt: action.prompt, metadata: { source: 'vertal_chat' } },
           headers: idem(),
@@ -1372,6 +1446,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
       case 'music':
         return await runMusic(action, ctx);
       case 'ebook': {
+        if ('pages' in action && action.pages) { const ebookPagesOut = await runEbookPages({ topic: action.topic, pages: action.pages }, { invoke: (fn, o) => supabase.functions.invoke(fn, o), idempotencyKey: crypto.randomUUID(), onProgress: ctx.onProgress }); if (!ebookPagesOut.ok) return fail('ebook', ebookPagesOut.message); return { artifact: { id: ctx.newId(), kind: 'ebook', title: ebookPagesOut.title || titleFrom(action.topic), content: ebookPagesOut.content, cover: ebookPagesOut.cover }, result: { tool: 'ebook', ok: true, summary: `Ebook "${ebookPagesOut.title}" com ${ebookPagesOut.pages} páginas (pedido: ${ebookPagesOut.pagesRequested}; ${ebookPagesOut.credits} créditos).` } }; } // EBOOK_PAGES
         const { data, error } = await supabase.functions.invoke('creative-ebook', {
           body: { topic: action.topic, chapters: action.chapters },
           headers: idem(),
@@ -1499,6 +1574,10 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
         return await runAutomatisch(action, ctx);
       case 'dns': return await runDns(action, ctx); // DNS_TOOLS
       case 'cameras': return await runCameras(action, { userId: ctx.userId }); // VERTAL_CAMERAS
+      case 'game_publish': return await runGamePublish(action); // GAME_PUBLISH
+      case 'game_agent': return (await runGameAgent(action, { agent: 'chat', onProgress: ctx.onProgress })) as unknown as ActionOutcome; // GAME_AGENTS
+      case 'chain_studio': return await runChainStudio(action); // CHAIN_STUDIO
+      case 'provision': return await runProvision(action, ctx); // PROVISIONING: prepare → cartão → execute
       case 'huginn':
         return await runHuginn(action, ctx);
       case 'fluxos':
@@ -1516,6 +1595,11 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
       }
       case 'voice_clone':
         return await runVoiceClone(action, ctx);
+      case 'sing': return (await runVertalSingAction(action, ctx)) as unknown as ActionOutcome; // VERTAL_SING
+      case 'dance': case 'cinema': return (await runVertalDanceAction(action, ctx)) as unknown as ActionOutcome; // VERTAL_DANCE_CHAT
+      case 'video_autocut': return (await runVertalAutocutAction(action, ctx)) as unknown as ActionOutcome; // VERTAL_AUTOCUT
+      case 'squad': return (await runMarketingSquad(action, { userId: ctx.userId, newId: ctx.newId, onProgress: ctx.onProgress })) as unknown as ActionOutcome; // MARKETING_SQUAD
+      case 'web_growth': return (await runWebGrowth(action, { approveApi: ctx.approveApi as never })) as unknown as ActionOutcome; // WEB_GROWTH
       case 'weather':
         return await runWeather(action);
       case 'web_search':
@@ -1536,6 +1620,10 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
         return await runGmailModify(action, ctx);
       case 'gmail_attachment':
         return await runGmailAttachment(action);
+      case 'gmail_labels':
+        return await runGmailLabels();
+      case 'gmail_wait_code':
+        return await runGmailWaitCode(action);
       case 'slack_send':
         return await runSlackSend(action, ctx);
       case 'channel_send':
@@ -1672,7 +1760,10 @@ async function runFigcraft(action: Extract<AgentAction, { tool: 'figcraft' }>, c
 
 /** Texto curto do que o agente está fazendo (cartão de progresso). */
 export function actionLabel(action: AgentAction): string {
+  if (action.tool === 'github' && isGitmoonOnlyOp(action.op)) return gitmoonActionLabel(action.op); // GITMOON_REPOS
   if ((action as { tool: string }).tool === 'domain_buy') return domainBuyActionLabel(action as unknown as DomainBuyAction, navUiLang()); // DOMAIN_BUY (flag: idioma da conversa)
+  if ((action as { tool: string }).tool === 'agent_pay') return agentPayActionLabel(action as unknown as AgentPayAction); // AGENT_PAY (idioma do pedido)
+  if (action.tool === 'music' && 'voice' in action && action.voice) return chatMusicActionLabel(chatMusicLang()); // CHAT_MUSIC_FIX
   switch (action.tool) {
     case 'image': return 'Criando imagem';
     case 'design': return 'Criando design no Design Premium';
@@ -1681,7 +1772,7 @@ export function actionLabel(action: AgentAction): string {
     case 'slides': return 'Montando apresentação no Vertal Office';
     case 'email': return 'Redigindo e-mail';
     case 'canvas': return 'Desenhando no Canvas';
-    case 'app': return 'Construindo aplicativo no Dev Code';
+    case 'app': return cardText('buildingApp', navUiLang()); // CHAT_CARD_LANG: no idioma da conversa (null = de sempre)
     case 'music': return 'Compondo música (1 a 3 min)';
     case 'spotify': return 'Falando com o Spotify';
     case 'ebook': return 'Escrevendo ebook (pode levar alguns minutos)';
@@ -1705,7 +1796,11 @@ export function actionLabel(action: AgentAction): string {
     case 'github': return action.op === 'list_repos' ? 'Lendo seus repositórios no GitHub' : 'Preparando ação no GitHub (você confirma antes)';
     case 'youtube': return action.url ? 'Abrindo o vídeo no player' : 'Buscando no YouTube';
     case 'automatisch': return 'Falando com o seu Vertal Fluxos (você aprova cada chamada)';
+    case 'chain_studio': { const cl = navUiLang(); return action.op === 'open' ? (cl === 'en' ? 'Opening Vertal Chain Studio' : cl === 'es' ? 'Abriendo Vertal Chain Studio' : 'Abrindo o Vertal Chain Studio') : (cl === 'en' ? 'Checking Vertal Chain Studio' : cl === 'es' ? 'Consultando Vertal Chain Studio' : 'Consultando o Vertal Chain Studio'); } // CHAIN_STUDIO
+    case 'game_publish': return action.op === 'open' ? 'Abrindo a tela Publicar jogo' : action.op === 'online_check' ? 'Testando ao vivo conquistas, save na nuvem e placar do jogo' : 'Vendo o que já está conectado para publicar'; // GAME_PUBLISH
+    case 'game_agent': return action.op === 'create' ? 'Criando o jogo 3D no Vibe Code (Vertal Game Kit)' : action.op === 'check' ? 'Rodando o self-test do jogo' : action.op === 'fix' ? 'Corrigindo o jogo no Vibe Code' : action.op === 'export' ? 'Exportando o jogo' : action.op === 'qa' ? 'Checando o jogo por visão' : 'Consultando o agente de jogos'; // GAME_AGENTS
     case 'cameras': return action.op === 'list' || action.op === 'status' || action.op === 'rule_list' ? 'Consultando suas câmeras' : action.op === 'record_start' ? 'Pedindo ao painel de câmeras para gravar' : action.op === 'describe' ? 'Olhando a câmera agora' : 'Falando com o painel de câmeras'; // VERTAL_CAMERAS
+    case 'provision': return 'Preparando no seu Cofre (você confirma antes)'; // PROVISIONING
     case 'dns': return action.name === 'dns_list_records' || action.name === 'dns_check_delegation' ? 'Consultando o DNS do seu domínio' : 'Preparando a mudança no DNS (você confirma antes)'; // DNS_TOOLS
     case 'fluxos': return action.op === 'run' ? (action.kind === 'action' ? `Executando no ${action.app} pelo Vertal Fluxos (você aprova antes)` : `Buscando no ${action.app} pelo Vertal Fluxos`) : `Consultando o ${action.app} no Vertal Fluxos`;
     case 'huginn': return action.op === 'create_fluxos_agent' ? `Criando um agente que usa o ${action.app} pelo Vertal Fluxos (você aprova antes)` : action.op.startsWith('connect_') ? 'Ligando o Vertal Agentes ao Vertal Fluxos (você aprova antes)' : 'Falando com o seu Vertal Agentes (você aprova cada chamada)';
@@ -1715,6 +1810,11 @@ export function actionLabel(action: AgentAction): string {
     case 'open_panel': return 'Abrindo painel';
     case 'voice_clone':
       return action.op === 'sing' ? 'Cantando a música com a sua voz (1 a 4 min)' : action.op === 'speak' ? 'Gerando o áudio com a sua voz' : action.op === 'list' ? 'Consultando suas vozes' : 'Abrindo o Clonador de voz';
+    case 'sing': return vertalSingActionLabel(vertalSingUiLang()); // VERTAL_SING
+    case 'dance': case 'cinema': return vertalDanceActionLabel(action.tool); // VERTAL_DANCE_CHAT
+    case 'video_autocut': return vertalAutocutActionLabel(); // VERTAL_AUTOCUT
+    case 'squad': return squadActionLabel(action); // MARKETING_SQUAD
+    case 'web_growth': return webGrowthActionLabel(action); // WEB_GROWTH
     case 'weather': return 'Consultando o clima';
     case 'web_search': return 'Buscando na web';
     case 'gmail_search': return 'Lendo o Gmail';
@@ -1724,6 +1824,8 @@ export function actionLabel(action: AgentAction): string {
     case 'gmail_forward': return 'Encaminhando e-mail pelo Gmail (você confirma antes)';
     case 'gmail_modify': return action.op === 'trash' ? 'Movendo para a lixeira do Gmail (você confirma antes)' : 'Organizando o Gmail';
     case 'gmail_attachment': return 'Lendo o anexo no Gmail';
+    case 'gmail_labels': return 'Lendo os rótulos do Gmail';
+    case 'gmail_wait_code': return 'Esperando o e-mail de confirmação no Gmail';
     case 'slack_send': return 'Enviando mensagem no Slack';
     case 'channel_send': return `Enviando mensagem pelo ${CHANNEL_NAME[action.channel]}`;
     case 'channel_inbox': return 'Lendo as mensagens dos canais';
@@ -1732,10 +1834,11 @@ export function actionLabel(action: AgentAction): string {
     case 'figcraft': return 'Trabalhando no figCraft';
     case 'cad': return action.op === 'open' ? 'Abrindo o Auto Cadê' : 'Desenhando a planta no Auto Cadê (IA)';
     case 'web_read': {
+      const rl = navUiLang(); // CHAT_LANG: no idioma da conversa (null = de sempre)
       try {
-        return `Lendo ${new URL(action.url).host}`;
+        return `${rl === 'en' ? 'Reading' : rl === 'es' ? 'Leyendo' : 'Lendo'} ${new URL(action.url).host}`;
       } catch {
-        return 'Lendo a página';
+        return rl === 'en' ? 'Reading the page' : rl === 'es' ? 'Leyendo la página' : 'Lendo a página';
       }
     }
     case 'memory': return action.op === 'forget' ? 'Esquecendo da memória' : 'Consultando a memória';
@@ -1744,7 +1847,11 @@ export function actionLabel(action: AgentAction): string {
     case 'world_time': return 'Consultando o horário no mundo';
     case 'alarm': return 'Ajustando alarmes';
     case 'timer': return 'Ajustando timer';
-    case 'vibe_code':
+    case 'vibe_code': {
+      const vl = navUiLang(); // CHAT_LANG: no idioma da conversa (null = de sempre)
+      if (vl === 'en') return action.op === 'status' ? 'Checking Vibe Code' : action.op === 'ask' ? 'Asking Vibe Code' : 'Working in Vibe Code (may take a few minutes)';
+      if (vl === 'es') return action.op === 'status' ? 'Consultando Vibe Code' : action.op === 'ask' ? 'Preguntando a Vibe Code' : 'Trabajando en Vibe Code (puede tardar unos minutos)';
       return action.op === 'status' ? 'Consultando o Vibe Code' : action.op === 'ask' ? 'Perguntando ao Vibe Code' : 'Trabalhando no Vibe Code (pode levar alguns minutos)';
+    }
   }
 }

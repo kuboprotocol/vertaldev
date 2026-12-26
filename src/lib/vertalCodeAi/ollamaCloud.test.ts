@@ -24,6 +24,8 @@ const BASE = {
   VERTAL_OLLAMA_URL: 'https://llm.vertalrun.com',
   VERTAL_OLLAMA_TOKEN: 'vm',
   VERTAL_OLLAMA_MAX_INPUT_TOKENS: '3000',
+  // Prazos antigos (75 s VM / 60 s GPU) testados aqui; a cadeia rápida (padrão) tem testes próprios.
+  VERTAL_CODE_AI_FAST_CHAIN: 'false',
 };
 const GPU = { VERTAL_OLLAMA_URL_2: 'https://gpu.modal.run', VERTAL_OLLAMA_TOKEN_2: 'gpu', VERTAL_OLLAMA_MAX_INPUT_TOKENS_2: '12000' };
 const env = (extra: Record<string, string> = {}, cfg: Record<string, string> = CLOUD_CFG) =>

@@ -19,9 +19,11 @@ export const WELCOME_DEFAULTS = {
   docsUrl: "https://vertal.dev/docs",
   /** PNG público do logo Vertal (ícone do PWA, 512×512, fundo escuro), já servido pelo site. */
   logoUrl: "https://vertal.dev/pwa-512x512.png",
-  /** Endereço de suporte que já existe no repo (src/components/ErrorBoundary.tsx). */
-  replyTo: "support@kubovibe.dev",
+  /** Responder vai para a caixa do vertal.dev (o domínio antigo saiu do ar). Mesmo reply-to do aviso do 1º app. */
+  replyTo: "contato@vertal.dev",
   fromName: "Vertal",
+  /** Remetente no domínio verificado do Resend (vertalrun.com). Outro domínio é ignorado (ver vertalEmail/resend.ts). */
+  fromAddress: "ola@vertalrun.com",
   /** Janela para mandar depois da confirmação do e-mail (ou 1º login com Google). */
   maxAccountAgeHours: 168,
   /** Estado real hoje: CRM e Vibe Pay ainda fechados para o público (allowlist / "em desenvolvimento"). */
@@ -36,11 +38,14 @@ export interface WelcomeConfig {
   siteUrl: string;
   replyTo: string;
   fromName: string;
+  fromAddress: string;
   maxAccountAgeHours: number;
   crmOpen: boolean;
   vibePayOpen: boolean;
   /** Vazio = todas as contas novas. Com ids = só essas (para o Laércio testar sozinho primeiro). */
   userIds: string[];
+  /** Corte (ms epoch): contas criadas ANTES disto nunca recebem (sem backfill). Lista vazia exige corte. */
+  notBefore: number | null;
 }
 
 type Env = Record<string, string | undefined>;
@@ -76,16 +81,27 @@ export function welcomeConfig(env: Env): WelcomeConfig | null {
     replyTo: email(c.replyTo, WELCOME_DEFAULTS.replyTo),
     fromName:
       typeof c.fromName === "string" && /^[\w .-]{1,40}$/.test(c.fromName.trim()) ? c.fromName.trim() : WELCOME_DEFAULTS.fromName,
+    fromAddress: email(c.fromAddress, WELCOME_DEFAULTS.fromAddress),
     maxAccountAgeHours: Number.isFinite(hours) && hours > 0 ? Math.min(720, hours) : WELCOME_DEFAULTS.maxAccountAgeHours,
     crmOpen: c.crmOpen === undefined ? WELCOME_DEFAULTS.crmOpen : truthy(c.crmOpen),
     vibePayOpen: c.vibePayOpen === undefined ? WELCOME_DEFAULTS.vibePayOpen : truthy(c.vibePayOpen),
     userIds: Array.isArray(c.userIds) ? c.userIds.filter((x): x is string => typeof x === "string" && UUID_RE.test(x)) : [],
+    notBefore: parseNotBefore(c.notBefore),
   };
 }
 
+function parseNotBefore(v: unknown): number | null {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(v.trim())) return null;
+  const t = Date.parse(v.trim());
+  return Number.isFinite(t) ? t : null;
+}
+
 /** v2 vale para este usuário? (config ligada + allowlist vazia ou contendo o id). */
+// Aberto a todos (lista vazia) SÓ com corte notBefore: sem ele, contas antigas (≤ 7 dias) receberiam — falha fechada.
 export function welcomeAppliesTo(cfg: WelcomeConfig | null, userId: string): cfg is WelcomeConfig {
-  return !!cfg && (cfg.userIds.length === 0 || cfg.userIds.includes(userId));
+  if (!cfg) return false;
+  if (cfg.userIds.length > 0) return cfg.userIds.includes(userId);
+  return cfg.notBefore !== null;
 }
 
 // ───────────────────────────── Nome ─────────────────────────────

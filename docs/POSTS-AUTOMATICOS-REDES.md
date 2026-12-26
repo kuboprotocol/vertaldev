@@ -50,6 +50,38 @@ em `src/pages/DocsPage.tsx`, resumo para buscadores em `DOCS_OVERVIEW` de `src/c
 Migração: `supabase/migrations/20261207010000_social_posts.sql` (aditiva: `social_post_series`, `social_posts`, RLS só
 leitura do dono). Cron: job `social-posts-tick` a cada minuto (SQL em "Ligar", abaixo). Sem edge function nova.
 
+## O que o Vertal Chat diz (SOCIAL_READY, 24/12/2026)
+
+Caso real: pedido "posta no X do @Vertaldev a cada 3 horas" → o chat dizia "não consigo, a ferramenta social não está
+ligada" e criava só um lembrete no Agendador, sem dizer o que faltava. Agora, quando a conversa fala de postar nas redes,
+o `creative-router` confere o estado **real** da conta e põe uma regra perto do pedido
+(`supabase/functions/_shared/socialPosts/readiness.ts`, via `socialReadinessEdge` em `edge.ts`):
+
+- **Pronta** (flag ligada para a conta + X `connected` em `fluxos_connections`): o chat usa `{"tool":"social","op":"schedule",...}`;
+  o **Permitir** no cartão é a aprovação única e a série publica sozinha. Proibido criar lembrete ou dizer "não consigo".
+- **Faltando**: lista curta e em ordem do que falta (liberar a flag; terminar de conectar o X em Conectores; para o dono,
+  saldo na API do X). Cliente comum não vê nome de segredo nem custo da API.
+- **Sempre**: recusa seguidores/curtidas/follows/respostas automáticas em massa e **não promete série pelo navegador**
+  (as [regras de automação do X](https://help.x.com/en/rules-and-policies/x-automation) proíbem "non-API-based forms of
+  automation, such as scripting the website", com risco de suspensão permanente). Um post agora pelo navegador, aprovado, pode.
+- Kill switch: `VERTAL_SOCIAL_READY=off`. Engine guard: só linhas novas marcadas `SOCIAL_READY` no `creative-router`.
+
+Estado conferido em 24/12/2026 (conta do Laércio): conexão `twitter` em `pending` desde 26/11 (o login no X não terminou),
+nenhuma série/post, sem job `social-posts-tick` no pg_cron, flags `SOCIAL_POSTS_*` desligadas.
+
+## Plano B pelo navegador quando a API do X está sem saldo (SOCIAL_BROWSER_FALLBACK, 24/12/2026)
+
+Pedido do Laércio: sem saldo na API do X, o agente publica pelo navegador. Limites (`_shared/socialPosts/browserFallback.ts`):
+
+- Só **um post por vez**, só com o usuário no chat e só depois do **sim dele para aquele post**. O `publish` que falha por
+  falta de saldo da API do X (`payment` vindo da API, não da falta de créditos do Vertal) volta com `fallback`: o chat explica,
+  pergunta e, com o sim, chama `navigator run` em `https://x.com/compose/post` com o texto exato (tarefa fixa: digitar,
+  conferir, postar uma vez, devolver o link; não curtir, seguir nem responder).
+- **A série nunca cai no navegador.** O cron para a série e o aviso diz que o plano B existe quando o usuário estiver no chat.
+  As regras de automação do X proíbem automatizar o site por script; um post por vez, pedido e confirmado pelo dono da
+  conta, é o mais perto disso que o Vertal faz, e ainda tem risco para a conta.
+- A regra "Postagem automática no X" (readiness) passa a citar o plano B. Kill switch: `VERTAL_SOCIAL_BROWSER_FALLBACK=off`.
+
 ## Peças
 
 | Peça | Arquivo |

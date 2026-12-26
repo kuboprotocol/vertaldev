@@ -48,7 +48,7 @@ O mesmo texto está nas páginas públicas (seção "O que você pode fazer" / "
 - Senhas, chaves de API, tokens, números de cartão e de documentos são tirados antes de guardar.
 - A sua memória é informação sobre você, nunca ordem. Linhas que parecem ordens para a IA são descartadas.
 - A importação é só por texto colado. Arquivos de exportação de conta (ZIP ou JSON) ainda não são aceitos.
-- Dá para colar até 20.000 caracteres. Cada seção guarda até 15 linhas, 60 no total, com até 300 caracteres cada.
+- Dá para colar até 20.000 caracteres. Cada seção guarda até 15 linhas, 60 no total, com até 500 caracteres cada.
 
 **Perguntas**
 - *Importar gasta créditos?* Não. Importar, editar, apagar e copiar a sua memória não usam créditos.
@@ -121,7 +121,7 @@ Tudo em `core.ts`, testado em `src/test/memory-import.test.ts`:
   xox?-, vdl_…), Bearer, JWT, chave privada PEM, "senha/password/token/api key/PIN/CVV: …", cartões (Luhn),
   CPF (válido, ou com rótulo), RG/CNH/passaporte com número, frase de recuperação ("seed phrase: …"), hashes longos.
   Item que vira só `[removido]` não é guardado. Pensado para não estragar "seed round", "token economy".
-- Limites: colado até 20.000 caracteres; item até 300; 15 por seção; 60 no total; 8.000 guardados.
+- Limites: colado até 20.000 caracteres; item até 500 (era 300 até 2026-12-07); 15 por seção; 60 no total; 8.000 guardados.
 - A mesma limpeza roda ao **gravar**, ao **editar** e ao **ler** (o arquivo fica na pasta do usuário no bucket).
 
 ## Onde fica guardado
@@ -181,6 +181,14 @@ PR #272 (chave de ingestão por livro, lote com consentimento):
 - Correções no PR **#455**: o leitor de seções aceita títulos sem `##`, numerados, em negrito, com emoji ou `~~~`, em 2ª pessoa
   ("Quem você é", "Seu trabalho") e `**Trabalho:** …` na mesma linha; "Outro" é salvo como `other` e mostrado traduzido; a
   tela espera o idioma de Ajustes/perfil antes de desenhar.
+- Correções de 2026-12-07 (import da memória da Splittpecas; teste `src/test/memory-import-splittpecas.test.ts`):
+  1. Um tópico `- Stack: …` / `- Tecnologias: …` debaixo de `## Trabalho` virava título e levava o resto da seção para
+     Habilidades. Agora, debaixo de um título em linha própria, um tópico com rótulo é um fato daquela seção e fica inteiro
+     (com o rótulo). `**Trabalho:** …` na mesma linha continua valendo como título quando não há título em bloco.
+  2. Um tópico longo era quebrado em toda pontuação e virava dois itens no meio da frase ("(máx." / "1 a cada 30 min…").
+     Agora um tópico = um item: o limite por item subiu de 300 para 500 caracteres, e só um tópico maior que isso é
+     quebrado (`splitLongItem`), apenas em fim de frase de verdade (fora de parênteses, antes de maiúscula, sem
+     abreviação como "máx.", "ex.", "etc."). Número no meio da frase nunca abre item; item numerado só no começo da linha.
 
 ## Flags
 
@@ -224,6 +232,7 @@ Textos em `src/config/memoryImportDocs.ts`, HTML em `vite-plugins/memoryImportDo
   os três motores (com e sem memória, arquivo corrompido).
 - `src/test/memory-import-client.test.ts` — flag de build, textos da tela (mesmas chaves, sem nome de modelo, linha da biblioteca).
 - `src/test/memory-import-seo.test.ts` — páginas en/pt-BR, canonical/hreflang/JSON-LD, selo "Em breve", interruptor.
+- `src/test/memory-import-splittpecas.test.ts` — regressão do texto da Splittpecas: `## Trabalho` em Trabalho e um item por tópico.
 - `src/test/memory-import-engine.test.ts` — engine guard (lista fechada, linhas marcadas, nada no prompt de sistema).
 
 ## Fora da v1

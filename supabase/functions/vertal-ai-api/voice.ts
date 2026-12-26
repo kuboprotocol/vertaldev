@@ -16,6 +16,7 @@
 // pronto; saldo zerado → 402. Liga com VERTAL_OWN_VOICE_API_ENABLED (VERTAL_GPU_CONFIG). Depende das tabelas de
 // docs/vertal-code-ai/proposed-migration-voice-api.sql (não aplicada) e do app Modal vertal-voice.
 import { corsHeaders } from "../_shared/cors.ts";
+import { enginePausedError, readEngineResponse, type EngineKind } from "../_shared/vertalCodeAi/enginePaused.ts";
 import { hashAiKey, bearerFrom, checkKeyRow } from "../_shared/vertalCodeAi/apiKeys.ts";
 import { checkSpend, MICRO } from "../_shared/vertalCodeAi/pricing.ts";
 import { expandBillingEnv, loadBilling, pickBillingLocale, priceRequest, wholesaleBalanceGate, type BillingConfig } from "../_shared/vertalCodeAi/billing.ts";
@@ -34,6 +35,11 @@ export function json(status: number, body: unknown, extra: Record<string, string
 }
 export const fail = (status: number, code: string, message: string, extra: Record<string, unknown> = {}) =>
   json(status, { error: { message, type: status === 402 ? "insufficient_quota" : status === 401 ? "authentication_error" : "invalid_request_error", code, ...extra } });
+/** Motor Modal pausado pela conta (limite de gasto/workspace desativado): 503 claro, nada cobrado. */
+export const pausedFail = (kind: EngineKind, req: Request) => {
+  const e = enginePausedError(kind, req.headers.get("Accept-Language"));
+  return json(e.status, e.body, e.headers);
+};
 const missingTable = (e: any) => !!e && (e.code === "42P01" || e.code === "PGRST205" || /does not exist|schema cache/i.test(String(e.message ?? "")));
 
 function voiceEnv(): Env {
@@ -346,11 +352,14 @@ async function submit(req: Request, admin: any, k: { row: KeyRow; spentMicro: nu
   payload.reference_url = ref.data.signedUrl;
 
   let providerId = "";
+  let paused = false;
   try {
     const r = await fetch(`${eng.url}/submit`, { method: "POST", headers: { ...eng.auth, "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(30_000) });
-    const d = await r.json().catch(() => ({}));
+    const { data: d, paused: p } = await readEngineResponse(r);
+    paused = p;
     if (r.ok && typeof d?.id === "string") providerId = d.id;
   } catch { /* abaixo */ }
+  if (!providerId && paused) return pausedFail("voice", req);
   if (!providerId) return fail(503, "voice_engine_unavailable", "The voice engine is busy. Try again shortly. Nothing was charged.");
 
   const { error } = await admin.from("vertal_api_voice_jobs").insert({

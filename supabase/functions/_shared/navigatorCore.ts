@@ -669,6 +669,11 @@ export interface NavigatorPending {
   prefillUsername?: string;
   /** Login do Google numa tarefa de e-mail: oferecer o conector do Gmail. */
   connector?: "gmail";
+  /** NAV_LOGIN_CARD: cartão com opções ("Entrar com Google/Apple…", "Abrir navegador ao vivo"). */
+  loginCard?: boolean;
+  providers?: string[];
+  /** A página só tem botões de provedor (sem campo de usuário/senha). */
+  providersOnly?: boolean;
   /** Nomes das variáveis que o cartão vai criar/atualizar no Cofre. */
   saveAs?: Record<string, string>;
   /** Pagamento: assinatura recorrente, período e termos de renovação como a página diz. */
@@ -728,6 +733,13 @@ export function sanitizePending(pending: unknown): NavigatorPending[] {
         if (p.connector === "gmail") out.connector = "gmail";
         const lf = Array.isArray(p.loginFields) ? p.loginFields : [];
         if (out.kind === "login") out.loginFields = (["username", "password"] as const).filter((f) => lf.includes(f));
+        // NAV_LOGIN_CARD: opções do cartão (provedores que a página mostra; nunca clicados sem o usuário escolher).
+        if (out.kind === "login" && p.loginCard === true) {
+          out.loginCard = true;
+          const pr = (Array.isArray(p.providers) ? p.providers : []).filter((x): x is string => typeof x === "string" && ["google", "apple", "microsoft", "facebook", "github", "x"].includes(x));
+          if (pr.length) out.providers = [...new Set(pr)].slice(0, 6);
+          if (p.providersOnly === true && pr.length) out.providersOnly = true;
+        }
         if (p.saveAs && typeof p.saveAs === "object") {
           const sa: Record<string, string> = {};
           for (const [k, v] of Object.entries(p.saveAs as Record<string, unknown>)) if (/^[a-z]{1,12}$/.test(k) && typeof v === "string" && /^[A-Z][A-Z0-9_]{1,63}$/.test(v)) sa[k] = v;

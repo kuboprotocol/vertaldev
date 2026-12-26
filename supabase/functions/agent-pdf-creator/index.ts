@@ -1,6 +1,7 @@
 // PDF Creator — devolve markdown estruturado pronto para renderização em PDF no cliente.
 // O download/render final ocorre no front (mantém edge function leve e sem libs binárias).
-import { runAgent, getSecret } from "../_shared/agentRuntime.ts";
+import { runAgent } from "../_shared/agentRuntime.ts";
+import { callLlm } from "../_shared/llm.ts";
 
 interface PdfInput {
   topic?: string;
@@ -29,27 +30,16 @@ Público-alvo: ${audience}.
 Estruture em exatamente ${Math.min(Math.max(sections, 3), 15)} seções com títulos H1/H2,
 listas, callouts e uma conclusão final acionável. Use Markdown puro.`;
 
-    const resp = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${getSecret("LOVABLE_API_KEY")}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-pro",
-        messages: [
-          { role: "system", content: sys },
-          { role: "user", content: `Tema: ${topic}` },
-        ],
-      }),
+    // Antes: gateway da Lovable (sem chave em produção → sempre falhava). Agora o mesmo LLM dos outros agentes.
+    const { content: markdown, usage } = await callLlm({
+      prefer: "kimi",
+      max_tokens: 6000,
+      messages: [
+        { role: "system", content: sys },
+        { role: "user", content: `Tema: ${topic}` },
+      ],
     });
-    if (!resp.ok) {
-      const txt = await resp.text();
-      // Melhora na saída de erro com detalhamento
-      throw new Error(`AI_GATEWAY_FAILURE (Status ${resp.status}): ${txt.slice(0, 256) || "No response body"}`);
-    }
-    const data = await resp.json();
-    const markdown = data?.choices?.[0]?.message?.content ?? "";
+    if (!markdown?.trim()) throw new Error("empty_ai_output");
 
     // Regex tolerante para garantir captura de bullets e listas numeradas em listas aninhadas
     const bulletRegex = /^[ \t]*([*+-]|\d+[.)])[ \t]+(.+)$/gm;
@@ -65,7 +55,7 @@ listas, callouts e uma conclusão final acionável. Use Markdown puro.`;
         extracted_bullets: bullets,
         bullet_count: bullets.length,
         render_hint: "client_pdf",
-        usage: data?.usage ?? null,
+        usage: usage ?? null,
       },
     };
   })

@@ -1,0 +1,2 @@
+2bef8f9ad6744dfaba2b2b497ef7281eb44a5d7dfc3168376059d6c967de3bda  vertal-chat-extension-chrome-0.1.2.zip
+9a30b79848c6ffb89b1dbfa71d9532742ae42991dd5fdadc8b0b0c6798926119  vertal-chat-extension-firefox-0.1.2.zip

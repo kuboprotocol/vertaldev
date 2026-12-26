@@ -11,6 +11,7 @@
 //   - tool_choice "required" ou uma função específica: resposta sem chamada → próximo da cadeia.
 import { shouldFallback, type VcaChatMessage, type VcaEffort, type VcaModel } from "./router.ts";
 import { GatewayError, estimateTokens, type GatewayResult, type Usage } from "./gateway.ts";
+import type { QuotaEvent } from "./freeQuota.ts";
 
 export interface ToolFunctionDef {
   name: string;
@@ -197,6 +198,10 @@ export interface ToolGatewayOptions {
   budgetMs?: number;
   fetchImpl?: typeof fetch;
   log?: (msg: string) => void;
+  /** Prazo de cada tentativa (ms). Ausente = como antes (até 90 s). A API usa apiStream.attemptTimeouts. */
+  attemptTimeoutMs?: (m: VcaModel, leftMs: number, rest: VcaModel[]) => number;
+  /** Cota grátis: motivo para pular (perto do limite / em espera depois de 429) e registro do resultado. */
+  quota?: { skipReason(m: VcaModel, inputTokens: number): string | null; record(m: VcaModel, ev: QuotaEvent): void } | null;
 }
 
 export interface ToolGatewayResult extends GatewayResult<string> {
@@ -220,15 +225,26 @@ export async function callMeteredTools(o: ToolGatewayOptions): Promise<ToolGatew
   const mustCall = o.tools.toolChoice === "required" || typeof o.tools.toolChoice === "object";
   const errors: string[] = [];
   let attempts = 0;
-  for (const m of o.chain) {
+  for (let i = 0; i < o.chain.length; i++) {
+    const m = o.chain[i];
     const left = deadline - Date.now();
     if (left < 8_000) break;
+    const skip = o.quota?.skipReason(m, 0) ?? null;
+    if (skip) {
+      errors.push(`${m.id}:skip(${skip})`);
+      continue;
+    }
+    const perTry = o.attemptTimeoutMs ? o.attemptTimeoutMs(m, left, o.chain.slice(i + 1)) : Math.min(left - 3_000, 90_000);
+    if (perTry < 4_000) {
+      errors.push(`${m.id}:sem_tempo`);
+      continue;
+    }
     attempts++;
     const key = (o.env[m.keyEnv] ?? "").trim();
     try {
       const r = await f(m.url, {
         method: "POST",
-        signal: timeoutSignal(Math.min(left - 3_000, 90_000)),
+        signal: timeoutSignal(perTry),
         headers: {
           "Content-Type": "application/json",
           ...(key ? { Authorization: `Bearer ${key}` } : {}),
@@ -238,11 +254,13 @@ export async function callMeteredTools(o: ToolGatewayOptions): Promise<ToolGatew
       });
       if (!r.ok) {
         errors.push(`${m.id}:${r.status}`);
+        o.quota?.record(m, { status: r.status, headers: r.headers, errorText: "" });
         await r.body?.cancel().catch(() => undefined);
         if (shouldFallback(r.status)) continue;
         break;
       }
       const data = await r.json();
+      o.quota?.record(m, { status: r.status, headers: r.headers, inputTokens: Number(data?.usage?.prompt_tokens) || 0, outputTokens: Number(data?.usage?.completion_tokens) || 0 });
       const msg = data?.choices?.[0]?.message;
       const content = typeof msg?.content === "string" ? msg.content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim() : "";
       const calls = readToolCalls(msg, allowed);

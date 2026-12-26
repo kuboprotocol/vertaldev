@@ -20,7 +20,7 @@ import DashboardPage from '@/pages/DashboardPage'
 describe('banner de Recompensas no dashboard', () => {
   it('mostra o banner da página inicial e abre o painel de recompensas', () => {
     render(
-      <MemoryRouter initialEntries={['/dashboard']}>
+      <MemoryRouter initialEntries={['/dashboard?classico=1']}>
         <Routes>
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/recompensas" element={<p>recompensas aberto</p>} />

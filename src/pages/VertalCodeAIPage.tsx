@@ -8,6 +8,9 @@ import { supabase } from '@/integrations/supabase/client';
 import { VertalCodeAiGate } from '@/components/vertal-code-ai/VertalCodeAiGate';
 import { VertalProspectorEntryButton } from '@/components/vertal-prospector/VertalProspectorEntryButton';
 import { VertalGrowthEntryButton } from '@/components/vertal-growth/VertalGrowthEntryButton';
+import { VideoCreditCard } from '@/components/media/VideoCreditCard'; // VIDEO_FREE_DAILY
+import { fetchVideoQuote, videoLang, videoQuoteLine, type VideoQuote } from '@/lib/media/videoQuote'; // VIDEO_FREE_DAILY
+import { PicuchoEntryButton } from '@/components/picucho/PicuchoParts'; // Picucho (desligado sem VITE_VERTAL_PICUCHO)
 import { VertalSensesPanel } from '@/components/vertal-code-ai/VertalSensesPanel';
 import { VertalTeamProgress } from '@/components/vertal-code-ai/VertalTeamProgress';
 import { VertalCodeAiMemoryPanel } from '@/components/vertal-code-ai/VertalCodeAiMemoryPanel';
@@ -148,15 +151,40 @@ function VertalCodeAIScreen() {
     })();
   }, []);
 
+  // VCA_OPEN: conta aberta vê a tabela de preços antes de usar (o servidor manda em {action:"status"}).
+  const [openPrices, setOpenPrices] = useState<Record<string, number | string | null> | null>(null);
+  useEffect(() => {
+    (async () => {
+      const t = await token();
+      if (!t) return;
+      try {
+        const r = await fetch(functionUrl(), { method: 'POST', headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'status' }) });
+        const d = r.ok ? await r.json() : null;
+        if (d?.open && d.prices) setOpenPrices(d.prices);
+      } catch {
+        /* sem tabela = conta da lista antiga (sem cobrança) */
+      }
+    })();
+  }, []);
+  // VIDEO_FREE_DAILY: aviso de preço/saldo antes de gerar o vídeo (cartão com Gerar / Recarregar).
+  const [videoAsk, setVideoAsk] = useState<{ prompt: string; quote: VideoQuote; seconds?: number } | null>(null);
   /** Vertal Imagem / Vertal Vídeo: gera e mostra no balão do agente. */
   const runMedia = useCallback(
-    async (prompt: string, kind: 'imagem' | 'video') => {
+    async (prompt: string, kind: 'imagem' | 'video', confirmed = false, seconds?: number) => {
       const text = prompt.trim();
       if (!text || running) return;
       const t = await token();
       if (!t) {
         setNotice('Sign in to use VERTAL Code AI.');
         return;
+      }
+      if (kind === 'video' && !confirmed) {
+        // VIDEO_FREE_DAILY: pergunta o preço primeiro; regra desligada (404) = segue como antes.
+        const q = await fetchVideoQuote(functionUrl(), t).catch(() => null);
+        if (q) {
+          setVideoAsk({ prompt: text, quote: q });
+          return;
+        }
       }
       const runId = `r${Date.now()}`;
       const patch = (p: Partial<Extract<ChatItem, { type: 'agent' }>>) =>
@@ -174,7 +202,18 @@ function VertalCodeAIScreen() {
           const res = await postAction<{ images: string[]; text?: string; model: { label: string; cost?: string } }>(t, { action: 'image', prompt: text, images });
           patch({ media: { kind: 'image', urls: res.images }, reply: res.text || undefined, steps: [{ text: `Model: ${res.model.label} (${res.model.cost === 'self_hosted' ? 'own' : 'paid'})` }] });
         } else {
-          const sub = await postAction<{ job: string; model: { label: string; cost?: string } }>(t, { action: 'video', prompt: text });
+          let sub: { job: string; model: { label: string; cost?: string }; billing?: VideoQuote };
+          try {
+            sub = await postAction<{ job: string; model: { label: string; cost?: string }; billing?: VideoQuote }>(t, { action: 'video', prompt: text, app: 'vertal_dev', ...(seconds ? { seconds } : {}) });
+          } catch (e) {
+            // VIDEO_FREE_DAILY / VIDEO_DAILY_CHARGED: sem saldo ou vídeo do dia já feito → mostra o cartão "precisa de X, tem Y" com Recarregar.
+            if (e instanceof Error && ['insufficient_credits', 'daily_video_used', 'daily_video_too_long'].includes(e.message)) {
+              const q = await fetchVideoQuote(functionUrl(), t, seconds).catch(() => null);
+              if (q) setVideoAsk({ prompt: text, quote: q, seconds });
+            }
+            throw e;
+          }
+          if (sub.billing?.low_balance || sub.billing?.advise_short) setNotice(videoQuoteLine(videoLang(), sub.billing)); // VIDEO_FREE_DAILY
           patch({ steps: [{ text: `Model: ${sub.model.label} (${sub.model.cost === 'self_hosted' ? 'own' : 'paid'})` }, { text: 'In the queue…' }] });
           for (let i = 0; i < 60; i++) {
             await new Promise((r) => setTimeout(r, 10_000));
@@ -334,6 +373,7 @@ function VertalCodeAIScreen() {
         <Sparkles className="h-5 w-5 text-primary" aria-hidden />
         <h1 className="flex-1 truncate text-sm font-semibold">{VERTAL_CODE_AI_NAME}</h1>
         <VertalProspectorEntryButton from="code" />
+        <PicuchoEntryButton />
         <VertalGrowthEntryButton from="code" projectId={projectId || null} />
         <button type="button" aria-label="Vision, Listen and Story" onClick={() => setSensesOpen(true)} className="rounded-lg p-2 text-muted-foreground hover:bg-secondary">
           <Eye className="h-4 w-4" />
@@ -482,6 +522,32 @@ function VertalCodeAIScreen() {
         <div ref={endRef} />
       </main>
 
+      {videoAsk && (
+        <div className="mx-auto w-full max-w-3xl px-4 pb-2">
+          <VideoCreditCard
+            quote={videoAsk.quote}
+            lang={videoLang()}
+            onConfirm={() => {
+              const { prompt: p, seconds: secs } = videoAsk;
+              setVideoAsk(null);
+              void runMedia(p, 'video', true, secs ?? videoAsk.quote.seconds);
+            }}
+            onSeconds={async (secs) => {
+              // VIDEO_PER_SECOND: nova cotação para a duração escolhida (4 s = 6 créditos, 10 s = 15).
+              const t = await token();
+              const q = t ? await fetchVideoQuote(functionUrl(), t, secs).catch(() => null) : null;
+              if (q) setVideoAsk((cur) => (cur ? { ...cur, quote: q, seconds: secs } : cur));
+            }}
+            onCancel={() => setVideoAsk(null)}
+          />
+        </div>
+      )}
+      {openPrices && (
+        <p data-testid="vca-open-prices" className="mx-3 mb-1 text-[11px] text-muted-foreground">
+          {`Custos em créditos: texto nos modelos grátis 0 · GPU/modelos premium a partir de ${openPrices.text_gpu_or_paid_min} · imagem ${openPrices.image} (reserva ${openPrices.image_backup}) · vídeo ${openPrices.video_per_second ?? '—'}/s (4 s = ${Math.ceil(Number(openPrices.video_per_second ?? 0) * 4)}, 10 s = ${Math.ceil(Number(openPrices.video_per_second ?? 0) * 10)}) · foto/ouvir ${openPrices.photo} · novela ${openPrices.novela}. `}
+          <a className="underline" href={String(openPrices.recharge_url)} target="_blank" rel="noopener noreferrer">Recarregar</a>
+        </p>
+      )}
       {notice && (
         <div role="status" className="mx-3 mb-2 rounded-lg border border-border/60 bg-secondary/50 px-3 py-2 text-xs">
           {notice}

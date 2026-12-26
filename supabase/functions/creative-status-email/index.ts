@@ -45,10 +45,10 @@ serve(async (req) => {
       return new Response(JSON.stringify({ skipped: "notify_retry_off" }), { headers: corsHeaders });
     }
 
-    const orgName = (branding as any)?.org_name || "Kubo Vibe";
+    const orgName = (branding as any)?.org_name || "Vertal Dev";
     const logoUrl = (branding as any)?.logo_url || "";
     const primaryColor = (branding as any)?.primary_color || "#C9941A";
-    const siteUrl = Deno.env.get("SITE_URL") || "https://kubovibe.dev";
+    const siteUrl = Deno.env.get("SITE_URL") || "https://vertal.dev";
     const includeLink = !prefs || prefs.include_investigation_link !== false;
 
     const subjects: Record<string, string> = {

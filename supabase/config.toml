@@ -1,6 +1,10 @@
 project_id = "sccizjlpwezsgaxkclot"
 
 [functions]
+  # VGK_ONLINE (v3.2): published games call get-games ?vgk=1 without a login; the function checks the user token
+  # itself on every other path (as before).
+  [functions.get-games]
+    verify_jwt = false
   [functions.api-health-check]
     verify_jwt = false
   [functions.auth-email-hook]
@@ -12,6 +16,19 @@ project_id = "sccizjlpwezsgaxkclot"
   [functions.deploy-webhook]
     verify_jwt = false
   [functions.virtual-chat-webhook]
+    verify_jwt = false
+  [functions.whatsapp-negocio-webhook]
+    verify_jwt = false
+  # WHATSAPP_NEGOCIO: funções que nunca existiram no projeto. Declaradas aqui para a integração do Supabase com o GitHub
+  # criá-las (o GitMoon Action só atualiza funções que já existem). Exigem JWT.
+  [functions.whatsapp-negocio]
+    verify_jwt = true
+  [functions.channel-send]
+    verify_jwt = true
+  [functions.channel-inbox]
+    verify_jwt = true
+  # NEGOCIO_AUTOMACOES: webhook do bot do Telegram do cliente (o Telegram não manda JWT; a função confere o segredo).
+  [functions.telegram-negocio-webhook]
     verify_jwt = false
   [functions.virtual-chat-instagram-webhook]
     verify_jwt = false
@@ -79,3 +96,6 @@ project_id = "sccizjlpwezsgaxkclot"
   # Desligada por padrão (GAMES_OFFERWALL_ENABLED). Entrada aditiva.
   [functions.games-offerwall-postback]
     verify_jwt = false
+  # Vertal Linux (agente + terminal; flag VERTAL_LINUX_AGENT_* no VERTAL_GPU_CONFIG, desligada por padrão). Exige login. Entrada aditiva.
+  [functions.vertal-linux]
+    verify_jwt = true
