@@ -1,3 +1,4 @@
+// @vitest-environment node
 // EBOOK_PAGES: e-book do Vertal Chat com o número de páginas pedido, escrito em etapas (ver docs/VERTAL-EBOOK-PAGINAS.md).
 import { readFileSync } from "node:fs";
 import path from "node:path";
