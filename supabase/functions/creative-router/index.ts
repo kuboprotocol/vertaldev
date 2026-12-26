@@ -168,6 +168,8 @@ import { motorKey } from "../_shared/skillsMotor/vault.ts"; // VERTAL_SKILLS_MOT
 import { catalogIdsFrom, hasDeliverable, isComplaint, loadMotorConfig, motorMessage, motorReport, motorRoute, scrubSkillNames } from "../_shared/skillsMotor/motor.ts"; // VERTAL_SKILLS_MOTOR
 import { universalInputAgentMessage } from "../_shared/universalInput/server.ts"; // UNIVERSAL_INPUT_AGENT: Input Universal como ferramenta do agente (passos com a ação exata + skills ligadas; VERTAL_UNIVERSAL_INPUT_AGENT=off desliga)
 import { projectRecipesMessage } from "../_shared/projectRecipes/server.ts"; // PROJECT_RECIPES: 20 receitas de projeto (o que montar + limites) como DADOS ao lado do Input Universal; VERTAL_PROJECT_RECIPES=off desliga
+import { youtubeWatchAgentMessage, youtubeWatchOnFor, youtubeWatchOp } from "../_shared/youtubeWatch/server.ts"; // YOUTUBE_WATCH: o chat assiste o vídeo do YouTube (fala, imagem, texto na tela) pelo link; VERTAL_YOUTUBE_WATCH desligada por padrão
+import { ensureYoutubeWatchAction } from "../_shared/youtubeWatch/core.ts"; // YOUTUBE_WATCH: garante a leitura do vídeo pedido na 1ª rodada
 import { agentBudgetFor, loadLongRunConfig, longRunAllowed } from "../_shared/agentLongRun.ts"; // LONG_RUN: até 2000 passos por pedido (flag VERTAL_AGENT_LONG_RUN_*)
 import { chatLangLockEnabled, langLockLine, replyOffLanguage, translateInstruction, userLang } from "../_shared/chatLangLock.ts"; // CHAT_LANG_LOCK: tudo no idioma do usuário
 import { chatGitmoonRouteEnabled, ensureGitmoonCreateAction, gitmoonCreateAlreadyTried } from "../_shared/chatGitmoonRoute.ts"; // GITMOON_REPOS: "crie um repositório no GitMoon" vira gitmoon_create_repo
@@ -254,6 +256,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     const body = await req.json();
     // Vertal Chat: busca/leitura na web e memória. Grátis (sem créditos), com
     // limite próprio por usuário; fica aqui porque o projeto está no teto de edge functions.
+    if (body?.tool === "agent_op") { const youtubeWatched = await youtubeWatchOp(user, body?.op_input ?? {}).catch(() => null); if (youtubeWatched) return jsonResponse(...youtubeWatched); } // YOUTUBE_WATCH: web_read de link do YouTube com a flag ligada → assiste o vídeo; senão null e segue a leitura de sempre
     if (body?.tool === "agent_op") return jsonResponse(...(await handleChatBrainOp(user, body?.op_input ?? {})));
     if (body?.tool === "memory_import") return await memoryImportEdge(user, body?.memory_import ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, warn: (m) => console.warn(m) }); // MEMORY_IMPORT: tela Configurações → Memória, grátis; fora da allowlist → 404
     if (body?.tool === "notebook_skills") return await notebookSkillsEdge(user, body?.notebook_skills ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, warn: (m) => console.warn(m) }); // NOTEBOOK_SKILLS: compartilhar/apagar skills anônimas, grátis; fora da allowlist → 404
@@ -1067,6 +1070,9 @@ async function handleAgentChat(
   if (universalInputAgentMsg) brain.window = [universalInputAgentMsg, ...brain.window]; // UNIVERSAL_INPUT_AGENT: entra antes do histórico; pedido sem peça → null e o array é o mesmo
   const projectRecipesMsg = delegated || results.length ? null : projectRecipesMessage(Deno.env.toObject(), user.id, motorUserText, { surface: "chat", context: all.filter((m) => m.role === "user").slice(-4, -1).map((m) => (typeof m.content === "string" ? m.content : "")).join("\n"), log: (m) => console.log(m) }); // PROJECT_RECIPES: pedido de um dos 20 projetos (ex.: tela limpa da TV + modelo) vira o que montar e os limites (DADOS; só na 1ª rodada do turno; off → null)
   if (projectRecipesMsg) brain.window = [projectRecipesMsg, ...brain.window]; // PROJECT_RECIPES: entra antes do histórico, depois do Input Universal (que manda na ferramenta de cada peça)
+  const youtubeWatchOn = !delegated && await youtubeWatchOnFor(user.id); // YOUTUBE_WATCH: flag VERTAL_YOUTUBE_WATCH (+ _USER_IDS), do Supabase ou da tabela vertal_flags; desligada → false e nada muda
+  const youtubeWatchMsg = youtubeWatchOn && !results.length ? await youtubeWatchAgentMessage(user.id, motorUserText) : null; // YOUTUBE_WATCH: pedido "assista/resuma/explique <link do YouTube>" vira DADOS: usar web_read no link (o servidor assiste), não o player
+  if (youtubeWatchMsg) brain.window = [youtubeWatchMsg, ...brain.window]; // YOUTUBE_WATCH: entra antes do histórico; sem link do YouTube → null e o array é o mesmo
   const navLoginOn = !delegated && navLoginCardAllowed(loadNavLoginCardConfig(Deno.env.toObject()), user.id) && (navigatorOn || wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content))); // NAV_LOGIN_CARD: fora da allowlist o prompt é o mesmo
   const convo = results.length
     ? [...brain.window, { role: "user" as const, content: formatToolResults(results, { final }) }]
@@ -1266,6 +1272,7 @@ async function handleAgentChat(
       if (chatProject.attached) { actions = chatProject.actions as typeof actions; console.warn(`[creative-router] agent_chat projeto do app anexado a ${chatProject.attached} ação(ões) vibe_code`); }
     }
     { const readFix = ensureReadUrlAction({ enabled: !delegated && chatReadUrlFixEnabled(Deno.env.toObject()), firstRound: results.length === 0, final, lastUserText, actions, reply: turn.reply, lang: readUrlLang(lastUserText, detectLang(lastUserText)) }); if (readFix.replyFixed) turn = { ...turn, reply: readFix.reply }; /* CHAT_READ_URL: sem "não consigo ler" antes de ler */ if (readFix.forced) { actions = readFix.actions as typeof actions; turn = { ...turn, reply: readFix.reply }; console.warn("[creative-router] agent_chat web_read garantido para o link pedido"); } } // CHAT_READ_URL: "Read <url>" sempre lê a página (kill switch VERTAL_CHAT_READ_URL_FIX)
+    { const ytWatch = ensureYoutubeWatchAction({ enabled: youtubeWatchOn, firstRound: results.length === 0, final, lastUserText, actions }); if (ytWatch.forced) { actions = ytWatch.actions as typeof actions; console.warn("[creative-router] agent_chat leitura do vídeo do YouTube garantida"); } } // YOUTUBE_WATCH: "assista <link>" sempre assiste o vídeo (flag desligada → igual)
     if (brain.planPhase) actions = actions.filter((a) => a.tool !== "plan");
     // Clonador de voz: conta fora da lista nunca recebe a ação (o creative-music também recusa).
     if (!voiceCloneOk) actions = actions.filter((a) => a.tool !== "voice_clone");
