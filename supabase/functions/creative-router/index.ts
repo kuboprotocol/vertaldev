@@ -170,6 +170,8 @@ import { universalInputAgentMessage } from "../_shared/universalInput/server.ts"
 import { projectRecipesMessage } from "../_shared/projectRecipes/server.ts"; // PROJECT_RECIPES: 20 receitas de projeto (o que montar + limites) como DADOS ao lado do Input Universal; VERTAL_PROJECT_RECIPES=off desliga
 import { youtubeWatchAgentMessage, youtubeWatchOnFor, youtubeWatchOp } from "../_shared/youtubeWatch/server.ts"; // YOUTUBE_WATCH: o chat assiste o vídeo do YouTube (fala, imagem, texto na tela) pelo link; VERTAL_YOUTUBE_WATCH desligada por padrão
 import { ensureYoutubeWatchAction } from "../_shared/youtubeWatch/core.ts"; // YOUTUBE_WATCH: garante a leitura do vídeo pedido na 1ª rodada
+import { ebookPagesAllowed, ebookPagesConfig } from "../_shared/ebookPages/core.ts"; // EBOOK_PAGES: e-book com o número de páginas pedido (VERTAL_EBOOK_PAGES desligada por padrão)
+import { flagEnvReady as ebookPagesFlagEnv } from "../_shared/vertalFlags/db.ts"; // EBOOK_PAGES
 import { agentBudgetFor, loadLongRunConfig, longRunAllowed } from "../_shared/agentLongRun.ts"; // LONG_RUN: até 2000 passos por pedido (flag VERTAL_AGENT_LONG_RUN_*)
 import { chatLangLockEnabled, langLockLine, replyOffLanguage, translateInstruction, userLang } from "../_shared/chatLangLock.ts"; // CHAT_LANG_LOCK: tudo no idioma do usuário
 import { chatGitmoonRouteEnabled, ensureGitmoonCreateAction, gitmoonCreateAlreadyTried } from "../_shared/chatGitmoonRoute.ts"; // GITMOON_REPOS: "crie um repositório no GitMoon" vira gitmoon_create_repo
@@ -843,6 +845,7 @@ async function handleAgentChat(
   const origin = parseChatOrigin(agent.data.origin);
   if (!origin) return fail(400, "invalid_origin");
   const delegated = origin === "vibe_code";
+  const ebookPagesOn = !delegated && await ebookPagesFlagEnv().then((env) => ebookPagesAllowed(ebookPagesConfig(env), user.id)).catch(() => false); // EBOOK_PAGES: desligada → false e nada muda
   const autoContinueCfg = loadAutoContinueConfig(Deno.env.toObject()); // AUTO_CONTINUE
   const autoContinueOn = !delegated && autoContinueAllowed(autoContinueCfg, user.id); // AUTO_CONTINUE (fora da allowlist nada muda)
   const personaV2On = !delegated && personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), user.id); // PERSONA_V2 (fora da allowlist nada muda)
@@ -1000,6 +1003,7 @@ async function handleAgentChat(
     memoryEnabled: brain.memoryEnabled, memories: brain.memories, summary: brain.summary,
   }, TRIVIAL_CHAT_CONTRACT) : buildAgentSystemPrompt({
     secretNames,
+    ...(ebookPagesOn ? { ebookPages: true } : {}), // EBOOK_PAGES
     today: new Date().toISOString().slice(0, 10),
     localNow: now.text,
     timezone: now.timezone,
@@ -1288,6 +1292,7 @@ async function handleAgentChat(
     if (!marketingSquadOk) actions = actions.filter((a) => a.tool !== "squad"); // MARKETING_SQUAD: conta fora da lista nunca recebe a ação
     if (!webGrowthOk) actions = actions.filter((a) => a.tool !== "web_growth"); // WEB_GROWTH: conta fora da lista nunca recebe a ação
     { const squadFix = ensureMarketingSquadAction({ enabled: marketingSquadOn && !final, firstRound: results.length === 0, lastUserText, actions: actions as never }); if (squadFix.forced) { actions = squadFix.actions as typeof actions; console.warn("[creative-router] MARKETING_SQUAD: pedido explícito do esquadrão virou a ação squad"); } } // MARKETING_SQUAD
+    if (!ebookPagesOn) actions = actions.map((a) => (a.tool === "ebook" && "pages" in a ? (({ pages: _ebookPages, ...rest }) => rest)(a) : a)) as typeof actions; // EBOOK_PAGES: flag desligada → e-book de sempre (capítulos)
     if (!camerasOk) actions = actions.filter((a) => a.tool !== "cameras"); // VERTAL_CAMERAS: conta fora da lista nunca recebe a ação
     if (!gamePublishOn) actions = actions.filter((a) => a.tool !== "game_publish"); // GAME_PUBLISH: idem
     if (!gameAgentOk) actions = actions.filter((a) => a.tool !== "game_agent"); // GAME_AGENTS: conta fora da lista nunca recebe a ação

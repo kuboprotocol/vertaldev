@@ -73,6 +73,7 @@ import { voiceMessage } from '../../../supabase/functions/_shared/voiceClone';
 import { VoiceCloneError, browserVoiceLang, listVoices, startSing, startSpeak, waitVoiceJob } from '@/lib/voiceClone/client';
 import { chatMusicActionLabel, chatMusicFixClientOn, runChatMusic } from '@/lib/chatMusic/runChatMusic'; // CHAT_MUSIC_FIX: música (e música com a voz clonada) com erro honesto e canto em seguida
 import { voiceServerLang as chatMusicLang } from '@/lib/voiceClone/i18n'; // CHAT_MUSIC_FIX
+import { runEbookPages } from '@/lib/ebookPages/client'; // EBOOK_PAGES: e-book com o número de páginas pedido, escrito em etapas no servidor
 
 export interface ApiApprovalRequest {
   method: string;
@@ -1445,6 +1446,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
       case 'music':
         return await runMusic(action, ctx);
       case 'ebook': {
+        if ('pages' in action && action.pages) { const ebookPagesOut = await runEbookPages({ topic: action.topic, pages: action.pages }, { invoke: (fn, o) => supabase.functions.invoke(fn, o), idempotencyKey: crypto.randomUUID(), onProgress: ctx.onProgress }); if (!ebookPagesOut.ok) return fail('ebook', ebookPagesOut.message); return { artifact: { id: ctx.newId(), kind: 'ebook', title: ebookPagesOut.title || titleFrom(action.topic), content: ebookPagesOut.content, cover: ebookPagesOut.cover }, result: { tool: 'ebook', ok: true, summary: `Ebook "${ebookPagesOut.title}" com ${ebookPagesOut.pages} páginas (pedido: ${ebookPagesOut.pagesRequested}; ${ebookPagesOut.credits} créditos).` } }; } // EBOOK_PAGES
         const { data, error } = await supabase.functions.invoke('creative-ebook', {
           body: { topic: action.topic, chapters: action.chapters },
           headers: idem(),
