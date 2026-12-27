@@ -99,6 +99,11 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
       : null);
   if (dephin) void dephin.flushPendingRevoke().catch(() => {});
   const dephinOk = () => !dephin || dephin.granted();
+  // O parceiro registra o consentimento dele (EarnFM: storeConsent) com o texto EXATO do aceite do
+  // Dephin que o gateway gravou; sem aceite valendo no gateway, o adapter não chama startSdk().
+  if (dephin && typeof sdk.setConsentSource === "function" && typeof dephin.grantedText === "function") {
+    sdk.setConsentSource(() => dephin.grantedText());
+  }
 
   let accessToken = null;
   let timer = null;
@@ -157,7 +162,22 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
     return s;
   }
 
+  /**
+   * Revogação feita fora do app (no site, ou parceiro novo que muda o escopo): o gateway diz que o
+   * aceite não vale mais → revoke no parceiro (storeConsent "revoke") e para. Sem rede: nada muda.
+   */
+  async function syncDephin() {
+    if (!dephin || typeof dephin.checkRevoked !== "function" || !sdk.enabled) return false;
+    await ready;
+    if (!(await dephin.checkRevoked().catch(() => false))) return false;
+    kv.set("userPaused", true);
+    await Promise.resolve(sdk.optOut()).catch(() => {});
+    void publish();
+    return true;
+  }
+
   async function heartbeat() {
+    await syncDephin().catch(() => false);
     if (!accessToken) return null;
     let s;
     try {
@@ -284,6 +304,7 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
   // Retoma sozinho se o usuário já tinha aceitado e não pausou (nunca pede consentimento sem clique).
   void ready
     .then(async () => {
+      if (await syncDephin().catch(() => false)) return;
       if (kv.get("userPaused") === true) return;
       if (sdk.enabled && dephinOk() && (await sdk.isOptedIn()) && !(await sdk.isRunning())) await sdk.start();
       void publish();
@@ -316,6 +337,7 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
       return () => stateListeners.delete(cb);
     },
     heartbeat,
+    syncDephin,
     setAccessToken: (token) => {
       accessToken = token || null;
       if (accessToken) schedule();

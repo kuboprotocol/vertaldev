@@ -146,6 +146,8 @@ class VertalNodeManager(
 
     /** POST /functions/v1/vertal-node-heartbeat. Retorna o JSON da resposta ou null. */
     fun sendHeartbeat(): JSONObject? {
+        // Revogação fora do app (aceite do Dephin revogado no site): para e manda o revoke ao parceiro.
+        runCatching { sdk.syncConsent() }.onFailure { Log.w(TAG, "syncConsent falhou", it) }
         val token = accessToken ?: return null
         if (supabaseUrl.isBlank()) return null
         val body = JSONObject()

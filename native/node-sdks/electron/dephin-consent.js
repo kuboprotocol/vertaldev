@@ -11,7 +11,12 @@
 //   * quem aceitou no site chega com vertalnode://open?consent=vc_... e confirma com um toque; o recibo
 //     do site entra como linked_ref; o link sozinho nunca liga nada;
 //   * parceiro novo que muda o QUE é compartilhado (escopo) faz o app pedir de novo;
-//   * desligar no app grava a revogação (reenvia se a rede falhar).
+//   * desligar no app grava a revogação (reenvia se a rede falhar);
+//   * grantedText(): o texto EXATO do aceite que o gateway registrou (SHARE_TEXT da versão gravada, no
+//     idioma gravado), conferido no /status antes de cada início. É o texto que vai para o parceiro
+//     (EarnFM storeConsent). Sem aceite valendo no gateway, devolve null e o parceiro não inicia;
+//   * checkRevoked(): o gateway diz que o aceite não vale mais (revogado no site ou escopo novo) →
+//     marca a revogação aqui e o main.js manda o revoke ao parceiro e para.
 "use strict";
 
 const crypto = require("node:crypto");
@@ -132,7 +137,69 @@ function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis
     if (!l) return false;
     const r = await post({ action: "grant", text_version: l.text_version, partners_version: l.version, linked_ref: linkedRef || undefined });
     if (!r || !r.ref) return false;
-    store.set(STORE_KEY, { action: "grant", scope: l.scope, partners_version: l.version, ref: r.ref, linked_ref: linkedRef, at: r.recorded_at || new Date().toISOString() });
+    store.set(STORE_KEY, {
+      action: "grant",
+      scope: l.scope,
+      partners_version: l.version,
+      text_version: l.text_version,
+      lang: gatewayLang(lang),
+      ref: r.ref,
+      linked_ref: linkedRef,
+      at: r.recorded_at || new Date().toISOString(),
+    });
+    return true;
+  }
+
+  /** Último estado deste aparelho no gateway (GET /status). null = sem resposta. */
+  async function status() {
+    const st = await call(`/v1/share-consent/status?subject=${encodeURIComponent(subject)}`);
+    return st && typeof st.granted === "boolean" ? st : null;
+  }
+
+  /**
+   * Texto exato do aceite registrado no gateway, para mandar ao parceiro. null quando:
+   * não há aceite local, o gateway não confirma (revogado, escopo novo, sem rede) ou a versão do texto
+   * gravada não é a que o gateway serve hoje (não dá para reproduzir o texto: pede o aceite de novo).
+   * Formato = o que o gateway usa no text_hash: rótulo + "\n" + explicação (sem a versão).
+   */
+  async function grantedText() {
+    const s = saved();
+    if (!granted() || !s || !s.text_version || !s.lang) return null;
+    const st = await status();
+    if (!st) return null;
+    if (st.granted !== true || st.needs_reconsent === true) {
+      markRevoked("gateway");
+      return null;
+    }
+    if (st.text_version !== s.text_version) return null;
+    const list = await partners();
+    if (!list || list.text_version !== s.text_version || !list.text || !list.text[s.lang]) return null;
+    const t = list.text[s.lang];
+    if (typeof t.label !== "string" || typeof t.detail !== "string" || !t.label || !t.detail) return null;
+    const text = `${t.label}\n${t.detail}`;
+    return {
+      text,
+      hash: crypto.createHash("sha256").update(text, "utf8").digest("hex"),
+      lang: s.lang,
+      text_version: s.text_version,
+      partners_version: st.partners_version || s.partners_version,
+      ref: s.ref || null,
+    };
+  }
+
+  function markRevoked(by) {
+    const prev = saved() || {};
+    store.set(STORE_KEY, { ...prev, action: "revoke", revoked_by: by, at: new Date().toISOString(), revokePending: false });
+  }
+
+  /** true quando havia aceite aqui e o gateway diz que não vale mais (sem rede: false, nada muda). */
+  async function checkRevoked() {
+    const s = saved();
+    if (!s || s.action !== "grant") return false;
+    const st = await status();
+    if (!st) return false;
+    if (st.granted === true && st.needs_reconsent !== true) return false;
+    markRevoked("gateway");
     return true;
   }
 
@@ -156,7 +223,7 @@ function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis
     return Boolean(await showDialog({ parent, text, partners: list.partners, fromSite, loadModule }));
   }
 
-  return { granted, partners, siteRef, recordGrant, revoke, flushPendingRevoke, confirm, subject: () => subject };
+  return { granted, partners, siteRef, recordGrant, revoke, flushPendingRevoke, confirm, status, grantedText, checkRevoked, subject: () => subject };
 }
 
 module.exports = { createDephinConsent, covers, pickLocale, STORE_KEY, SCOPE_KEY, REF, TEXT };

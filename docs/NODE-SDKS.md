@@ -105,8 +105,44 @@ do contrato da EarnFM (opt-in separado, registro auditável, desligar fácil) e 
 - Parceiro novo que **muda o que é compartilhado** (escopo da lista do gateway) faz o app pedir de novo.
 - Id no gateway: `vd_…` aleatório por aparelho (não é o deviceId nem a conta). **Ainda não ligado à conta
   Vertal**: o gateway do Dephin não tem login do usuário final.
-- **Android**: pendente. `DeepLink.kt` precisa aceitar `consent` e o flavor do parceiro precisa da mesma
-  trava antes de `start()`; não dá para compilar o flavor `earnfm` sem o `.aar` da EarnFM.
+- **Android** (flavor `earnfm`): `-PNODE_SDK_REQUIRE_DEPHIN_CONSENT=1` + `-PVERTAL_DEPHIN_GATEWAY_URL=https://…`
+  (sem a URL, o factory devolve o stub `dephin_gateway_missing`). O `AlertDialog` da EarnFM é o toque
+  visível; no "Ativar e apoiar" o app grava o aceite no gateway (`DephinConsent.kt`, mesmo protocolo do
+  desktop). Pendente: `DeepLink.kt` ainda não lê `consent=vc_…` (sem `linked_ref` no Android).
+
+#### EarnFM recebe o texto do aceite do Dephin (`storeConsent`)
+Pedido do suporte da EarnFM (chamado 2647, 2026-12-27): aparelhos com o SDK e a chave eram recusados
+porque "no user consent is on record". Assinatura (guia Node.js e Android + Consent API):
+`storeConsent(consentText, consentTextHash, action, metadata)` → `Promise<boolean>` (Node) / `boolean`
+(Android), chamado **depois de `initialize()` e antes de `startSdk()`**, texto **ou** hash (o outro `null`),
+`action` = `"grant"` | `"revoke"`; só iniciar quando devolver `true`.
+- **Em todo início** (não só no primeiro aceite): `initialize()` → `storeConsent(texto, null, "grant", metadata) === true`
+  → `startSdk()`. Desktop: `adapters/earnfm.js` → `start()`. Android: `EarnFmConsentFlow.kt` (JVM puro,
+  testado no CI) usado por `EarnFmNodeSdk`.
+- **Com o aceite do Dephin ligado**, o texto é o do aceite **registrado no gateway**: o app confere
+  `GET /v1/share-consent/status?subject=vd_…` (precisa `granted: true`, `needs_reconsent: false` e a mesma
+  `text_version` gravada no aceite) e pega o `text[lang]` de `GET /v1/share-consent/partners` dessa versão.
+  Texto enviado = `label + "\n" + detail` (o mesmo que o gateway usa no `text_hash`, sem a versão).
+  Desktop: `dephin-consent.js` → `grantedText()`; Android: `DephinConsent.grantedText()`.
+  Sem aceite, revogado, escopo novo, versão do texto trocada ou gateway fora do ar → **não chama
+  `startSdk()`** (diagnóstico `dephin_consent_missing`).
+- **Sem o Dephin**: o texto é o exato do diálogo da EarnFM (`consent/earnfm-consent.json`), como antes.
+- Metadata com o Dephin: `{ vertal_device, consent_version, lang, consent: "dephin", dephin_ref,
+  dephin_text_version, dephin_partners_version, dephin_lang }` (nada pessoal).
+- **Revogação**: desligar no app → `stopSdk()` + `storeConsent(mesmo texto, null, "revoke", …)` + revogação no
+  gateway. Revogado **no gateway** (site, ou parceiro novo que muda o escopo) → o app vê no heartbeat
+  (desktop: `syncDephin()`; Android: `NodeSdk.syncConsent()`), manda o revoke à EarnFM e para.
+- **SDK sem `storeConsent`** (versão antiga): nada inicia; desktop loga e `status().authCode` =
+  `earnfm_store_consent_missing`; Android procura o método por reflexão e mostra o mesmo código.
+- `storeConsent` só conta como registrado se devolver `true` (falso, exceção ou outro valor → não inicia,
+  `earnfm_consent_not_recorded`).
+- A EarnFM diz que um aparelho recusado espera **até 1 hora** para tentar de novo depois do consentimento
+  registrado. O portal mostra "Consent API not in use yet" até o primeiro `storeConsent` chegar.
+- Atenção: o texto do Dephin é curto. A EarnFM pede, no mínimo, que diga que a conexão é compartilhada com
+  terceiros **e que pode usar dados móveis**; o `SHARE_TEXT` do gateway não fala de dados móveis. Se
+  precisar, suba o texto no gateway (nova `TEXT_VERSION`) antes de ligar.
+- Testes: `src/test/node-sdks-earnfm-store-consent.test.ts` (desktop) e
+  `android/app/src/test/java/dev/vertal/node/sdk/{EarnFmConsentFlowTest,DephinConsentTest}.kt`.
 
 ### Avisos de fornecedor e licenças (só aqui)
 
@@ -266,8 +302,8 @@ Os apps chamam `POST /functions/v1/vertal-node-heartbeat` com o token do usuári
 | `EARNFM_API_KEY_DESKTOP` / `EARNFM_API_KEY_ANDROID` | apps (desktop / Android) | — | API key da EarnFM de cada app |
 | `NODE_SDK_EARNFM_APPROVED` | apps (desktop e flavor `earnfm`) | `0` | `1` liga o adapter EarnFM depois do KYC e do contrato |
 | `VERTAL_SUPABASE_URL`, `VERTAL_SUPABASE_ANON_KEY` | apps nativos | — | chamar a Edge Function |
-| `NODE_SDK_REQUIRE_DEPHIN_CONSENT` | app desktop | `0` | `1` = parceiro só inicia com o aceite único do Dephin registrado |
-| `VERTAL_DEPHIN_GATEWAY_URL` | app desktop | — | https do gateway do Dephin (rotas `/v1/share-consent`) |
+| `NODE_SDK_REQUIRE_DEPHIN_CONSENT` | app desktop e flavor `earnfm` (Android) | `0` | `1` = parceiro só inicia com o aceite único do Dephin registrado |
+| `VERTAL_DEPHIN_GATEWAY_URL` | app desktop e flavor `earnfm` (Android) | — | https do gateway do Dephin (rotas `/v1/share-consent`) |
 | `HONEYGAIN_*_SDK_URL`, `CASHRAVEN_*_SDK_URL`, `BRIGHT_ANDROID_SDK_URL`, `EARNFM_*_SDK_URL` (+ `*_SHA256`) | CI (opcional) | — | `native/node-sdks/scripts/fetch-sdk.sh` baixa o SDK de um link privado |
 
 ---

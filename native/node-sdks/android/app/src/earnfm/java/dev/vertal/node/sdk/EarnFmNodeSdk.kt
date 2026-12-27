@@ -10,6 +10,8 @@ import android.os.Looper
 import android.util.Log
 import com.fleet.FleetSdk
 import org.json.JSONObject
+import java.lang.reflect.Method
+import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -20,18 +22,28 @@ import java.util.concurrent.Executors
  * NODE_SDK_EARNFM_APPROVED=1. Sem registro de consentimento na EarnFM, o servidor dela recusa o aparelho.
  *
  * Feito a partir do guia oficial (https://sdk-docs.earn.fm/integration-guides/android/ e
- * /get-started/consent-api/, lidos em 2026-12-24):
+ * /get-started/consent-api/, lidos em 2026-12-24 e 2026-12-27):
  *   - SDK: sdkfleet-release.aar em app/libs/earnfm/ (scripts/fetch-sdk.sh earnfm android; não commitado);
  *     `import com.fleet.FleetSdk`; minSdk 19; permissões INTERNET e ACCESS_NETWORK_STATE;
  *   - FleetSdk(apiKey, deviceName, showLogs, baseDir = filesDir) ;
- *     initialize() / storeConsent(texto, hash, "grant"|"revoke", metadataJson) / startSdk() / stopSdk(),
- *     todos `boolean`, e SEMPRE fora da thread principal (aqui: um executor de thread única);
- *   - ordem: initialize() → tela de consentimento → storeConsent(...) → startSdk(); recusa e opt-out
- *     mandam "revoke"; texto OU hash (o outro null).
- * A EarnFM não tem tela de consentimento no SDK: este adapter mostra a do app (AlertDialog com o texto
- * de assets/earnfm-consent.json, que nomeia a EarnFM e a TeraShift GmbH) e só aceita com toque.
+ *     initialize() / storeConsent(consentText, consentTextHash, action, metadata) / startSdk() / stopSdk(),
+ *     todos `boolean`, e SEMPRE fora da thread principal (aqui: um executor de thread única).
+ *
+ * Registro do consentimento (suporte EarnFM, chamado 2647, 2026-12-27: aparelhos recusados porque
+ * "no user consent is on record"): em CADA início, initialize() → storeConsent(texto exato, null,
+ * "grant", metadata) == true → startSdk() (EarnFmConsentFlow); "revoke" ao recusar ou desligar.
+ *   - com o aceite único do Dephin ([dephinGatewayUrl] != null): o diálogo deste app é o toque visível,
+ *     o aceite vai para o gateway do Dephin e o texto que vai na EarnFM é o do aceite registrado lá
+ *     (DephinConsent.grantedText). Sem aceite valendo no gateway, startSdk() não é chamado. Revogado
+ *     no gateway → syncConsent() (heartbeat) manda revoke e para;
+ *   - sem o Dephin: o texto exato do diálogo (assets/earnfm-consent.json).
+ *   - storeConsent é procurado por reflexão: se o .aar carregado não tiver o método, nada inicia e o
+ *     diagnóstico mostra "earnfm_store_consent_missing".
  */
-class EarnFmNodeSdk(private val showLogs: Boolean = false) : NodeSdk {
+class EarnFmNodeSdk(
+    private val showLogs: Boolean = false,
+    private val dephinGatewayUrl: String? = null,
+) : NodeSdk {
     override val id = "earnfm"
     override val vendor = "EarnFM"
     override val enabled = true
@@ -40,7 +52,8 @@ class EarnFmNodeSdk(private val showLogs: Boolean = false) : NodeSdk {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var prefs: SharedPreferences
     private lateinit var text: EarnFmConsentText
-    private var sdk: FleetSdk? = null
+    private var flow: EarnFmConsentFlow? = null
+    private var dephin: DephinConsent? = null
     private var uid: String = ""
 
     @Volatile private var initialized = false
@@ -51,28 +64,41 @@ class EarnFmNodeSdk(private val showLogs: Boolean = false) : NodeSdk {
     override val diagnostic: String? get() = failure?.message
 
     override fun init(app: Application, apiKey: String, uid: String) {
-        if (sdk != null) return
+        if (flow != null) return
         this.uid = uid
         prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         text = EarnFmConsentText.load(app)
         // deviceName = id pseudônimo do dispositivo Vertal (sem dado pessoal); baseDir = pasta privada do app.
-        val s = FleetSdk(apiKey, uid, showLogs, app.filesDir.absolutePath)
-        sdk = s
+        val f = EarnFmConsentFlow(FleetSdkApi(FleetSdk(apiKey, uid, showLogs, app.filesDir.absolutePath))) { Log.e(TAG, it) }
+        flow = f
+        dephin = dephinGatewayUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            runCatching {
+                DephinConsent(url, PrefsKeyValue(prefs), DephinConsent.gatewayLang(Locale.getDefault().language), DephinConsent.okHttp())
+            }.onFailure { failure = it }.getOrNull()
+        }
         io.execute {
-            initialized = runCatching { s.initialize() }.onFailure { failure = it }.getOrDefault(false)
-            if (!initialized && failure == null) failure = IllegalStateException("earnfm_initialize_failed")
-            if (initialized && prefs.getBoolean(KEY_REVOKE_PENDING, false)) {
+            initialized = f.initialize()
+            if (!initialized) {
+                if (failure == null) failure = IllegalStateException("earnfm_initialize_failed")
+                return@execute
+            }
+            if (!f.hasStoreConsent) failure = IllegalStateException(EarnFmConsentFlow.STORE_CONSENT_MISSING_CODE)
+            runCatching { dephin?.flushPendingRevoke() }
+            if (prefs.getBoolean(KEY_REVOKE_PENDING, false)) {
                 // Opt-out feito sem rede: reenvia o revoke.
-                if (store("revoke")) prefs.edit().putBoolean(KEY_REVOKE_PENDING, false).apply()
+                if (f.record(prefs.getString(KEY_SENT_TEXT, null) ?: text.full, EarnFmConsentFlow.ACTION_REVOKE, metadata())) {
+                    prefs.edit().putBoolean(KEY_REVOKE_PENDING, false).apply()
+                }
             }
         }
     }
 
-    /** Aceitou ESTE texto (texto novo = pedir de novo). */
+    /** Aceitou ESTE texto (texto novo = pedir de novo) e, com o Dephin, o aceite do Dephin vale. */
     override val isOptedIn: Boolean
         get() = ::prefs.isInitialized &&
             prefs.getString(KEY_STATUS, null) == STATUS_GRANTED &&
-            prefs.getString(KEY_HASH, null) == text.hash
+            prefs.getString(KEY_HASH, null) == text.hash &&
+            (dephinGatewayUrl.isNullOrBlank() || dephin?.granted() == true)
 
     override val consentDeclined: Boolean
         get() = ::prefs.isInitialized && prefs.getString(KEY_STATUS, null).let { it == STATUS_DECLINED || it == STATUS_REVOKED }
@@ -99,30 +125,45 @@ class EarnFmNodeSdk(private val showLogs: Boolean = false) : NodeSdk {
 
     private fun decide(accepted: Boolean, onConsentResult: (Boolean) -> Unit) {
         io.execute {
-            val ok = initialized && store(if (accepted) "grant" else "revoke")
+            val f = flow
+            val d = dephin
+            val ok = when {
+                !accepted -> {
+                    f?.record(text.full, EarnFmConsentFlow.ACTION_REVOKE, metadata())
+                    false
+                }
+                f == null || !initialized -> false
+                !f.hasStoreConsent -> false
+                // Com o Dephin: o toque grava o aceite no gateway; o grant na EarnFM vai no start(),
+                // com o texto registrado lá.
+                d != null -> runCatching { d.recordGrant() }.getOrDefault(false)
+                dephinGatewayUrl.isNullOrBlank() -> f.record(text.full, EarnFmConsentFlow.ACTION_GRANT, metadata())
+                else -> false
+            }
             val status = when {
                 accepted && ok -> STATUS_GRANTED
-                accepted -> null // não registrou na EarnFM: não marca como aceito
+                accepted -> null // não registrou: não marca como aceito
                 else -> STATUS_DECLINED
             }
             if (status != null) saveStatus(status)
-            if (accepted && !ok) failure = IllegalStateException("earnfm_consent_not_recorded")
+            if (accepted && !ok) {
+                failure = IllegalStateException(
+                    when {
+                        f != null && initialized && !f.hasStoreConsent -> EarnFmConsentFlow.STORE_CONSENT_MISSING_CODE
+                        !dephinGatewayUrl.isNullOrBlank() -> "dephin_consent_unrecorded"
+                        else -> "earnfm_consent_not_recorded"
+                    },
+                )
+            }
             main.post { onConsentResult(accepted && ok) }
         }
     }
 
-    /** Envia a decisão com o texto exato mostrado. Chamar só no executor. */
-    private fun store(action: String): Boolean {
-        val s = sdk ?: return false
-        val metadata = JSONObject()
-            .put("vertal_device", uid)
-            .put("consent_version", text.version)
-            .put("lang", text.lang)
-            .toString()
-        return runCatching { s.storeConsent(text.full, null, action, metadata) }
-            .onFailure { Log.w(TAG, "earnfm storeConsent($action) falhou", it) }
-            .getOrDefault(false)
-    }
+    private fun metadata(): Map<String, String?> = mapOf(
+        "vertal_device" to uid,
+        "consent_version" to text.version,
+        "lang" to text.lang,
+    )
 
     private fun saveStatus(status: String) {
         prefs.edit()
@@ -133,30 +174,87 @@ class EarnFmNodeSdk(private val showLogs: Boolean = false) : NodeSdk {
             .apply()
     }
 
+    /** initialize() (no init) → storeConsent(texto exato, "grant") == true → startSdk(). */
     override fun start() {
         check(isOptedIn) { "sem consentimento: não é permitido iniciar" }
-        val s = checkNotNull(sdk) { "earnfm: chame init() antes" }
+        val f = checkNotNull(flow) { "earnfm: chame init() antes" }
         io.execute {
-            if (!initialized) return@execute
-            running = runCatching { s.startSdk() }.onFailure { failure = it }.getOrDefault(false)
-            if (running) failure = null
+            val d = dephin
+            val grant = if (d != null) {
+                runCatching { d.grantedText() }.getOrNull()?.let { it.copy(metadata = metadata() + it.metadata) }
+            } else if (dephinGatewayUrl.isNullOrBlank()) {
+                ConsentGrant(text.full, metadata())
+            } else {
+                null
+            }
+            val r = f.grantAndStart(grant)
+            running = r == EarnFmConsentFlow.Result.STARTED
+            if (running) {
+                failure = null
+                prefs.edit().putString(KEY_SENT_TEXT, f.lastSentText).apply()
+            } else {
+                failure = IllegalStateException(r.code ?: "earnfm_start_failed")
+                Log.w(TAG, "earnfm não iniciou: ${r.code}")
+            }
         }
     }
 
     override fun stop() {
-        val s = sdk ?: return
+        val f = flow ?: return
         running = false
-        io.execute { runCatching { s.stopSdk() } }
+        io.execute { runCatching { f.stopOnly() } }
     }
 
     override fun optOut() {
-        val s = sdk ?: return
+        val f = flow ?: return
         running = false
         saveStatus(STATUS_REVOKED)
         prefs.edit().putBoolean(KEY_REVOKE_PENDING, true).apply()
         io.execute {
-            runCatching { s.stopSdk() }
-            if (initialized && store("revoke")) prefs.edit().putBoolean(KEY_REVOKE_PENDING, false).apply()
+            if (f.revokeAndStop(metadata(), prefs.getString(KEY_SENT_TEXT, null) ?: text.full)) {
+                prefs.edit().putBoolean(KEY_REVOKE_PENDING, false).apply()
+            }
+            runCatching { dephin?.revoke() }
+        }
+    }
+
+    /** Aceite do Dephin revogado no gateway (site, ou escopo novo): revoke na EarnFM e para. */
+    override fun syncConsent() {
+        val d = dephin ?: return
+        if (!::prefs.isInitialized || prefs.getString(KEY_STATUS, null) != STATUS_GRANTED) return
+        if (!runCatching { d.checkRevoked() }.getOrDefault(false)) return
+        val f = flow ?: return
+        running = false
+        saveStatus(STATUS_REVOKED)
+        prefs.edit().putBoolean(KEY_REVOKE_PENDING, true).apply()
+        io.execute {
+            if (f.revokeAndStop(metadata(), prefs.getString(KEY_SENT_TEXT, null) ?: text.full)) {
+                prefs.edit().putBoolean(KEY_REVOKE_PENDING, false).apply()
+            }
+        }
+    }
+
+    /** FleetSdk real, com storeConsent achado por reflexão (o .aar pode ser de antes da API). */
+    private class FleetSdkApi(private val s: FleetSdk) : FleetApi {
+        private val store: Method? = s.javaClass.methods.firstOrNull { it.name == "storeConsent" && it.parameterTypes.size == 4 }
+        override val hasStoreConsent: Boolean get() = store != null
+        override fun initialize(): Boolean = s.initialize()
+        override fun startSdk(): Boolean = s.startSdk()
+        override fun stopSdk(): Boolean = s.stopSdk()
+        override fun storeConsent(consentText: String?, consentTextHash: String?, action: String, metadata: String?): Boolean {
+            val m = store ?: return false
+            val meta: Any? = when (m.parameterTypes[3]) {
+                JSONObject::class.java -> metadata?.let { JSONObject(it) }
+                else -> metadata
+            }
+            return m.invoke(s, consentText, consentTextHash, action, meta) as? Boolean == true
+        }
+    }
+
+    private class PrefsKeyValue(private val p: SharedPreferences) : KeyValue {
+        override fun getString(key: String): String? = p.getString(key, null)
+        override fun putString(key: String, value: String?) {
+            p.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply()
         }
     }
 
@@ -168,6 +266,7 @@ class EarnFmNodeSdk(private val showLogs: Boolean = false) : NodeSdk {
         private const val KEY_VERSION = "consent_version"
         private const val KEY_AT = "consent_at"
         private const val KEY_REVOKE_PENDING = "revoke_pending"
+        private const val KEY_SENT_TEXT = "consent_sent_text"
         private const val STATUS_GRANTED = "granted"
         private const val STATUS_DECLINED = "declined"
         private const val STATUS_REVOKED = "revoked"
