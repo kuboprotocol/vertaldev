@@ -45,6 +45,7 @@ const CanvasPage = lazy(() => import("./pages/CanvasPage"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 const TermsPage = lazy(() => import("./pages/TermsPage"));
 const PrivacyPage = lazy(() => import("./pages/PrivacyPage"));
+const CookiesPage = lazy(() => import("./pages/CookiesPage"));
 const DataDeletionPage = lazy(() => import("./pages/DataDeletionPage"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const PricingPage = lazy(() => import("./pages/PricingPage"));
@@ -277,6 +278,7 @@ const App = forwardRef<HTMLDivElement, any>((props, ref) => {
                 <Route path="/" element={<Index />} />
                 <Route path="/terms" element={<TermsPage />} />
                 <Route path="/privacy" element={<PrivacyPage />} />
+                <Route path="/cookies" element={<CookiesPage />} />
                 <Route path="/data-deletion" element={<DataDeletionPage />} />
                 <Route path="/auth" element={<AuthPage />} />
                 <Route path="/pricing" element={<PricingPage />} />

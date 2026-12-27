@@ -2,9 +2,11 @@ import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { hashedId, hidesConsentBanner, isCustomerAppPath, type VertalWindow } from '@/lib/vertalPixel';
-import { exposeConsentGlobal, mountConsentBanner, onConsentGranted } from '@/lib/vertal-consent';
+import { exposeConsentGlobal, mountConsentBanner, onConsent, onConsentGranted } from '@/lib/vertal-consent';
+import { loadAdSense } from '@/lib/adsense';
 
-const PRIVACY_HREF = '/privacy';
+/** Política de cookies e dados (pt/en), aberta pelo link do banner. */
+const PRIVACY_HREF = '/cookies';
 
 /**
  * vertal.js (pixel do Vertal DePIN) no site e no builder do Vertal Dev.
@@ -12,8 +14,13 @@ const PRIVACY_HREF = '/privacy';
  * Mesmo snippet do docs/VERTAL-JS.md (vertal-ai-grid): o script só baixa no consent.grant().
  * PageView a cada troca de rota, exceto nos apps dos clientes (/app/*, /embed).
  * Usuário logado: só sha256("vertal-dev:<user id>").
- * Banner de cookies: o vertal.js só baixa depois de "Aceitar" (vertal_consent=granted, 12 meses renovados a cada
- * visita). "Recusar" vale só para esta sessão; sem resposta ou com GPC, nada carrega. Nunca nos apps dos clientes.
+ * Banner de cookies por categoria (src/lib/vertal-consent.ts): Essenciais sempre; Análise, Publicidade e Dados de uso
+ * agregados para parceiros só com a escolha da pessoa ("Aceitar tudo", "Só essenciais" ou "Personalizar").
+ *   - vertal.js (pixel) só baixa com Análise ligada;
+ *   - Google AdSense só baixa com Publicidade ligada (antes ia direto no index.html);
+ * A escolha vale até mudar a versão do texto (CONSENT_TEXT_VERSION). Sem resposta ou com GPC, nada opcional carrega.
+ * O banner aparece mesmo com o pixel desligado (por causa dos anúncios). Nunca nos apps dos clientes.
+ * Aceitar cookies nunca liga compartilhamento de internet (isso é só no app Vertal Node / Dephin).
  */
 export function VertalPixel() {
   const { pathname } = useLocation();
@@ -29,14 +36,19 @@ export function VertalPixel() {
   useEffect(() => {
     if (started.current || isCustomerAppPath(pathname)) return;
     started.current = true;
+    exposeConsentGlobal(PRIVACY_HREF);
+    bannerOn.current = true;
+    if (!hidesConsentBanner(window.location.pathname)) mountConsentBanner({ privacyHref: PRIVACY_HREF });
+    // Anúncios: só com a categoria Publicidade.
+    onConsent('ads', () => {
+      if (!isCustomerAppPath(window.location.pathname)) loadAdSense();
+    });
     (async () => {
       const cfg = (await fetch('/api/vertal-pixel/config', { credentials: 'omit' })
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null)) as { on?: boolean; src?: string; appId?: string } | null;
       if (!cfg?.on || !cfg.src || !cfg.appId) return;
-      exposeConsentGlobal(PRIVACY_HREF);
-      bannerOn.current = true;
-      if (!hidesConsentBanner(window.location.pathname)) mountConsentBanner({ privacyHref: PRIVACY_HREF });
+      // Pixel: só com a categoria Análise.
       onConsentGranted(() => void start(cfg as { src: string; appId: string }));
     })();
     const start = async (cfg: { src: string; appId: string }) => {
