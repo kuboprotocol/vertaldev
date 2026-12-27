@@ -1395,6 +1395,7 @@ async function runMcp(action: Extract<AgentAction, { tool: 'mcp_call' }>, ctx: A
 }
 
 /** Executa uma ação. Nunca lança: falhas voltam em `error`. */
+const runSocialLogin = async (r: { summary: string; navigatorTask?: { task: string; url: string } }, ctx: ActionContext): Promise<ActionOutcome> => { const nav = await runNavigator({ tool: 'navigator', op: 'run', task: r.navigatorTask!.task, url: r.navigatorTask!.url }, ctx); return { ...nav, result: { ...nav.result, summary: `${r.summary}\n${nav.result.summary}` } }; }; // SOCIAL_BROWSER: login na rede pelo cartão do Navigator
 export async function runAction(action: AgentAction, ctx: ActionContext): Promise<ActionOutcome> {
   try {
     if ((action as { tool: string }).tool === 'squad') return (await runMarketingSquad(action as never, { userId: ctx.userId, newId: ctx.newId, onProgress: ctx.onProgress, approveApi: ctx.approveApi as never })) as unknown as ActionOutcome; // MARKETING_SQUAD: com o cartão de preço (o total aparece e só roda com Aprovar)
@@ -1586,11 +1587,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
         return await runScheduler(action, ctx);
       case 'social': { // SOCIAL_POSTS: publicar/agendar só depois do cartão de aprovação
         const r = await runSocial(action, { approveApi: ctx.approveApi, chatConversationId: ctx.chatConversationId });
-        // Via navegador, 1ª vez: o usuário entra na rede no cartão ao vivo do Vertal Navigator (senha/2FA só no cartão seguro).
-        if (r.ok && r.navigatorTask) {
-          const nav = await runNavigator({ tool: 'navigator', op: 'run', task: r.navigatorTask.task, url: r.navigatorTask.url }, ctx);
-          return { ...nav, result: { ...nav.result, summary: `${r.summary}\n${nav.result.summary}` } };
-        }
+        if (r.ok && r.navigatorTask) return await runSocialLogin(r, ctx); // SOCIAL_BROWSER: entrar na rede no cartão seguro do Navigator (senha/2FA só no cartão)
         return { ...followUp('social', r.ok, r.summary, r.error), ...(r.panel ? { panel: r.panel } : {}) };
       }
       case 'voice_clone':

@@ -164,7 +164,7 @@ describe('operações via navegador', () => {
 });
 
 async function liveSeries(a: ReturnType<typeof setup>, extra: Record<string, unknown> = {}) {
-  const r = await handleSocialOp(a.deps, { id: U }, { op: 'schedule', network: 'x', via: 'browser', items: [{ name: 'Bolo' }, { name: 'Torta' }], everyHours: 3, approved: true, ...extra });
+  const r = await handleSocialOp(a.deps, { id: String(extra.user ?? U) }, { op: 'schedule', network: 'x', via: 'browser', items: [{ name: 'Bolo' }, { name: 'Torta' }], everyHours: 4, approved: true, checkLogin: false, ...extra });
   expect(r.status).toBe(200);
   return a.db.series[a.db.series.length - 1];
 }
@@ -175,7 +175,7 @@ describe('série via navegador (cron)', () => {
     const s = await liveSeries(a);
     expect(s.spec.delivery).toBe('browser');
     await socialTick(a.deps);
-    clock.t += 3 * 3600_000 + 1000;
+    clock.t += 4 * 3600_000 + 18 * 60_000;
     await socialTick(a.deps);
     expect(a.published.map((p) => p.delivery)).toEqual(['browser', 'browser']);
     expect(a.published[0].text).not.toBe(a.published[1].text);
@@ -223,7 +223,8 @@ describe('série via navegador (cron)', () => {
   });
   it('no máximo 2 séries pelo navegador por rodada (as outras ficam para a próxima)', async () => {
     const a = setup();
-    for (let i = 0; i < 4; i++) await liveSeries(a, { items: [{ name: `Produto ${i}` }] });
+    // Contas diferentes (na mesma conta o intervalo mínimo de 4 h entre posts seguraria as outras séries).
+    for (let i = 0; i < 4; i++) await liveSeries(a, { items: [{ name: `Produto ${i}` }], user: `00000000-0000-4000-8000-00000000000${i}` });
     await socialTick(a.deps);
     expect(a.published).toHaveLength(2);
     await socialTick(a.deps);

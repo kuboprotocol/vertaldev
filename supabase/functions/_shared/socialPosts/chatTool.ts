@@ -23,6 +23,7 @@ export const SOCIAL_TOOL_PROMPT =
   `schedule: uma vez (text + startAt ISO) ou série recorrente (items[] + everyHours ≥ ${SOCIAL_LIMITS.minEveryHours}, startAt, endAt|maxRuns, mentions[], hashtags[]); o cartão mostra o 1º rascunho e o plano, e com o "sim" a série roda sozinha com texto novo a cada vez. ` +
   `list | pause/resume/cancel (id da série). ` +
   `Via navegador (via:"browser" em publish/schedule): o post sai pelo Vertal Navigator com a sessão que o PRÓPRIO usuário abriu na rede (X, Instagram com foto, Página do Facebook com target{pageUrl}, LinkedIn, Threads), sem API. ` +
+  `Série pelo navegador: a cada ${SOCIAL_LIMITS.minEveryHoursBrowser} h no mínimo (padrão ${SOCIAL_LIMITS.defaultEveryHoursBrowser} h, com alguns minutos de variação; 1 post por conta a cada ${SOCIAL_LIMITS.browserMinGapHours} h), texto novo a cada vez; login/captcha/código pausa e spam para. ` +
   `browser_login (network): abre o navegador na página de login para o usuário entrar com a senha dele (1ª vez ou quando a rede pedir de novo). browser_check (network): confere se está logado, sem publicar. ` +
   `Custo: ${SOCIAL_PRICE_LABEL}.`;
 

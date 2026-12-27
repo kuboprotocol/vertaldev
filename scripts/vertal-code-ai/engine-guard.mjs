@@ -226,6 +226,7 @@ export function checkEngine(base = 'origin/main') {
   whatsappNegocioAllow(violations); // WHATSAPP_NEGOCIO: WhatsApp Business do próprio cliente como regra do Vertal Chat, só as próprias linhas novas (ver abaixo)
   vertalAppShellAllow(violations); // VERTAL_APP_SHELL: layout novo do Vertal Dev (Chat como tela principal + menu do perfil), só as próprias linhas novas (ver abaixo)
   youtubeWatchAllow(violations); // YOUTUBE_WATCH: o Vertal Chat assiste vídeos do YouTube pelo link (web_read → Gemini), só as próprias linhas novas (ver abaixo)
+  socialBrowserAllow(violations); // SOCIAL_BROWSER: série de posts pelo navegador do próprio usuário (login no cartão do Navigator), só as próprias linhas novas (ver abaixo)
   ebookPagesAllow(violations, mergeBase); // EBOOK_PAGES: e-book do Vertal Chat com o número de páginas pedido (escrito em etapas), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
@@ -1605,6 +1606,21 @@ export function ebookPagesAllow(violations, mergeBase, gitDiff = (f) => git(['di
   return violations;
 }
 
+/**
+ * Posts pelo navegador (SOCIAL_BROWSER; ver docs/POSTS-AUTOMATICOS-REDES.md, "Modo via navegador"): quando a ferramenta social
+ * devolve navigatorTask (entrar na rede), o Vertal Chat abre o Navigator com o cartão seguro de login. No runAction entram só
+ * linhas NOVAS marcadas SOCIAL_BROWSER. Coberta por src/lib/socialPosts/browserMode.test.ts ("engine guard").
+ */
+export const SOCIAL_BROWSER_FLAGGED = ['src/lib/chatAgent/runAction.ts'];
+export const SOCIAL_BROWSER_LINE = /SOCIAL_BROWSER|runSocialLogin/;
+export function socialBrowserAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && SOCIAL_BROWSER_FLAGGED.includes(m[1]) && SOCIAL_BROWSER_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const i = process.argv.indexOf('--base');
   const base = i > -1 ? process.argv[i + 1] : 'origin/main';
@@ -1615,3 +1631,4 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   console.log(`motor intacto: ${changed.length} arquivo(s) mudados desde ${mergeBase.slice(0, 8)}, nenhum do motor (exceto linhas do VERTAL Code AI atrás do interruptor)`);
 }
+

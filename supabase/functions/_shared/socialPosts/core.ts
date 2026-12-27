@@ -50,6 +50,18 @@ export const SOCIAL_LIMITS = {
   recentToAvoid: 12,
   /** Séries processadas por rodada do cron. */
   tickBatch: 20,
+  /**
+   * Anti-bloqueio do modo navegador (pedido do Laércio, 26/12/2026: "para não ser pego pelo X, a cada 4 horas").
+   * Série pelo navegador: intervalo mínimo e padrão de 4 h; entre DOIS posts da mesma conta na mesma rede pelo
+   * navegador, no mínimo 4 h (vale entre séries diferentes e para o "publicar agora"); teto de 6 por dia.
+   */
+  minEveryHoursBrowser: 4,
+  defaultEveryHoursBrowser: 4,
+  browserMinGapHours: 4,
+  maxBrowserPostsPerDay: 6,
+  /** Folga aleatória (minutos) somada a cada horário da série pelo navegador: nunca no mesmo minuto exato. */
+  browserJitterMinMinutes: 3,
+  browserJitterMaxMinutes: 17,
 } as const;
 
 export const NETWORKS: Record<SocialNetwork, NetworkSpec> = {
@@ -326,6 +338,11 @@ export function normalizeSeriesSpec(raw: Record<string, unknown>, now: Date): Sp
     if (n < SOCIAL_LIMITS.minEveryHours || n > SOCIAL_LIMITS.maxEveryHours) return { ok: false, error: "interval_out_of_range" };
     everyHours = Math.round(n * 4) / 4;
   }
+  // Pelo navegador: série com rodízio vale a cada 4 h por padrão e nunca menos (anti-bloqueio).
+  if (delivery === "browser" && !str(raw.text, 5000)) {
+    if (everyHours === null && raw.once !== true) everyHours = SOCIAL_LIMITS.defaultEveryHoursBrowser;
+    if (everyHours !== null && everyHours < SOCIAL_LIMITS.minEveryHoursBrowser) everyHours = SOCIAL_LIMITS.minEveryHoursBrowser;
+  }
   // Recorrente com texto fixo = o mesmo post várias vezes (o X recusa e parece spam).
   if (everyHours && fixedText) return { ok: false, error: "recurring_needs_items" };
   const start = raw.startAt ? new Date(String(raw.startAt)) : now;
@@ -392,6 +409,23 @@ export function nextRunAt(lastScheduled: Date, everyHours: number, now: Date): D
   let t = lastScheduled.getTime() + step;
   if (t <= now.getTime()) t += Math.ceil((now.getTime() - t + 1) / step) * step;
   return new Date(t);
+}
+
+/** Folga do modo navegador (minutos, entre browserJitterMin e Max), estável por série + execução (testável). */
+export function browserJitterMinutes(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  const span = SOCIAL_LIMITS.browserJitterMaxMinutes - SOCIAL_LIMITS.browserJitterMinMinutes + 1;
+  return SOCIAL_LIMITS.browserJitterMinMinutes + (h % span);
+}
+
+/** Próxima execução da série pelo navegador: intervalo (≥ 4 h) + folga aleatória de alguns minutos. */
+export function nextBrowserRunAt(lastScheduled: Date, everyHours: number, now: Date, seed: string): Date {
+  const base = nextRunAt(lastScheduled, Math.max(everyHours, SOCIAL_LIMITS.minEveryHoursBrowser), now);
+  return new Date(base.getTime() + browserJitterMinutes(seed) * 60_000);
 }
 
 /** Espera antes da nova tentativa: 5 min, depois 20 min. */
@@ -465,6 +499,15 @@ export function postCredits(network: SocialNetwork, hasLink: boolean, env: (k: s
   return base;
 }
 
+/**
+ * Contas que não pagam créditos pelos posts (SOCIAL_POSTS_FREE_USER_IDS, ids separados por vírgula; "*" = todas).
+ * Uso: as contas admin do Laércio testam a série sem cobrança (pedido de 26/12/2026). Vazio = todos pagam.
+ */
+export function socialPostsFree(env: (k: string) => string | undefined, userId: string): boolean {
+  const list = (env("SOCIAL_POSTS_FREE_USER_IDS") ?? "").split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return list.includes("*") || list.includes(String(userId).toLowerCase());
+}
+
 /** Custo da API do X para o dono do app (US$), docs.x.com/x-api/getting-started/pricing (lido em 06/12/2026). */
 export const X_API_COST_USD = { post: 0.015, postWithUrl: 0.2 } as const;
 
@@ -474,7 +517,34 @@ export function xApiCostUsd(text: string): number {
 
 // ─── Flag ────────────────────────────────────────────────────────────────
 
-export function socialPostsAllowed(env: (k: string) => string | undefined, user: { id: string; email?: string | null }): boolean {
+const SOCIAL_FLAG_KEY = /^(SOCIAL_POSTS_[A-Z_]+|VERTAL_SOCIAL_[A-Z_]+)$/;
+
+/**
+ * Flags dos posts automáticos: segredo avulso OU chave dentro de VERTAL_GPU_CONFIG (o avulso vence), como as outras
+ * flags do Vertal (o projeto está no limite de segredos avulsos do Supabase). Devolve um leitor de env.
+ */
+export function socialEnvFrom(get: (k: string) => string | undefined): (k: string) => string | undefined {
+  let cfg: Record<string, unknown> | null = null;
+  try {
+    const raw = (get("VERTAL_GPU_CONFIG") ?? "").trim();
+    const parsed = raw ? JSON.parse(raw) : null;
+    cfg = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+  } catch {
+    cfg = null;
+  }
+  return (k: string) => {
+    const own = get(k);
+    if (own !== undefined && own !== "") return own;
+    if (!cfg || !SOCIAL_FLAG_KEY.test(k)) return own;
+    const v = cfg[k];
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return String(v);
+    if (Array.isArray(v)) return v.filter((x) => typeof x === "string").join(",");
+    return own;
+  };
+}
+
+export function socialPostsAllowed(envIn: (k: string) => string | undefined, user: { id: string; email?: string | null }): boolean {
+  const env = socialEnvFrom(envIn); // a flag pode estar em VERTAL_GPU_CONFIG
   if ((env("SOCIAL_POSTS_ENABLED") ?? "").toLowerCase() !== "true") return false;
   const list = (env("SOCIAL_POSTS_USER_IDS") ?? "").split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
   if (list.includes("*")) return true;

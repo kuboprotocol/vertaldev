@@ -13,7 +13,7 @@ import { runGateway } from "../aiGateway.ts";
 import { kycAllowed, loadKycConfig } from "../kycHandoff.ts";
 import { deductCredits, enforceRateLimit, refundCharge, sanitizeError, supaAdmin } from "../creative.ts";
 import { handleFluxosApps } from "../fluxosAppsHandler.ts";
-import { browserErrorClass, NETWORKS, socialPostsAllowed, type Delivery, type SocialNetwork } from "./core.ts";
+import { browserErrorClass, NETWORKS, socialEnvFrom, socialPostsAllowed, type Delivery, type SocialNetwork } from "./core.ts";
 import { handleSocialOp, socialTick, type PublishResult, type SeriesRow, type SocialDeps, type SocialStore } from "./handler.ts";
 import { socialReadiness, socialReadinessLine, socialReadyEnabled } from "./readiness.ts";
 
@@ -134,8 +134,14 @@ export async function publishViaBrowser(env: (k: string) => string | undefined, 
   return { ok: false, errorClass: cls, code: cls === "login_required" ? "browser_login_required" : String(r.errorClass ?? r.status ?? "browser_error"), message: `${String(r.errorClass ?? r.status ?? "erro")}: ${String(r.message ?? "")}`.slice(0, 600) };
 }
 
+/** Leitor de env dos posts: segredo avulso ou chave em VERTAL_GPU_CONFIG (o avulso vence). */
+export function socialEnv(): (k: string) => string | undefined {
+  return socialEnvFrom((k) => Deno.env.get(k));
+}
+
 function makeDeps(admin: Admin, userRef: (id: string) => Promise<User>, envOverride: Record<string, string> = {}): SocialDeps {
-  const env = (k: string) => envOverride[k] ?? Deno.env.get(k);
+  const base = socialEnv();
+  const env = (k: string) => envOverride[k] ?? base(k);
   return {
     store: supabaseSocialStore(admin),
     env,
@@ -200,7 +206,7 @@ function json(status: number, body: unknown): Response {
 
 /** creative-router, tool "social_posts" (sessão do usuário). */
 export async function socialPostsEdge(user: User, raw: unknown): Promise<Response> {
-  if (!socialPostsAllowed((k) => Deno.env.get(k), user)) return json(404, { error: "not_found" });
+  if (!socialPostsAllowed(socialEnv(), user)) return json(404, { error: "not_found" });
   const limit = await enforceRateLimit(user.id, "social_posts", { max: 30, windowSeconds: 60, userEmail: user.email ?? null });
   if (!limit.ok) return json(429, { error: limit.error });
   const admin = supaAdmin();
@@ -224,8 +230,9 @@ function timingSafeEqual(a: string, b: string): boolean {
 /** pg_cron → creative-router com o cabeçalho x-vertal-social-key (= SOCIAL_POSTS_CRON_KEY). */
 export async function socialPostsTickEdge(req: Request): Promise<Response> {
   const key = req.headers.get("x-vertal-social-key") ?? "";
-  if (!timingSafeEqual(key, Deno.env.get("SOCIAL_POSTS_CRON_KEY") ?? "")) return json(401, { error: "unauthorized" });
-  if ((Deno.env.get("SOCIAL_POSTS_ENABLED") ?? "").toLowerCase() !== "true") return json(200, { ok: true, disabled: true });
+  const senv = socialEnv();
+  if (!timingSafeEqual(key, senv("SOCIAL_POSTS_CRON_KEY") ?? "")) return json(401, { error: "unauthorized" });
+  if ((senv("SOCIAL_POSTS_ENABLED") ?? "").toLowerCase() !== "true") return json(200, { ok: true, disabled: true });
   const admin = supaAdmin();
   const users = new Map<string, User>();
   const deps = makeDeps(admin, async (id) => {
@@ -287,11 +294,12 @@ export async function socialPostsServiceEdge(req: Request): Promise<Response> {
  * (flag dos posts automáticos + conexão do X em Conectores). null = kill switch VERTAL_SOCIAL_READY=off ou erro.
  */
 export async function socialReadinessEdge(user: User): Promise<string | null> {
-  const env = (k: string) => Deno.env.get(k);
+  const env = socialEnv();
   if (!socialReadyEnabled(env)) return null;
   try {
     const rows = await supabaseSocialStore(supaAdmin()).connections(user.id);
-    return socialReadinessLine(socialReadiness(env, user, rows), env);
+    const browser = kycAllowed(loadKycConfig(Deno.env.toObject()), user.id);
+    return socialReadinessLine(socialReadiness(env, user, rows, { browser }), env);
   } catch (e) {
     console.warn("[social] readiness falhou:", sanitizeError(e));
     return null;

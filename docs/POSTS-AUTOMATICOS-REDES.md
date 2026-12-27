@@ -199,7 +199,7 @@ Nenhum desses é falta de escopo ou de URL de volta no código: os escopos de po
 estão cadastradas no X. O que falta é saldo (X), análise/modo Live (Meta), cliente (LinkedIn) ou não existe API (TikTok/YouTube/Threads).
 
 
-## Modo via navegador (Vertal Navigator) — PR rascunho `feat/social-autopost-browser`
+## Modo via navegador (Vertal Navigator) — mesclado em 26/12/2026 (só as contas admin do Laércio)
 
 Quando o usuário pede ("posta pelo navegador") ou aceita a oferta do chat porque a API não está disponível (X sem
 saldo de API, Meta em análise, LinkedIn sem app, Threads sem API), o post sai do **navegador do próprio usuário** no
@@ -309,3 +309,31 @@ edge function nova.
 4. No Vertal Chat: "entrar no X pelo navegador" → entre no cartão. Depois: "posta pelo navegador no X: <texto>" →
    aprove o cartão. Para testar sem publicar, use o navd com `dryRun` (ou "confere se estou logado no X").
 5. Vibe Code: `/postar entrar x`, depois `/postar x navegador <texto>`.
+
+## Série pelo navegador com anti-bloqueio (SOCIAL_BROWSER, 26/12/2026)
+
+Pedido do Laércio: "o chat do Vertal Dev não consegue republicar no automático no X, igual ao Hark; que ele consiga. Para não
+ser pego pelo X, a cada 4 horas e não a cada 3". O que mudou em relação ao plano B de 24/12 (um post por vez):
+
+- **Série de verdade pelo navegador** para quem tem os posts automáticos liberados (SOCIAL_POSTS_*) E o Navigator
+  (VERTAL_KYC_HANDOFF_*, padrão = conta do Laércio). O chat recebe a regra "PRONTA PELO NAVEGADOR" e usa
+  `{"tool":"social","op":"schedule","via":"browser","networks":["x"],"items":[…],"everyHours":4}`. O Permitir do cartão liga
+  a série; o cron (`social-posts-tick`, a cada 5 min) publica com a sessão do próprio usuário no Vertal Navigator.
+- **Anti-bloqueio (servidor):** série pelo navegador no mínimo e por padrão a cada 4 h (pedido menor vira 4 h); o próximo
+  horário conta a partir do post real + 3 a 17 minutos aleatórios; no máximo 1 post por conta e rede a cada 4 h (vale entre
+  séries e para o "publicar agora": responde `min_gap`); teto de 6 por dia; texto novo a cada post (rascunho evita os 12
+  últimos e repete a geração se o X disser "duplicado"); aviso de spam/conta restrita PARA a série.
+- **Login:** ao ligar a série, o servidor confere o login no X pelo navegador. Deslogado → a série nasce PAUSADA e o chat abre
+  o Navigator na página de login com o cartão seguro (NAV_LOGIN_CARD, PR #541): usuário/senha e depois o código, digitados
+  só pelo usuário. Depois do login ele diz "retomar a série". Login/captcha/2FA no meio da série → pausa e avisa igual.
+- **Preço:** proposta de 3 créditos por post pelo navegador (`SOCIAL_POSTS_CREDITS_BROWSER`). Contas isentas:
+  `SOCIAL_POSTS_FREE_USER_IDS` (as contas admin do Laércio).
+- **Flags** (segredo avulso ou chave dentro de VERTAL_GPU_CONFIG; o avulso vence): `SOCIAL_POSTS_ENABLED`,
+  `SOCIAL_POSTS_USER_IDS` (lista; "*" = todos), `SOCIAL_POSTS_CRON_KEY` (= segredo `social_posts_cron_key` do Vault, usado pelo
+  pg_cron), `SOCIAL_POSTS_FREE_USER_IDS`, `SOCIAL_POSTS_CREDITS_BROWSER`. Kill switch só da série pelo chat:
+  `VERTAL_SOCIAL_BROWSER_SERIES=off`. Worker: `NAVIGATOR_SOCIAL="on"` em wrangler.jsonc (rota interna com token).
+- **Risco:** as regras de automação do X preferem a API e podem suspender contas que automatizam o site. O intervalo de 4 h, a
+  variação de minutos, o texto sempre novo e a parada no primeiro aviso de spam reduzem o risco, mas não o eliminam. O chat
+  avisa isso uma vez ao ligar a série.
+- **Rollback:** `SOCIAL_POSTS_ENABLED="false"` no VERTAL_GPU_CONFIG (o tick para na hora) e/ou desligar o job
+  `social-posts-tick` do pg_cron (`select cron.unschedule('social-posts-tick')`).

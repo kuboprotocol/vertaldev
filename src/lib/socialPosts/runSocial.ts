@@ -43,6 +43,7 @@ const MESSAGES: Record<string, string> = {
   instagram_needs_image: 'O Instagram só publica com foto.',
   recurring_needs_items: 'Série recorrente precisa de uma lista de produtos/links (o mesmo texto repetido é recusado e parece spam).',
   interval_out_of_range: 'O intervalo precisa ser de pelo menos 1 hora.',
+  min_gap: 'Para proteger a sua conta, o Vertal publica no máximo 1 post a cada 4 horas pelo navegador nesta rede.',
   browser_not_allowed: 'Postar pelo navegador ainda não está liberado para esta conta.',
   browser_not_available: 'Esta rede ainda não tem post pelo navegador.',
   target_required: 'Falta o destino do post (para a Página do Facebook pelo navegador: o endereço https://www.facebook.com/…).',
@@ -55,7 +56,12 @@ export function browserLoginTask(network: string, loginUrl: string): string {
 }
 
 const viaBrowser = (args: Record<string, unknown>) => normalizeDelivery(args.via ?? args.delivery) === 'browser';
-const priceFor = (browser: boolean) => `Custa ${browser ? SOCIAL_POST_BROWSER_DEFAULT_CREDITS : SOCIAL_POST_DEFAULT_CREDITS} créditos${browser ? ' (navegador)' : ''} por post publicado (devolvidos se falhar).`;
+const priceFor = (browser: boolean, credits?: number | null) => {
+  const n = typeof credits === 'number' && Number.isFinite(credits) && credits >= 0 ? credits : browser ? SOCIAL_POST_BROWSER_DEFAULT_CREDITS : SOCIAL_POST_DEFAULT_CREDITS;
+  return n === 0 ? `Sem custo de créditos nesta conta${browser ? ' (navegador)' : ''}.` : `Custa ${n} créditos${browser ? ' (navegador)' : ''} por post publicado (devolvidos se falhar).`;
+};
+/** Anti-bloqueio do navegador (espelho de SOCIAL_LIMITS no servidor): série a cada 4 h no mínimo, 4 h por padrão. */
+const BROWSER_MIN_HOURS = 4;
 
 async function defaultCall(body: Record<string, unknown>) {
   const { supabase } = await import('@/integrations/supabase/client');
@@ -127,38 +133,52 @@ export async function runSocial(action: SocialAction, ctx: SocialCtx): Promise<S
   if (action.op === 'schedule') {
     const nets = (Array.isArray(args.networks) ? args.networks : [args.network]).map(String).filter(Boolean);
     const items = Array.isArray(args.items) ? args.items as Array<Record<string, unknown> | string> : [];
-    const every = args.everyHours ? Number(args.everyHours) : null;
     const browser = viaBrowser(args);
+    const askedEvery = args.everyHours ? Number(args.everyHours) : null;
+    // Pelo navegador a série é a cada 4 h por padrão e nunca menos (o servidor aplica o mesmo).
+    const every = browser && !args.text ? Math.max(askedEvery ?? BROWSER_MIN_HOURS, BROWSER_MIN_HOURS) : askedEvery;
+    let credits: number | null = null;
     // 1º rascunho real (por rede) para o cartão; vira o 1º post da série se aprovado.
     let firstTexts: Record<string, string> = {};
     if (!args.text && items.length) {
       const first = typeof items[0] === 'string' ? { name: items[0] } : items[0];
-      const d = await call({ op: 'compose', networks: nets, item: first, mentions: args.mentions, hashtags: args.hashtags, lang: args.lang, tone: args.tone });
+      const d = await call({ op: 'compose', networks: nets, item: first, mentions: args.mentions, hashtags: args.hashtags, lang: args.lang, tone: args.tone, ...(browser ? { via: 'browser' } : {}) });
       if (!d.ok) return fail(d.data);
-      for (const x of (d.data.drafts as Array<{ network: string; text?: string; error?: string }>) ?? []) if (x.text) firstTexts[x.network] = x.text;
+      for (const x of (d.data.drafts as Array<{ network: string; text?: string; error?: string; credits?: number }>) ?? []) {
+        if (x.text) firstTexts[x.network] = x.text;
+        if (typeof x.credits === 'number') credits = Math.max(credits ?? 0, x.credits);
+      }
       if (!Object.keys(firstTexts).length) firstTexts = {};
     }
     const names = items.map((i) => (typeof i === 'string' ? i : String(i.name ?? ''))).filter(Boolean);
     const preview = args.text ? String(args.text) : Object.entries(firstTexts).map(([n, t]) => `${NAMES[n] ?? n}:\n${t}`).join('\n\n');
     const plan = every
-      ? `Depois, um post novo a cada ${every}h${names.length > 1 ? `, girando: ${names.slice(0, 10).join(', ')}${names.length > 10 ? '…' : ''}` : ''}. O texto muda a cada vez (sem repetir). Você pode pausar ou cancelar quando quiser; se a rede reclamar de spam, eu paro e aviso.`
+      ? `Depois, um post novo a cada ${every}h${browser ? ' (com alguns minutos de variação, para não parecer robô)' : ''}${names.length > 1 ? `, girando: ${names.slice(0, 10).join(', ')}${names.length > 10 ? '…' : ''}` : ''}. O texto muda a cada vez (sem repetir). Você pode pausar ou cancelar quando quiser; se a rede reclamar de spam, eu paro e aviso.`
       : `Uma vez só${args.startAt ? `, em ${new Date(String(args.startAt)).toLocaleString('pt-BR')}` : ', agora'}.`;
     const ok = await ctx.approveApi({
       method: every ? 'LIGAR SÉRIE' : 'AGENDAR',
       url: `${nets.map((n) => NAMES[n] ?? n).join(' + ')}${browser ? ' · pelo navegador' : ''}`, host: 'Posts automáticos',
-      reason: `1º post:\n\n${preview}\n\n${plan}${browser ? '\n\nPelo navegador: cada post abre o seu navegador do Vertal com a sua sessão na rede. Se a rede pedir login, captcha ou código, eu pauso a série e te aviso para entrar de novo.' : ''}\n\n${priceFor(browser)}`,
+      reason: `1º post:\n\n${preview}\n\n${plan}${browser ? '\n\nPelo navegador: cada post abre o seu navegador do Vertal com a sua sessão na rede. Se a rede pedir login, captcha ou código, eu pauso a série e te aviso para entrar de novo pelo cartão seguro. Aviso de spam ou conta restrita: eu paro a série.' : ''}\n\n${priceFor(browser, credits)}`,
       secrets: [], hasBody: true,
     });
     if (!ok) return { ok: false, summary: 'O usuário não aprovou a série.', error: 'Série não aprovada.' };
-    const r = await call({ ...args, op: 'schedule', approved: true, firstTexts });
+    const r = await call({ ...args, ...(every ? { everyHours: every } : {}), op: 'schedule', approved: true, firstTexts });
     if (!r.ok) return fail({ network: nets[0], ...r.data });
+    // Pelo navegador e deslogado na rede: a série nasce PAUSADA e o cartão seguro de login já abre.
+    if (typeof r.data.loginRequired === 'string' && typeof r.data.loginUrl === 'string' && r.data.loginUrl) {
+      const network = r.data.loginRequired;
+      return {
+        ok: true, navigatorTask: { task: browserLoginTask(network, r.data.loginUrl), url: r.data.loginUrl },
+        summary: dados(`Série criada e PAUSADA esperando o login no ${NAMES[network] ?? network} (nada publicado). Abrindo o navegador no login: o usuário entra no cartão seguro (você não vê senha nem código). Depois do login, peça para ele dizer "retomar a série". ${JSON.stringify(r.data.series ?? {}).slice(0, 800)}`),
+      };
+    }
     return { ok: true, summary: dados(`Série ligada: ${JSON.stringify(r.data).slice(0, 1500)}`) };
   }
 
   if (action.op === 'resume') {
     const ok = await ctx.approveApi({
       method: 'RETOMAR', url: String(args.id ?? ''), host: 'Posts automáticos',
-      reason: 'Voltar a publicar esta série sozinha nos próximos horários (texto novo a cada vez). Custa 2 créditos por post (3 pelo navegador).',
+      reason: `Voltar a publicar esta série sozinha nos próximos horários (texto novo a cada vez; pelo navegador, no mínimo ${BROWSER_MIN_HOURS} h entre posts). O preço por post é o mesmo da série.`,
       secrets: [], hasBody: true,
     });
     if (!ok) return { ok: false, summary: 'O usuário não autorizou retomar.', error: 'Não autorizado.' };
