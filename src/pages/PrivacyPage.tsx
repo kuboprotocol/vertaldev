@@ -7,7 +7,7 @@ export default function PrivacyPage() {
     <SitePage>
       <article className="mx-auto max-w-3xl px-6 pb-24 pt-16 md:pt-24">
         <h1 className="text-4xl font-semibold tracking-[-0.025em] text-foreground md:text-5xl mb-3">Privacy Policy</h1>
-        <p className="text-[15px] text-muted-foreground mb-14">Last updated: December 24, 2026</p>
+        <p className="text-[15px] text-muted-foreground mb-14">Last updated: December 27, 2026</p>
 
         <div className="space-y-12 text-[17px] text-foreground/90 leading-relaxed">
           <section>
@@ -77,6 +77,7 @@ export default function PrivacyPage() {
               <li><strong>Service Providers:</strong> Third-party services that help us operate the Platform (hosting, AI processing, analytics, advertising).</li>
               <li><strong>Rewards Partner:</strong> If you use Games on the rewards page, a rewards partner receives your user ID, IP address and browser details to show you game offers and verify the ones you complete.</li>
               <li><strong>Bandwidth Sharing (Vertal Node, optional):</strong> Only if you accept the consent screen in the Vertal Node app, part of your idle internet connection is shared through the bandwidth partner named on that screen (Cash Raven, or EarnFM, operated by TeraShift GmbH, Switzerland). The partner's business customers send traffic through your connection, so your IP address may be visible to the websites they reach, and sharing can use your mobile data. The partner receives a pseudonymous device ID and your consent decision, never your files, messages, passwords or browsing. You can pause or turn it off at any time in the app, and turning it off is recorded with the partner.</li>
+              <li><strong>Aggregated Usage Data (optional):</strong> Only if you turn on "Aggregated usage data for partners" in the cookie notice, your usage may be included in summed, anonymous statistics sold to partner companies. No one is identified, and sensitive data, your content, precise location, ID documents and data about anyone under 18 are never included. We do not sell any data yet. See <a href="/cookies?lang=en" className="text-primary hover:underline">Cookies and data</a>.</li>
               <li><strong>Legal Requirements:</strong> When required by law, court order, or governmental authority.</li>
               <li><strong>Safety:</strong> To protect the rights, property, or safety of {APP_NAME}, our users, or the public.</li>
               <li><strong>Business Transfers:</strong> In connection with a merger, acquisition, or sale of assets.</li>
@@ -100,13 +101,15 @@ export default function PrivacyPage() {
               ))}
             </ul>
             <p className="mt-4">
-              <strong>Medição de uso (pixel Vertal) e cookie.</strong> Se você tocar em “Aceitar” no aviso de cookies,
-              carregamos o pixel de medição da Vertal (vertal.js) para contar visitas e etapas como cadastro e compra de
-              créditos. Ele recebe o nome do evento, um identificador da conta em hash (sha256), valor e moeda, e o IP
-              truncado; nunca prompts, código, e-mail ou senhas. Os apps que você publica (/app, /embed) não recebem o
-              pixel. O “Aceitar” fica no cookie <code>vertal_consent</code> por 12 meses, renovado a cada visita. Se você
-              recusar, nada é carregado e perguntamos de novo na próxima visita; com o sinal Global Privacy Control,
-              também nada é carregado.{' '}
+              <strong>Cookies por categoria (pt).</strong> O aviso de cookies pede, separadamente, Análise (pixel de medição
+              Vertal), Publicidade (Google AdSense) e Dados de uso agregados para parceiros (estatísticas somadas e anônimas,
+              nunca dados sensíveis). Os essenciais ficam sempre ligados. “Só essenciais” é tão fácil quanto “Aceitar tudo”, e
+              nada opcional carrega sem a sua escolha. Detalhes, a troca (benefícios pagos por anúncios e dados agregados) e
+              como revogar estão em{' '}
+              <a href="/cookies" className="text-primary hover:underline">
+                Cookies e dados
+              </a>
+              .{' '}
               <button
                 type="button"
                 className="underline underline-offset-2"
@@ -114,6 +117,15 @@ export default function PrivacyPage() {
               >
                 Alterar preferências de cookies
               </button>
+            </p>
+            <p className="mt-4">
+              <strong>Cookies by category (en).</strong> The cookie notice asks separately for Analytics, Advertising and
+              Aggregated usage data for partners; essential cookies are always on, and nothing optional loads without your
+              choice. See{' '}
+              <a href="/cookies?lang=en" className="text-primary hover:underline">
+                Cookies and data
+              </a>
+              .
             </p>
           </section>
 
