@@ -33,9 +33,27 @@ const REF = /^vc_[A-Za-z0-9_-]{20,40}$/;
 const APP = "vertalnode";
 
 // Só rótulos de interface que não fazem parte do aceite. O texto do aceite e os botões vêm do gateway.
+// summary: resumo curto do cartão fechado (aceite dentro da janela, consent-ui.js); o texto completo do gateway fica
+// no "rolo" aberto por details. Quando o gateway mandar text[lang].summary, vale o dele.
 const UI = {
-  "pt-BR": { partners: "Parceiros", fromSite: "Você já tinha aceitado no site. Confirme aqui, no app:" },
-  en: { partners: "Partners", fromSite: "You already agreed on the website. Confirm here, in the app:" },
+  "pt-BR": {
+    partners: "Parceiros",
+    fromSite: "Você já tinha aceitado no site. Confirme aqui, no app:",
+    summary:
+      "Opcional: com a sua permissão, a internet que este aparelho não usa é compartilhada com empresas parceiras (terceiros) e você ganha créditos Vertal. Desliga quando quiser.",
+    details: "Ver detalhes",
+    hide: "Fechar detalhes",
+    privacy: "Política de privacidade",
+  },
+  en: {
+    partners: "Partners",
+    fromSite: "You already agreed on the website. Confirm here, in the app:",
+    summary:
+      "Optional: with your permission, the internet this device isn't using is shared with partner companies (third parties) and you earn Vertal credits. Turn it off anytime.",
+    details: "See details",
+    hide: "Hide details",
+    privacy: "Privacy policy",
+  },
 };
 // Botões, só se o gateway ainda for de uma versão sem eles (mesmas palavras do gateway 2026-12-27).
 const FALLBACK_BUTTONS = {
@@ -88,6 +106,8 @@ function screenFrom(list, glang) {
     accept: typeof t.accept === "string" && t.accept ? t.accept : fb.accept,
     later: typeof t.later === "string" && t.later ? t.later : fb.later,
     toggle: typeof t.toggle === "string" && t.toggle ? t.toggle : fb.toggle,
+    /** Resumo do cartão fechado (só interface, não entra no texto do aceite). null = rótulo local. */
+    summary: typeof t.summary === "string" && t.summary ? t.summary : null,
     /** Texto exato do aceite (vai para o parceiro e bate com o hash do gateway). */
     full: `${t.label}\n${t.detail}`,
     text_version: list.text_version,
@@ -100,6 +120,8 @@ function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis
   if (!/^https:\/\/[^/\s]+(\/[^\s]*)?$/.test(base)) throw new Error("[vertal-node] dephin: VERTAL_DEPHIN_GATEWAY_URL precisa ser https");
   const lang = pickLocale(locale);
   const ui = UI[lang];
+  // Quem mostra a tela: diálogo nativo por padrão; o main.js troca pelo aceite dentro da janela (useDialog).
+  let dialogImpl = showDialog;
 
   let subject = store.get(SUBJECT_KEY);
   if (typeof subject !== "string" || !/^vd_[0-9a-f]{36}$/.test(subject)) {
@@ -267,10 +289,17 @@ function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis
   async function confirm({ parent, list, fromSite = false } = {}) {
     const sc = screen(list);
     if (!sc) return false;
-    return Boolean(await showDialog({ parent, screen: sc, partners: list.partners, fromSite, ui, loadModule }));
+    return Boolean(await dialogImpl({ parent, screen: sc, partners: list.partners, fromSite, ui, loadModule }));
   }
 
-  return { granted, partners, siteRef, recordGrant, revoke, flushPendingRevoke, confirm, screen, shouldAsk, dismiss, status, grantedText, checkRevoked, subject: () => subject };
+  /** Troca quem mostra a tela: wrap(args, anterior). Ex.: aceite dentro da janela com o nativo de reserva. */
+  function useDialog(wrap) {
+    if (typeof wrap !== "function") return;
+    const prev = dialogImpl;
+    dialogImpl = (args) => wrap(args, prev);
+  }
+
+  return { granted, useDialog, ui, partners, siteRef, recordGrant, revoke, flushPendingRevoke, confirm, screen, shouldAsk, dismiss, status, grantedText, checkRevoked, subject: () => subject };
 }
 
 module.exports = { createDephinConsent, covers, pickLocale, screenFrom, STORE_KEY, SCOPE_KEY, TEXT_VERSION_KEY, DISMISS_KEY, REF, UI, FALLBACK_BUTTONS };

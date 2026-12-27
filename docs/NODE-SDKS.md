@@ -160,6 +160,25 @@ porque "no user consent is on record". Assinatura (guia Node.js e Android + Cons
 - Testes: `src/test/node-sdks-earnfm-store-consent.test.ts` e `src/test/node-sdks-dephin-consent.test.ts` (desktop) e
   `android/app/src/test/java/dev/vertal/node/sdk/{EarnFmConsentFlowTest,DephinConsentTest}.kt`.
 
+#### Tela do aceite no desktop: visual do aviso de cookies, resumo + "rolo" (27/12/2026)
+
+No Electron, a tela do aceite sai **dentro da janela**, com o mesmo visual do aviso de cookies dos apps Vertal
+(`src/lib/vertal-consent.ts` / `consent.js` do gateway: cartão no canto de baixo à esquerda, cantos 14px, botões em
+pílula, mesma fonte e cores; fundo sólido em vez de .97 translúcido para o texto do app não aparecer por trás).
+
+- Fechado: título (do gateway), resumo curto de 2–3 linhas, **"Aceitar e ativar"** e **"Agora não"**.
+- Um clique em **"Ver detalhes"** (ou no resumo) abre o **rolo**: o texto completo do gateway e a lista de parceiros
+  (nome, operador, país, link da política de privacidade), numa área com rolagem. Não há botão "Ver parceiros": a lista
+  fica dentro do rolo.
+- Não é modal; recusar é um clique; fechar a janela com a pergunta aberta conta como "Agora não".
+- Peças: `consent-ui.js` (main), `renderer/dephinConsentBanner.js` (montado pelo `vertalNodePanel.js` antes do
+  `firstRun`), `preload.js` → `window.vertalNode.consent`. Sem o banner montado, o main usa o diálogo nativo de antes.
+- O resumo é rótulo de interface (`UI.summary` em `dephin-consent.js`) e não entra no texto do aceite; quando o gateway
+  mandar `text[lang].summary`, vale o dele.
+- Pendente: o texto do gateway fala em "tocar", "Ver parceiros" e dados móveis; para o desktop falta uma variante
+  ("clicar", parágrafo sobre a rede/plano de internet), que exige nova `TEXT_VERSION` no gateway. Android segue com o
+  diálogo nativo (mesma ideia ainda não feita lá).
+
 ### Avisos de fornecedor e licenças (só aqui)
 
 **Honeygain SDK** (aguardando aprovação; fora do padrão) — termos: https://developers.honeygain.com/docs/legal

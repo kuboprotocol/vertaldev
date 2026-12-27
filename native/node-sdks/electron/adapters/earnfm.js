@@ -101,6 +101,8 @@ function createEarnFmAdapter({ loadModule = require, showConsentDialog = electro
   let runningFlag = false;
   let consentSource = null;
   let hostScreen = null;
+  // Quem mostra a tela: diálogo nativo por padrão; o main.js pode trocar pelo aceite dentro da janela.
+  let dialogImpl = showConsentDialog;
   let lastSentText = null;
   let lastError = null;
   const listeners = new Set();
@@ -229,6 +231,13 @@ function createEarnFmAdapter({ loadModule = require, showConsentDialog = electro
      * body + lista de parceiros, só para mostrar). Com ela, o
      * requestConsent mostra ESTE texto (um toque, sem tela da EarnFM em seguida). null volta ao texto da EarnFM.
      */
+    /** Troca quem mostra a tela: wrap(args, anterior). args = { parent, text, screen (tela do Dephin ou null) }. */
+    setConsentDialog(wrap) {
+      if (typeof wrap !== "function") return;
+      const prev = dialogImpl;
+      dialogImpl = (args) => wrap(args, prev);
+    },
+
     setHostConsentScreen(screen) {
       hostScreen =
         screen && typeof screen.title === "string" && typeof screen.body === "string" && screen.accept && screen.later ? screen : null;
@@ -242,7 +251,7 @@ function createEarnFmAdapter({ loadModule = require, showConsentDialog = electro
       const shown = hostScreen && consentSource
         ? { ...text, title: hostScreen.title, body: [hostScreen.display || hostScreen.body], accept: hostScreen.accept, decline: hostScreen.later, full: hostScreen.full || `${hostScreen.title}\n${hostScreen.body}` }
         : text;
-      const accepted = Boolean(await showConsentDialog({ parent, text: shown, loadModule }));
+      const accepted = Boolean(await dialogImpl({ parent, text: shown, screen: hostScreen && consentSource ? hostScreen : null, loadModule }));
       if (!accepted) {
         // Recusa também é registrada (orientação da EarnFM); falha de rede aqui não muda nada.
         await storeConsent(shown.full, "revoke", metadata());
