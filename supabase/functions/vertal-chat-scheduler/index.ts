@@ -18,8 +18,9 @@ import {
   SCHEDULER_LIMITS, describeSchedule, detectLang, formatLocal, isUuid, nextRun, normLang, normTime, normalizeSpec, resolveLang, schedText, templatesFor,
   hasCalendarScope, isValidTimezone, sanitizeChangesInput as sanitizeChanges, sanitizeSpecInput as sanitizeSpec, schedulerAllowed, summaryLines, validTimezone, type NormalizedTask, type SchedulerSpec,
 } from "../_shared/chatScheduler.ts";
+import { mailSummaryLines, pickTaskAccounts } from "../_shared/chatSchedulerMail.ts";
 import {
-  createAgendaEvent, deleteAgendaEvent, gmailAccount, loadSettings, pollEmailTask, profileLocale, runScheduledTask, taskLang, tick, type Settings, type TaskRow,
+  createAgendaEvent, deleteAgendaEvent, gmailAccount, gmailAccounts, loadSettings, pollEmailTask, profileLocale, runScheduledTask, taskLang, tick, type Settings, type TaskRow,
 } from "./engine.ts";
 
 // Textos fixos em todos os idiomas do Agendador (pt/en/es já vêm no módulo compartilhado).
@@ -163,6 +164,7 @@ function view(t: TaskRow & Record<string, unknown>, lang?: string) {
     last_run_at: t.last_run_at ?? null, last_status: t.last_status ?? null, last_error: t.last_error ?? null,
     run_count: t.run_count, trigger: t.trigger, branches: t.branches, send_to: t.send_to ?? [], notify_email: t.notify_email,
     allow_app_actions: t.allow_app_actions, ignore_quiet: t.ignore_quiet, appointment_id: t.appointment_id, created_at: t.created_at,
+    gmail_accounts: t.spec?.gmail_accounts ?? [], mail_actions: t.spec?.mail_actions ?? [], daily_digest: t.spec?.daily_digest ?? null,
   };
 }
 
@@ -209,8 +211,11 @@ async function previewOrCreate(admin: Admin, user: Me, body: Record<string, unkn
   const calendar = acc && hasCalendarScope(acc.scope) ? "google" as const : "vertal" as const;
   const needsGmail = t.kind === "email_trigger" || t.send_to.length > 0 || t.notify_email;
   const gmailConnected = needsGmail ? !!(acc ?? await gmailAccount(admin, user.id)) : true;
-  const summary = summaryLines(t, { calendar, lang });
-  const warnings = [...norm.notes, ...(gmailConnected ? [] : [L.gmailMissing])];
+  // Conta(s) Gmail nomeada(s): têm que estar ligadas (qualquer conta que o usuário ligou serve).
+  const missingAccounts = spec.gmail_accounts?.length ? pickTaskAccounts(await gmailAccounts(admin, user.id), spec.gmail_accounts).missing : [];
+  const summary = [...summaryLines(t, { calendar, lang }), ...mailSummaryLines(spec, lang)];
+  const warnings = [...norm.notes, ...(gmailConnected ? [] : [L.gmailMissing]),
+    ...missingAccounts.map((e) => (lang.startsWith("pt") ? `A conta Gmail ${e} não está ligada (ligue em https://vertal.dev/connectors/gmail).` : `Gmail account ${e} is not connected (connect at https://vertal.dev/connectors/gmail).`))];
   if (!create) return json(200, { ok: true, summary, warnings, task: t, calendar, lang });
 
   const { count } = await admin.from("chat_scheduled_tasks").select("id", { count: "exact", head: true }).eq("user_id", user.id).in("status", ["active", "paused"]);
@@ -283,6 +288,6 @@ async function update(admin: Admin, me: Me, body: Record<string, unknown>): Prom
     next_run_at: t.next_run_at, spec: merged, attempts: 0, status: task.status === "done" || task.status === "failed" ? "active" : task.status,
     updated_at: new Date().toISOString(),
   }).eq("id", task.id);
-  return json(200, { ok: true, title: t.title, summary: summaryLines(t, { lang: newLang }), lang: newLang });
+  return json(200, { ok: true, title: t.title, summary: [...summaryLines(t, { lang: newLang }), ...mailSummaryLines(merged, newLang)], lang: newLang });
 }
 
