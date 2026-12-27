@@ -32,6 +32,8 @@ export type SocialMissing =
 
 export interface SocialReadiness {
   ready: boolean;
+  /** Série pelo navegador liberada (posts automáticos + Navigator da conta): pronta mesmo sem a API do X. */
+  browser?: boolean;
   owner: boolean;
   x: XConnection;
   xAccount: string | null;
@@ -53,15 +55,33 @@ export function xConnectionOf(rows: ConnectionRow[]): { x: XConnection; account:
   return { x: "missing", account: null };
 }
 
-export function socialReadiness(env: Env, user: { id: string; email?: string | null }, rows: ConnectionRow[]): SocialReadiness {
+export function socialReadiness(env: Env, user: { id: string; email?: string | null }, rows: ConnectionRow[], opts: { browser?: boolean } = {}): SocialReadiness {
   const missing: SocialMissing[] = [];
   const allowed = socialPostsAllowed(env, user);
   if (!allowed) missing.push((env("SOCIAL_POSTS_ENABLED") ?? "").toLowerCase() === "true" ? "allowlist" : "server_flag");
   const { x, account } = xConnectionOf(rows);
   if (x === "pending") missing.push("x_pending");
   if (x === "missing") missing.push("x_missing");
-  return { ready: missing.length === 0, owner: NAV_LOGIN_CARD_OWNER_IDS.includes(user.id.toLowerCase()), x, xAccount: account, missing };
+  const browser = allowed && opts.browser === true && socialBrowserSeriesEnabled(env);
+  return { ready: missing.length === 0, ...(browser ? { browser: true } : {}), owner: NAV_LOGIN_CARD_OWNER_IDS.includes(user.id.toLowerCase()), x, xAccount: account, missing };
 }
+
+/** Série pelo navegador no chat (SOCIAL_BROWSER). Kill switch: VERTAL_SOCIAL_BROWSER_SERIES=off. */
+export function socialBrowserSeriesEnabled(env: Env): boolean {
+  return !FALSY.test((env("VERTAL_SOCIAL_BROWSER_SERIES") ?? "").trim());
+}
+
+/** Regra para quem tem a série pelo navegador liberada (sessão do próprio usuário no Vertal Navigator). */
+export const SOCIAL_BROWSER_SERIES_RULE = [
+  `Série no X PELO NAVEGADOR (liberada nesta conta, sem a API do X): para "postar a cada N horas" use {"tool":"social","op":"schedule","via":"browser","networks":["x"],"items":[{"name":"…","url":"…","description":"…"}],"everyHours":${SOCIAL_LIMITS.defaultEveryHoursBrowser},"hashtags":[…],"lang":"pt-BR","tone":"…"}.`,
+  `Anti-bloqueio (o servidor garante): no mínimo e por padrão a cada ${SOCIAL_LIMITS.minEveryHoursBrowser} h (pedido menor vira ${SOCIAL_LIMITS.minEveryHoursBrowser} h; diga isso), alguns minutos de variação a cada horário, no máximo ${SOCIAL_LIMITS.maxBrowserPostsPerDay} por dia, texto novo a cada post; aviso de spam ou conta restrita PARA a série.`,
+  "O Permitir do cartão liga a série e ela publica SOZINHA pelo navegador do Vertal com a sessão do usuário no X. Se o X não estiver logado no navegador (ou pedir login, captcha ou código), a série fica PAUSADA e o cartão seguro de login abre; depois do login o usuário diz \"retomar a série\".",
+  "NÃO crie lembrete no Agendador para isso e NÃO diga que não consegue publicar sozinho. Avise uma vez, numa frase curta, que automatizar o site do X tem risco para a conta (as regras do X preferem a API) e que o intervalo de 4 h é para reduzir esse risco.",
+].join(" ");
+
+/** Regras de sempre para quem tem a série pelo navegador (a 2ª regra geral muda: a série pelo navegador pode). */
+export const SOCIAL_ALWAYS_RULES_BROWSER =
+  "Seguidores, curtidas, follows, retweets e respostas/comentários automáticos em massa: recuse em uma frase (as regras do X proíbem e derrubam a conta); o caminho é conteúdo próprio + respostas que o usuário aprova uma por uma.";
 
 const COST = `US$ ${X_API_COST_USD.post.toFixed(3).replace(".", ",")} por post sem link e US$ ${X_API_COST_USD.postWithUrl.toFixed(2).replace(".", ",")} com link`;
 
@@ -92,6 +112,10 @@ function step(m: SocialMissing, owner: boolean): string {
 export function socialReadinessLine(r: SocialReadiness, env: Env): string | null {
   if (!socialReadyEnabled(env)) return null;
   const head = "Postagem automática no X (estado real desta conta, conferido agora):";
+  if (r.browser) {
+    const api = r.ready ? ` Pela API do X também está pronta (X conectado${r.xAccount ? ` como ${r.xAccount.slice(0, 80)}` : ""}); use via:"browser" quando o usuário pedir pelo navegador ou a API estiver sem saldo.` : " A API do X não está pronta nesta conta: use via:\"browser\".";
+    return [`${head} PRONTA PELO NAVEGADOR.${api}`, SOCIAL_BROWSER_SERIES_RULE, SOCIAL_ALWAYS_RULES_BROWSER].join(" ");
+  }
   if (r.ready) {
     const who = r.xAccount ? ` como ${r.xAccount.slice(0, 80)}` : "";
     return [

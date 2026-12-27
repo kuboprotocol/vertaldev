@@ -5,8 +5,9 @@
 // Vertal Chat só manda depois do "Permitir" no cartão (rascunho real + plano da série).
 // A partir daí a série roda sozinha até o usuário pausar/cancelar ou a rede reclamar.
 import {
+  BROWSER_FLOWS, BROWSER_TESTED_LABEL, browserJitterMinutes as browserJitter, cleanFacebookPageUrl, normalizeDelivery, pausesSeries, type Delivery,
   classifyPublishError, cleanHandle, cleanModelText, cleanTag, cleanUrl, composeSystemPrompt, composeUserPrompt, fallbackText, fitDraft,
-  isNearDuplicate, NETWORK_KEYS, NETWORKS, nextRunAt, normalizeNetwork, normalizeSeriesSpec, pickItem, postCredits, retryable, retryDelayMs,
+  isNearDuplicate, NETWORK_KEYS, NETWORKS, nextBrowserRunAt, nextRunAt, normalizeNetwork, normalizeSeriesSpec, pickItem, postCredits, retryable, socialPostsFree, retryDelayMs,
   SOCIAL_LIMITS, stopsSeries, validateDraft, type ErrorClass, type SeriesItem, type SeriesSpec, type SocialNetwork,
 } from "./core.ts";
 import { browserFallbackHint, needsBrowserFallback, SERIES_STOP_FALLBACK_NOTE, type PaymentOrigin } from "./browserFallback.ts";
@@ -56,7 +57,9 @@ export interface SocialStore {
   countPostedSince(userId: string, network: SocialNetwork, sinceIso: string): Promise<number>;
 }
 
-export type PublishResult = { ok: true; id: string | null } | { ok: false; message: string; status?: number; code?: string };
+export type PublishResult =
+  | { ok: true; id: string | null }
+  | { ok: false; message: string; status?: number; code?: string; errorClass?: ErrorClass };
 
 export interface SocialDeps {
   store: SocialStore;
@@ -64,8 +67,12 @@ export interface SocialDeps {
   now: () => Date;
   /** IA: um texto curto. Erro = usa o plano B sem IA. */
   generate: (system: string, user: string) => Promise<string>;
-  /** Publica com a conexão do usuário no Vertal Fluxos. */
-  publish: (userId: string, network: SocialNetwork, payload: { text: string; link: string | null; imageUrl: string | null; target: Record<string, string> }) => Promise<PublishResult>;
+  /** Publica com a conexão do usuário no Vertal Fluxos ("api") ou pela sessão dele no Vertal Navigator ("browser"). */
+  publish: (userId: string, network: SocialNetwork, payload: { text: string; link: string | null; imageUrl: string | null; target: Record<string, string> }, delivery?: Delivery) => Promise<PublishResult>;
+  /** Modo via navegador liberado para este usuário (flag do Navigator/KYC). Ausente = nunca. */
+  browserAllowed?: (userId: string) => boolean | Promise<boolean>;
+  /** Confere se o usuário está logado na rede no navegador dele (não publica nada). */
+  browserCheck?: (userId: string, network: SocialNetwork) => Promise<{ ok: boolean; signedIn?: boolean; errorClass?: string; message?: string }>;
   charge: (userId: string, amount: number, key: string, meta: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; error: string }>;
   refund: (userId: string, amount: number, key: string) => Promise<void>;
   notify: (userId: string, conversationId: string | null, text: string) => Promise<void>;
@@ -80,15 +87,55 @@ const UUID_RE = /^[0-9a-f-]{36}$/i;
 /** Status por rede: conectada? funciona? o que falta? */
 export async function networksStatus(deps: SocialDeps, userId: string) {
   const conns = await deps.store.connections(userId);
+  const browserOn = await browserAllowed(deps, userId);
   return NETWORK_KEYS.map((k) => {
     const spec = NETWORKS[k];
     const c = spec.fluxosApp ? conns.find((x) => x.app_key === spec.fluxosApp) : undefined;
+    const b = BROWSER_FLOWS[k];
     return {
       network: k, name: spec.name, status: spec.status, connected: c?.status === "connected", account: c?.screen_name ?? null,
       maxChars: spec.maxChars, needsImage: spec.needsImage, target: spec.target ?? null, note: spec.note,
       connectApp: spec.fluxosApp ? `fluxos-${spec.fluxosApp}` : null,
+      // Modo via navegador: só aparece para quem tem a flag do Navigator.
+      browser: b && browserOn ? { available: true, tested: BROWSER_TESTED_LABEL[b.tested], needsImage: b.needsImage, target: b.target ?? null, note: b.note } : null,
     };
   });
+}
+
+async function browserAllowed(deps: SocialDeps, userId: string): Promise<boolean> {
+  try {
+    return deps.browserAllowed ? (await deps.browserAllowed(userId)) === true : false;
+  } catch {
+    return false;
+  }
+}
+
+/** Houve post desta conta nesta rede nas últimas 4 h? (intervalo mínimo do modo navegador) */
+async function browserGapBusy(deps: SocialDeps, userId: string, network: SocialNetwork): Promise<boolean> {
+  const gapSince = new Date(deps.now().getTime() - SOCIAL_LIMITS.browserMinGapHours * 3600_000).toISOString();
+  return (await deps.store.countPostedSince(userId, network, gapSince)) > 0;
+}
+
+/** API indisponível nesta rede (sem conexão, sem app, sem saldo): dá para oferecer o navegador? */
+async function browserHint(deps: SocialDeps, userId: string, network: SocialNetwork): Promise<Record<string, unknown>> {
+  return BROWSER_FLOWS[network] && (await browserAllowed(deps, userId))
+    ? { browserAlternative: true, hint: `Dá para publicar pelo navegador (Vertal Navigator) com a sua própria sessão no ${NETWORKS[network].name}: peça "posta pelo navegador".` }
+    : {};
+}
+
+/** Modo via navegador: flag do usuário + rede com fluxo. */
+async function requireBrowser(deps: SocialDeps, userId: string, networks: SocialNetwork[]): Promise<Reply | null> {
+  if (!(await browserAllowed(deps, userId))) return err(403, "browser_not_allowed", { message: "Postar pelo navegador ainda não está liberado para esta conta." });
+  const nob = networks.find((n) => !BROWSER_FLOWS[n]);
+  if (nob) return err(400, "browser_not_available", { network: nob, message: `${NETWORKS[nob].name} não tem fluxo pelo navegador.` });
+  return null;
+}
+
+async function requireReady(deps: SocialDeps, userId: string, networks: SocialNetwork[], delivery: Delivery): Promise<Reply | null> {
+  if (delivery === "browser") return await requireBrowser(deps, userId, networks);
+  const gate = await requireConnected(deps, userId, networks);
+  if (gate && typeof gate.body.network === "string") Object.assign(gate.body, await browserHint(deps, userId, gate.body.network as SocialNetwork));
+  return gate;
 }
 
 async function requireConnected(deps: SocialDeps, userId: string, networks: SocialNetwork[]): Promise<Reply | null> {
@@ -103,7 +150,14 @@ async function requireConnected(deps: SocialDeps, userId: string, networks: Soci
 }
 
 /** Página do Facebook / conta do Instagram: o destino tem de vir (lista com fluxos options). */
-function requireTargets(networks: SocialNetwork[], targets: Partial<Record<SocialNetwork, Record<string, string>>>): Reply | null {
+function requireTargets(networks: SocialNetwork[], targets: Partial<Record<SocialNetwork, Record<string, string>>>, delivery: Delivery = "api"): Reply | null {
+  if (delivery === "browser") {
+    for (const n of networks) {
+      const bt = BROWSER_FLOWS[n]?.target;
+      if (bt && !targets[n]?.[bt.param]) return err(400, "target_required", { network: n, param: bt.param, message: `Me diga o ${bt.label}.` });
+    }
+    return null;
+  }
   for (const n of networks) {
     const t = NETWORKS[n].target;
     if (t && !targets[n]?.[t.param]) {
@@ -155,7 +209,7 @@ function publicSeries(s: SeriesRow) {
   return {
     id: s.id, title: s.title, status: s.status, networks: s.spec.networks, everyHours: s.spec.everyHours,
     items: s.spec.items.map((i) => i.name), nextRunAt: s.next_run_at, lastRunAt: s.last_run_at, runCount: s.run_count,
-    stopReason: s.stop_reason,
+    stopReason: s.stop_reason, via: s.spec.delivery === "browser" ? "browser" : "api",
   };
 }
 
@@ -165,18 +219,26 @@ async function publishOnce(
   userId: string,
   seriesId: string | null,
   network: SocialNetwork,
-  p: { text: string; link: string | null; imageUrl: string | null; target: Record<string, string>; itemName: string | null; chargeKey: string },
+  p: { text: string; link: string | null; imageUrl: string | null; target: Record<string, string>; itemName: string | null; chargeKey: string; delivery?: Delivery },
 ): Promise<{ ok: true; id: string | null; credits: number } | { ok: false; errorClass: ErrorClass; message: string; origin?: PaymentOrigin }> {
   const since = new Date(deps.now().getTime() - 86400_000).toISOString();
-  if (await deps.store.countPostedSince(userId, network, since) >= SOCIAL_LIMITS.maxPostsPerDay) {
+  const delivery0: Delivery = p.delivery ?? "api";
+  const dayCap = delivery0 === "browser" ? SOCIAL_LIMITS.maxBrowserPostsPerDay : SOCIAL_LIMITS.maxPostsPerDay;
+  if (await deps.store.countPostedSince(userId, network, since) >= dayCap) {
     return { ok: false, errorClass: "rate_limited", message: "daily_cap" };
   }
-  const credits = postCredits(network, !!p.link && p.text.includes(p.link), deps.env);
-  const ch = await deps.charge(userId, credits, p.chargeKey, { source: "social_posts", network, series_id: seriesId });
+  // Anti-bloqueio (navegador): no mínimo 4 h entre dois posts da mesma conta nesta rede, de qualquer série.
+  if (delivery0 === "browser" && await browserGapBusy(deps, userId, network)) {
+    return { ok: false, errorClass: "rate_limited", message: "min_gap" };
+  }
+  const delivery: Delivery = p.delivery ?? "api";
+  const credits = socialPostsFree(deps.env, userId) ? 0 : postCredits(network, !!p.link && p.text.includes(p.link), deps.env, delivery);
+  // Sem crédito a cobrar (conta isenta ou preço 0): não passa pelo débito.
+  const ch: { ok: true } | { ok: false; error: string } = credits > 0 ? await deps.charge(userId, credits, p.chargeKey, { source: "social_posts", network, series_id: seriesId, via: delivery }) : { ok: true };
   if (!ch.ok) return { ok: false, errorClass: "payment", message: ch.error, origin: "charge" };
   let r: PublishResult;
   try {
-    r = await deps.publish(userId, network, { text: p.text, link: p.link, imageUrl: p.imageUrl, target: p.target });
+    r = await deps.publish(userId, network, { text: p.text, link: p.link, imageUrl: p.imageUrl, target: p.target }, delivery);
   } catch (e) {
     r = { ok: false, message: String((e as Error)?.message ?? e) };
   }
@@ -185,12 +247,17 @@ async function publishOnce(
     return { ok: true, id: r.id, credits };
   }
   if (credits > 0) await deps.refund(userId, credits, p.chargeKey);
-  const errorClass = r.code === "not_connected" ? "auth" : classifyPublishError(r.message, r.status);
+  const errorClass = r.errorClass ?? (r.code === "not_connected" ? "auth" : classifyPublishError(r.message, r.status));
   await deps.store.insertPost({ user_id: userId, series_id: seriesId, network, text: p.text, item_name: p.itemName, status: "failed", external_id: null, error: r.message.slice(0, 500), error_class: errorClass, credits: 0 });
   return { ok: false, errorClass, message: r.message.slice(0, 300), origin: "api" };
 }
 
-function sanitizeTarget(network: SocialNetwork, t: unknown): Record<string, string> {
+function sanitizeTarget(network: SocialNetwork, t: unknown, delivery: Delivery = "api"): Record<string, string> {
+  if (delivery === "browser") {
+    if (!BROWSER_FLOWS[network]?.target || !t || typeof t !== "object") return {};
+    const u = cleanFacebookPageUrl((t as Record<string, unknown>).pageUrl);
+    return u ? { pageUrl: u } : {};
+  }
   const spec = NETWORKS[network].target;
   if (!spec || !t || typeof t !== "object") return {};
   const v = String((t as Record<string, unknown>)[spec.param] ?? "").trim();
@@ -229,9 +296,26 @@ export async function handleSocialOp(deps: SocialDeps, user: { id: string }, raw
         item, topic: typeof raw.topic === "string" ? raw.topic.slice(0, 500) : null, link, mentions, hashtags,
         tone: typeof raw.tone === "string" ? raw.tone.slice(0, 120) : null, lang: typeof raw.lang === "string" ? raw.lang.slice(0, 12) : "pt-BR", variant: 0,
       });
-      drafts.push({ network: n, text: d.text, problems: d.problems, credits: postCredits(n, !!link && n !== "instagram", deps.env) });
+      drafts.push({ network: n, text: d.text, problems: d.problems, credits: socialPostsFree(deps.env, user.id) ? 0 : postCredits(n, !!link && n !== "instagram", deps.env, normalizeDelivery(raw.via ?? raw.delivery)) });
     }
     return ok({ drafts });
+  }
+
+  if (op === "browser_check" || op === "browser_login") {
+    // Navegador: conferir o login (abre a rede, não publica) ou devolver a página de login para o cartão do Navigator.
+    const network = normalizeNetwork(raw.network);
+    if (!network) return err(400, "network_required");
+    const gate = await requireBrowser(deps, user.id, [network]);
+    if (gate) return gate;
+    const flow = BROWSER_FLOWS[network]!;
+    if (op === "browser_login") {
+      return ok({ network, loginUrl: flow.loginUrl, tested: BROWSER_TESTED_LABEL[flow.tested],
+        howTo: `Abra o navegador em ${flow.loginUrl} e entre com a sua conta (senha e código digitados por você no cartão seguro; eu não vejo nem guardo). O login fica salvo no seu navegador do Vertal para os próximos posts.` });
+    }
+    if (!deps.browserCheck) return err(503, "browser_unavailable");
+    const r = await deps.browserCheck(user.id, network);
+    if (!r.ok) return err(502, "browser_check_failed", { message: r.message ?? "" });
+    return ok({ network, signedIn: r.signedIn === true, ...(r.signedIn ? {} : { loginUrl: flow.loginUrl, errorClass: r.errorClass ?? "login_required" }) });
   }
 
   if (op === "publish") {
@@ -239,7 +323,8 @@ export async function handleSocialOp(deps: SocialDeps, user: { id: string }, raw
     if (raw.approved !== true) return err(403, "approval_required");
     const network = normalizeNetwork(raw.network);
     if (!network) return err(400, "network_required");
-    const gate = await requireConnected(deps, user.id, [network]);
+    const delivery = normalizeDelivery(raw.via ?? raw.delivery);
+    const gate = await requireReady(deps, user.id, [network], delivery);
     if (gate) return gate;
     const link = cleanUrl(raw.link);
     const imageUrl = typeof raw.imageUrl === "string" && /^https:\/\//.test(raw.imageUrl) ? raw.imageUrl.slice(0, 1000) : null;
@@ -247,25 +332,32 @@ export async function handleSocialOp(deps: SocialDeps, user: { id: string }, raw
     const previous = await deps.store.recentTexts(user.id, network, SOCIAL_LIMITS.recentToAvoid);
     const problems = validateDraft(network, { text, link, imageUrl }, previous);
     if (problems.length) return err(400, "draft_invalid", { problems, text });
-    const target = sanitizeTarget(network, raw.target);
-    const tgate = requireTargets([network], { [network]: target });
+    const target = sanitizeTarget(network, raw.target ?? (raw.pageUrl ? { pageUrl: raw.pageUrl } : undefined), delivery);
+    const tgate = requireTargets([network], { [network]: target }, delivery);
     if (tgate) return tgate;
+    if (delivery === "browser" && BROWSER_FLOWS[network]?.needsImage && !imageUrl) return err(400, "draft_invalid", { problems: ["needs_image"], text });
     const key = typeof raw.chargeKey === "string" && UUID_RE.test(raw.chargeKey) ? raw.chargeKey : crypto.randomUUID();
-    const r = await publishOnce(deps, user.id, null, network, { text, link, imageUrl, target, itemName: null, chargeKey: `social:${key}` });
+    const r = await publishOnce(deps, user.id, null, network, { text, link, imageUrl, target, itemName: null, chargeKey: `social:${key}`, delivery });
+    if (!r.ok && r.message === "min_gap") {
+      return err(429, "min_gap", { message: `Para proteger a sua conta, o Vertal publica no máximo 1 post a cada ${SOCIAL_LIMITS.browserMinGapHours} horas pelo navegador nesta rede. Tente de novo mais tarde ou agende.` });
+    }
     if (!r.ok) {
       const f = r as { errorClass: ErrorClass; message: string; origin?: PaymentOrigin };
       // Sem saldo na API do X: o chat oferece publicar ESTE post pelo navegador, com o sim do usuário (um por vez).
-      const fallback = needsBrowserFallback(network, f.errorClass, f.origin, deps.env) ? browserFallbackHint(text) : undefined;
-      return err(502, "publish_failed", { errorClass: f.errorClass, message: f.message, ...(fallback ? { fallback } : {}) });
+      const fallback = delivery === "api" && needsBrowserFallback(network, f.errorClass, f.origin, deps.env) ? browserFallbackHint(text) : undefined;
+      const extra = delivery === "api" && !fallback && (f.errorClass === "payment" || f.errorClass === "auth") ? await browserHint(deps, user.id, network) : {};
+      const login = f.errorClass === "login_required" && BROWSER_FLOWS[network] ? { loginUrl: BROWSER_FLOWS[network]!.loginUrl } : {};
+      return err(502, "publish_failed", { errorClass: f.errorClass, message: f.message, via: delivery, ...extra, ...login, ...(fallback ? { fallback } : {}) });
     }
-    return ok({ network, id: r.id, credits: r.credits, text });
+    return ok({ network, id: r.id, url: r.id && /^https:\/\//.test(r.id) ? r.id : null, credits: r.credits, text, via: delivery });
   }
 
   if (op === "schedule") {
     // Uma vez (texto fixo) ou série recorrente (rodízio). Sem o "sim" fica pendente.
     const n = normalizeSeriesSpec(raw, now);
     if (!n.ok) return err(400, n.error);
-    const gate = await requireConnected(deps, user.id, n.spec.networks) ?? requireTargets(n.spec.networks, n.spec.targets);
+    const delivery: Delivery = n.spec.delivery ?? "api";
+    const gate = await requireReady(deps, user.id, n.spec.networks, delivery) ?? requireTargets(n.spec.networks, n.spec.targets, delivery);
     if (gate) return gate;
     const mine = await deps.store.listSeries(user.id);
     if (mine.filter((s) => s.status === "active" || s.status === "paused" || s.status === "pending_approval").length >= SOCIAL_LIMITS.maxSeriesPerUser) {
@@ -273,13 +365,32 @@ export async function handleSocialOp(deps: SocialDeps, user: { id: string }, raw
     }
     // Os rascunhos do 1º post (já vistos no cartão) vão em spec.firstTexts; os seguintes são gerados de novo.
     const approved = raw.approved === true;
+    // Pelo navegador, já aprovada: confere o login na rede. Deslogado → a série nasce PAUSADA esperando o usuário
+    // entrar pelo cartão seguro do Navigator (browser_login) e mandar retomar. Falha na conferência = segue ativa
+    // (a 1ª rodada pausa sozinha se a rede pedir login).
+    let loginNeeded: SocialNetwork | null = null;
+    if (approved && delivery === "browser" && raw.checkLogin !== false && deps.browserCheck) {
+      for (const net of n.spec.networks) {
+        try {
+          const c = await deps.browserCheck(user.id, net);
+          if (c.ok && c.signedIn !== true) { loginNeeded = net; break; }
+        } catch { /* segue ativa */ }
+      }
+    }
     const row = await deps.store.insertSeries({
       user_id: user.id, conversation_id: conversationId, title: seriesTitle(n.spec), spec: n.spec,
-      status: approved ? "active" : "pending_approval", cursor: 0, run_count: 0, attempts: 0,
-      next_run_at: approved ? n.spec.startAt : null, last_run_at: null, stop_reason: null,
+      status: loginNeeded ? "paused" : approved ? "active" : "pending_approval", cursor: 0, run_count: 0, attempts: 0,
+      next_run_at: approved && !loginNeeded ? n.spec.startAt : null, last_run_at: null,
+      stop_reason: loginNeeded ? `${loginNeeded}: login_required` : null,
     });
     const hasLink = n.spec.items.some((i) => !!i.url);
-    return ok({ series: publicSeries(row), credits: n.spec.networks.map((x) => ({ network: x, perPost: postCredits(x, hasLink && x !== "instagram", deps.env) })) });
+    return ok({
+      series: publicSeries(row), credits: n.spec.networks.map((x) => ({ network: x, perPost: socialPostsFree(deps.env, user.id) ? 0 : postCredits(x, hasLink && x !== "instagram", deps.env, delivery) })),
+      ...(loginNeeded ? {
+        loginRequired: loginNeeded, loginUrl: BROWSER_FLOWS[loginNeeded]?.loginUrl ?? null,
+        next: `A série está PAUSADA esperando o login: chame {"tool":"social","op":"browser_login","network":"${loginNeeded}"} para o usuário entrar no ${NETWORKS[loginNeeded].name} pelo cartão seguro do navegador; depois ele diz "retomar a série".`,
+      } : {}),
+    });
   }
 
   if (op === "list") {
@@ -307,7 +418,7 @@ export async function handleSocialOp(deps: SocialDeps, user: { id: string }, raw
     if (op === "resume") {
       if (s.status !== "paused" && s.status !== "stopped") return err(409, "not_paused");
       if (raw.approved !== true) return err(403, "approval_required");
-      const gate = await requireConnected(deps, user.id, s.spec.networks);
+      const gate = await requireReady(deps, user.id, s.spec.networks, s.spec.delivery ?? "api");
       if (gate) return gate;
       const next = s.spec.everyHours && s.next_run_at ? nextRunAt(new Date(s.next_run_at), s.spec.everyHours, now) : now;
       await deps.store.updateSeries(s.id, { status: "active", next_run_at: next.toISOString(), attempts: 0, stop_reason: null });
@@ -328,14 +439,20 @@ const STOP_TEXT: Record<string, string> = {
   payment: "faltou saldo (seus créditos ou o saldo da API da rede)",
 };
 
+/** Série pelo navegador processadas por rodada do cron (cada uma abre um navegador; a VM tem poucas vagas). */
+export const BROWSER_PER_TICK = 2;
+
 export interface TickReport { claimed: number; posted: number; failed: number; stopped: number; retried: number }
 
 export async function socialTick(deps: SocialDeps): Promise<TickReport> {
   const now = deps.now();
   const rep: TickReport = { claimed: 0, posted: 0, failed: 0, stopped: 0, retried: 0 };
   const due = await deps.store.dueSeries(now.toISOString(), SOCIAL_LIMITS.tickBatch);
+  let browserClaimed = 0;
   for (const s of due) {
     if (s.status !== "active" || !s.next_run_at) continue;
+    if (s.spec.delivery === "browser" && browserClaimed >= BROWSER_PER_TICK) continue; // fica para a próxima rodada
+    if (s.spec.delivery === "browser") browserClaimed++;
     // Trava: empurra next_run_at 10 min antes de trabalhar (outra rodada não pega a mesma série).
     const lease = new Date(now.getTime() + 10 * 60_000).toISOString();
     if (!(await deps.store.updateSeries(s.id, { next_run_at: lease }, s.next_run_at))) continue;
@@ -352,6 +469,17 @@ async function runSeries(deps: SocialDeps, s: SeriesRow, now: Date, rep: TickRep
   const spec = s.spec;
   const scheduled = new Date(s.next_run_at!);
   const runNo = s.run_count + 1;
+  const viaBrowser = spec.delivery === "browser";
+  // Anti-bloqueio: outro post desta conta saiu há menos de 4 h (outra série ou "publicar agora") → adia sem gastar tentativa.
+  if (viaBrowser) {
+    for (const network of spec.networks) {
+      if (await browserGapBusy(deps, s.user_id, network)) {
+        const wait = (30 + browserJitter(`${s.id}:${runNo}:gap:${now.getTime()}`)) * 60_000;
+        await deps.store.updateSeries(s.id, { next_run_at: new Date(now.getTime() + wait).toISOString() });
+        return;
+      }
+    }
+  }
   const outcomes: Array<{ network: SocialNetwork; ok: boolean; cls?: ErrorClass; message?: string; origin?: PaymentOrigin }> = [];
   let lastIndex = s.cursor;
   for (const network of spec.networks) {
@@ -364,7 +492,7 @@ async function runSeries(deps: SocialDeps, s: SeriesRow, now: Date, rep: TickRep
     if (spec.fixedText) text = fitDraft(network, { text: spec.fixedText, link });
     else if (firstText) text = fitDraft(network, { text: firstText, link });
     else text = (await composeFor(deps, s.user_id, network, { ...base, item, link, variant: runNo })).text;
-    const common = { link, imageUrl: item?.imageUrl ?? null, target: spec.targets[network] ?? {}, itemName: item?.name ?? null };
+    const common = { link, imageUrl: item?.imageUrl ?? null, target: spec.targets[network] ?? {}, itemName: item?.name ?? null, delivery: spec.delivery ?? "api" as Delivery };
     let r = await publishOnce(deps, s.user_id, s.id, network, { ...common, text, chargeKey: `social:${s.id}:${runNo}:${network}:${s.attempts}` });
     // Texto repetido: um texto novo na hora (só série com rodízio; texto fixo não muda sozinho).
     if (!r.ok && r.errorClass === "duplicate" && !spec.fixedText) {
@@ -376,13 +504,21 @@ async function runSeries(deps: SocialDeps, s: SeriesRow, now: Date, rep: TickRep
     else rep.failed++;
   }
 
+  const pause = outcomes.find((o) => !o.ok && o.cls && pausesSeries(o.cls));
+  if (pause) {
+    rep.stopped++;
+    await deps.store.updateSeries(s.id, { status: "paused", next_run_at: null, stop_reason: `${pause.network}: login_required`, last_run_at: now.toISOString(), attempts: 0 });
+    const login = BROWSER_FLOWS[pause.network]?.loginUrl ?? "";
+    await deps.notify(s.user_id, s.conversation_id,
+      `Pausei a série "${s.title}": o ${NETWORKS[pause.network].name} pediu para entrar de novo (sessão expirada, captcha ou código de verificação). Peça aqui "entrar no ${NETWORKS[pause.network].name} pelo navegador": o cartão seguro de login do navegador aparece (usuário/senha e depois o código, digitados só por você${login ? `; ${login}` : ""}). Depois diga "retomar a série". Nada foi publicado.`.slice(0, 1000));
+    return;
+  }
   const stop = outcomes.find((o) => !o.ok && o.cls && stopsSeries(o.cls));
   if (stop) {
     rep.stopped++;
     await deps.store.updateSeries(s.id, { status: "stopped", next_run_at: null, stop_reason: `${stop.network}: ${stop.cls}`, last_run_at: now.toISOString() });
     await deps.notify(s.user_id, s.conversation_id,
-      // A série NUNCA cai no navegador sozinha: só avisa que o plano B (um post por vez, com o sim) existe.
-      `Parei a série "${s.title}" no ${NETWORKS[stop.network].name}: ${STOP_TEXT[stop.cls!] ?? stop.cls}. Nada mais será publicado até você mandar retomar.${needsBrowserFallback(stop.network, stop.cls, stop.origin, deps.env) ? SERIES_STOP_FALLBACK_NOTE : ""} Detalhe: ${stop.message ?? ""}`.slice(0, 1000));
+      `Parei a série "${s.title}" no ${NETWORKS[stop.network].name}: ${STOP_TEXT[stop.cls!] ?? stop.cls}. Nada mais será publicado até você mandar retomar.${spec.delivery !== "browser" && needsBrowserFallback(stop.network, stop.cls, stop.origin, deps.env) ? SERIES_STOP_FALLBACK_NOTE : ""} Detalhe: ${stop.message ?? ""}${spec.delivery !== "browser" && BROWSER_FLOWS[stop.network] && (await browserAllowed(deps, s.user_id)) && stop.cls !== "spam_or_restricted" ? ` Dica: posso postar pelo navegador com a sua própria sessão no ${NETWORKS[stop.network].name} (sem a API).` : ""}`.slice(0, 1000));
     return;
   }
 
@@ -390,11 +526,16 @@ async function runSeries(deps: SocialDeps, s: SeriesRow, now: Date, rep: TickRep
   const allFailed = outcomes.every((o) => !o.ok);
   if (allFailed && failedRetryable.length && s.attempts < SOCIAL_LIMITS.maxRetries) {
     rep.retried++;
-    const wait = failedRetryable.some((o) => o.message === "daily_cap") ? 6 * 3600_000 : retryDelayMs(s.attempts + 1);
+    const wait = failedRetryable.some((o) => o.message === "daily_cap") ? 6 * 3600_000
+      : failedRetryable.some((o) => o.message === "min_gap") ? SOCIAL_LIMITS.browserMinGapHours * 3600_000 / 4 : retryDelayMs(s.attempts + 1);
     await deps.store.updateSeries(s.id, { attempts: s.attempts + 1, next_run_at: new Date(now.getTime() + wait).toISOString() });
     return;
   }
-  if (allFailed) {
+  const uncertain = outcomes.find((o) => !o.ok && o.cls === "uncertain");
+  if (uncertain) {
+    await deps.notify(s.user_id, s.conversation_id,
+      `No post da série "${s.title}" no ${NETWORKS[uncertain.network].name} eu cliquei em publicar, mas a rede não confirmou. Não vou repetir (pode ter saído). Confira no seu perfil; a série segue no próximo horário.`.slice(0, 1000));
+  } else if (allFailed) {
     await deps.notify(s.user_id, s.conversation_id,
       `O post da série "${s.title}" não saiu (${outcomes.map((o) => `${NETWORKS[o.network].name}: ${o.message ?? o.cls}`).join("; ")}). Tentei ${s.attempts + 1} vez(es); sigo no próximo horário.`.slice(0, 1000));
   }
@@ -402,7 +543,10 @@ async function runSeries(deps: SocialDeps, s: SeriesRow, now: Date, rep: TickRep
   // Avança: próximo item e próximo horário (ou termina).
   const runCount = s.run_count + 1;
   const nextCursor = spec.items.length ? (lastIndex + 1) % spec.items.length : 0;
-  let next: Date | null = spec.everyHours ? nextRunAt(scheduled, spec.everyHours, now) : null;
+  // Pelo navegador: conta a partir de agora (o post real) + folga aleatória, nunca menos de 4 h entre posts.
+  let next: Date | null = spec.everyHours
+    ? (viaBrowser ? nextBrowserRunAt(now, spec.everyHours, now, `${s.id}:${runCount}`) : nextRunAt(scheduled, spec.everyHours, now))
+    : null;
   if (next && spec.endAt && next > new Date(spec.endAt)) next = null;
   if (next && spec.maxRuns && runCount >= spec.maxRuns) next = null;
   await deps.store.updateSeries(s.id, {

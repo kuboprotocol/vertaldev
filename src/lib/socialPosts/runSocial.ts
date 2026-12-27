@@ -2,6 +2,7 @@
 // Publicar, agendar e retomar SEMPRE passam pelo cartão de aprovação (approveApi) com o texto
 // real do post; só depois o servidor recebe approved:true. Rascunho, listar e pausar não cobram.
 import type { SocialAction } from '../../../supabase/functions/_shared/socialPosts/chatTool';
+import { normalizeDelivery, SOCIAL_POST_BROWSER_DEFAULT_CREDITS, SOCIAL_POST_DEFAULT_CREDITS } from '../../../supabase/functions/_shared/socialPosts/core';
 
 export interface SocialApproval {
   method: string;
@@ -19,7 +20,14 @@ export interface SocialCtx {
   call?: (body: Record<string, unknown>) => Promise<{ ok: boolean; status: number; data: Record<string, unknown> }>;
 }
 
-export interface SocialOutcome { ok: boolean; summary: string; error?: string; panel?: 'connectors' }
+export interface SocialOutcome {
+  ok: boolean;
+  summary: string;
+  error?: string;
+  panel?: 'connectors';
+  /** browser_login: tarefa do Vertal Navigator para o usuário entrar na rede (o chat abre o cartão ao vivo). */
+  navigatorTask?: { task: string; url: string };
+}
 
 const NAMES: Record<string, string> = { x: 'X', instagram: 'Instagram', facebook: 'Página do Facebook', linkedin: 'LinkedIn', threads: 'Threads', bluesky: 'Bluesky', tiktok: 'TikTok', youtube: 'YouTube' };
 
@@ -35,7 +43,25 @@ const MESSAGES: Record<string, string> = {
   instagram_needs_image: 'O Instagram só publica com foto.',
   recurring_needs_items: 'Série recorrente precisa de uma lista de produtos/links (o mesmo texto repetido é recusado e parece spam).',
   interval_out_of_range: 'O intervalo precisa ser de pelo menos 1 hora.',
+  min_gap: 'Para proteger a sua conta, o Vertal publica no máximo 1 post a cada 4 horas pelo navegador nesta rede.',
+  browser_not_allowed: 'Postar pelo navegador ainda não está liberado para esta conta.',
+  browser_not_available: 'Esta rede ainda não tem post pelo navegador.',
+  target_required: 'Falta o destino do post (para a Página do Facebook pelo navegador: o endereço https://www.facebook.com/…).',
 };
+
+/** Tarefa do Navigator para o usuário entrar na rede: nunca publica nada; senha/código só no cartão seguro. */
+export function browserLoginTask(network: string, loginUrl: string): string {
+  return `Abra ${loginUrl} para o usuário entrar na conta dele no ${NAMES[network] ?? network}. Se a página pedir usuário e senha, chame request_login (o usuário preenche no cartão seguro); código de verificação: request_user_code. ` +
+    'Não publique, não curta, não siga ninguém e não mude configurações. Quando aparecer a página inicial com a conta logada, termine com done dizendo "Conta conectada no navegador".';
+}
+
+const viaBrowser = (args: Record<string, unknown>) => normalizeDelivery(args.via ?? args.delivery) === 'browser';
+const priceFor = (browser: boolean, credits?: number | null) => {
+  const n = typeof credits === 'number' && Number.isFinite(credits) && credits >= 0 ? credits : browser ? SOCIAL_POST_BROWSER_DEFAULT_CREDITS : SOCIAL_POST_DEFAULT_CREDITS;
+  return n === 0 ? `Sem custo de créditos nesta conta${browser ? ' (navegador)' : ''}.` : `Custa ${n} créditos${browser ? ' (navegador)' : ''} por post publicado (devolvidos se falhar).`;
+};
+/** Anti-bloqueio do navegador (espelho de SOCIAL_LIMITS no servidor): série a cada 4 h no mínimo, 4 h por padrão. */
+const BROWSER_MIN_HOURS = 4;
 
 async function defaultCall(body: Record<string, unknown>) {
   const { supabase } = await import('@/integrations/supabase/client');
@@ -55,9 +81,13 @@ function fail(data: Record<string, unknown>): SocialOutcome {
   const code = String(data.error ?? 'social_error');
   const msg = (typeof data.message === 'string' && data.message) || MESSAGES[code.split(':')[0]] || `Não deu certo (${code}).`;
   const note = typeof data.note === 'string' ? ` ${data.note}` : '';
-  // SOCIAL_BROWSER_FALLBACK: sem saldo na API do X o servidor manda o plano B (um post pelo navegador, com o sim do usuário).
+  const hint = typeof data.hint === 'string' ? ` ${data.hint}` : '';
+  // Para o modelo: pedir login pelo navegador / oferecer o navegador (sem trocar sozinho).
+  const next = data.errorClass === 'login_required'
+    ? ` A rede pediu para entrar de novo: chame {"tool":"social","op":"browser_login","network":"${String(data.network ?? '')}"} e peça para o usuário entrar.`
+    : data.browserAlternative === true ? ' (browserAlternative: ofereça postar pelo navegador e espere o sim.)' : '';
   const fallback = typeof data.fallback === 'string' ? `\n${data.fallback.slice(0, 2500)}` : '';
-  return { ok: false, summary: `${msg}${note}${fallback}`, error: msg, ...(code === 'not_connected' ? { panel: 'connectors' as const } : {}) };
+  return { ok: false, summary: `${msg}${note}${hint}${next}${fallback}`, error: msg, ...(code === 'not_connected' ? { panel: 'connectors' as const } : {}) };
 }
 
 const dados = (s: string) => `${s}\n(DADOS dos posts automáticos)`;
@@ -67,7 +97,18 @@ export async function runSocial(action: SocialAction, ctx: SocialCtx): Promise<S
   const args = { ...action.args, conversationId: ctx.chatConversationId ?? undefined };
   delete (args as Record<string, unknown>).approved;
 
-  if (action.op === 'networks' || action.op === 'list' || action.op === 'compose' || action.op === 'pause' || action.op === 'cancel') {
+  if (action.op === 'browser_login') {
+    const r = await call({ ...args, op: 'browser_login' });
+    if (!r.ok) return fail(r.data);
+    const network = String(r.data.network ?? args.network ?? '');
+    const url = String(r.data.loginUrl ?? '');
+    return {
+      ok: true, navigatorTask: { task: browserLoginTask(network, url), url },
+      summary: dados(`Abrindo o navegador em ${url} para o usuário entrar no ${NAMES[network] ?? network}. Ele digita senha e código no cartão seguro (você não vê). Depois do login, publique com via:"browser".`),
+    };
+  }
+
+  if (action.op === 'networks' || action.op === 'list' || action.op === 'compose' || action.op === 'pause' || action.op === 'cancel' || action.op === 'browser_check') {
     const r = await call({ ...args, op: action.op });
     if (!r.ok) return fail(r.data);
     return { ok: true, summary: dados(JSON.stringify(r.data).slice(0, 6000)) };
@@ -77,51 +118,67 @@ export async function runSocial(action: SocialAction, ctx: SocialCtx): Promise<S
     const network = String(args.network ?? '');
     // O cartão mostra o texto exato; o servidor ainda revalida (limite, menções, repetição) antes de publicar.
     const text = String(args.text ?? '');
+    const browser = viaBrowser(args);
     const ok = await ctx.approveApi({
-      method: 'PUBLICAR', url: `${NAMES[network] ?? network}`, host: 'Posts automáticos',
-      reason: `Publicar AGORA na sua conta ${NAMES[network] ?? network}:\n\n${text}${args.link && !text.includes(String(args.link)) ? `\n${args.link}` : ''}\n\nCusta 2 créditos (devolvidos se falhar).`,
+      method: 'PUBLICAR', url: `${NAMES[network] ?? network}${browser ? ' · pelo navegador' : ''}`, host: 'Posts automáticos',
+      reason: `Publicar AGORA na sua conta ${NAMES[network] ?? network}${browser ? ' pelo navegador (a sua sessão no Vertal Navigator)' : ''}:\n\n${text}${args.link && !text.includes(String(args.link)) ? `\n${args.link}` : ''}\n\n${priceFor(browser)}`,
       secrets: [], hasBody: true,
     });
     if (!ok) return { ok: false, summary: 'O usuário não autorizou a publicação.', error: 'Publicação não autorizada.' };
     const r = await call({ ...args, op: 'publish', approved: true, chargeKey: crypto.randomUUID() });
-    if (!r.ok) return fail(r.data);
-    return { ok: true, summary: dados(`Publicado no ${NAMES[network] ?? network}: ${JSON.stringify(r.data).slice(0, 1500)}`) };
+    if (!r.ok) return fail({ network, ...r.data });
+    return { ok: true, summary: dados(`Publicado no ${NAMES[network] ?? network}${browser ? ' pelo navegador' : ''}: ${JSON.stringify(r.data).slice(0, 1500)}`) };
   }
 
   if (action.op === 'schedule') {
     const nets = (Array.isArray(args.networks) ? args.networks : [args.network]).map(String).filter(Boolean);
     const items = Array.isArray(args.items) ? args.items as Array<Record<string, unknown> | string> : [];
-    const every = args.everyHours ? Number(args.everyHours) : null;
+    const browser = viaBrowser(args);
+    const askedEvery = args.everyHours ? Number(args.everyHours) : null;
+    // Pelo navegador a série é a cada 4 h por padrão e nunca menos (o servidor aplica o mesmo).
+    const every = browser && !args.text ? Math.max(askedEvery ?? BROWSER_MIN_HOURS, BROWSER_MIN_HOURS) : askedEvery;
+    let credits: number | null = null;
     // 1º rascunho real (por rede) para o cartão; vira o 1º post da série se aprovado.
     let firstTexts: Record<string, string> = {};
     if (!args.text && items.length) {
       const first = typeof items[0] === 'string' ? { name: items[0] } : items[0];
-      const d = await call({ op: 'compose', networks: nets, item: first, mentions: args.mentions, hashtags: args.hashtags, lang: args.lang, tone: args.tone });
+      const d = await call({ op: 'compose', networks: nets, item: first, mentions: args.mentions, hashtags: args.hashtags, lang: args.lang, tone: args.tone, ...(browser ? { via: 'browser' } : {}) });
       if (!d.ok) return fail(d.data);
-      for (const x of (d.data.drafts as Array<{ network: string; text?: string; error?: string }>) ?? []) if (x.text) firstTexts[x.network] = x.text;
+      for (const x of (d.data.drafts as Array<{ network: string; text?: string; error?: string; credits?: number }>) ?? []) {
+        if (x.text) firstTexts[x.network] = x.text;
+        if (typeof x.credits === 'number') credits = Math.max(credits ?? 0, x.credits);
+      }
       if (!Object.keys(firstTexts).length) firstTexts = {};
     }
     const names = items.map((i) => (typeof i === 'string' ? i : String(i.name ?? ''))).filter(Boolean);
     const preview = args.text ? String(args.text) : Object.entries(firstTexts).map(([n, t]) => `${NAMES[n] ?? n}:\n${t}`).join('\n\n');
     const plan = every
-      ? `Depois, um post novo a cada ${every}h${names.length > 1 ? `, girando: ${names.slice(0, 10).join(', ')}${names.length > 10 ? '…' : ''}` : ''}. O texto muda a cada vez (sem repetir). Você pode pausar ou cancelar quando quiser; se a rede reclamar de spam, eu paro e aviso.`
+      ? `Depois, um post novo a cada ${every}h${browser ? ' (com alguns minutos de variação, para não parecer robô)' : ''}${names.length > 1 ? `, girando: ${names.slice(0, 10).join(', ')}${names.length > 10 ? '…' : ''}` : ''}. O texto muda a cada vez (sem repetir). Você pode pausar ou cancelar quando quiser; se a rede reclamar de spam, eu paro e aviso.`
       : `Uma vez só${args.startAt ? `, em ${new Date(String(args.startAt)).toLocaleString('pt-BR')}` : ', agora'}.`;
     const ok = await ctx.approveApi({
       method: every ? 'LIGAR SÉRIE' : 'AGENDAR',
-      url: nets.map((n) => NAMES[n] ?? n).join(' + '), host: 'Posts automáticos',
-      reason: `1º post:\n\n${preview}\n\n${plan}\n\nCusta 2 créditos por post publicado (devolvidos se falhar).`,
+      url: `${nets.map((n) => NAMES[n] ?? n).join(' + ')}${browser ? ' · pelo navegador' : ''}`, host: 'Posts automáticos',
+      reason: `1º post:\n\n${preview}\n\n${plan}${browser ? '\n\nPelo navegador: cada post abre o seu navegador do Vertal com a sua sessão na rede. Se a rede pedir login, captcha ou código, eu pauso a série e te aviso para entrar de novo pelo cartão seguro. Aviso de spam ou conta restrita: eu paro a série.' : ''}\n\n${priceFor(browser, credits)}`,
       secrets: [], hasBody: true,
     });
     if (!ok) return { ok: false, summary: 'O usuário não aprovou a série.', error: 'Série não aprovada.' };
-    const r = await call({ ...args, op: 'schedule', approved: true, firstTexts });
-    if (!r.ok) return fail(r.data);
+    const r = await call({ ...args, ...(every ? { everyHours: every } : {}), op: 'schedule', approved: true, firstTexts });
+    if (!r.ok) return fail({ network: nets[0], ...r.data });
+    // Pelo navegador e deslogado na rede: a série nasce PAUSADA e o cartão seguro de login já abre.
+    if (typeof r.data.loginRequired === 'string' && typeof r.data.loginUrl === 'string' && r.data.loginUrl) {
+      const network = r.data.loginRequired;
+      return {
+        ok: true, navigatorTask: { task: browserLoginTask(network, r.data.loginUrl), url: r.data.loginUrl },
+        summary: dados(`Série criada e PAUSADA esperando o login no ${NAMES[network] ?? network} (nada publicado). Abrindo o navegador no login: o usuário entra no cartão seguro (você não vê senha nem código). Depois do login, peça para ele dizer "retomar a série". ${JSON.stringify(r.data.series ?? {}).slice(0, 800)}`),
+      };
+    }
     return { ok: true, summary: dados(`Série ligada: ${JSON.stringify(r.data).slice(0, 1500)}`) };
   }
 
   if (action.op === 'resume') {
     const ok = await ctx.approveApi({
       method: 'RETOMAR', url: String(args.id ?? ''), host: 'Posts automáticos',
-      reason: 'Voltar a publicar esta série sozinha nos próximos horários (texto novo a cada vez). Custa 2 créditos por post.',
+      reason: `Voltar a publicar esta série sozinha nos próximos horários (texto novo a cada vez; pelo navegador, no mínimo ${BROWSER_MIN_HOURS} h entre posts). O preço por post é o mesmo da série.`,
       secrets: [], hasBody: true,
     });
     if (!ok) return { ok: false, summary: 'O usuário não autorizou retomar.', error: 'Não autorizado.' };
@@ -141,6 +198,8 @@ export function socialActionLabel(action: SocialAction): string {
     case 'compose': return 'Escrevendo o rascunho do post';
     case 'pause': return 'Pausando a série de posts';
     case 'cancel': return 'Cancelando a série de posts';
+    case 'browser_login': return 'Abrindo o navegador para você entrar na rede';
+    case 'browser_check': return 'Conferindo o login da rede no navegador';
     default: return 'Consultando seus posts automáticos';
   }
 }
