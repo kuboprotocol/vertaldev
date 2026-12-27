@@ -155,6 +155,8 @@ import { motorKey } from "../_shared/skillsMotor/vault.ts"; // VERTAL_SKILLS_MOT
 import { catalogIdsFrom, isComplaint, loadMotorConfig, motorMessage, motorReport, motorRoute, scrubSkillNames } from "../_shared/skillsMotor/motor.ts"; // VERTAL_SKILLS_MOTOR
 import { universalInputAgentMessage } from "../_shared/universalInput/server.ts"; // UNIVERSAL_INPUT_AGENT: Input Universal como ferramenta do agente (VERTAL_UNIVERSAL_INPUT_AGENT=off desliga)
 import { projectRecipesMessage } from "../_shared/projectRecipes/server.ts"; // PROJECT_RECIPES: receitas dos 20 projetos (como montar + limites); VERTAL_PROJECT_RECIPES=off desliga
+import { bgTasksReady, vibeChainNextRequest, vibeRunFinish, vibeRunLabel, vibeRunStart, vibeRunStopRequested } from "../_shared/bgTasks/server.ts"; // BG_TASKS: sair da tela não é mais "Parar"; o pedido termina no servidor
+import { vibeChainNext } from "../_shared/bgTasks/core.ts"; // BG_TASKS
 import { memoryImportVibeMessages } from "../_shared/memoryImport/server.ts"; // MEMORY_IMPORT: memória importada (Configurações → Memória) como DADOS; flag VERTAL_MEMORY_IMPORT_*
 
 /**
@@ -616,6 +618,8 @@ Deno.serve(async (req) => {
     vertalAi?: unknown;
     /** VIBE_USER_LANG: idioma da conversa (pt|en|es) mandado pelo Vertal Chat/Vibe Code. */ lang?: string;
     /** VIBE_FILES: anexos do "+" {ids, archives:[{id, files:[{path, content}]}]}. Só vale com a flag ligada para a conta. */ vibeFiles?: unknown;
+    /** BG_TASKS: pedido de "Executar todas" (com a pessoa fora da tela, a próxima tarefa segue no servidor). */ bgRunAll?: boolean;
+    /** BG_TASKS: quantas tarefas o servidor já encadeou sozinho. */ bgChain?: number;
   };
   try {
     body = await req.json();
@@ -647,6 +651,7 @@ Deno.serve(async (req) => {
   const vibeFastCfg = loadVibeFastConfig(Deno.env.toObject()); // VIBE_FAST
   const vibeFastUser = vibeFastAllowed(vibeFastCfg, userId); // VIBE_FAST: off → false e nada muda
   const personaV3User = personaV3Allowed(loadPersonaV3Config(Deno.env.toObject()), userId); // PERSONA_V3: off → false e nada muda
+  const bgVibe = origin !== "vertal_chat" && body.handoff === undefined && body.record === undefined && await bgTasksReady(userId).catch(() => false); // BG_TASKS: pedido do próprio Vibe Code com a flag → a queda da conexão não para o pedido; "Parar" é explícito (agent_runs)
   const stream = new ReadableStream({
     async start(controller) {
       let finishWork: () => void = () => {};
@@ -667,8 +672,10 @@ Deno.serve(async (req) => {
           }
         }, VIBE_HEARTBEAT_MS);
       }
+      if (bgVibe && !robustChat) { const rt = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime; try { rt?.waitUntil?.(new Promise<void>((resolve) => { finishWork = resolve; })); } catch { /* sem EdgeRuntime */ } heartbeat = setInterval(() => { try { controller.enqueue(encoder.encode(": ping\n\n")); } catch { /* saiu da tela */ } }, VIBE_HEARTBEAT_MS); } // BG_TASKS: o pedido termina mesmo se a conexão cair
       let seq = 0;
       const recorded: Array<Record<string, unknown>> = [];
+      let bgRunId: string | null = null; let bgClientGone = false; let bgStop = false; let bgOutcome: "done" | "failed" | "stopped" = "done"; let bgContinueNext = false; let bgLabelAt = 0; let bgStopTimer: ReturnType<typeof setInterval> | undefined; // BG_TASKS: tarefa registrada, a pessoa saiu da tela?, "Parar" pedido?
       const send = (event: Record<string, unknown>) => {
         const full: Record<string, unknown> = { id: `s${++seq}`, ...event };
         if (vibeFastUser) vibeFastScrubStep(full); // VIBE_FAST: marca branca (sem nome de motor/fornecedor nos passos)
@@ -678,7 +685,9 @@ Deno.serve(async (req) => {
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(full)}\n\n`));
         } catch {
           /* cliente desconectou (ex.: "Parar"): o histórico abaixo ainda é gravado */
+          bgClientGone = true; // BG_TASKS: ninguém está olhando → avisa por push no fim
         }
+        if (bgRunId && typeof full.title === "string" && Date.now() - bgLabelAt > 3_000) { bgLabelAt = Date.now(); void vibeRunLabel(admin, bgRunId, full.title, seq); } // BG_TASKS: andamento para quem volta à tela
         if (recorded.length < MAX_STORED_STEPS) {
           const review = full.review as { files?: unknown } | undefined;
           recorded.push({
@@ -700,6 +709,7 @@ Deno.serve(async (req) => {
       let replyText = "";
       let conversationPatch: Record<string, unknown> = {};
       let projectId: string | null = null;
+      const ensureBgRun = async (persisting: boolean) => { if (!bgVibe || !persisting || !conversationId || bgRunId) return; bgRunId = await vibeRunStart(admin, userId, conversationId, userPrompt ?? "Vibe Code"); const id = bgRunId; if (id) bgStopTimer = setInterval(() => { void vibeRunStopRequested(admin, id).then((stop) => { if (stop) bgStop = true; }); }, 4_000); }; // BG_TASKS: registra o pedido como tarefa assim que a conversa é conhecida
       // A origem fica gravada nos passos da mensagem (sem migração).
       if (origin === "vertal_chat") send({ kind: "message", status: "success", title: "Pedido vindo do Vertal Chat", origin });
 
@@ -1032,6 +1042,7 @@ Deno.serve(async (req) => {
           const conv = await resolveConversation(planReq.action === "create", planReq.prompt ?? label);
           conversationId = conv?.id ?? null;
           if (!conversationId) throw new UserFacingError("Não consegui abrir uma conversa para guardar o plano. Abra ou crie uma conversa e tente de novo.");
+          await ensureBgRun(persist); // BG_TASKS
 
           const { data: stateRow, error: stateErr } = await admin
             .from("vibe_conversations")
@@ -1143,6 +1154,7 @@ Deno.serve(async (req) => {
             },
           });
           replyText = result.reply;
+          bgContinueNext = result.continueNext === true; // BG_TASKS: "Executar todas" segue no servidor se a pessoa saiu
           send({ kind: "reply", status: "success", title: "Resposta do agente", detail: replyText });
           send({ kind: "done", status: "success", title: result.continueNext ? "Tarefa concluída — seguindo para a próxima" : "Plano atualizado" });
           return;
@@ -1161,6 +1173,7 @@ Deno.serve(async (req) => {
           userPrompt = label;
           const conv = await resolveConversation(true, label);
           conversationId = conv?.id ?? null;
+          await ensureBgRun(persist); // BG_TASKS
           const store = makeStore(admin, userId, projectId, conversationId);
 
           const memories = await loadMemories(admin, userId, projectId).catch(() => []);
@@ -1245,6 +1258,7 @@ Deno.serve(async (req) => {
         projectId = (await freshProjectForChatRequest({ env: Deno.env.toObject(), admin, userClient, userId, lang: vibeUserLang.enabled ? vibeUserLang.lang : "pt", send }, { origin, projectId, conversationId: body.conversationId, prompt })) ?? projectId; // VIBE_HANDOFF_PROJECT: pedido do Vertal Chat em conversa nova sem projeto escolhido → projeto novo antes de qualquer arquivo (VIBE_USER_LANG: idioma do passo)
         const conv = await resolveConversation(true, prompt);
         conversationId = conv?.id ?? null;
+        await ensureBgRun(persist); // BG_TASKS
         // PERSONA_V21: o pedido já fica na conversa (listada e com o que foi pedido) mesmo se o build demorar.
         if ((robustChat || (origin === "vertal_chat" && vibeFreshProjectEnabled(Deno.env.toObject()))) && conversationId) { // VIBE_FRESH_PROJECT: pedido do Vertal Chat já fica na conversa (CONVERSAS e painel não ficam vazios até o fim)
           const { error: earlyErr } = await admin.from("vibe_messages").insert({
@@ -1257,6 +1271,7 @@ Deno.serve(async (req) => {
               .eq("id", conversationId);
           } else console.warn("[vibe-code-agent] early persist:", earlyErr.message);
         }
+        if (bgVibe && conversationId && !userRowSaved) { const { error: bgEarlyErr } = await admin.from("vibe_messages").insert({ conversation_id: conversationId, user_id: userId, role: "user", content: prompt, steps: [], created_at: new Date().toISOString() }); if (!bgEarlyErr) { userRowSaved = true; await admin.from("vibe_conversations").update({ message_count: (conv?.message_count ?? 0) + 1, last_message_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", conversationId); } } // BG_TASKS: o pedido já fica na conversa (quem volta à tela vê o que pediu)
         if (mode === "apply") await acquireWriterLock(conversationId, "manual");
         // Pedido delegado pelo Vertal Chat: abre/atualiza o handoff da conversa.
         const chatConversationId = typeof body.chatConversationId === "string" && UUID_RE.test(body.chatConversationId)
@@ -1442,6 +1457,7 @@ Deno.serve(async (req) => {
         // "Parar" no chat aborta a requisição: conferido entre as voltas e antes de cobrar/commitar.
         const abortIfRequested = () => {
           // PERSONA_V21: pelo Vertal Chat a queda da conexão (limite de ~150 s) não é "Parar": o build termina e grava.
+          if (bgVibe) { if (bgStop) throw new AbortedByUserError("aborted_by_user"); return; } // BG_TASKS: a queda da conexão não para; só o "Parar" explícito
           if (req.signal.aborted && !robustChat) throw new AbortedByUserError("aborted_by_user");
         };
         // Rotas por tier: a do tier escolhido já está pronta; a do outro só se a volta precisar.
@@ -1984,6 +2000,7 @@ Deno.serve(async (req) => {
         });
       } catch (err) {
         if (err instanceof AbortedByUserError) {
+          bgOutcome = "stopped"; // BG_TASKS
           // Parada pedida pelo Dev: nada foi cobrado nem commitado nesta execução.
           replyText = "Parei a pedido seu. Nada foi cobrado nem commitado.";
           send({ kind: "reply", status: "skipped", title: "Resposta do agente", detail: replyText });
@@ -1991,6 +2008,7 @@ Deno.serve(async (req) => {
           return;
         }
         const message = err instanceof Error ? err.message : "internal_error";
+        bgOutcome = "failed"; // BG_TASKS
         const friendly = err instanceof UserFacingError || err instanceof PlanError || err instanceof TaskGraphError;
         console.error("[vibe-code-agent]", message);
         send({ kind: "error", status: "failed", title: friendly ? message : "Agente parou", detail: message });
@@ -2053,6 +2071,9 @@ Deno.serve(async (req) => {
           /* já fechado */
         }
         if (heartbeat) clearInterval(heartbeat); // PERSONA_V21
+        if (bgStopTimer) clearInterval(bgStopTimer); // BG_TASKS
+        if (bgRunId && conversationId) await vibeRunFinish(admin, { id: bgRunId, userId, conversationId, title: userPrompt ?? "Vibe Code" }, { status: bgOutcome, clientGone: bgClientGone }); // BG_TASKS: fecha a tarefa e avisa quem saiu da tela
+        if (bgRunId && conversationId && vibeChainNext({ clientGone: bgClientGone, runAll: body.bgRunAll === true, ok: bgOutcome === "done", continueNext: bgContinueNext, chain: Math.max(0, Math.min(Number(body.bgChain) || 0, 100)), stopRequested: bgStop || await vibeRunStopRequested(admin, bgRunId) })) await vibeChainNextRequest(req.headers.get("Authorization") ?? "", { projectId, conversationId, prompt: "/proxima (sequência no servidor)", plan: { action: "next" }, bgRunAll: true, bgChain: Math.max(0, Math.min(Number(body.bgChain) || 0, 100)) + 1, lang: body.lang }); // BG_TASKS: "Executar todas" segue no servidor com a pessoa fora da tela
         finishWork(); // PERSONA_V21: libera o waitUntil
       }
     },

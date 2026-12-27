@@ -67,6 +67,9 @@ import {
 } from '../../supabase/functions/_shared/agentLongRun';
 import { appendStep, updateStep } from '@/lib/longRun/steps';
 import { clearLongRunCheckpoint, longRunLangOf, longRunResumeText, readLongRunCheckpoint, saveLongRunCheckpoint } from '@/lib/longRun/checkpoint';
+// BG_TASKS (2026-12-27): saiu da tela no meio do pedido → o servidor continua; ao voltar, a tela mostra o andamento.
+import { bgResume, bgStartChat, bgStop, handoffLine, type BgRun } from '@/lib/bgTasks/client';
+import { useBgRun } from '@/lib/bgTasks/useBgRun';
 
 export interface ChatStep {
   label: string;
@@ -260,6 +263,11 @@ export function useVertalChat(options: {
   const formApprovalRef = useRef<PendingFormApproval | null>(null);
   /** Fila de aprovações: com ações em paralelo, uma pergunta por vez na tela. */
   const approvalQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  /** BG_TASKS: entrega o pedido em andamento ao servidor (tela escondida, outra conversa, outra página). */
+  const handoffRef = useRef<(() => void) | null>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const [bgContinuing, setBgContinuing] = useState(false);
 
   useKycChatLangSync(messages); // KYC no celular: o cartão e a página do celular falam o idioma da conversa (só com a flag)
 
@@ -298,6 +306,7 @@ export function useVertalChat(options: {
   }, [busy]);
 
   const newConversation = useCallback(() => {
+    handoffRef.current?.(); // BG_TASKS: o pedido em andamento segue no servidor (sem a flag: nada)
     if (activeKeyRef.current) writeActiveConversation(activeKeyRef.current, null);
     setConversationId(null);
     setMessages([]);
@@ -308,6 +317,7 @@ export function useVertalChat(options: {
   }, []);
 
   const openConversation = useCallback(async (id: string, opts: { restoring?: boolean } = {}) => {
+    if (id !== conversationRef.current) handoffRef.current?.(); // BG_TASKS: trocar de conversa não para o pedido
     setLoadingConversation(true);
     setError(null);
     setVertalAiOffer(null);
@@ -341,6 +351,31 @@ export function useVertalChat(options: {
     const id = readActiveConversation(activeKey);
     if (id) void openConversation(id, { restoring: true });
   }, [activeKey, openConversation]);
+
+  // BG_TASKS: tarefa desta conversa no servidor. Terminou → recarrega a conversa (a resposta já está gravada).
+  const bg = useBgRun(conversationId, 'chat', {
+    onFinished: (run: BgRun) => {
+      if (!busyRef.current && conversationRef.current === run.conversation_id) void openConversation(run.conversation_id);
+    },
+  });
+  const bgOnRef = useRef(bg.enabled);
+  bgOnRef.current = bg.enabled;
+  const bgRefreshRef = useRef(bg.refresh);
+  bgRefreshRef.current = bg.refresh;
+
+  // BG_TASKS: a tela foi para o fundo, a página fechou ou o chat saiu da tela → entrega ao servidor.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const onVisibility = () => { if (document.visibilityState === 'hidden') handoffRef.current?.(); };
+    const onPageHide = () => handoffRef.current?.();
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', onPageHide);
+      handoffRef.current?.();
+    };
+  }, []);
 
   const removeConversation = useCallback(async (id: string) => {
     // CHAT_LIST_REFRESH (07/12): a linha some na hora (antes ficava ~3 s até a lista recarregar); erro → recarrega.
@@ -451,6 +486,9 @@ export function useVertalChat(options: {
     const kycStopReply = () => kycChatStopReply(kycStopReason, kycLangOfText(text) ?? kycSessionLang(getNavigatorState().sessionId) ?? kycChatLang());
     /** Linha já gravada deste turno (o fim troca o conteúdo em vez de inserir outra). */
     let savedRowId: string | null = null;
+    /** BG_TASKS: pedido entregue ao servidor (a pessoa saiu da tela); resolve com o id da tarefa ou null. */
+    let handoff: Promise<string | null> | null = null;
+    let myHandoff: (() => void) | null = null;
     let liveNav: Artifact | null = null;
     let checkpointing: Promise<void> = Promise.resolve();
     const deniedThisTurn = new Set<string>();
@@ -545,6 +583,8 @@ export function useVertalChat(options: {
       }));
       let calls = 0;
       const conversationForAgent = convId;
+      // BG_TASKS: o que já saiu deste pedido (para entregar ao servidor se a pessoa sair da tela no meio).
+      const bgSnap = { replies: [] as string[], toolResults: [] as ToolResult[], round: 0, inFlight: new Map<number, string>(), inPlan: false };
 
       // Ids reservados: ações em paralelo não podem pegar o mesmo a1, a2…
       const reservedIds: Array<{ id: string }> = [];
@@ -579,6 +619,7 @@ export function useVertalChat(options: {
           return { result: { tool: action.tool, ok: false, summary: 'A verificação no celular já terminou neste pedido. Não reabro sozinho: diga ao usuário em uma frase e espere ele pedir de novo.' } };
         }
         const step = pushStep(actionLabel(action));
+        bgSnap.inFlight.set(step, actionLabel(action)); // BG_TASKS
         try {
           await optionsRef.current.beforeAction?.(action);
         } catch {
@@ -607,6 +648,7 @@ export function useVertalChat(options: {
           const message = e instanceof Error && e.message ? e.message : 'Algo deu errado ao executar esta ferramenta.';
           return { error: message, result: { tool: action.tool, ok: false, summary: message } };
         }));
+        bgSnap.inFlight.delete(step); // BG_TASKS
         if (action.tool === 'app') setLivePreview(null);
         if (v3 && isDenialResult(outcome.result)) deniedThisTurn.add(action.tool); // PERSONA_V3
         if (kycOn && action.tool === 'navigator' && (outcome.kycStop || (outcome.artifact?.kind === 'navigator' && isKycStopText(outcome.artifact.answer)))) {
@@ -637,6 +679,30 @@ export function useVertalChat(options: {
       const longRun: { budget: AgentBudget | null; loop: ReturnType<typeof newLoopState>; lang: LongRunLang; progress: string[]; creditsOut: boolean; rateWaits: number } = {
         budget: null, loop: newLoopState(), lang: longRunLangOf(text), progress: [], creditsOut: false, rateWaits: 0,
       };
+      // BG_TASKS: com a flag, sair da tela (ou trocar de conversa/página) entrega o pedido ao servidor, que continua.
+      if (bgOnRef.current) {
+        myHandoff = () => {
+          if (handoff || signal.aborted || bgSnap.inPlan) return; // modo plano segue no aparelho como antes
+          handoff = bgStartChat({
+            conversationId: conversationForAgent,
+            request: text,
+            lang: longRun.lang,
+            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            history,
+            replies: bgSnap.replies,
+            toolResults: bgSnap.toolResults,
+            round: bgSnap.round,
+            steps: longRun.loop.steps,
+            ...(longRun.budget ? { maxSteps: longRun.budget.max_steps } : {}),
+            inFlight: [...bgSnap.inFlight.values()],
+            connections: loadConnections(),
+          });
+          controller.abort(); // o aparelho para aqui; o servidor segue do mesmo ponto
+          approvalRef.current?.resolve(false);
+          formApprovalRef.current?.resolve({ action: 'cancel' });
+        };
+        handoffRef.current = myHandoff;
+      }
       const runLoop = async (opts: { plan?: ChatPlanState; show: boolean }) => {
         const replies: string[] = [];
         let toolResults: ToolResult[] = [];
@@ -651,6 +717,7 @@ export function useVertalChat(options: {
         let forceFinal = false;
         for (let round = 0; round <= roundsCap && calls < callsCap; round++) {
           checkStop();
+          if (opts.show && !opts.plan) bgSnap.round = round; // BG_TASKS
           const budgetOn = !!longRun.budget && !opts.plan;
           const last = budgetOn
             ? forceFinal || longRun.loop.steps >= longRun.budget!.max_steps || calls >= callsCap - 1
@@ -697,6 +764,7 @@ export function useVertalChat(options: {
             memory.forgotten += turn.memory.forgotten;
           }
           if (turn.reply) replies.push(turn.reply);
+          if (opts.show && !opts.plan) bgSnap.replies = [...replies]; // BG_TASKS
           if (turn.vertal_ai_offer) setVertalAiOffer({ video: !!turn.vertal_ai_offer.video });
           if (opts.show) {
             shownText = replies.join('\n\n');
@@ -767,6 +835,7 @@ export function useVertalChat(options: {
             repairs++;
             followUp = true;
           }
+          if (opts.show && !opts.plan) bgSnap.toolResults = [...toolResults]; // BG_TASKS
           if (!followUp) break;
         }
         return { replies, planAction };
@@ -777,6 +846,7 @@ export function useVertalChat(options: {
 
       // Modo plano (motor do Vibe Code): tarefas independentes rodam juntas, depois a síntese revisada.
       if (first.planAction) {
+        bgSnap.inPlan = true; // BG_TASKS: o modo plano não passa para o servidor (segue no aparelho)
         let state = initPlanState(first.planAction);
         const intro = first.replies.join('\n\n');
         const total = state.tasks.length;
@@ -838,7 +908,19 @@ export function useVertalChat(options: {
       await finish(finalText);
       if (!longRun.creditsOut) clearLongRunCheckpoint(conversationForAgent); // LONG_RUN: terminou (sem saldo, fica para retomar)
     } catch (e) {
-      if (e instanceof TurnStopped || signal.aborted) {
+      if ((e instanceof TurnStopped || signal.aborted) && handoff) {
+        // BG_TASKS: não foi "Parar": a pessoa saiu da tela e o pedido passou para o servidor.
+        const runId = await (handoff as Promise<string | null>).catch(() => null);
+        const partial = [shownText, ...planNotes].filter(Boolean).join('\n\n');
+        if (runId) {
+          clearLongRunCheckpoint(convId);
+          await finish([partial, handoffLine(longRunLangOf(text))].filter(Boolean).join('\n\n')).catch(() => undefined);
+          void bgRefreshRef.current?.();
+        } else {
+          // O servidor não aceitou (sem rede, tarefa já ativa): guarda o que saiu, como um "Parar".
+          await finish(`${partial || 'Pronto até aqui.'}\n\n_Parei quando você saiu da tela. Peça para continuar quando quiser._`).catch(() => undefined);
+        }
+      } else if (e instanceof TurnStopped || signal.aborted) {
         clearLongRunCheckpoint(convId); // LONG_RUN: parado pelo usuário não vira "retomar"
         // Parado pelo usuário: guarda o que já tinha saído; sem nada, tira o rascunho.
         const partial = [shownText, ...planNotes].filter(Boolean).join('\n\n');
@@ -858,6 +940,7 @@ export function useVertalChat(options: {
         setMessages((list) => list.filter((m) => m.id !== draftId || m.text || m.extras.artifacts.length > 0).map((m) => (m.id === draftId ? { ...m, steps: undefined, stepsHidden: undefined, pending: false } : m)));
       }
     } finally {
+      if (myHandoff && handoffRef.current === myHandoff) handoffRef.current = null; // BG_TASKS
       if (abortRef.current === controller) abortRef.current = null;
       setLivePreview(null);
       setBusy(false);
@@ -900,6 +983,57 @@ export function useVertalChat(options: {
     if (outcome.artifact) void syncArtifactToNotebook(outcome.artifact, conversationRef.current); // NOTEBOOK_SKILLS
   }, [approveApi, approveForm, user?.id]);
 
+  // BG_TASKS: a tarefa no servidor espera o aparelho (painel, aprovação, sessão vencida) → faz aqui e devolve.
+  const continueBgRun = useCallback(async (run: BgRun) => {
+    if (!user?.id || bgContinuing) return;
+    setBgContinuing(true);
+    try {
+      const results: Array<{ tool: string; ok: boolean; summary: string }> = [];
+      const madeHere: Artifact[] = [];
+      const panelsHere: PanelKey[] = [];
+      for (const action of (run.pending ?? []) as unknown as AgentAction[]) {
+        const known = [...messagesRef.current.flatMap((m) => m.extras.artifacts), ...madeHere];
+        const outcome = await runAction(action, {
+          userId: user.id,
+          artifacts: known,
+          newId: () => nextArtifactId([...messagesRef.current.flatMap((m) => m.extras.artifacts), ...madeHere]),
+          approveApi,
+          approveForm,
+          onAppPreview: setLivePreview,
+          appBlockedReason: () => {
+            const plan = planRef.current;
+            if (!plan.subscription?.is_active && !plan.canEdit) return 'Construir aplicativos precisa de um plano ativo. Veja os planos em Preços.';
+            if (!plan.canEdit) return 'Suas edições do plano acabaram. Recarregue para continuar construindo.';
+            return null;
+          },
+          chargeAppEdit: () => planRef.current.incrementEdit(),
+          setChatOnly: (value) => optionsRef.current.onChatOnly(value),
+          chatConversationId: run.conversation_id,
+        }).catch((e: unknown): ActionOutcome => ({ result: { tool: action.tool, ok: false, summary: e instanceof Error ? e.message : 'Falhou.' } }));
+        results.push({ tool: String(outcome.result.tool), ok: outcome.result.ok !== false, summary: String(outcome.result.summary ?? '') });
+        if (outcome.panel) { panelsHere.push(outcome.panel); optionsRef.current.onOpenPanel(outcome.panel, outcome.figcraft); }
+        if (outcome.artifact) { madeHere.push(outcome.artifact); optionsRef.current.onArtifact(outcome.artifact); }
+      }
+      setLivePreview(null);
+      // O que foi criado aqui fica na conversa (o servidor só grava texto).
+      if (madeHere.length || panelsHere.length) {
+        await conversationService.addMessage(run.conversation_id, 'assistant', encodeMessage('Feito aqui no aparelho.', { artifacts: madeHere, panels: panelsHere, errors: [] })).catch(() => undefined);
+      }
+      await bgResume(run.id, results, document.visibilityState === 'visible');
+      if (conversationRef.current === run.conversation_id) await openConversation(run.conversation_id);
+      await bg.refresh();
+    } finally {
+      setBgContinuing(false);
+    }
+  }, [approveApi, approveForm, bg, bgContinuing, openConversation, user?.id]);
+
+  /** BG_TASKS: "Parar" da tarefa no servidor (a resposta até aqui fica na conversa). */
+  const stopBgRun = useCallback(async (run: BgRun) => {
+    await bgStop(run.id);
+    bg.setRun(null);
+    if (conversationRef.current === run.conversation_id) await openConversation(run.conversation_id);
+  }, [bg, openConversation]);
+
   // LONG_RUN: ao abrir a conversa (sem turno em andamento), vê se ficou tarefa longa pela metade.
   useEffect(() => {
     if (busy) return;
@@ -921,6 +1055,7 @@ export function useVertalChat(options: {
   return {
     messages, busy, error, clearError: () => setError(null),
     longRunResume, resumeLongRun, dismissLongRunResume, // LONG_RUN
+    bgRun: bg.run, bgContinuing, continueBgRun, stopBgRun, // BG_TASKS
     conversationId, conversations, loadingConversation,
     newConversation, openConversation, removeConversation, renameConversation, pinConversation,
     send, stop, approval, formApproval, livePreview, replaceArtifact, execute,

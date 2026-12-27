@@ -228,6 +228,7 @@ export function checkEngine(base = 'origin/main') {
   youtubeWatchAllow(violations); // YOUTUBE_WATCH: o Vertal Chat assiste vídeos do YouTube pelo link (web_read → Gemini), só as próprias linhas novas (ver abaixo)
   socialBrowserAllow(violations); // SOCIAL_BROWSER: série de posts pelo navegador do próprio usuário (login no cartão do Navigator), só as próprias linhas novas (ver abaixo)
   ebookPagesAllow(violations, mergeBase); // EBOOK_PAGES: e-book do Vertal Chat com o número de páginas pedido (escrito em etapas), só as próprias linhas novas (ver abaixo)
+  bgTasksAllow(violations, mergeBase); // BG_TASKS: Vertal Chat e Vibe Code seguem no servidor quando a pessoa sai da tela, só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -1617,6 +1618,50 @@ export function socialBrowserAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
     if (m && SOCIAL_BROWSER_FLAGGED.includes(m[1]) && SOCIAL_BROWSER_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Tarefas em segundo plano (BG_TASKS, 27/12/2026; ver docs/TAREFAS-EM-SEGUNDO-PLANO.md): o Vertal Chat entrega o pedido ao
+ * servidor quando a pessoa sai da tela e o Vibe Code não trata mais a queda da conexão como "Parar". No motor entra uma
+ * linha por ponto de ligação, com o marcador; nenhuma linha existente sai ou muda. Flag VERTAL_BG_TASKS (desligada por
+ * padrão). Coberta por src/test/bg-tasks.test.ts ("engine guard").
+ */
+export const BG_TASKS_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/vibe-code-agent/index.ts',
+  'src/components/vibe-code/VibeCodeAgentChat.tsx',
+  'src/components/vertal-chat/VertalChat.tsx',
+];
+export const BG_TASKS_LINE = /BG_TASKS/;
+export function bgTasksAllow(violations, mergeBase, gitDiff = (f) => git(['diff', '-U0', mergeBase, '--', f])) {
+  if (!mergeBase) return violations;
+  const own = new Map();
+  for (const f of BG_TASKS_FLAGGED) {
+    const set = new Set();
+    let diff = '';
+    try { diff = gitDiff(f); } catch { diff = ''; }
+    for (const l of diff.split('\n')) {
+      if (l.startsWith('+') && !l.startsWith('+++') && BG_TASKS_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+    }
+    own.set(f, set);
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && BG_TASKS_FLAGGED.includes(whole[1])) {
+      const f = whole[1];
+      const out = [];
+      for (const l of gitDiff(f).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !BG_TASKS_LINE.test(l)) out.push(`${f}: linha nova fora das tarefas em segundo plano: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...out);
+      continue;
+    }
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && BG_TASKS_FLAGGED.includes(m[1]) && (BG_TASKS_LINE.test(m[2]) || own.get(m[1])?.has(m[2]))) violations.splice(i, 1);
   }
   return violations;
 }

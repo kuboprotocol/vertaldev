@@ -3,6 +3,7 @@
 // criou ou o painel aberto (Office, Design Premium, Canvas, Notebook…).
 import { useMediaV2MakeVideo } from '@/lib/media/useMediaV2MakeVideo'; // MEDIA_V2
 import { LongRunResumeBanner } from './LongRunResumeBanner'; // LONG_RUN: retomar tarefa longa cortada
+import { BgRunBanner } from '@/components/bg-tasks/BgRunBanner'; // BG_TASKS: o pedido continua no servidor quando a pessoa sai da tela
 import { hiddenStepsLine } from '@/lib/longRun/steps'; // LONG_RUN: contador de passos fora da tela
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -229,6 +230,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
     else openPanel(tool as PanelKey);
   }, [openPanel, searchParams, setSearchParams]);
 
+  useEffect(() => { const id = searchParams.get('conversa'); if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return; setSearchParams({}, { replace: true }); void chat.openConversation(id); }, [searchParams, setSearchParams]); // eslint-disable-line react-hooks/exhaustive-deps -- BG_TASKS: o aviso por push abre a conversa certa (/creative/chat?conversa=<id>)
   // BUILDER_ASK (07/12): pergunta de conta/ferramenta feita no /builder chega aqui pela aba (sessionStorage, nunca pelo
   // endereço) e vai sozinha numa conversa nova, depois que a conversa anterior terminou de abrir.
   const [builderAsk, setBuilderAsk] = useState<{ text: string; phase: 'new' | 'send' } | null>(null);
@@ -534,6 +536,7 @@ export function VertalChat({ preset }: { preset?: VertalChatPreset } = {}) {
                   />
                 ))}
                 <LongRunResumeBanner info={chat.longRunResume} busy={chat.busy} onResume={chat.resumeLongRun} onDismiss={chat.dismissLongRunResume} /> {/* LONG_RUN: tarefa longa cortada → Retomar */}
+                <BgRunBanner run={chat.bgRun} hidden={chat.busy} onStop={(run) => void chat.stopBgRun(run)} onContinue={(run) => void chat.continueBgRun(run)} continuing={chat.bgContinuing} /> {/* BG_TASKS: tarefa no servidor (andamento, "preciso de você", Parar) */}
                 {chat.vertalAiOffer && <VertalAiOfferCard projectId={null} needsVideo={chat.vertalAiOffer.video} disabled={chat.busy} onActivated={(vertalAiPrompt) => void chat.send(vertalAiPrompt)} />}
                 <DomainBuyChatSlot onFollowUp={(domainBuyText) => void chat.send(domainBuyText)} /> {/* DOMAIN_BUY: só aparece com a ação domain_buy (flag no servidor) ou ?buy_domain= */}
                 <AgentPayChatSlot userTurns={chat.messages.filter((m) => m.role === 'user').length} /> {/* AGENT_PAY: só com a ação agent_pay (flag no servidor), só no turno do pedido */}

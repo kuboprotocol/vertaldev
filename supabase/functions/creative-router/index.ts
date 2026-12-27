@@ -1,5 +1,6 @@
 import { corsHeaders } from "../_shared/cors.ts";
 import { getUser, deductCredits, recordAsset, sanitizeError, withRefundOnFailure, enforceRateLimit, supaAdmin } from "../_shared/creative.ts";
+import { bgTaskEdge } from "../_shared/bgTasks/server.ts"; // BG_TASKS
 import { z } from "npm:zod@3";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { runGateway, GatewayError, emptyOutputFallbackProviders } from "../_shared/aiGateway.ts";
@@ -260,6 +261,7 @@ Deno.serve(withRefundOnFailure(async (req) => {
     // limite próprio por usuário; fica aqui porque o projeto está no teto de edge functions.
     if (body?.tool === "agent_op") { const youtubeWatched = await youtubeWatchOp(user, body?.op_input ?? {}).catch(() => null); if (youtubeWatched) return jsonResponse(...youtubeWatched); } // YOUTUBE_WATCH: web_read de link do YouTube com a flag ligada → assiste o vídeo; senão null e segue a leitura de sempre
     if (body?.tool === "agent_op") return jsonResponse(...(await handleChatBrainOp(user, body?.op_input ?? {})));
+    if (body?.tool === "bg_task") return await bgTaskEdge(user, body?.bg ?? {}, { admin: supaAdmin(), json: jsonResponse, authHeader: req.headers.get("Authorization") ?? "", agentOp: async (input) => (await youtubeWatchOp(user, input).catch(() => null)) ?? (await handleChatBrainOp(user, input)) }); // BG_TASKS: tarefa do chat que segue no servidor quando a pessoa sai da tela; fora da flag/allowlist → 404 (status responde enabled:false)
     if (body?.tool === "memory_import") return await memoryImportEdge(user, body?.memory_import ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, warn: (m) => console.warn(m) }); // MEMORY_IMPORT: tela Configurações → Memória, grátis; fora da allowlist → 404
     if (body?.tool === "notebook_skills") return await notebookSkillsEdge(user, body?.notebook_skills ?? {}, { env: Deno.env.toObject(), admin: supaAdmin(), rateLimit: enforceRateLimit, json: jsonResponse, warn: (m) => console.warn(m) }); // NOTEBOOK_SKILLS: compartilhar/apagar skills anônimas, grátis; fora da allowlist → 404
     if (body?.tool === "chat_files") return jsonResponse(...(await handleChatFilesRequest(user, body?.files ?? {}))); // CHAT_FILES: grátis, limite por usuário; fora da allowlist responde 404

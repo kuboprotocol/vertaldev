@@ -94,6 +94,9 @@ import { GithubConfirmDialog } from "@/components/vibe-code/GithubConfirmDialog"
 import { confirmGithubAction } from "@/lib/github/confirm";
 import { useVibeFilesAccess, vibeFilesAttachToPayload, vibeFilesWait } from "@/lib/vibeFiles/store"; // VIBE_FILES: "+" do Vibe Code (anexos; só a allowlist)
 import { VibeFilesBar } from "@/components/vibe-files/VibeFilesBar"; // VIBE_FILES
+import { useBgRun } from "@/lib/bgTasks/useBgRun"; // BG_TASKS: o pedido segue no servidor quando a pessoa sai da tela
+import { bgRunsFor, bgStop, isActive as bgIsActive } from "@/lib/bgTasks/client"; // BG_TASKS
+import { BgRunBanner } from "@/components/bg-tasks/BgRunBanner"; // BG_TASKS
 
 const AGENT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/vibe-code-agent`;
 /** Ponte Vibe → Chat: o mesmo creative-router (agent_chat) do Vertal Chat, com origin 'vibe_code'. */
@@ -293,6 +296,11 @@ export function VibeCodeAgentChat({
   }, [startNew]);
   const [input, setInput] = useState("");
   const [running, setRunning] = useState(false);
+  const bgRunningRef = useRef(false); // BG_TASKS
+  bgRunningRef.current = running; // BG_TASKS
+  const bgVibe = useBgRun(conversations.activeId, "vibe", { onFinished: (run) => { if (!bgRunningRef.current && activeIdRef.current === run.conversation_id) void conversations.open(run.conversation_id); } }); // BG_TASKS: terminou no servidor → recarrega a conversa
+  const bgVibeOnRef = useRef(false); // BG_TASKS
+  bgVibeOnRef.current = bgVibe.enabled; // BG_TASKS
   // Fase 4: navegador na nuvem rodando dentro do chat (cartão ao vivo).
   const [navRunning, setNavRunning] = useState(false);
   // Ponte Vibe → Chat: pergunta avulsa ao Vertal Chat e as respostas desta sessão.
@@ -345,6 +353,7 @@ export function VibeCodeAgentChat({
   const [planOpen, setPlanOpen] = useState(false);
   const [runningAll, setRunningAll] = useState(false);
   const runAllCancelRef = useRef(false);
+  const bgRunAllRef = useRef(false); // BG_TASKS: "Executar todas" em andamento (com a pessoa fora da tela, o servidor segue o plano)
   /** "Executar todas" parou esperando o Dev aplicar as mudanças staged; segue depois do Aplicar. */
   const runAllResumeRef = useRef(false);
   /** Um escritor por vez nesta conversa (executor, fila de correções, aplicar manual). */
@@ -464,6 +473,7 @@ export function VibeCodeAgentChat({
       abortRef.current = controller;
 
       vibeFilesAttachToPayload(payload); // VIBE_FILES: anexos do "+" vão com o pedido novo (sem anexos → nada muda)
+      if (bgRunAllRef.current && payload.plan) payload.bgRunAll = true; // BG_TASKS: o servidor segue o "Executar todas" se a pessoa sair da tela
       domainBuyAttachTimeZone(payload); // DOMAIN_BUY: fuso IANA do navegador vai com o pedido (moeda da oferta "compro pra você" pelo país)
       const resp = await fetch(AGENT_URL, {
         method: "POST",
@@ -707,6 +717,7 @@ export function VibeCodeAgentChat({
     runAllCancelRef.current = false;
     runAllResumeRef.current = false;
     setRunningAll(true);
+    bgRunAllRef.current = true; // BG_TASKS
     setPlanOpen(true);
     let iterations = 0;
     let lastOk = true;
@@ -725,15 +736,18 @@ export function VibeCodeAgentChat({
       }
     } finally {
       setRunningAll(false);
+      bgRunAllRef.current = false; // BG_TASKS
     }
   }, [runPlan, runningAll]);
 
   // "Parar": aborta a execução em curso; o servidor sai sem cobrar nem commitar.
   const stopRun = useCallback(() => {
+    if (bgVibeOnRef.current && activeIdRef.current) void bgRunsFor(activeIdRef.current, "vibe").then(async ({ runs }) => { const active = runs.find((r) => bgIsActive(r)); if (active) await bgStop(active.id); }); // BG_TASKS: a queda da conexão não para mais; o "Parar" vai ao servidor
     abortRef.current?.abort();
   }, []);
 
   const stopAll = useCallback(() => {
+    if (bgVibeOnRef.current && activeIdRef.current) void bgRunsFor(activeIdRef.current, "vibe").then(async ({ runs }) => { const active = runs.find((r) => bgIsActive(r)); if (active) await bgStop(active.id); }); // BG_TASKS: a queda da conexão não para mais; o "Parar" vai ao servidor
     runAllCancelRef.current = true;
     runAllResumeRef.current = false;
     abortRef.current?.abort();
@@ -1471,6 +1485,7 @@ export function VibeCodeAgentChat({
         />
       )}
 
+      <BgRunBanner run={bgVibe.run} hidden={running} onStop={(run) => { void bgStop(run.id).then(() => bgVibe.refresh()); }} /> {/* BG_TASKS: o pedido continua no servidor (a pessoa saiu e voltou) */}
       {planState && planState.staged.length > 0 && (
         <VibeStagedChanges
           staged={planState.staged}
