@@ -63,6 +63,10 @@
     // Vertal Navigator: E2B self-hosted (docs/VERTAL_NAVIGATOR.md)
     "E2B_DOMAIN": "vertalrun.com",
     "E2B_API_URL": "https://api.vertalrun.com",
+    // Posts automáticos pelo navegador (rota interna /api/navigator/internal/social, worker/navigatorRoutes.ts): só responde ao
+    // creative-router com o token interno NAVIGATOR_INTERNAL_TOKEN; quem pode postar é decidido no servidor (SOCIAL_POSTS_*).
+    // "" = desligado (404). Ligado em 26/12/2026 para as contas admin do Laércio (docs/POSTS-AUTOMATICOS-REDES.md).
+    "NAVIGATOR_SOCIAL": "on",
     // Vertal Mail: recebimento pelo Email Routing (handler `email`, worker/mailboxInbound.ts).
     // Vazio = recusa tudo. DESLIGADO de propósito (01/12/2026): recebimento, DNS/MX e Email Routing de vertal.dev
     // são decisão separada do Laércio. Só ligar depois de apontar o Email Routing de um domínio para este Worker.

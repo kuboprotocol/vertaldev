@@ -225,6 +225,9 @@ export function checkEngine(base = 'origin/main') {
   automacoesAllow(violations); // NEGOCIO_AUTOMACOES: automações do negócio como regra do Vertal Chat, só as próprias linhas novas (ver abaixo)
   whatsappNegocioAllow(violations); // WHATSAPP_NEGOCIO: WhatsApp Business do próprio cliente como regra do Vertal Chat, só as próprias linhas novas (ver abaixo)
   vertalAppShellAllow(violations); // VERTAL_APP_SHELL: layout novo do Vertal Dev (Chat como tela principal + menu do perfil), só as próprias linhas novas (ver abaixo)
+  youtubeWatchAllow(violations); // YOUTUBE_WATCH: o Vertal Chat assiste vídeos do YouTube pelo link (web_read → Gemini), só as próprias linhas novas (ver abaixo)
+  socialBrowserAllow(violations); // SOCIAL_BROWSER: série de posts pelo navegador do próprio usuário (login no cartão do Navigator), só as próprias linhas novas (ver abaixo)
+  ebookPagesAllow(violations, mergeBase); // EBOOK_PAGES: e-book do Vertal Chat com o número de páginas pedido (escrito em etapas), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
 
@@ -1541,6 +1544,83 @@ export function automacoesAllow(violations) {
   return violations;
 }
 
+/**
+ * Assistir YouTube no Vertal Chat (YOUTUBE_WATCH; ver docs/VERTAL-ASSISTIR-YOUTUBE.md): um web_read de link do YouTube, com a
+ * flag ligada, assiste o vídeo (Gemini pelo OpenRouter: fala, imagem e texto na tela) e devolve um relatório com os minutos
+ * como DADOS. A lógica fica em supabase/functions/_shared/youtubeWatch; no creative-router entram só linhas NOVAS marcadas
+ * YOUTUBE_WATCH (import, o desvio do agent_op, a mensagem de DADOS e a garantia da leitura). Flag VERTAL_YOUTUBE_WATCH
+ * (desligada por padrão). Lista fechada; coberta por src/test/youtube-watch.test.ts ("engine guard").
+ */
+export const YOUTUBE_WATCH_FLAGGED = ['supabase/functions/creative-router/index.ts'];
+export const YOUTUBE_WATCH_LINE = /YOUTUBE_WATCH|youtubeWatch|YoutubeWatch|ytWatch/;
+export function youtubeWatchAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && YOUTUBE_WATCH_FLAGGED.includes(m[1]) && YOUTUBE_WATCH_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * E-book por páginas no Vertal Chat (EBOOK_PAGES, 26/12/2026; ver docs/VERTAL-EBOOK-PAGINAS.md): o creative-ebook passava de
+ * 150 s e o chat trocava o e-book por um documento curto do Office. Agora o e-book com N páginas é escrito em etapas
+ * (supabase/functions/_shared/ebookPages) e o chat acompanha o andamento (src/lib/ebookPages). No motor entra uma linha por
+ * ponto de ligação, com o marcador; nenhuma linha existente sai ou muda. Flag VERTAL_EBOOK_PAGES (desligada por padrão).
+ * Coberta por src/test/ebook-pages.test.ts ("engine guard").
+ */
+export const EBOOK_PAGES_FLAGGED = [
+  'supabase/functions/creative-router/index.ts',
+  'supabase/functions/_shared/chatAgent.ts',
+  'src/lib/chatAgent/runAction.ts',
+];
+export const EBOOK_PAGES_LINE = /EBOOK_PAGES/;
+export function ebookPagesAllow(violations, mergeBase, gitDiff = (f) => git(['diff', '-U0', mergeBase, '--', f])) {
+  if (!mergeBase) return violations;
+  // Linhas novas marcadas (a mensagem corta o texto em 120 caracteres, então compara pelo começo da linha).
+  const own = new Map();
+  for (const f of EBOOK_PAGES_FLAGGED) {
+    const set = new Set();
+    let diff = '';
+    try { diff = gitDiff(f); } catch { diff = ''; }
+    for (const l of diff.split('\n')) {
+      if (l.startsWith('+') && !l.startsWith('+++') && EBOOK_PAGES_LINE.test(l)) set.add(l.slice(1).trim().slice(0, 120));
+    }
+    own.set(f, set);
+  }
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const whole = /^arquivo do motor alterado: (.+)$/.exec(violations[i]);
+    if (whole && EBOOK_PAGES_FLAGGED.includes(whole[1])) {
+      const f = whole[1];
+      const out = [];
+      for (const l of gitDiff(f).split('\n')) {
+        if (l.startsWith('+++') || l.startsWith('---')) continue;
+        if (l.startsWith('-')) out.push(`${f}: linha existente removida/alterada: ${l.slice(1).trim().slice(0, 120)}`);
+        else if (l.startsWith('+') && l.slice(1).trim() && !EBOOK_PAGES_LINE.test(l)) out.push(`${f}: linha nova fora do e-book por páginas: ${l.slice(1).trim().slice(0, 120)}`);
+      }
+      violations.splice(i, 1, ...out);
+      continue;
+    }
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && EBOOK_PAGES_FLAGGED.includes(m[1]) && (EBOOK_PAGES_LINE.test(m[2]) || own.get(m[1])?.has(m[2]))) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Posts pelo navegador (SOCIAL_BROWSER; ver docs/POSTS-AUTOMATICOS-REDES.md, "Modo via navegador"): quando a ferramenta social
+ * devolve navigatorTask (entrar na rede), o Vertal Chat abre o Navigator com o cartão seguro de login. No runAction entram só
+ * linhas NOVAS marcadas SOCIAL_BROWSER. Coberta por src/lib/socialPosts/browserMode.test.ts ("engine guard").
+ */
+export const SOCIAL_BROWSER_FLAGGED = ['src/lib/chatAgent/runAction.ts'];
+export const SOCIAL_BROWSER_LINE = /SOCIAL_BROWSER|runSocialLogin/;
+export function socialBrowserAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && SOCIAL_BROWSER_FLAGGED.includes(m[1]) && SOCIAL_BROWSER_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const i = process.argv.indexOf('--base');
   const base = i > -1 ? process.argv[i + 1] : 'origin/main';
@@ -1551,5 +1631,4 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   console.log(`motor intacto: ${changed.length} arquivo(s) mudados desde ${mergeBase.slice(0, 8)}, nenhum do motor (exceto linhas do VERTAL Code AI atrás do interruptor)`);
 }
-
 

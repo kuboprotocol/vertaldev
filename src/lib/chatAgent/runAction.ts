@@ -73,6 +73,7 @@ import { voiceMessage } from '../../../supabase/functions/_shared/voiceClone';
 import { VoiceCloneError, browserVoiceLang, listVoices, startSing, startSpeak, waitVoiceJob } from '@/lib/voiceClone/client';
 import { chatMusicActionLabel, chatMusicFixClientOn, runChatMusic } from '@/lib/chatMusic/runChatMusic'; // CHAT_MUSIC_FIX: música (e música com a voz clonada) com erro honesto e canto em seguida
 import { voiceServerLang as chatMusicLang } from '@/lib/voiceClone/i18n'; // CHAT_MUSIC_FIX
+import { runEbookPages } from '@/lib/ebookPages/client'; // EBOOK_PAGES: e-book com o número de páginas pedido, escrito em etapas no servidor
 
 export interface ApiApprovalRequest {
   method: string;
@@ -1394,6 +1395,7 @@ async function runMcp(action: Extract<AgentAction, { tool: 'mcp_call' }>, ctx: A
 }
 
 /** Executa uma ação. Nunca lança: falhas voltam em `error`. */
+const runSocialLogin = async (r: { summary: string; navigatorTask?: { task: string; url: string } }, ctx: ActionContext): Promise<ActionOutcome> => { const nav = await runNavigator({ tool: 'navigator', op: 'run', task: r.navigatorTask!.task, url: r.navigatorTask!.url }, ctx); return { ...nav, result: { ...nav.result, summary: `${r.summary}\n${nav.result.summary}` } }; }; // SOCIAL_BROWSER: login na rede pelo cartão do Navigator
 export async function runAction(action: AgentAction, ctx: ActionContext): Promise<ActionOutcome> {
   try {
     if ((action as { tool: string }).tool === 'squad') return (await runMarketingSquad(action as never, { userId: ctx.userId, newId: ctx.newId, onProgress: ctx.onProgress, approveApi: ctx.approveApi as never })) as unknown as ActionOutcome; // MARKETING_SQUAD: com o cartão de preço (o total aparece e só roda com Aprovar)
@@ -1445,6 +1447,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
       case 'music':
         return await runMusic(action, ctx);
       case 'ebook': {
+        if ('pages' in action && action.pages) { const ebookPagesOut = await runEbookPages({ topic: action.topic, pages: action.pages }, { invoke: (fn, o) => supabase.functions.invoke(fn, o), idempotencyKey: crypto.randomUUID(), onProgress: ctx.onProgress }); if (!ebookPagesOut.ok) return fail('ebook', ebookPagesOut.message); return { artifact: { id: ctx.newId(), kind: 'ebook', title: ebookPagesOut.title || titleFrom(action.topic), content: ebookPagesOut.content, cover: ebookPagesOut.cover }, result: { tool: 'ebook', ok: true, summary: `Ebook "${ebookPagesOut.title}" com ${ebookPagesOut.pages} páginas (pedido: ${ebookPagesOut.pagesRequested}; ${ebookPagesOut.credits} créditos).` } }; } // EBOOK_PAGES
         const { data, error } = await supabase.functions.invoke('creative-ebook', {
           body: { topic: action.topic, chapters: action.chapters },
           headers: idem(),
@@ -1584,6 +1587,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
         return await runScheduler(action, ctx);
       case 'social': { // SOCIAL_POSTS: publicar/agendar só depois do cartão de aprovação
         const r = await runSocial(action, { approveApi: ctx.approveApi, chatConversationId: ctx.chatConversationId });
+        if (r.ok && r.navigatorTask) return await runSocialLogin(r, ctx); // SOCIAL_BROWSER: entrar na rede no cartão seguro do Navigator (senha/2FA só no cartão)
         return { ...followUp('social', r.ok, r.summary, r.error), ...(r.panel ? { panel: r.panel } : {}) };
       }
       case 'voice_clone':

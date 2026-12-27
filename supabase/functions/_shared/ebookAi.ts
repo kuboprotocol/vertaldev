@@ -9,6 +9,19 @@ export type EbookMsg = { role: "system" | "user"; content: string };
 
 /** Texto: OpenRouter (EBOOK_MODEL → Kimi K2.6 → DeepSeek V3.2 → Gemini 3 Flash) → DeepSeek oficial → Lovable. */
 export async function ebookChat(messages: EbookMsg[], max_tokens: number, json = false): Promise<{ content: string; model: string }> {
+  const r = await ebookChatEx(messages, max_tokens, { json });
+  return { content: r.content, model: r.model };
+}
+
+/**
+ * Igual a ebookChat, e ainda diz se o texto saiu cortado pelo limite de tokens (finish_reason "length") e respeita um
+ * prazo (EBOOK_PAGES: cada etapa do e-book por páginas tem tempo contado). Sem prazo = como antes.
+ */
+export async function ebookChatEx(
+  messages: EbookMsg[],
+  max_tokens: number,
+  opts: { json?: boolean; deadline?: number; perTryMs?: number } = {},
+): Promise<{ content: string; model: string; truncated: boolean }> {
   const OR = Deno.env.get("OPENROUTER_API_KEY");
   const DS = Deno.env.get("DEEPSEEK_API_KEY");
   const LK = Deno.env.get("LOVABLE_API_KEY");
@@ -22,23 +35,38 @@ export async function ebookChat(messages: EbookMsg[], max_tokens: number, json =
   if (DS) tries.push({ url: "https://api.deepseek.com/chat/completions", key: DS, model: "deepseek-chat" });
   if (LK) tries.push({ url: "https://ai.gateway.lovable.dev/v1/chat/completions", key: LK, model: "google/gemini-3-flash-preview" });
 
+  let cut: { content: string; model: string } | null = null;
   for (const t of tries) {
+    const left = opts.deadline ? opts.deadline - Date.now() : Infinity;
+    if (left < 8_000) break; // sem tempo para mais uma tentativa nesta etapa
+    const ms = Math.min(left, opts.perTryMs ?? Infinity);
+    const abort = Number.isFinite(ms) ? new AbortController() : null;
+    const timer = abort ? setTimeout(() => abort.abort(), ms) : undefined;
     try {
       const payload: Record<string, unknown> = { model: t.model, messages, max_tokens, temperature: 0.8 };
-      if (json) payload.response_format = { type: "json_object" };
+      if (opts.json) payload.response_format = { type: "json_object" };
       const r = await fetch(t.url, {
         method: "POST",
+        signal: abort?.signal,
         headers: { Authorization: `Bearer ${t.key}`, "Content-Type": "application/json", "X-Title": "Vertal Ebook Engine" },
         body: JSON.stringify(payload),
       });
       if (!r.ok) { console.warn(`[ebookAi] ${t.model} failed ${r.status}`); continue; }
       const d = await r.json();
       const content = d?.choices?.[0]?.message?.content ?? "";
-      if (content) return { content, model: t.model };
+      const truncated = d?.choices?.[0]?.finish_reason === "length";
+      if (content && !truncated) return { content, model: t.model, truncated: false };
+      if (content && truncated) {
+        console.warn(`[ebookAi] ${t.model} cut by max_tokens (${max_tokens})`);
+        if (!cut) cut = { content, model: t.model };
+      }
     } catch (e) {
-      console.warn(`[ebookAi] ${t.model} threw`, e);
+      console.warn(`[ebookAi] ${t.model} threw`, e instanceof Error ? e.name : e);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
+  if (cut) return { ...cut, truncated: true };
   throw new Error("all_providers_failed");
 }
 

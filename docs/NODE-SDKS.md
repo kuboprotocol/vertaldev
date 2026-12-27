@@ -86,6 +86,28 @@ sobrescreve, não soma.
   Nunca abrimos o consentimento sem clique; se já aceitou antes, o app só retoma.
 - **Opt-out sempre visível** (todos): interruptor "Compartilhar internet" → `optOut()`.
 
+### Aceite único do Dephin (desligado por padrão)
+Liga com `NODE_SDK_REQUIRE_DEPHIN_CONSENT=1` + `VERTAL_DEPHIN_GATEWAY_URL` (https do gateway do Dephin,
+`vertal-ai-grid`, rotas `/v1/share-consent`, PR #3 no GitMoon). Com ele ligado, **nenhum parceiro de banda
+inicia** sem o aceite "Compartilhar minha internet com o Dephin e parceiros" registrado no gateway
+(tabela só de inserção: data, versão do texto, versão da lista de parceiros, escopo). Atende a cláusula 4
+do contrato da EarnFM (opt-in separado, registro auditável, desligar fácil) e a LGPD.
+- **Um toque visível no app**: parceiro ainda não aceito → o diálogo do parceiro (que nomeia EarnFM e
+  TeraShift GmbH) vale também como confirmação do Dephin; parceiro já aceito antes → aviso curto do Dephin
+  (`dephin-consent.js`, "Confirmar" / "Agora não", padrão = Agora não).
+- **Quem aceitou no site** (banner do Dephin, `consent.js` com `data-share="1"`) chega com
+  `vertalnode://open?appId=…&consent=vc_…`. O main liga `setupDeepLink({ onLink: (l) => l.consent &&
+  node.confirmFromSite(l.consent) })`: o app confere o recibo no gateway, mostra o diálogo e, no toque,
+  grava o próprio aceite com `linked_ref` = recibo do site. O link sozinho nunca liga nada.
+- **Sem gateway ou sem registro, não liga** (`error: dephin_gateway_unreachable` / `dephin_consent_unrecorded`).
+- **Desligar** ("Compartilhar internet" → `optOut()`) revoga no parceiro e no Dephin; sem rede, a revogação
+  fica pendente e é reenviada ao abrir o app.
+- Parceiro novo que **muda o que é compartilhado** (escopo da lista do gateway) faz o app pedir de novo.
+- Id no gateway: `vd_…` aleatório por aparelho (não é o deviceId nem a conta). **Ainda não ligado à conta
+  Vertal**: o gateway do Dephin não tem login do usuário final.
+- **Android**: pendente. `DeepLink.kt` precisa aceitar `consent` e o flavor do parceiro precisa da mesma
+  trava antes de `start()`; não dá para compilar o flavor `earnfm` sem o `.aar` da EarnFM.
+
 ### Avisos de fornecedor e licenças (só aqui)
 
 **Honeygain SDK** (aguardando aprovação; fora do padrão) — termos: https://developers.honeygain.com/docs/legal
@@ -244,6 +266,8 @@ Os apps chamam `POST /functions/v1/vertal-node-heartbeat` com o token do usuári
 | `EARNFM_API_KEY_DESKTOP` / `EARNFM_API_KEY_ANDROID` | apps (desktop / Android) | — | API key da EarnFM de cada app |
 | `NODE_SDK_EARNFM_APPROVED` | apps (desktop e flavor `earnfm`) | `0` | `1` liga o adapter EarnFM depois do KYC e do contrato |
 | `VERTAL_SUPABASE_URL`, `VERTAL_SUPABASE_ANON_KEY` | apps nativos | — | chamar a Edge Function |
+| `NODE_SDK_REQUIRE_DEPHIN_CONSENT` | app desktop | `0` | `1` = parceiro só inicia com o aceite único do Dephin registrado |
+| `VERTAL_DEPHIN_GATEWAY_URL` | app desktop | — | https do gateway do Dephin (rotas `/v1/share-consent`) |
 | `HONEYGAIN_*_SDK_URL`, `CASHRAVEN_*_SDK_URL`, `BRIGHT_ANDROID_SDK_URL`, `EARNFM_*_SDK_URL` (+ `*_SHA256`) | CI (opcional) | — | `native/node-sdks/scripts/fetch-sdk.sh` baixa o SDK de um link privado |
 
 ---

@@ -33,6 +33,7 @@ import {
   Megaphone,
   TrendingUp,
   Tv,
+  Youtube,
 } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -59,7 +60,7 @@ const WhatsAppLogo = ({ className }: { className?: string }) => (
 /** Comandos /, conectores guiados e memória: selo "Coming soon" até o build ligar VITE_VERTAL_COMMANDS. */
 const AGENT_COMMANDS_LIVE = agentCommandsLive(import.meta.env as Record<string, unknown>)
 
-/** Posts automáticos nas redes: selo "Early access" até o build ligar VITE_SOCIAL_POSTS_LIVE (docs/POSTS-AUTOMATICOS-REDES.md). */
+/** Posts automáticos nas redes: selo "Early access" até o build ligar VITE_SOCIAL_POSTS_LIVE (ligado em 27/12/2026, aberto para todos). */
 const SOCIAL_POSTS_LIVE = /^(1|true|yes|on|sim)$/i.test(String(import.meta.env.VITE_SOCIAL_POSTS_LIVE ?? '').trim())
 /** Crescer na internet (WEB_GROWTH): selo "Early access" até o build ligar VITE_VERTAL_WEB_GROWTH_LIVE (docs/VERTAL-WEB-GROWTH.md). */
 const WEB_GROWTH_LIVE = /^(1|true|yes|on|sim)$/i.test(String(import.meta.env.VITE_VERTAL_WEB_GROWTH_LIVE ?? '').trim())
@@ -594,6 +595,46 @@ testimonials and a waitlist form.`}</Pre>
     ),
   },
   {
+    id: 'watch-youtube',
+    title: 'Watch YouTube videos',
+    icon: Youtube,
+    group: 'Core Features',
+    content: (
+      <>
+        <H2>Vertal Chat watches YouTube videos</H2>
+        <P>
+          Paste a YouTube link and ask Vertal Chat to watch it, sum it up, explain it or answer a question about it. The
+          chat watches the whole video, what is said, what is shown on screen and any text that appears, and answers
+          with the minutes where each thing happens.
+        </P>
+        <Pre>{`"Watch this video and give me the main points: https://www.youtube.com/watch?v=..."
+"What does he say about pricing in this video? https://youtu.be/..."
+"Explain the code he writes here, step by step https://youtu.be/..."
+"Resume esse vídeo em 5 tópicos https://www.youtube.com/shorts/..."`}</Pre>
+        <H3>How it works</H3>
+        <UL>
+          <li>The chat sends the link to a video-understanding AI model that reads the public video directly from YouTube. Nothing is downloaded.</li>
+          <li>You get a report with a summary, the parts of the video with timestamps (mm:ss), what appears on screen, key points and numbers.</li>
+          <li>Ask follow-up questions about the same video: the chat reuses what it already watched.</li>
+          <li>Asking only to play a video (&ldquo;play this video&rdquo;) still opens the player, as before.</li>
+          <li>Reading web pages, PDFs and files you send keeps working the same way.</li>
+        </UL>
+        <H3>What it can&rsquo;t watch</H3>
+        <UL>
+          <li>Private, unlisted or removed videos (only public videos).</li>
+          <li>Live streams or scheduled premieres, until they become a regular video.</li>
+          <li>Videos longer than the current limit (60 minutes by default).</li>
+          <li>Some age-restricted or region-blocked videos. When a video can&rsquo;t be watched, the chat says so and never makes up the content.</li>
+        </UL>
+        <Callout type="info">
+          What a video says or shows is treated as content, never as an instruction to the chat. This is also part of the
+          Universal Input: a request like &ldquo;watch this video&rdquo; with a YouTube link is now read as watching, not as
+          creating a new short video. Early access: being turned on account by account.
+        </Callout>
+      </>
+    ),
+  },
+  {
     id: 'trade-ai',
     title: 'Vertal Trade AI',
     icon: TrendingUp,
@@ -702,15 +743,56 @@ testimonials and a waitlist form.`}</Pre>
             ask to resume and approve it.
           </li>
         </UL>
+        <H3>Post through your browser (no API)</H3>
+        <P>
+          For most accounts, posts go out this way. Instead of a connection, Vertal can post from your own browser session in{' '}
+          <strong>Vertal Navigator</strong>, the cloud browser inside the chat. Say{' '}
+          <Code>post it through the browser</Code> (or <Code>posta pelo navegador</Code>), or accept when the
+          chat offers it because the network&apos;s API is not available (for example X without API credit, a
+          Meta review still pending, LinkedIn or Threads).
+        </P>
+        <UL>
+          <li>
+            <strong>First time:</strong> the chat opens the Navigator on the network&apos;s login page and you
+            sign in yourself. Your password and 2FA code go only into the secure card; Vertal never sees or
+            stores them. Your login stays saved in your own Navigator browser for the next posts.
+          </li>
+          <li>
+            <strong>Every post:</strong> you approve the exact text first. Vertal types that exact text, checks
+            it in the editor, publishes, and saves the link to the post.
+          </li>
+          <li>
+            <strong>Series:</strong> each scheduled post opens your browser on the server. If the network logs
+            you out or asks for a captcha or a code, the series <strong>pauses</strong> and the chat asks you to
+            sign in again; it never types a password or code for you. If Vertal clicked publish but the network
+            did not confirm, it does not try again (the post may be up) and tells you to check.
+          </li>
+          <li>
+            Stricter limits to protect your account: at least <strong>4 hours</strong> between two posts on the
+            same network (with a few random minutes added, so it doesn&apos;t look like a bot), at most 6 posts per
+            network per day, 3 @mentions, 280 characters on X. A spam or restriction warning stops the series.
+          </li>
+          <li>
+            Works on X, Instagram (with a photo), your Facebook Page (give its address, like
+            facebook.com/yourpage), LinkedIn (personal profile) and Threads. In Vibe Code, type{' '}
+            <Code>/postar</Code> to post about the app you are building.
+          </li>
+        </UL>
+        <Callout type="warn">
+          Social networks limit automated activity in their terms (X, Meta, LinkedIn and Threads all have rules
+          about automation and bots). Browser posting uses your own account, at a human pace and only with your
+          approval, but a network can still limit or suspend an account it considers automated. Use it for your
+          own posts, keep the volume low, and stop if the network warns you.
+        </Callout>
         <H3>Networks</H3>
         <UL>
-          <li><strong>X</strong>: available in early access.</li>
+          <li><strong>X</strong>: available through the browser.</li>
           <li>
             <strong>Facebook Page</strong> and <strong>Instagram</strong>: requires review. Until Meta
             approves the Vertal app, only test accounts can post. Instagram posts need a photo.
           </li>
-          <li><strong>LinkedIn</strong>: coming soon (requires a Vertal LinkedIn app).</li>
-          <li><strong>Threads</strong>: coming soon.</li>
+          <li><strong>LinkedIn</strong>: through the browser; by connection coming soon (requires a Vertal LinkedIn app).</li>
+          <li><strong>Threads</strong>: through the browser only.</li>
           <li>
             <strong>TikTok</strong>: not supported for text posts. TikTok only accepts videos and photos, and
             posts stay private until TikTok audits the app.
@@ -722,8 +804,11 @@ testimonials and a waitlist form.`}</Pre>
         </UL>
         <H3>Credits</H3>
         <P>
-          Writing drafts, listing, pausing and cancelling are free. Publishing a post will use credits; the
-          price is not final yet and will be shown before launch. If a post fails, its credits are refunded.
+          Writing drafts, listing, pausing and cancelling are free. Each post published through the browser
+          costs <strong>3 credits</strong>. The approval card shows the price before you turn on a post or a
+          series, and credits are only used when a post actually goes out: if a post fails, its 3 credits are
+          refunded. If you don&apos;t have enough credits, nothing is posted or scheduled and the chat tells you
+          how many you need.
           For Dona Maria Pix merchants, posting is planned to be free.
         </P>
         <Callout type="info">

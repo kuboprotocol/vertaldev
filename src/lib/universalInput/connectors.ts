@@ -532,6 +532,26 @@ export const CONNECTORS: ConnectorDefinition[] = [
     estimatedCredits: free,
     admin: { backend: 'transcribe-audio (não publicada no Supabase)', providers: [], secrets: [], notes: 'O microfone do Input Universal usa o reconhecimento de voz do navegador, sem servidor.' },
   },
+  {
+    // YOUTUBE_WATCH: assistir vídeo do YouTube pelo link (docs/VERTAL-ASSISTIR-YOUTUBE.md). Abre o Vertal Chat, que assiste.
+    id: 'youtube_watch',
+    capability: 'video_watch',
+    agent: 'content',
+    name: L('Conector Assistir YouTube', 'Watch YouTube connector', 'Conector Ver YouTube'),
+    description: L('Assistir um vídeo público do YouTube e explicar o que é falado e mostrado', 'Watch a public YouTube video and explain what is said and shown', 'Ver un video público de YouTube y explicar lo que se dice y se muestra'),
+    mode: 'open',
+    baseStatus: 'connected',
+    probe: 'none',
+    priority: 1,
+    tool: 'chat',
+    estimatedCredits: free,
+    admin: {
+      backend: 'creative-router (agent_op web_read com link do YouTube → _shared/youtubeWatch)',
+      providers: ['OpenRouter → Google AI Studio (Gemini)'],
+      secrets: ['OPENROUTER_API_KEY', 'YOUTUBE_API_KEY (opcional: duração e privacidade)'],
+      notes: 'Desligado até VERTAL_YOUTUBE_WATCH=on (Secrets ou tabela vertal_flags). Desligado, o chat lê só título e descrição. ~US$0,035 por 10 min de vídeo. Só vídeos públicos; nada é baixado.',
+    },
+  },
 ];
 
 export function connectorsFor(capability: CapabilityId, list: ConnectorDefinition[] = CONNECTORS): ConnectorDefinition[] {

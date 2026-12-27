@@ -143,6 +143,7 @@ export type AgentAction =
   | { tool: "music"; prompt: string; instrumental: boolean }
   | ChatMusicVoiceAction // CHAT_MUSIC_FIX: {tool:"music",voice:true} compõe e depois canta com a voz clonada
   | { tool: "ebook"; topic: string; chapters: number }
+  | { tool: "ebook"; topic: string; chapters: number; pages: number } // EBOOK_PAGES: e-book com o número de páginas pedido (só com VERTAL_EBOOK_PAGES ligada)
   | { tool: "notebook"; name: string; description: string; emoji?: string }
   | { tool: "notebook_feed"; notebook_id?: string; instructions?: string }
   | { tool: "notebook_to_podcast"; notebook_id?: string; focus?: string; duration?: number }
@@ -268,6 +269,8 @@ export const AGENT_LIMITS = {
   maxToolResultChars: 6_000,
   ebookMinChapters: 3,
   ebookMaxChapters: 12,
+  ebookMinPages: 5, // EBOOK_PAGES
+  ebookMaxPages: 1_000, // EBOOK_PAGES: o creative-ebook corta no máximo configurado (VERTAL_EBOOK_PAGES_MAX, padrão 500)
 } as const;
 
 /** Custo em créditos que o agente informa ao usuário antes de gastar. */
@@ -347,7 +350,21 @@ export const TOOL_COSTS: Record<AgentToolName, string> = {
   web_growth: WEB_GROWTH_PRICE_LABEL, // WEB_GROWTH
 };
 
+/** EBOOK_PAGES: regra da ferramenta ebook quando o e-book é por número de páginas (flag VERTAL_EBOOK_PAGES). */
+export const EBOOK_PAGES_TOOL_LINE = `  EBOOK POR PÁGINAS (vale no lugar de "chapters"): {"tool":"ebook","topic":"tema completo do livro","pages":190} → e-book completo com EXATAMENTE o número de páginas que o usuário pediu (190 páginas → "pages":190; 300 páginas → "pages":300; "linhas" também quando ele quis dizer páginas). Sem número no pedido, use "pages":30. Preço: 1 crédito a cada 10 páginas, arredondando para cima (190 páginas = 19 créditos). O livro é escrito em etapas e pode levar de alguns minutos a uns 20 minutos; diga isso. Se o e-book falhar, explique o erro e NÃO troque por document/Office nem escreva o livro no "reply".`; // EBOOK_PAGES
+
+/** EBOOK_PAGES: ação ebook com "pages" (número de páginas pedido) ou null. O limite final fica no creative-ebook. */
+export function parseEbookPagesAction(a: Record<string, unknown>, topic: string): Extract<AgentAction, { pages: number }> | null { // EBOOK_PAGES
+  const raw = a.pages ?? a.paginas ?? a["páginas"]; // EBOOK_PAGES
+  const n = raw === undefined || raw === null || raw === "" ? NaN : Math.round(Number(raw)); // EBOOK_PAGES
+  if (!Number.isFinite(n) || n <= 0) return null; // EBOOK_PAGES
+  const chapters = num(a.chapters, AGENT_LIMITS.ebookMinChapters, AGENT_LIMITS.ebookMaxChapters, 5); // EBOOK_PAGES
+  return { tool: "ebook", topic, chapters, pages: Math.min(Math.max(n, AGENT_LIMITS.ebookMinPages), AGENT_LIMITS.ebookMaxPages) }; // EBOOK_PAGES
+} // EBOOK_PAGES
+
 export interface AgentPromptContext {
+  /** EBOOK_PAGES: e-book por número de páginas (flag VERTAL_EBOOK_PAGES + _USER_IDS). Ausente = prompt de sempre. */
+  ebookPages?: boolean; // EBOOK_PAGES
   /** Nomes (nunca valores) dos segredos do cofre do usuário. */
   secretNames: string[];
   /** Data de hoje (ISO) para pedidos com prazo. */
@@ -651,6 +668,7 @@ function buildPrompt(ctx: AgentPromptContext): string {
     `- {"tool":"music","prompt":"estilo e tema","instrumental":false} → música original (${TOOL_COSTS.music}).`,
     ctx.chatMusic ? `  ${CHAT_MUSIC_RULE}` : "", // CHAT_MUSIC_FIX
     `- {"tool":"ebook","topic":"tema","chapters":5} → ebook completo, ${AGENT_LIMITS.ebookMinChapters} a ${AGENT_LIMITS.ebookMaxChapters} capítulos (${TOOL_COSTS.ebook}).`,
+    ctx.ebookPages ? EBOOK_PAGES_TOOL_LINE : "", // EBOOK_PAGES: com a flag, o e-book é por número de páginas
     `- {"tool":"notebook","name":"Nome do notebook","description":"descrição ou tópico"} → cria um notebook do Vertal Notebook para o usuário guardar notas, PDFs e links, e conversar com a IA sobre eles (${TOOL_COSTS.notebook}). Opcionalmente, "emoji" para o ícone (ex.: "🧬" para ciência).`,
     `- {"tool":"notebook_feed","instructions":"o que fazer com PDFs/docs"} → abre o painel notebook para o usuário fazer upload de PDFs, documentos, imagens ou links. O AI assimila o conteúdo e o notebook fica pronto para conversas sobre aquele material (${TOOL_COSTS.notebook_feed}). Opcionalmente, "notebook_id" para alimentar um notebook existente.`,
     `- {"tool":"notebook_to_podcast","focus":"qual parte do notebook quer em podcast","duration":20} → converte o conteúdo do notebook em um episódio de podcast original, direto do chat (${TOOL_COSTS.notebook_to_podcast}). "duration" em minutos (padrão 15-30), "focus" pode ser um tópico específico (ex.: "resumo dos principais insights"). Opcionalmente, "notebook_id" para processar um notebook existente. O podcast é criado e salvo automaticamente.`,
@@ -960,6 +978,7 @@ export function parseAgentAction(raw: unknown): AgentAction | null {
       return prompt.length >= 3 ? { tool: "music", prompt, instrumental: a.instrumental === true } : null;
     case "ebook": {
       const topic = str(a.topic ?? a.prompt, 300);
+      const ebookPagesAct = topic.length >= 3 ? parseEbookPagesAction(a, topic) : null; if (ebookPagesAct) return ebookPagesAct; // EBOOK_PAGES: com "pages" vira e-book por páginas (o servidor tira "pages" se a flag estiver desligada)
       return topic.length >= 3
         ? { tool: "ebook", topic, chapters: num(a.chapters, AGENT_LIMITS.ebookMinChapters, AGENT_LIMITS.ebookMaxChapters, 5) }
         : null;

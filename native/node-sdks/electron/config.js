@@ -62,6 +62,12 @@ function makeConfig(env = process.env, build = loadBuildConfig()) {
       const envName = APPROVAL_ENV[provider];
       return envName ? String(env[envName] || "").trim() === "1" : true;
     },
+    /**
+     * Aceite único do Dephin: com NODE_SDK_REQUIRE_DEPHIN_CONSENT=1 o parceiro só inicia com o aceite
+     * "Dephin e parceiros" registrado no gateway (VERTAL_DEPHIN_GATEWAY_URL, https). Padrão: desligado.
+     */
+    requireDephinConsent: () => String(env.NODE_SDK_REQUIRE_DEPHIN_CONSENT || "").trim() === "1",
+    dephinGatewayUrl: () => required(env, "VERTAL_DEPHIN_GATEWAY_URL"),
     // Intervalo do heartbeat. O crédito é 1x por dia; o heartbeat só mantém o status em dia.
     heartbeatIntervalMs: Number(env.VERTAL_NODE_HEARTBEAT_MS || 30 * 60 * 1000),
     appVersion: env.npm_package_version || null,

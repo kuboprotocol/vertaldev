@@ -29,7 +29,8 @@ export type CapabilityId =
   | 'code'
   | 'technical_drawing'
   | 'prototype'
-  | 'voice_transcription';
+  | 'voice_transcription'
+  | 'video_watch';
 
 export type AgentId = 'creative' | 'image' | 'video' | 'audio' | 'design' | 'marketing' | 'content' | 'production';
 

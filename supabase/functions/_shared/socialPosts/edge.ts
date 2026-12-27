@@ -5,10 +5,15 @@
 //   - deductCredits/refundCharge (créditos, idempotente por chave);
 //   - creative_messages (aviso na conversa quando a série para).
 // Flag: SOCIAL_POSTS_ENABLED=true + SOCIAL_POSTS_USER_IDS. Fora dela: 404 e o tick não faz nada.
+//
+// Modo "via navegador": publica pelo Vertal Navigator (Worker /api/navigator/internal/social, x-navigator-token =
+// NAVIGATOR_INTERNAL_TOKEN, mesmo segredo do kubo-secrets) com a sessão que o próprio usuário abriu na rede.
+// Só para quem tem a flag do Navigator/KYC (VERTAL_KYC_HANDOFF_*). No Worker: NAVIGATOR_SOCIAL=on.
 import { runGateway } from "../aiGateway.ts";
+import { kycAllowed, loadKycConfig } from "../kycHandoff.ts";
 import { deductCredits, enforceRateLimit, refundCharge, sanitizeError, supaAdmin } from "../creative.ts";
 import { handleFluxosApps } from "../fluxosAppsHandler.ts";
-import { NETWORKS, socialPostsAllowed, type SocialNetwork } from "./core.ts";
+import { browserErrorClass, NETWORKS, socialApiAllowed, socialEnvFrom, socialPostsAllowed, socialSimulated, type Delivery, type SocialNetwork } from "./core.ts";
 import { handleSocialOp, socialTick, type PublishResult, type SeriesRow, type SocialDeps, type SocialStore } from "./handler.ts";
 import { socialReadiness, socialReadinessLine, socialReadyEnabled } from "./readiness.ts";
 
@@ -96,8 +101,47 @@ export function postIdFrom(result: unknown): string | null {
   return m ? m[1] : null;
 }
 
+/** Worker do vertal.dev (rota interna do Navigator para posts). */
+export function navigatorSocialUrl(env: (k: string) => string | undefined): string {
+  return `${(env("NAVIGATOR_WORKER_URL") || "https://vertal.dev").replace(/\/+$/, "")}/api/navigator/internal/social`;
+}
+
+async function navigatorSocial(env: (k: string) => string | undefined, body: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
+  const token = env("NAVIGATOR_INTERNAL_TOKEN") ?? "";
+  if (!token) return { ok: false, errorClass: "transient", message: "navigator_not_configured" };
+  try {
+    const res = await fetch(navigatorSocialUrl(env), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-navigator-token": token },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const data = await res.json().catch(() => ({})) as Record<string, unknown>;
+    if (res.status === 404) return { ok: false, errorClass: "transient", message: "navigator_social_off" };
+    return data;
+  } catch (e) {
+    // Sem resposta depois de mandar publicar: pode ter saído. Nunca repete às cegas.
+    return { ok: false, errorClass: body.op === "post" ? "uncertain" : "transient", message: `navigator: ${String((e as Error)?.message ?? e).slice(0, 120)}` };
+  }
+}
+
+/** Publica pelo navegador do usuário. errorClass do navd → classe do servidor (login pausa, spam para, unconfirmed não repete). */
+export async function publishViaBrowser(env: (k: string) => string | undefined, userId: string, network: SocialNetwork, p: { text: string; link: string | null; imageUrl: string | null; target: Record<string, string> }): Promise<PublishResult> {
+  const text = p.link && !p.text.includes(p.link) ? `${p.text}\n${p.link}` : p.text;
+  const r = await navigatorSocial(env, { userId, op: "post", network, text, imageUrl: p.imageUrl, target: p.target }, 170_000);
+  if (r.ok === true) return { ok: true, id: typeof r.url === "string" ? r.url : null };
+  const cls = browserErrorClass(r.errorClass ?? r.status);
+  return { ok: false, errorClass: cls, code: cls === "login_required" ? "browser_login_required" : String(r.errorClass ?? r.status ?? "browser_error"), message: `${String(r.errorClass ?? r.status ?? "erro")}: ${String(r.message ?? "")}`.slice(0, 600) };
+}
+
+/** Leitor de env dos posts: segredo avulso ou chave em VERTAL_GPU_CONFIG (o avulso vence). */
+export function socialEnv(): (k: string) => string | undefined {
+  return socialEnvFrom((k) => Deno.env.get(k));
+}
+
 function makeDeps(admin: Admin, userRef: (id: string) => Promise<User>, envOverride: Record<string, string> = {}): SocialDeps {
-  const env = (k: string) => envOverride[k] ?? Deno.env.get(k);
+  const base = socialEnv();
+  const env = (k: string) => envOverride[k] ?? base(k);
   return {
     store: supabaseSocialStore(admin),
     env,
@@ -109,7 +153,28 @@ function makeDeps(admin: Admin, userRef: (id: string) => Promise<User>, envOverr
       });
       return gw.content;
     },
-    async publish(userId, network, payload): Promise<PublishResult> {
+    browserAllowed: (userId) => kycAllowed(loadKycConfig(Deno.env.toObject()), userId),
+    // Aberto para todos (27/12/2026): só o navegador a 3 créditos; a API fica para SOCIAL_POSTS_API_USER_IDS.
+    apiAllowed: (userId) => socialApiAllowed(env, userId),
+    async balance(userId) {
+      const { data: adm } = await admin.rpc("is_admin", { p_user_id: userId });
+      if (adm) return null; // admin: deductCredits não cobra
+      const { data: sub } = await admin.from("subscriptions").select("edits_limit,edits_used").eq("user_id", userId).eq("is_active", true).maybeSingle();
+      return sub ? Math.max(0, Number(sub.edits_limit ?? 0) - Number(sub.edits_used ?? 0)) : 0;
+    },
+    async browserCheck(userId, network) {
+      if (socialSimulated(env, userId)) return { ok: true, signedIn: true }; // teste: nada abre na rede
+      const r = await navigatorSocial(env, { userId, op: "check", network }, 90_000);
+      return { ok: r.ok === true, signedIn: r.signedIn === true, errorClass: typeof r.errorClass === "string" ? r.errorClass : undefined, message: typeof r.message === "string" ? r.message : undefined };
+    },
+    async publish(userId, network, payload, delivery?: Delivery): Promise<PublishResult> {
+      // Teste (SOCIAL_POSTS_SIMULATE_USER_IDS): não publica na rede; "#falha-simulada" simula falha (com devolução).
+      if (socialSimulated(env, userId)) {
+        return /#falha-simulada/i.test(payload.text)
+          ? { ok: false, errorClass: "transient", code: "simulated_failure", message: "simulated_failure: falha simulada (teste)" }
+          : { ok: true, id: `simulado:${network}:${Date.now()}` };
+      }
+      if (delivery === "browser") return await publishViaBrowser(env, userId, network, payload);
       const a = fluxosActionFor(network, payload);
       if ("error" in a) return { ok: false, message: a.error, code: a.error };
       // Sem chatCharge: a cobrança é a do post (deductCredits abaixo), não a da ação do Fluxos.
@@ -156,7 +221,7 @@ function json(status: number, body: unknown): Response {
 
 /** creative-router, tool "social_posts" (sessão do usuário). */
 export async function socialPostsEdge(user: User, raw: unknown): Promise<Response> {
-  if (!socialPostsAllowed((k) => Deno.env.get(k), user)) return json(404, { error: "not_found" });
+  if (!socialPostsAllowed(socialEnv(), user)) return json(404, { error: "not_found" });
   const limit = await enforceRateLimit(user.id, "social_posts", { max: 30, windowSeconds: 60, userEmail: user.email ?? null });
   if (!limit.ok) return json(429, { error: limit.error });
   const admin = supaAdmin();
@@ -180,8 +245,9 @@ function timingSafeEqual(a: string, b: string): boolean {
 /** pg_cron → creative-router com o cabeçalho x-vertal-social-key (= SOCIAL_POSTS_CRON_KEY). */
 export async function socialPostsTickEdge(req: Request): Promise<Response> {
   const key = req.headers.get("x-vertal-social-key") ?? "";
-  if (!timingSafeEqual(key, Deno.env.get("SOCIAL_POSTS_CRON_KEY") ?? "")) return json(401, { error: "unauthorized" });
-  if ((Deno.env.get("SOCIAL_POSTS_ENABLED") ?? "").toLowerCase() !== "true") return json(200, { ok: true, disabled: true });
+  const senv = socialEnv();
+  if (!timingSafeEqual(key, senv("SOCIAL_POSTS_CRON_KEY") ?? "")) return json(401, { error: "unauthorized" });
+  if ((senv("SOCIAL_POSTS_ENABLED") ?? "").toLowerCase() !== "true") return json(200, { ok: true, disabled: true });
   const admin = supaAdmin();
   const users = new Map<string, User>();
   const deps = makeDeps(admin, async (id) => {
@@ -228,9 +294,10 @@ export async function socialPostsServiceEdge(req: Request): Promise<Response> {
     return json(r.status, await r.json().catch(() => ({})));
   }
   const credits = Deno.env.get("SOCIAL_POSTS_SERVICE_CREDITS") ?? "0";
-  const deps = makeDeps(admin, async () => user, { SOCIAL_POSTS_CREDITS: credits, SOCIAL_POSTS_CREDITS_X_LINK: credits });
+  // Dona Maria: só API (conexão do Vertal Fluxos), nunca o navegador nem o gate da API do chat.
+  const deps: SocialDeps = { ...makeDeps(admin, async () => user, { SOCIAL_POSTS_CREDITS: credits, SOCIAL_POSTS_CREDITS_X_LINK: credits }), apiAllowed: undefined, browserAllowed: () => false, balance: undefined };
   try {
-    const r = await handleSocialOp(deps, user, { ...body, op, conversationId: undefined, approved: op === "publish" ? body.approved === true : undefined });
+    const r = await handleSocialOp(deps, user, { ...body, op, via: undefined, delivery: undefined, conversationId: undefined, approved: op === "publish" ? body.approved === true : undefined });
     return json(r.status, r.body);
   } catch (e) {
     console.error("[social] serviço falhou:", sanitizeError(e));
@@ -243,11 +310,12 @@ export async function socialPostsServiceEdge(req: Request): Promise<Response> {
  * (flag dos posts automáticos + conexão do X em Conectores). null = kill switch VERTAL_SOCIAL_READY=off ou erro.
  */
 export async function socialReadinessEdge(user: User): Promise<string | null> {
-  const env = (k: string) => Deno.env.get(k);
+  const env = socialEnv();
   if (!socialReadyEnabled(env)) return null;
   try {
     const rows = await supabaseSocialStore(supaAdmin()).connections(user.id);
-    return socialReadinessLine(socialReadiness(env, user, rows), env);
+    const browser = kycAllowed(loadKycConfig(Deno.env.toObject()), user.id);
+    return socialReadinessLine(socialReadiness(env, user, rows, { browser }), env);
   } catch (e) {
     console.warn("[social] readiness falhou:", sanitizeError(e));
     return null;

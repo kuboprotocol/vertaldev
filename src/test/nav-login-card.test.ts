@@ -43,7 +43,7 @@ describe("NAV_LOGIN_CARD · flag", () => {
     expect(navLoginCardClientAllowed(OWNER, { VITE_VERTAL_NAV_LOGIN_CARD: "false" })).toBe(false);
     const env = readFileSync(".env.production", "utf-8");
     expect(env).toMatch(/^VITE_VERTAL_NAV_LOGIN_CARD=true$/m);
-    expect(env).toMatch(/^VITE_VERTAL_NAV_LOGIN_CARD_USER_IDS=$/m); // só a conta dele (não abrir para todos)
+    expect(env).toMatch(/^VITE_VERTAL_NAV_LOGIN_CARD_USER_IDS=\*$/m); // aberto para todos (27/12/2026, posts pelo navegador)
   });
 });
 
