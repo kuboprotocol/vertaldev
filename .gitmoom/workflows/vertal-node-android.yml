@@ -1,0 +1,73 @@
+# App Vertal Node (native/node-sdks/android): testes JVM + APK de TESTE (debug, flavor cashraven) no GitMoon Action,
+# no lugar do .github/workflows/vertal-node-android.yml. Nada é publicado: o APK fica como artefato da execução (link
+# assinado pela API do motor), sem pré-release no GitHub e sem loja.
+# Quando roda: workflow_dispatch (sempre) e push (main ou branch) que mexe nos mesmos caminhos do `paths` do GitHub
+# (o motor não tem filtro de paths; a conta é feita aqui).
+# Chave do Cash Raven: segredo VERTALDEV_CASHRAVEN_API_KEY_ANDROID da conta no GitMoon, preso a vertaldev@main
+# (ENGINE_SECRET_SCOPES); em branch o build passa sem a chave e o app mostra "Chave não configurada".
+# O projeto não tem Gradle wrapper e o GitHub usava Gradle 8.7: aqui um wrapper temporário (o do android/ com a
+# distribuição 8.7) é posto no projeto e tirado no fim. JDK 21 da imagem compila com source/target 17.
+name: Vertal Node Android (APK de teste)
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    name: Testes (JVM) + APK debug (cashraven)
+    timeout-minutes: 30
+    env:
+      NODE_SDK_PROVIDER: cashraven
+      CASHRAVEN_API_KEY_ANDROID: ${{ secrets.VERTALDEV_CASHRAVEN_API_KEY_ANDROID }}
+    steps:
+      - name: Precisa montar? (paths do GitHub)
+        run: |
+          RE='^(native/node-sdks/android/|\.gitmoom/workflows/vertal-node-android\.yml$)'
+          if [ "$GITMOON_EVENT_NAME" = "workflow_dispatch" ]; then echo "GM_BUILD=1" >> "$GITHUB_ENV"; echo "Disparo manual: monta."; exit 0; fi
+          if [ "$GITMOON_REF_NAME" = "main" ]; then
+            base=$(git rev-parse -q --verify HEAD^) || { echo "GM_BUILD=1" >> "$GITHUB_ENV"; exit 0; }
+            files=$(git diff --name-only "$base" HEAD)
+          else
+            git rev-parse -q --verify origin/main >/dev/null || { echo "GM_BUILD=1" >> "$GITHUB_ENV"; exit 0; }
+            files=$(git diff --name-only origin/main...HEAD)
+          fi
+          if printf '%s\n' "$files" | grep -Eq "$RE"; then echo "GM_BUILD=1" >> "$GITHUB_ENV"; echo "Mexe no Vertal Node Android: monta.";
+          else echo "GM_BUILD=0" >> "$GITHUB_ENV"; echo "Não mexe no Vertal Node Android; nada a montar."; fi
+      - name: Gradle 8.7 (wrapper temporário)
+        run: |
+          [ "$GM_BUILD" = "1" ] || exit 0
+          d=native/node-sdks/android
+          cp android/gradlew "$d/gradlew" && chmod +x "$d/gradlew"
+          mkdir -p "$d/gradle/wrapper" && cp android/gradle/wrapper/gradle-wrapper.jar "$d/gradle/wrapper/"
+          printf 'distributionBase=GRADLE_USER_HOME\ndistributionPath=wrapper/dists\ndistributionUrl=https\\://services.gradle.org/distributions/gradle-8.7-bin.zip\nzipStoreBase=GRADLE_USER_HOME\nzipStorePath=wrapper/dists\n' > "$d/gradle/wrapper/gradle-wrapper.properties"
+      - name: Chave do SDK presente?
+        run: |
+          [ "$GM_BUILD" = "1" ] || exit 0
+          if [ -n "$CASHRAVEN_API_KEY_ANDROID" ]; then echo "CASHRAVEN_API_KEY_ANDROID: presente"; else echo "CASHRAVEN_API_KEY_ANDROID: AUSENTE (o app mostra 'Chave não configurada')"; fi
+      - name: Testes (JVM)
+        working-directory: native/node-sdks/android
+        run: |
+          [ "$GM_BUILD" = "1" ] || exit 0
+          ./gradlew --no-daemon --stacktrace testCashravenDebugUnitTest
+      - name: APK debug (cashraven)
+        working-directory: native/node-sdks/android
+        run: |
+          [ "$GM_BUILD" = "1" ] || exit 0
+          SHORT=$(git rev-parse --short=7 HEAD)
+          CODE=$(date -u +%y%j%H%M)
+          ./gradlew --no-daemon --stacktrace -PVERTAL_NODE_VERSION_CODE="$CODE" -PVERTAL_NODE_VERSION_NAME="0.2.0-test+$SHORT" assembleCashravenDebug
+          cp app/build/outputs/apk/cashraven/debug/app-cashraven-debug.apk "$GITMOON_ARTIFACTS/vertal-node-android-test-$SHORT.apk"
+          (cd "$GITMOON_ARTIFACTS" && ls -la && sha256sum *.apk)
+  limpar:
+    name: Devolver o checkout como veio (os próximos workflows usam a mesma pasta)
+    needs: build
+    if: always()
+    timeout-minutes: 5
+    steps:
+      - name: Tirar o wrapper temporário e o build
+        run: |
+          d=native/node-sdks/android
+          rm -rf "$d/gradlew" "$d/gradle" "$d/.gradle" "$d/build" "$d/app/build"
+          git checkout -q -- .
+          git clean -qfd
+          git status --short | head -20
+          echo checkout limpo

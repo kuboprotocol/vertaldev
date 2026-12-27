@@ -1,0 +1,57 @@
+# Plugin Capacitor do Vertal Node (native/node-sdks/capacitor, Cash Raven SDK 4.1.4): compila o AAR no GitMoon Action,
+# no lugar do .github/workflows/vertal-node-capacitor.yml. Não publica nada; o AAR fica como artefato da execução.
+# Quando roda: workflow_dispatch (sempre) e push em branch de trabalho que mexe nos mesmos caminhos do `paths` do GitHub
+# (o motor não tem filtro de paths; a conta é feita aqui). Push na main não compila (como no GitHub).
+# Chave: segredo VERTALDEV_CASHRAVEN_API_KEY_ANDROID da conta no GitMoon, preso a vertaldev@main; sem ela o plugin
+# compila e responde "api_key_missing". Gradle 8.14.3 = o wrapper do android/ (o mesmo do GitHub), JDK 21 da imagem.
+name: Vertal Node Capacitor (plugin Android)
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    name: Build do plugin (AAR)
+    timeout-minutes: 30
+    env:
+      CASHRAVEN_API_KEY_ANDROID: ${{ secrets.VERTALDEV_CASHRAVEN_API_KEY_ANDROID }}
+    steps:
+      - name: Precisa compilar? (paths do GitHub)
+        run: |
+          if [ "$GITMOON_EVENT_NAME" = "workflow_dispatch" ]; then echo "GM_BUILD=1" >> "$GITHUB_ENV"; echo "Disparo manual: compila."; exit 0; fi
+          if [ "$GITMOON_REF_NAME" = "main" ]; then echo "GM_BUILD=0" >> "$GITHUB_ENV"; echo "Push na main: não compila (só pull_request/disparo, como no GitHub)."; exit 0; fi
+          git rev-parse -q --verify origin/main >/dev/null || { echo "GM_BUILD=1" >> "$GITHUB_ENV"; exit 0; }
+          if git diff --name-only origin/main...HEAD | grep -Eq '^(native/node-sdks/capacitor/|\.gitmoom/workflows/vertal-node-capacitor\.yml$)'; then
+            echo "GM_BUILD=1" >> "$GITHUB_ENV"; echo "O branch mexe no plugin: compila."
+          else
+            echo "GM_BUILD=0" >> "$GITHUB_ENV"; echo "O branch não mexe no plugin; nada a compilar."
+          fi
+      - name: Capacitor Android (para compilar o plugin sozinho)
+        working-directory: native/node-sdks/capacitor
+        run: |
+          [ "$GM_BUILD" = "1" ] || exit 0
+          npm install --no-package-lock --no-audit --no-fund @capacitor/android@^8.3.0 @capacitor/core@^8.3.0
+      - name: Chave do SDK presente?
+        run: |
+          [ "$GM_BUILD" = "1" ] || exit 0
+          if [ -n "$CASHRAVEN_API_KEY_ANDROID" ]; then echo "CASHRAVEN_API_KEY_ANDROID: presente"; else echo "CASHRAVEN_API_KEY_ANDROID: AUSENTE (plugin responde api_key_missing)"; fi
+      - name: Build do plugin (AAR)
+        working-directory: native/node-sdks/capacitor
+        run: |
+          [ "$GM_BUILD" = "1" ] || exit 0
+          ../../../android/gradlew --no-daemon --stacktrace -p android assembleDebug
+          cp android/build/outputs/aar/*.aar "$GITMOON_ARTIFACTS/"
+          (cd "$GITMOON_ARTIFACTS" && ls -la && sha256sum *.aar)
+  limpar:
+    name: Devolver o checkout como veio (os próximos workflows usam a mesma pasta)
+    needs: build
+    if: always()
+    timeout-minutes: 5
+    steps:
+      - name: Tirar node_modules e o build do plugin
+        run: |
+          d=native/node-sdks/capacitor
+          rm -rf "$d/node_modules" "$d/package-lock.json" "$d/android/build" "$d/android/.gradle"
+          git checkout -q -- .
+          git clean -qfd
+          git status --short | head -20
+          echo checkout limpo
