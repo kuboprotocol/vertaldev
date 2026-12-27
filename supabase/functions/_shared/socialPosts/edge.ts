@@ -13,7 +13,7 @@ import { runGateway } from "../aiGateway.ts";
 import { kycAllowed, loadKycConfig } from "../kycHandoff.ts";
 import { deductCredits, enforceRateLimit, refundCharge, sanitizeError, supaAdmin } from "../creative.ts";
 import { handleFluxosApps } from "../fluxosAppsHandler.ts";
-import { browserErrorClass, NETWORKS, socialEnvFrom, socialPostsAllowed, type Delivery, type SocialNetwork } from "./core.ts";
+import { browserErrorClass, NETWORKS, socialApiAllowed, socialEnvFrom, socialPostsAllowed, socialSimulated, type Delivery, type SocialNetwork } from "./core.ts";
 import { handleSocialOp, socialTick, type PublishResult, type SeriesRow, type SocialDeps, type SocialStore } from "./handler.ts";
 import { socialReadiness, socialReadinessLine, socialReadyEnabled } from "./readiness.ts";
 
@@ -154,11 +154,26 @@ function makeDeps(admin: Admin, userRef: (id: string) => Promise<User>, envOverr
       return gw.content;
     },
     browserAllowed: (userId) => kycAllowed(loadKycConfig(Deno.env.toObject()), userId),
+    // Aberto para todos (27/12/2026): só o navegador a 3 créditos; a API fica para SOCIAL_POSTS_API_USER_IDS.
+    apiAllowed: (userId) => socialApiAllowed(env, userId),
+    async balance(userId) {
+      const { data: adm } = await admin.rpc("is_admin", { p_user_id: userId });
+      if (adm) return null; // admin: deductCredits não cobra
+      const { data: sub } = await admin.from("subscriptions").select("edits_limit,edits_used").eq("user_id", userId).eq("is_active", true).maybeSingle();
+      return sub ? Math.max(0, Number(sub.edits_limit ?? 0) - Number(sub.edits_used ?? 0)) : 0;
+    },
     async browserCheck(userId, network) {
+      if (socialSimulated(env, userId)) return { ok: true, signedIn: true }; // teste: nada abre na rede
       const r = await navigatorSocial(env, { userId, op: "check", network }, 90_000);
       return { ok: r.ok === true, signedIn: r.signedIn === true, errorClass: typeof r.errorClass === "string" ? r.errorClass : undefined, message: typeof r.message === "string" ? r.message : undefined };
     },
     async publish(userId, network, payload, delivery?: Delivery): Promise<PublishResult> {
+      // Teste (SOCIAL_POSTS_SIMULATE_USER_IDS): não publica na rede; "#falha-simulada" simula falha (com devolução).
+      if (socialSimulated(env, userId)) {
+        return /#falha-simulada/i.test(payload.text)
+          ? { ok: false, errorClass: "transient", code: "simulated_failure", message: "simulated_failure: falha simulada (teste)" }
+          : { ok: true, id: `simulado:${network}:${Date.now()}` };
+      }
       if (delivery === "browser") return await publishViaBrowser(env, userId, network, payload);
       const a = fluxosActionFor(network, payload);
       if ("error" in a) return { ok: false, message: a.error, code: a.error };
@@ -279,9 +294,10 @@ export async function socialPostsServiceEdge(req: Request): Promise<Response> {
     return json(r.status, await r.json().catch(() => ({})));
   }
   const credits = Deno.env.get("SOCIAL_POSTS_SERVICE_CREDITS") ?? "0";
-  const deps = makeDeps(admin, async () => user, { SOCIAL_POSTS_CREDITS: credits, SOCIAL_POSTS_CREDITS_X_LINK: credits });
+  // Dona Maria: só API (conexão do Vertal Fluxos), nunca o navegador nem o gate da API do chat.
+  const deps: SocialDeps = { ...makeDeps(admin, async () => user, { SOCIAL_POSTS_CREDITS: credits, SOCIAL_POSTS_CREDITS_X_LINK: credits }), apiAllowed: undefined, browserAllowed: () => false, balance: undefined };
   try {
-    const r = await handleSocialOp(deps, user, { ...body, op, conversationId: undefined, approved: op === "publish" ? body.approved === true : undefined });
+    const r = await handleSocialOp(deps, user, { ...body, op, via: undefined, delivery: undefined, conversationId: undefined, approved: op === "publish" ? body.approved === true : undefined });
     return json(r.status, r.body);
   } catch (e) {
     console.error("[social] serviço falhou:", sanitizeError(e));

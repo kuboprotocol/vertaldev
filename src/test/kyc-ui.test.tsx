@@ -24,11 +24,11 @@ describe('flag do cliente', () => {
     expect(kycHandoffClientAllowed('outro', { VITE_VERTAL_KYC_HANDOFF: 'true' })).toBe(false);
     expect(kycHandoffClientAllowed('outro', { VITE_VERTAL_KYC_HANDOFF: 'true', VITE_VERTAL_KYC_HANDOFF_USER_IDS: '*' })).toBe(true);
   });
-  it('build de produção: ligado só para a conta do Laércio (lista vazia, nunca "*")', async () => {
+  it('build de produção: aberto para todos ("*", decisão do Laércio 27/12/2026 com os posts pelo navegador)', async () => {
     const { readFileSync } = await import('node:fs');
     const env = readFileSync('.env.production', 'utf8');
     expect(env).toMatch(/^VITE_VERTAL_KYC_HANDOFF=(true|false)$/m);
-    expect(env).toMatch(/^VITE_VERTAL_KYC_HANDOFF_USER_IDS=$/m);
+    expect(env).toMatch(/^VITE_VERTAL_KYC_HANDOFF_USER_IDS=\*$/m);
   });
 });
 

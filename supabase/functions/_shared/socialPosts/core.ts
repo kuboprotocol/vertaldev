@@ -473,7 +473,9 @@ export function retryable(c: ErrorClass): boolean {
   return c === "duplicate" || c === "rate_limited" || c === "transient";
 }
 
-// ─── Créditos (PROPOSTA — preço final é decisão do Laércio) ───────────────
+// ─── Créditos ────────────────────────────────────────────────────────────
+// Navegador: 3 créditos por post publicado, devolvidos se falhar — PREÇO ATIVO (decisão do Laércio, 27/12/2026 02:21).
+// API: 2 créditos segue só proposta (para quem não está em SOCIAL_POSTS_API_USER_IDS o post sai pelo navegador).
 
 /**
  * Proposta: mesmo preço do Vertal Fluxos (2 créditos por post publicado, devolvidos
@@ -483,7 +485,7 @@ export function retryable(c: ErrorClass): boolean {
  */
 export const SOCIAL_POST_DEFAULT_CREDITS = 2;
 
-/** Proposta para post pelo navegador: ~2–3 min de Navigator (1 crédito/min) num valor fechado; sem custo de API. */
+/** Post pelo navegador: 3 créditos (aprovado pelo Laércio em 27/12/2026; ~2–3 min de Navigator num valor fechado; sem custo de API). */
 export const SOCIAL_POST_BROWSER_DEFAULT_CREDITS = 3;
 
 export function postCredits(network: SocialNetwork, hasLink: boolean, env: (k: string) => string | undefined, delivery: Delivery = "api"): number {
@@ -506,6 +508,24 @@ export function postCredits(network: SocialNetwork, hasLink: boolean, env: (k: s
 export function socialPostsFree(env: (k: string) => string | undefined, userId: string): boolean {
   const list = (env("SOCIAL_POSTS_FREE_USER_IDS") ?? "").split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
   return list.includes("*") || list.includes(String(userId).toLowerCase());
+}
+
+/**
+ * Quem pode publicar pela API (conexão do Vertal Fluxos). SOCIAL_POSTS_API_USER_IDS: vazio/ausente = todos os que
+ * estão em SOCIAL_POSTS_USER_IDS (como antes); "*" = todos; lista = só essas contas (+ as isentas).
+ * Uso (27/12/2026): aberto para todos só o modo navegador a 3 créditos (decisão do Laércio); o preço da API (2)
+ * não foi decidido, então para os outros a postagem sai pelo navegador.
+ */
+export function socialApiAllowed(env: (k: string) => string | undefined, userId: string): boolean {
+  const list = (env("SOCIAL_POSTS_API_USER_IDS") ?? "").split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  if (!list.length || list.includes("*")) return true;
+  return list.includes(String(userId).toLowerCase()) || socialPostsFree(env, userId);
+}
+
+/** Modo de simulação (teste): para estas contas o post não vai à rede; "#falha-simulada" no texto simula falha. */
+export function socialSimulated(env: (k: string) => string | undefined, userId: string): boolean {
+  const list = (env("SOCIAL_POSTS_SIMULATE_USER_IDS") ?? "").split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return list.includes(String(userId).toLowerCase()); // nunca "*": simulação é só para contas de teste listadas
 }
 
 /** Custo da API do X para o dono do app (US$), docs.x.com/x-api/getting-started/pricing (lido em 06/12/2026). */

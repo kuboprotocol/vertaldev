@@ -1,7 +1,7 @@
 // Posts automáticos · ferramenta "social" do Vertal Chat (prompt + parser). Puro: roda no
 // navegador (contract.ts) e no servidor (creative-router). Só entra no prompt com a flag
 // SOCIAL_POSTS_* ligada para o usuário E a conversa falando de postar nas redes.
-import { SOCIAL_LIMITS, SOCIAL_POST_BROWSER_DEFAULT_CREDITS, SOCIAL_POST_DEFAULT_CREDITS } from "./core.ts";
+import { SOCIAL_LIMITS, SOCIAL_POST_BROWSER_DEFAULT_CREDITS } from "./core.ts";
 
 export type SocialOpName = "networks" | "compose" | "publish" | "schedule" | "list" | "pause" | "resume" | "cancel" | "browser_check" | "browser_login";
 
@@ -14,7 +14,7 @@ export interface SocialAction {
 
 const OPS: SocialOpName[] = ["networks", "compose", "publish", "schedule", "list", "pause", "resume", "cancel", "browser_check", "browser_login"];
 
-export const SOCIAL_PRICE_LABEL = `${SOCIAL_POST_DEFAULT_CREDITS} créditos por post publicado pela API e ${SOCIAL_POST_BROWSER_DEFAULT_CREDITS} pelo navegador (devolvidos se falhar); rascunho, listar e pausar são grátis`;
+export const SOCIAL_PRICE_LABEL = `${SOCIAL_POST_BROWSER_DEFAULT_CREDITS} créditos por post publicado pelo navegador (devolvidos se falhar; no mínimo ${SOCIAL_LIMITS.browserMinGapHours} h entre posts e até ${SOCIAL_LIMITS.maxBrowserPostsPerDay} por dia por conta); rascunho, listar e pausar são grátis`;
 
 export const SOCIAL_TOOL_PROMPT =
   `- {"tool":"social","op":"networks|compose|publish|schedule|list|pause|resume|cancel", ...campos} → posts nas redes do PRÓPRIO usuário (contas que ele conectou em Conectores: X, Página do Facebook, Instagram, LinkedIn). ` +
@@ -32,6 +32,7 @@ export const SOCIAL_RULES = [
   `No máximo ${SOCIAL_LIMITS.maxMentions} @menções por post; X tem 280 caracteres (cada link conta 23). Não invente preço, desconto nem depoimento.`,
   "Rede não conectada: diga qual conectar em Conectores. TikTok e YouTube não aceitam post de texto pela API (TikTok só vídeo/foto; YouTube só upload de vídeo).",
   "Instagram só publica com foto (imageUrl pública JPEG). Página do Facebook e Instagram precisam do destino (target); se faltar, liste com fluxos options (listPages / listIgAccounts).",
+  "Para a maioria das contas os posts saem pelo navegador (o servidor escolhe e o cartão mostra a entrega e o preço). Cartão \"Permitir\" é um só: nunca repita schedule/publish para o mesmo pedido; se a resposta disser que a série já existe, só confirme.",
   "Pelo navegador: use via:\"browser\" quando o usuário pedir (\"posta pelo navegador\"). Se a API falhar ou não existir (resposta com browserAlternative: X sem saldo de API, Meta em análise, LinkedIn sem app, Threads), OFEREÇA o navegador em uma frase e espere o sim; não troque sozinho.",
   "Navegador, 1ª vez ou errorClass login_required: chame browser_login da rede; o usuário entra com a senha/código DELE no cartão do navegador (você nunca pede nem vê senha). Depois publique de novo. Página do Facebook pelo navegador precisa de target{pageUrl} (https://www.facebook.com/…).",
 ].join("\n");
