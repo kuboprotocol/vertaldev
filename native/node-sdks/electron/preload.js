@@ -7,6 +7,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 const vertalNode = {
   /** Abre a tela de consentimento do SDK (se preciso) e inicia só se o usuário aceitou. */
   activate: (opts) => ipcRenderer.invoke("vertal-node:activate", opts && opts.consentRef ? { consentRef: String(opts.consentRef) } : undefined),
+  /** Primeira abertura: mostra a tela do aceite uma vez, só se ainda não houve decisão para o texto atual. */
+  firstRun: () => ipcRenderer.invoke("vertal-node:first-run"),
   start: () => ipcRenderer.invoke("vertal-node:start"),
   /** Pausar: para de compartilhar; não religa sozinho até o próximo activate(). */
   stop: () => ipcRenderer.invoke("vertal-node:stop"),

@@ -23,8 +23,10 @@
 //     EarnFM não conecta (o servidor recusa);
 //   * o texto EXATO mostrado vai em cada decisão (grant ao aceitar, revoke ao recusar ou desligar);
 //   * desligar sempre fácil, e o desligamento manda revoke.
-// A EarnFM não tem tela de consentimento própria no SDK: quem mostra é o app (diálogo nativo do
-// Electron com o texto de ../../consent/earnfm-consent.json, que nomeia a EarnFM e a TeraShift GmbH).
+// A EarnFM não tem tela de consentimento própria no SDK: quem mostra é o app (diálogo nativo do Electron).
+//   * com o aceite único do Dephin (setHostConsentScreen, chamado pelo main.js): a tela mostra o texto do
+//     gateway do Dephin (título, texto, "Aceitar e ativar" / "Agora não"). É UM toque só: não há segunda tela;
+//   * sem o Dephin: o texto de ../../consent/earnfm-consent.json, que nomeia a EarnFM e a TeraShift GmbH.
 //
 // Registro do consentimento (suporte EarnFM, chamado 2647, 2026-12-27: aparelhos com o SDK e a chave
 // eram recusados porque "no user consent is on record"): a ordem é SEMPRE
@@ -98,6 +100,7 @@ function createEarnFmAdapter({ loadModule = require, showConsentDialog = electro
   let text = null;
   let runningFlag = false;
   let consentSource = null;
+  let hostScreen = null;
   let lastSentText = null;
   let lastError = null;
   const listeners = new Set();
@@ -221,15 +224,28 @@ function createEarnFmAdapter({ loadModule = require, showConsentDialog = electro
       consentSource = typeof fn === "function" ? fn : null;
     },
 
+    /**
+     * Tela do aceite único do Dephin ({ title, body, display?, accept, later, full }, texto do gateway; display =
+     * body + lista de parceiros, só para mostrar). Com ela, o
+     * requestConsent mostra ESTE texto (um toque, sem tela da EarnFM em seguida). null volta ao texto da EarnFM.
+     */
+    setHostConsentScreen(screen) {
+      hostScreen =
+        screen && typeof screen.title === "string" && typeof screen.body === "string" && screen.accept && screen.later ? screen : null;
+    },
+
     /** Mostra o texto, registra a decisão na EarnFM e só então devolve true. */
     async requestConsent({ parent } = {}) {
       need();
       requireStoreConsent();
       if (optedIn()) return true;
-      const accepted = Boolean(await showConsentDialog({ parent, text, loadModule }));
+      const shown = hostScreen && consentSource
+        ? { ...text, title: hostScreen.title, body: [hostScreen.display || hostScreen.body], accept: hostScreen.accept, decline: hostScreen.later, full: hostScreen.full || `${hostScreen.title}\n${hostScreen.body}` }
+        : text;
+      const accepted = Boolean(await showConsentDialog({ parent, text: shown, loadModule }));
       if (!accepted) {
         // Recusa também é registrada (orientação da EarnFM); falha de rede aqui não muda nada.
-        await storeConsent(text.full, "revoke", metadata());
+        await storeConsent(shown.full, "revoke", metadata());
         save({ status: "declined", hash: text.hash, version: text.version, at: new Date().toISOString() });
         await emit();
         return false;

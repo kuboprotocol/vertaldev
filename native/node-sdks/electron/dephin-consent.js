@@ -6,8 +6,13 @@
 // (vertal-ai-grid: gateway/src/consent, migração 0008). Ver docs/NODE-SDKS.md, "Aceite único do Dephin".
 //
 // Regras:
-//   * o registro do app (source=app) só é gravado depois de um toque visível DENTRO do app (o diálogo do
-//     parceiro, ou o aviso curto do Dephin quando o parceiro já estava aceito);
+//   * o texto da tela é o do gateway (GET /v1/share-consent/partners → text[lang]: label, detail, accept, later,
+//     toggle). O app não tem texto próprio do aceite: o que a pessoa lê é exatamente o que fica registrado e o
+//     que vai para o parceiro (label + "\n" + detail);
+//   * uma tela na primeira abertura (firstRun no main.js), UM toque: "Aceitar e ativar" ou "Agora não". "Agora não"
+//     fica lembrado para esta versão do texto (não pergunta de novo sozinho); quem desligou também não é
+//     perguntado de novo. Texto novo no gateway (text_version) = o aceite antigo deixa de valer e a tela volta uma vez;
+//   * o registro do app (source=app) só é gravado depois desse toque visível DENTRO do app;
 //   * quem aceitou no site chega com vertalnode://open?consent=vc_... e confirma com um toque; o recibo
 //     do site entra como linked_ref; o link sozinho nunca liga nada;
 //   * parceiro novo que muda o QUE é compartilhado (escopo) faz o app pedir de novo;
@@ -27,24 +32,20 @@ const SCOPE_KEY = "dephin.scope";
 const REF = /^vc_[A-Za-z0-9_-]{20,40}$/;
 const APP = "vertalnode";
 
-const TEXT = {
-  "pt-BR": {
-    title: "Compartilhar sua internet com o Dephin e parceiros",
-    fromSite: "Você aceitou no site compartilhar a internet que não usa com o Dephin e parceiros.",
-    body: "Parte da internet que este aparelho não usa passa a ser usada pelos parceiros abaixo, só enquanto o Vertal Node estiver ativo. Você desliga quando quiser em \"Compartilhar internet\".",
-    partners: "Parceiros",
-    accept: "Confirmar",
-    decline: "Agora não",
-  },
-  en: {
-    title: "Share your internet with Dephin and partners",
-    fromSite: "You agreed on the website to share the internet you do not use with Dephin and partners.",
-    body: "Part of the internet this device does not use is used by the partners below, only while Vertal Node is active. You can turn it off anytime under \"Share internet\".",
-    partners: "Partners",
-    accept: "Confirm",
-    decline: "Not now",
-  },
+// Só rótulos de interface que não fazem parte do aceite. O texto do aceite e os botões vêm do gateway.
+const UI = {
+  "pt-BR": { partners: "Parceiros", fromSite: "Você já tinha aceitado no site. Confirme aqui, no app:" },
+  en: { partners: "Partners", fromSite: "You already agreed on the website. Confirm here, in the app:" },
 };
+// Botões, só se o gateway ainda for de uma versão sem eles (mesmas palavras do gateway 2026-12-27).
+const FALLBACK_BUTTONS = {
+  pt: { accept: "Aceitar e ativar", later: "Agora não", toggle: "Compartilhar internet" },
+  es: { accept: "Aceptar y activar", later: "Ahora no", toggle: "Compartir internet" },
+  en: { accept: "Accept and turn on", later: "Not now", toggle: "Share internet" },
+};
+const TEXT_VERSION_KEY = "dephin.text_version";
+const DISMISS_KEY = "dephin.dismissed_text_version";
+
 const pickLocale = (locale) => (String(locale || "").toLowerCase().startsWith("pt") ? "pt-BR" : "en");
 const gatewayLang = (lang) => (lang === "pt-BR" ? "pt" : "en");
 
@@ -55,16 +56,19 @@ function covers(acceptedScope, currentScope) {
   return String(currentScope || "").split(",").filter(Boolean).every((s) => had.has(s));
 }
 
-/** Aviso curto do Dephin (diálogo nativo). Botão padrão e Esc = "Agora não". */
-async function electronDephinDialog({ parent, text, partners, fromSite, loadModule }) {
+/**
+ * Tela do aceite (diálogo nativo): título e texto do gateway, lista de parceiros, botões do gateway.
+ * Botão padrão e Esc = "Agora não" (nada pré-selecionado no aceite).
+ */
+async function electronDephinDialog({ parent, screen, partners, fromSite, ui, loadModule }) {
   const { dialog } = loadModule("electron");
-  const names = partners.map((p) => `• ${p.name} (${p.operator})`).join("\n");
+  const names = partners.map((p) => `• ${p.name} (${p.operator}${p.country ? `, ${p.country}` : ""})`).join("\n");
   const opts = {
     type: "question",
     title: "Vertal Node",
-    message: text.title,
-    detail: `${fromSite ? `${text.fromSite}\n\n` : ""}${text.body}\n\n${text.partners}:\n${names}`,
-    buttons: [text.accept, text.decline],
+    message: screen.title,
+    detail: `${fromSite ? `${ui.fromSite}\n\n` : ""}${screen.body}\n\n${ui.partners}:\n${names}`,
+    buttons: [screen.accept, screen.later],
     defaultId: 1,
     cancelId: 1,
     noLink: true,
@@ -73,11 +77,29 @@ async function electronDephinDialog({ parent, text, partners, fromSite, loadModu
   return response === 0;
 }
 
+/** Texto da tela a partir da lista do gateway. null quando o gateway não mandou texto neste idioma. */
+function screenFrom(list, glang) {
+  const t = list && list.text && (list.text[glang] || list.text.en);
+  if (!t || typeof t.label !== "string" || typeof t.detail !== "string" || !t.label || !t.detail) return null;
+  const fb = FALLBACK_BUTTONS[glang] || FALLBACK_BUTTONS.en;
+  return {
+    title: t.label,
+    body: t.detail,
+    accept: typeof t.accept === "string" && t.accept ? t.accept : fb.accept,
+    later: typeof t.later === "string" && t.later ? t.later : fb.later,
+    toggle: typeof t.toggle === "string" && t.toggle ? t.toggle : fb.toggle,
+    /** Texto exato do aceite (vai para o parceiro e bate com o hash do gateway). */
+    full: `${t.label}\n${t.detail}`,
+    text_version: list.text_version,
+    lang: list.text[glang] ? glang : "en",
+  };
+}
+
 function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis.fetch, loadModule = require, showDialog = electronDephinDialog, timeoutMs = 8000 }) {
   const base = String(gatewayUrl || "").replace(/\/+$/, "");
   if (!/^https:\/\/[^/\s]+(\/[^\s]*)?$/.test(base)) throw new Error("[vertal-node] dephin: VERTAL_DEPHIN_GATEWAY_URL precisa ser https");
   const lang = pickLocale(locale);
-  const text = TEXT[lang];
+  const ui = UI[lang];
 
   let subject = store.get(SUBJECT_KEY);
   if (typeof subject !== "string" || !/^vd_[0-9a-f]{36}$/.test(subject)) {
@@ -104,17 +126,40 @@ function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis
     const list = await call("/v1/share-consent/partners");
     if (list && list.version && list.scope && Array.isArray(list.partners)) {
       store.set(SCOPE_KEY, String(list.scope));
+      if (list.text_version) store.set(TEXT_VERSION_KEY, String(list.text_version));
       return list;
     }
     return null;
   }
 
   const saved = () => store.get(STORE_KEY) || null;
-  /** Aceite do app valendo para o escopo conhecido (sem rede). */
+  /** Aceite do app valendo para o escopo e o texto conhecidos (sem rede). Texto novo no gateway = não vale. */
   const granted = () => {
     const s = saved();
-    return Boolean(s && s.action === "grant" && covers(s.scope, store.get(SCOPE_KEY) || s.scope));
+    if (!s || s.action !== "grant" || !covers(s.scope, store.get(SCOPE_KEY) || s.scope)) return false;
+    const tv = store.get(TEXT_VERSION_KEY);
+    return !tv || !s.text_version || s.text_version === tv;
   };
+
+  /** Texto da tela no idioma do app (o mesmo do gateway). */
+  const screen = (list) => screenFrom(list, gatewayLang(lang));
+
+  /**
+   * Mostrar a tela sozinho ao abrir o app? Só se nunca houve decisão para este texto: não aceito, sem "Agora não"
+   * nesta versão do texto e sem desligamento feito pela pessoa (revogação vinda do gateway por texto/escopo novo
+   * conta como "perguntar de novo").
+   */
+  function shouldAsk(list) {
+    if (granted() || !list) return false;
+    if (store.get(DISMISS_KEY) === list.text_version) return false;
+    const s = saved();
+    if (s && s.action === "revoke" && !s.revoked_by) return false;
+    return true;
+  }
+  /** "Agora não": lembra só para esta versão do texto. Não grava nada no gateway (não houve aceite). */
+  function dismiss(list) {
+    if (list && list.text_version) store.set(DISMISS_KEY, String(list.text_version));
+  }
 
   /** O recibo do site (vc_...) está valendo na versão atual? Só então vira linked_ref. */
   async function siteRef(ref) {
@@ -218,12 +263,14 @@ function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis
     if (r && r.ref) store.set(STORE_KEY, { ...s, revokePending: false });
   }
 
-  /** Aviso curto do Dephin no app (quando o diálogo do parceiro não vai aparecer). */
+  /** Tela do aceite (texto do gateway), um toque. false sem texto do gateway (não dá para mostrar o aceite). */
   async function confirm({ parent, list, fromSite = false } = {}) {
-    return Boolean(await showDialog({ parent, text, partners: list.partners, fromSite, loadModule }));
+    const sc = screen(list);
+    if (!sc) return false;
+    return Boolean(await showDialog({ parent, screen: sc, partners: list.partners, fromSite, ui, loadModule }));
   }
 
-  return { granted, partners, siteRef, recordGrant, revoke, flushPendingRevoke, confirm, status, grantedText, checkRevoked, subject: () => subject };
+  return { granted, partners, siteRef, recordGrant, revoke, flushPendingRevoke, confirm, screen, shouldAsk, dismiss, status, grantedText, checkRevoked, subject: () => subject };
 }
 
-module.exports = { createDephinConsent, covers, pickLocale, STORE_KEY, SCOPE_KEY, REF, TEXT };
+module.exports = { createDephinConsent, covers, pickLocale, screenFrom, STORE_KEY, SCOPE_KEY, TEXT_VERSION_KEY, DISMISS_KEY, REF, UI, FALLBACK_BUTTONS };

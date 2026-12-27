@@ -31,6 +31,12 @@ fun interface DephinHttp {
  *
  * [grantedText] devolve o texto EXATO do aceite registrado (rótulo + "\n" + explicação do SHARE_TEXT
  * na versão e idioma gravados), conferido no /status. É o texto que vai para a EarnFM (storeConsent).
+ *
+ * Tela do aceite (2026-12-27): o app mostra o texto do gateway ([screen]: título, texto, "Aceitar e ativar",
+ * "Agora não"), sem texto próprio. [shouldAskOnOpen] diz se a tela deve abrir sozinha na primeira abertura:
+ * só sem decisão para o texto atual ("Agora não" lembrado por versão do texto; quem desligou não é perguntado).
+ * Texto novo no gateway: o /status devolve needs_reconsent, [checkRevoked] marca a revogação "do gateway" e a
+ * tela volta uma vez.
  */
 class DephinConsent(
     gatewayUrl: String,
@@ -49,7 +55,25 @@ class DephinConsent(
     val subject: String = kv.getString(K_SUBJECT)?.takeIf { SUBJECT.matches(it) }
         ?: newSubject().also { kv.putString(K_SUBJECT, it) }
 
-    data class Partners(val version: String, val textVersion: String, val scope: String, val texts: Map<String, Pair<String, String>>)
+    /** Texto do aceite num idioma (gateway). O texto exato do aceite é label + "\n" + detail. */
+    data class ShareText(
+        val label: String,
+        val detail: String,
+        val accept: String,
+        val later: String,
+        val toggle: String,
+    ) {
+        val full: String get() = "$label\n$detail"
+    }
+
+    data class Partners(
+        val version: String,
+        val textVersion: String,
+        val scope: String,
+        val texts: Map<String, ShareText>,
+        /** "EarnFM (TeraShift GmbH, CH)" — só para mostrar na tela. */
+        val partnerNames: List<String> = emptyList(),
+    )
 
     fun partners(): Partners? {
         val o = get("/v1/share-consent/partners") ?: return null
@@ -57,17 +81,58 @@ class DephinConsent(
         val tv = o.optString("text_version")
         val scope = o.optString("scope")
         if (version.isEmpty() || tv.isEmpty() || scope.isEmpty()) return null
-        val texts = mutableMapOf<String, Pair<String, String>>()
+        val texts = mutableMapOf<String, ShareText>()
         o.optJSONObject("text")?.let { t ->
             for (l in listOf("pt", "es", "en")) {
                 val e = t.optJSONObject(l) ?: continue
                 val label = e.optString("label")
                 val detail = e.optString("detail")
-                if (label.isNotEmpty() && detail.isNotEmpty()) texts[l] = label to detail
+                val fb = FALLBACK_BUTTONS.getValue(l)
+                if (label.isNotEmpty() && detail.isNotEmpty()) {
+                    texts[l] = ShareText(
+                        label = label,
+                        detail = detail,
+                        accept = e.optString("accept").ifEmpty { fb[0] },
+                        later = e.optString("later").ifEmpty { fb[1] },
+                        toggle = e.optString("toggle").ifEmpty { fb[2] },
+                    )
+                }
+            }
+        }
+        val names = mutableListOf<String>()
+        o.optJSONArray("partners")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val p = arr.optJSONObject(i) ?: continue
+                val name = p.optString("name")
+                if (name.isEmpty()) continue
+                val extra = listOf(p.optString("operator"), p.optString("country")).filter { it.isNotEmpty() }
+                names += if (extra.isEmpty()) name else "$name (${extra.joinToString(", ")})"
             }
         }
         kv.putString(K_KNOWN_SCOPE, scope)
-        return Partners(version, tv, scope, texts)
+        kv.putString(K_KNOWN_TEXT_VERSION, tv)
+        return Partners(version, tv, scope, texts, names)
+    }
+
+    /** Texto da tela no idioma do app (o mesmo do gateway; inglês se faltar). null = gateway sem texto. */
+    fun screen(p: Partners): ShareText? = p.texts[lang] ?: p.texts["en"]
+
+    /**
+     * Abrir a tela sozinho na primeira abertura? Só sem aceite, sem "Agora não" para o texto conhecido e sem
+     * desligamento feito pela pessoa (revogação marcada pelo gateway, por texto ou escopo novo, pede de novo).
+     */
+    fun shouldAskOnOpen(): Boolean {
+        if (granted()) return false
+        val known = kv.getString(K_KNOWN_TEXT_VERSION)
+        val dismissed = kv.getString(K_DISMISSED_TEXT_VERSION)
+        if (dismissed != null && (known == null || dismissed == known)) return false
+        if (kv.getString(K_ACTION) == "revoke" && kv.getString(K_REVOKED_BY) == null) return false
+        return true
+    }
+
+    /** "Agora não": lembrado só para esta versão do texto. Nada vai para o gateway (não houve aceite). */
+    fun dismiss(textVersion: String) {
+        kv.putString(K_DISMISSED_TEXT_VERSION, textVersion)
     }
 
     /** Aceite local valendo para o escopo conhecido (sem rede). */
@@ -91,12 +156,14 @@ class DephinConsent(
         kv.putString(K_LANG, lang)
         kv.putString(K_REF, ref)
         kv.putString(K_REVOKE_PENDING, null)
+        kv.putString(K_REVOKED_BY, null)
         return true
     }
 
     /** Revoga na hora (local) e registra no gateway; sem rede, fica marcado para reenviar. */
     fun revoke(): Boolean {
         kv.putString(K_ACTION, "revoke")
+        kv.putString(K_REVOKED_BY, null) // a pessoa desligou: não perguntar de novo sozinho
         kv.putString(K_REVOKE_PENDING, "1")
         val ok = postRevoke()
         if (ok) kv.putString(K_REVOKE_PENDING, null)
@@ -150,6 +217,7 @@ class DephinConsent(
     private fun markRevoked() {
         kv.putString(K_ACTION, "revoke")
         kv.putString(K_REVOKE_PENDING, null)
+        kv.putString(K_REVOKED_BY, "gateway") // texto/escopo novo ou revogado fora do app: pode perguntar de novo
     }
 
     private fun postRevoke(): Boolean {
@@ -179,6 +247,16 @@ class DephinConsent(
         const val K_LANG = "dephin.lang"
         const val K_REF = "dephin.ref"
         const val K_REVOKE_PENDING = "dephin.revoke_pending"
+        const val K_KNOWN_TEXT_VERSION = "dephin.known_text_version"
+        const val K_DISMISSED_TEXT_VERSION = "dephin.dismissed_text_version"
+        const val K_REVOKED_BY = "dephin.revoked_by"
+
+        /** Botões se o gateway for de uma versão sem eles (mesmas palavras do gateway 2026-12-27). */
+        val FALLBACK_BUTTONS: Map<String, List<String>> = mapOf(
+            "pt" to listOf("Aceitar e ativar", "Agora não", "Compartilhar internet"),
+            "es" to listOf("Aceptar y activar", "Ahora no", "Compartir internet"),
+            "en" to listOf("Accept and turn on", "Not now", "Share internet"),
+        )
 
         fun gatewayLang(language: String): String = when (language.lowercase()) {
             "pt" -> "pt"

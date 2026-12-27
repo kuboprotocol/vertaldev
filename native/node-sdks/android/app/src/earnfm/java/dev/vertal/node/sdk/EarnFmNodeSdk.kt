@@ -108,10 +108,43 @@ class EarnFmNodeSdk(
     override fun requestConsent(activity: Activity?, onConsentResult: (Boolean) -> Unit) =
         requestConsent(activity, false, onConsentResult)
 
-    /** A tela é do app, então reabre sempre que o usuário toca em Ativar (`force` não muda nada aqui). */
+    /**
+     * A tela é do app, então reabre sempre que o usuário toca em Ativar (`force` não muda nada aqui).
+     * Com o Dephin: a tela mostra o texto do gateway (título, texto, parceiros, "Aceitar e ativar" / "Agora não"),
+     * UM toque, sem tela da EarnFM depois. Sem o Dephin: o texto de assets/earnfm-consent.json.
+     */
     override fun requestConsent(activity: Activity?, force: Boolean, onConsentResult: (Boolean) -> Unit) {
         if (isOptedIn) return onConsentResult(true)
         if (activity == null || activity.isFinishing) return onConsentResult(false)
+        val d = dephin
+        if (d != null) {
+            io.execute {
+                val p = runCatching { d.partners() }.getOrNull()
+                val sc = p?.let { d.screen(it) }
+                if (p == null || sc == null) {
+                    failure = IllegalStateException(if (p == null) "dephin_gateway_unreachable" else "dephin_text_missing")
+                    main.post { onConsentResult(false) }
+                    return@execute
+                }
+                val partnersLine = if (p.partnerNames.isEmpty()) "" else
+                    "\n\n" + (if (Locale.getDefault().language == "pt") "Parceiros" else "Partners") + ":\n" +
+                        p.partnerNames.joinToString("\n") { "• $it" }
+                activity.runOnUiThread {
+                    if (activity.isFinishing) return@runOnUiThread onConsentResult(false)
+                    AlertDialog.Builder(activity)
+                        .setTitle(sc.label)
+                        .setMessage(sc.detail + partnersLine)
+                        .setCancelable(false)
+                        .setPositiveButton(sc.accept) { _, _ -> decide(true, onConsentResult) }
+                        .setNegativeButton(sc.later) { _, _ ->
+                            io.execute { runCatching { d.dismiss(p.textVersion) } }
+                            decide(false, onConsentResult, sc.full)
+                        }
+                        .show()
+                }
+            }
+            return
+        }
         activity.runOnUiThread {
             AlertDialog.Builder(activity)
                 .setTitle(text.title)
@@ -123,13 +156,13 @@ class EarnFmNodeSdk(
         }
     }
 
-    private fun decide(accepted: Boolean, onConsentResult: (Boolean) -> Unit) {
+    private fun decide(accepted: Boolean, onConsentResult: (Boolean) -> Unit, shownText: String = text.full) {
         io.execute {
             val f = flow
             val d = dephin
             val ok = when {
                 !accepted -> {
-                    f?.record(text.full, EarnFmConsentFlow.ACTION_REVOKE, metadata())
+                    f?.record(shownText, EarnFmConsentFlow.ACTION_REVOKE, metadata())
                     false
                 }
                 f == null || !initialized -> false
@@ -218,11 +251,18 @@ class EarnFmNodeSdk(
         }
     }
 
-    /** Aceite do Dephin revogado no gateway (site, ou escopo novo): revoke na EarnFM e para. */
+    /** Tela sozinha na primeira abertura (só com o Dephin; regra em DephinConsent.shouldAskOnOpen). */
+    override fun shouldAskOnOpen(): Boolean {
+        val d = dephin ?: return false
+        return !isOptedIn && runCatching { d.shouldAskOnOpen() }.getOrDefault(false)
+    }
+
+    /** Aceite do Dephin revogado no gateway (site, texto ou escopo novo): revoke na EarnFM e para. */
     override fun syncConsent() {
         val d = dephin ?: return
         if (!::prefs.isInitialized || prefs.getString(KEY_STATUS, null) != STATUS_GRANTED) return
         if (!runCatching { d.checkRevoked() }.getOrDefault(false)) return
+        runCatching { d.partners() } // guarda a versão nova do texto: a tela volta na próxima abertura
         val f = flow ?: return
         running = false
         saveStatus(STATUS_REVOKED)
