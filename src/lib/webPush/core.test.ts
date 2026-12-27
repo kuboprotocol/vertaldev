@@ -201,7 +201,7 @@ describe('ligações no código (sem a flag nada muda)', () => {
     expect(read('supabase/config.toml')).toMatch(/\[functions\.web-push\]\s*\n\s*verify_jwt = true/)
   })
   it('migração: tabelas novas com RLS, navegador só lê/apaga o que é dele', () => {
-    const sql = read('supabase/migrations/20261225010000_web_push.sql')
+    const sql = read('supabase/migrations/20261227070000_web_push.sql')
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS public.web_push_subscriptions')
     expect(sql).toContain('CREATE TABLE IF NOT EXISTS public.web_push_settings')
     expect(sql.match(/ENABLE ROW LEVEL SECURITY/g)?.length).toBe(2)

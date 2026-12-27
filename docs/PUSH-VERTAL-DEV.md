@@ -78,7 +78,7 @@ sai da lista.
   texto de mensagem de cliente).
 - `supabase/functions/web-push` — `status`, `subscribe`, `unsubscribe`, `settings`, `test` (JWT obrigatório; declarada
   em `supabase/config.toml` para a integração do Supabase criá-la).
-- `supabase/migrations/20261225010000_web_push.sql` — `web_push_subscriptions` (aparelhos, até 10 por conta) e
+- `supabase/migrations/20261227070000_web_push.sql` — `web_push_subscriptions` (aparelhos, até 10 por conta) e
   `web_push_settings` (preferências). RLS: o navegador só lê e apaga o que é dele; gravar só pela função.
 - `public/push-sw.js` — carregado pelo service worker do site (`vite.config.ts` → `workbox.importScripts`): mostra o
   aviso e, no toque, abre um caminho **dentro** do vertal.dev.
