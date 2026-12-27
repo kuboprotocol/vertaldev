@@ -50,9 +50,8 @@ class MainActivity : Activity() {
             "Build de teste ${BuildConfig.VERSION_NAME} · ${BuildConfig.FLAVOR}"
 
         findViewById<TextView>(R.id.disclosure).text =
-            "Com a sua permissão, o Vertal Node compartilha uma parte da sua internet não usada por meio " +
-            "de um parceiro de rede (este aparelho vira um ponto de saída). Antes de ligar, você vê a tela " +
-            "de consentimento do parceiro, com os termos e a política de privacidade. Enquanto estiver " +
+            "Com a sua permissão, o Vertal Node compartilha a internet que este aparelho não usa com empresas " +
+            "parceiras, e você ganha créditos Vertal. Antes de ligar, você lê o aceite completo. Enquanto estiver " +
             "ligado, fica uma notificação fixa. Dá para pausar ou desativar quando quiser."
 
         findViewById<EditText>(R.id.device_id).setText(node.deviceId)
@@ -72,6 +71,11 @@ class MainActivity : Activity() {
 
         // Recriação (girar a tela etc.) não repete o link já tratado.
         handleIntent(intent, firstTime = savedInstanceState == null)
+
+        // Aceite único do Dephin: na primeira abertura a tela do aceite abre sozinha UMA vez (um toque:
+        // "Aceitar e ativar" ou "Agora não"). Decidido, não abre mais sozinha (só se o texto do gateway mudar).
+        val fromLink = intent?.action == Intent.ACTION_VIEW && DeepLink.parse(intent.dataString) != null
+        if (savedInstanceState == null && !fromLink && node.shouldAskOnOpen) ui.post { startActivation() }
     }
 
     // launchMode="singleTop": um link novo com a tela já aberta chega aqui, não em onCreate.

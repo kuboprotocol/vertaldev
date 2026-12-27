@@ -120,6 +120,47 @@ class DephinConsentTest {
         assertEquals("revoke", gw.posts.last().getString("action"))
     }
 
+    @Test fun telaUsaOTextoDoGatewayComBotoesDeUmToque() {
+        val gw = FakeGateway()
+        val d = consent(gw)
+        val p = d.partners()!!
+        val sc = d.screen(p)!!
+        assertEquals(FakeGateway.LABEL, sc.label)
+        assertEquals(FakeGateway.DETAIL, sc.detail)
+        assertEquals("Aceitar e ativar", sc.accept) // gateway antigo sem botões: mesmas palavras do gateway novo
+        assertEquals("Agora não", sc.later)
+        assertEquals("${FakeGateway.LABEL}\n${FakeGateway.DETAIL}", sc.full)
+    }
+
+    @Test fun primeiraAberturaPerguntaUmaVez() {
+        val gw = FakeGateway()
+        val kv = MapKv()
+        val d = consent(gw, kv)
+        assertTrue(d.shouldAskOnOpen()) // nunca decidiu
+        val p = d.partners()!!
+        d.dismiss(p.textVersion) // "Agora não"
+        assertFalse(d.shouldAskOnOpen())
+        // texto novo no gateway: pergunta de novo uma vez
+        gw.textVersionNow = "2027-01-10"
+        d.partners()
+        assertTrue(d.shouldAskOnOpen())
+        // aceitou: nunca mais pergunta
+        assertTrue(d.recordGrant())
+        assertFalse(d.shouldAskOnOpen())
+        // a pessoa desligou: não pergunta sozinho
+        d.revoke()
+        assertFalse(d.shouldAskOnOpen())
+    }
+
+    @Test fun revogacaoPeloGatewayPerguntaDeNovo() {
+        val gw = FakeGateway()
+        val d = consent(gw)
+        d.recordGrant()
+        gw.last = JSONObject().put("action", "revoke").put("text_version", "")
+        assertTrue(d.checkRevoked())
+        assertTrue(d.shouldAskOnOpen())
+    }
+
     @Test fun escopo() {
         assertTrue(DephinConsent.covers("bandwidth", "bandwidth"))
         assertFalse(DephinConsent.covers("bandwidth", "bandwidth,storage"))

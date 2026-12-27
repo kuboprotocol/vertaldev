@@ -51,6 +51,8 @@ class VertalNodeManager(
     val lastError: Throwable? get() = sdk.lastError
     val consentDeclined: Boolean get() = sdk.consentDeclined
     val diagnostic: String? get() = sdk.diagnostic
+    /** Primeira abertura: abrir a tela do aceite sozinha (uma vez, só sem decisão para o texto atual). */
+    val shouldAskOnOpen: Boolean get() = sdk.enabled && runCatching { sdk.shouldAskOnOpen() }.getOrDefault(false)
 
     /** Última recusa do Android ao iniciar o serviço em primeiro plano (nome da exceção), ou null. */
     @Volatile
