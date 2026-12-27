@@ -221,7 +221,8 @@ describe('ligações no código (sem a flag nada muda)', () => {
     const sched = read('supabase/functions/vertal-chat-scheduler/engine.ts')
     expect(sched).toContain('import { notifyUser } from "../_shared/webPush/server.ts"')
     expect(sched).toContain('kind: "reminders"')
-    expect(sched.match(/kind: "chat_tasks"/g)?.length).toBe(3)
+    // 3 de antes + aviso de conta Gmail vencida (pauseForReconnect) + notify_owner (Agendador com Gmail, PR #704).
+    expect(sched.match(/kind: "chat_tasks"/g)?.length).toBe(5)
     expect(read('supabase/functions/whatsapp-negocio-webhook/index.ts')).toContain('if (fresh) await notifyInbound(admin, hook.user_id')
     expect(read('supabase/functions/telegram-negocio-webhook/index.ts')).toContain('if (fresh) await notifyInbound(admin, bot.user_id')
     expect(read('supabase/functions/_shared/negocioAutomacoes/server.ts')).toContain('title: "📅 Pedido de horário"')
