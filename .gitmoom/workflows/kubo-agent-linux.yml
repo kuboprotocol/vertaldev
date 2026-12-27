@@ -40,7 +40,7 @@ jobs:
           cargo build --release
           tar -C target/release -czf kubo-vibe-linux-x64.tar.gz kubo-agent
           cp target/release/kubo-agent kubo-agent-linux-x64
-          ./kubo-agent-linux-x64 --version 2>/dev/null || true
+          file kubo-agent-linux-x64 2>/dev/null || ls -la kubo-agent-linux-x64   # não executar: o binário é um servidor
           sha256sum kubo-vibe-linux-x64.tar.gz kubo-agent-linux-x64
           zip -qj "$GITMOON_ARTIFACTS/kubo-agent-linux.zip" kubo-vibe-linux-x64.tar.gz kubo-agent-linux-x64
       - name: Extensão (.vsix)
