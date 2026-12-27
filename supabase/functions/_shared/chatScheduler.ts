@@ -14,6 +14,8 @@ export {
   type ApprovalLabels, type SchedText, type SchedUiText,
 } from "./chatSchedulerI18n.ts";
 
+import { parseGmailAccounts, parseMailActions, type MailAction } from "./chatSchedulerMail.ts";
+
 export const SCHEDULER_TOOL_NAME = "agendador" as const;
 
 export const SCHEDULER_LIMITS = {
@@ -111,6 +113,16 @@ export interface SchedulerSpec {
   lang?: string;
   /** Idioma do navegador na criação (gravado pelo servidor, não pelo modelo). */
   locale?: string;
+  /** Conta(s) Gmail ligada(s) que a tarefa usa (e-mails). Sem isso: a 1ª conta ligada, como sempre. */
+  gmail_accounts?: string[];
+  /** Permissão EXPLÍCITA para responder ao remetente na conversa, rotular e/ou arquivar (nunca lixeira). */
+  mail_actions?: MailAction[];
+  /** Resumo diário (respondidos e pendentes das últimas 24 h) a partir deste horário local "HH:MM". */
+  daily_digest?: string;
+  /** Simulação: as ações de e-mail só dizem o que fariam. */
+  mail_dry_run?: boolean;
+  /** Estado gravado pelo servidor: data local do último resumo diário. */
+  digest_last?: string;
 }
 
 export type SchedulerOp =
@@ -219,6 +231,13 @@ function parseSpec(a: Record<string, unknown>): SchedulerSpec {
   if (a.ignore_quiet === true) out.ignore_quiet = true;
   const lang = normLang(a.lang);
   if (lang) out.lang = lang;
+  const accounts = parseGmailAccounts(a.gmail_accounts ?? a.gmail_account);
+  if (accounts.length) out.gmail_accounts = accounts;
+  const mailActions = parseMailActions(a.mail_actions);
+  if (mailActions.length) out.mail_actions = mailActions;
+  const digest = normTime(a.daily_digest);
+  if (digest) out.daily_digest = digest;
+  if (a.mail_dry_run === true) out.mail_dry_run = true;
   return out;
 }
 
@@ -1095,13 +1114,14 @@ export function templatesFor(lang?: string | null): Array<{ id: string; label: s
 // ─── Prompt do Vertal Chat (só entra com a flag ligada) ──────────────────
 
 export const SCHEDULER_TOOL_PROMPT =
-  `- {"tool":"agendador","op":"create","kind":"task|reminder|appointment|email_trigger","title":"curto","prompt":"o que fazer quando disparar","when":"quando em português (\\"amanhã às 9h\\", \\"toda segunda às 8h\\", \\"daqui a 10 minutos\\")","at":"YYYY-MM-DDTHH:mm (local) ou ISO 8601 com fuso, ex. 2026-11-26T09:00:00+01:00","timezone":"IANA, ex. Europe/Paris (opcional)","repeat":{"every":"day|week|weekdays|month|hour|minutes","interval":1,"days":[1],"time":"08:00"},"cron":"0 8 * * 1-5","appointment":{"title":"","start":"YYYY-MM-DDTHH:mm","duration_min":60,"location":"","remind_before_min":60},"trigger":{"from":"","subject":"","criteria":"o que é positivo/negativo"},"branches":{"positive":"","negative":""},"send_to":["e-mail"],"notify_email":false,"allow_app_actions":false,"lang":"pt-BR|en|es|fr|de|ru|ja|ar|zh-Hans|… (idioma da mensagem do usuário)"} → Tarefas agendadas do Vertal Chat (grátis; o usuário confirma num cartão antes de criar). Outras ops: list | history | pause | resume | delete | run_now | update ("changes":{...}) | templates | agenda, com "id" ou "name".`;
+  `- {"tool":"agendador","op":"create","kind":"task|reminder|appointment|email_trigger","title":"curto","prompt":"o que fazer quando disparar","when":"quando em português (\\"amanhã às 9h\\", \\"toda segunda às 8h\\", \\"daqui a 10 minutos\\")","at":"YYYY-MM-DDTHH:mm (local) ou ISO 8601 com fuso, ex. 2026-11-26T09:00:00+01:00","timezone":"IANA, ex. Europe/Paris (opcional)","repeat":{"every":"day|week|weekdays|month|hour|minutes","interval":1,"days":[1],"time":"08:00"},"cron":"0 8 * * 1-5","appointment":{"title":"","start":"YYYY-MM-DDTHH:mm","duration_min":60,"location":"","remind_before_min":60},"trigger":{"from":"","subject":"","criteria":"o que é positivo/negativo"},"branches":{"positive":"","negative":""},"send_to":["e-mail"],"notify_email":false,"allow_app_actions":false,"gmail_accounts":["conta Gmail ligada que o usuário nomeou"],"mail_actions":["reply","label","archive"],"daily_digest":"18:00","lang":"pt-BR|en|es|fr|de|ru|ja|ar|zh-Hans|… (idioma da mensagem do usuário)"} → Tarefas agendadas do Vertal Chat (grátis; o usuário confirma num cartão antes de criar). Outras ops: list | history | pause | resume | delete | run_now | update ("changes":{...}) | templates | agenda, com "id" ou "name".`;
 
 export const SCHEDULER_RULES = [
   "Tarefas agendadas:",
   "- \"me lembre…\" = kind reminder; \"todo dia/toda segunda faça…\" = task com repeat ou when; \"agende uma consulta/reunião\" = appointment (vai para a agenda e lembra antes); \"quando eu receber um e-mail de X, faça Y\" = email_trigger com trigger e branches (positivo/negativo).",
   "- Use \"when\" com as palavras do usuário; preencha \"at\" só se tiver certeza da data. Faltando hora de consulta, pergunte. O cartão de confirmação mostra tudo; não diga que agendou antes do resultado.",
   "- Envio de e-mail a terceiros SÓ se o usuário pediu na criação: ponha os destinatários em send_to. Ações em apps conectados só com allow_app_actions:true quando ele pediu. Alarme que toca no aparelho continua sendo schedule_alarm.",
+  "- Gmail: se o usuário nomear a conta (\"na conta x@gmail.com\"), ponha em gmail_accounts (pode ser mais de uma); sem nome, deixe vazio (usa a 1ª conta ligada). \"Responder os clientes\" = mail_actions com reply; \"rotular/organizar\" = label; \"arquivar\" = archive. Só o que ele pediu. Não existe apagar/lixeira em tarefa. Resumo diário: daily_digest com o horário (\"HH:MM\").",
   "- Idioma: SEMPRE preencha \"lang\" com o idioma da mensagem do usuário (pt-BR, en, es…) e escreva title e prompt nesse idioma; tudo o que a tarefa produzir (lembrete, resultado, avisos) sai nele. \"when\" pode ir nas palavras do usuário.",
   "- Pedido em idioma que NÃO seja português, inglês ou espanhol: o servidor não lê datas escritas nesse idioma. Calcule você a data e a hora a partir de agora e mande \"at\" em ISO 8601 COM fuso (ex.: 2026-11-26T09:00:00+01:00) e \"timezone\" (IANA do usuário); para repetição use \"repeat\" ou \"cron\"; consulta usa appointment.start no mesmo formato.",
 ].join("\n");

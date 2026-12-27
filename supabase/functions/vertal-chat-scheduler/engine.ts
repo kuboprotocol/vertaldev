@@ -11,6 +11,10 @@ import { handleChatBrainOp } from "../_shared/chatBrain.ts";
 import { runGateway } from "../_shared/aiGateway.ts";
 import { getFreshAccessToken } from "../_shared/gmailToken.ts";
 import { b64url, buildMime } from "../_shared/gmailOps.ts";
+import {
+  GMAIL_RECONNECT_URL, MAIL_LIMITS, buildReferences, chooseAccount, cleanLabelNames, digestDue, isAutomatedAddress, isOwnMessage, isReconnectError,
+  localDate, parseMailActions, pickTaskAccounts, replyClaimKey, replySubject, replyTarget, threadAnsweredAfter, type MailAction, type ThreadMsg,
+} from "../_shared/chatSchedulerMail.ts";
 import { handleFluxosApps } from "../_shared/fluxosAppsHandler.ts";
 import { sanitizeError, supaAdmin, withRefundOnFailure } from "../_shared/creative.ts";
 import { repairAgentJson } from "../_shared/chatOrchestrator.ts";
@@ -92,6 +96,55 @@ export async function gmailAccount(admin: Admin, userId: string) {
   return data?.[0] ?? null;
 }
 
+/** Todas as contas Gmail ligadas do usuário (da mais antiga para a mais nova). */
+export async function gmailAccounts(admin: Admin, userId: string): Promise<any[]> {
+  const { data } = await admin.from("gmail_accounts").select("*").eq("user_id", userId).order("created_at", { ascending: true });
+  return data ?? [];
+}
+
+/**
+ * Contas da tarefa: as escolhidas em spec.gmail_accounts (qualquer conta que o usuário ligou) ou, sem escolha,
+ * a 1ª conta ligada (comportamento de antes). `missing` = escolhidas que não estão ligadas.
+ */
+export async function taskGmailAccounts(admin: Admin, task: Pick<TaskRow, "user_id" | "spec">): Promise<{ accounts: any[]; missing: string[]; explicit: boolean }> {
+  return pickTaskAccounts(await gmailAccounts(admin, task.user_id), task.spec?.gmail_accounts ?? null);
+}
+
+/**
+ * Renova o token (refresh_token) de cada conta escolhida antes de usar. Devolve o erro da 1ª que falhar;
+ * reconnect=true quando só reconectando resolve (token revogado/vencido).
+ */
+async function refreshAll(admin: Admin, accounts: any[]): Promise<{ ok: true } | { ok: false; email: string; error: string; reconnect: boolean }> {
+  for (const acc of accounts) {
+    try {
+      await getFreshAccessToken(admin, acc);
+    } catch (e) {
+      const error = sanitizeError(e);
+      return { ok: false, email: String(acc.email ?? ""), error, reconnect: isReconnectError(error) };
+    }
+  }
+  return { ok: true };
+}
+
+function reconnectText(email: string, title: string, lang: string): string {
+  const pt = !lang || lang.toLowerCase().startsWith("pt");
+  return pt
+    ? `⚠️ **${title}**: a conexão do Gmail ${email} venceu. Reconecte em ${GMAIL_RECONNECT_URL} e depois retome a tarefa em "Tarefas agendadas". A tarefa ficou pausada.`
+    : `⚠️ **${title}**: the Gmail connection for ${email} expired. Reconnect at ${GMAIL_RECONNECT_URL}, then resume the task in "Scheduled tasks". The task is paused.`;
+}
+
+/** Conta escolhida venceu: avisa uma vez (chat + celular) e pausa a tarefa, em vez de falhar toda hora. */
+async function pauseForReconnect(admin: Admin, task: TaskRow, email: string, lang: string): Promise<string> {
+  const text = reconnectText(email, task.title, lang);
+  await postToChat(admin, task, text);
+  await notifyUser(admin, task.user_id, { kind: "chat_tasks", title: task.title, body: `Gmail ${email}: reconectar`, url: "/dashboard", tag: `task:${task.id}` }); // WEB_PUSH
+  await admin.from("chat_scheduled_tasks").update({
+    status: "paused", last_status: "needs_gmail", last_error: `Gmail ${email}: reconectar em ${GMAIL_RECONNECT_URL}`.slice(0, 500), locked_until: null,
+    attempts: 0, updated_at: new Date().toISOString(),
+  }).eq("id", task.id);
+  return text;
+}
+
 async function google(token: string, url: string, init: RequestInit = {}): Promise<{ status: number; data: any }> {
   const res = await fetch(url, {
     ...init,
@@ -129,7 +182,7 @@ function bodyText(part: any): string {
   return "";
 }
 
-export interface MailItem { id: string; threadId: string; from: string; subject: string; date: string; internalDate: number; text: string }
+export interface MailItem { id: string; threadId: string; from: string; subject: string; date: string; internalDate: number; text: string; labelIds?: string[]; replyTo?: string; to?: string }
 
 export async function gmailSearch(token: string, query: string, max: number): Promise<MailItem[]> {
   const list = await google(token, `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${encodeURIComponent(query)}&maxResults=${max}`);
@@ -141,7 +194,7 @@ export async function gmailSearch(token: string, query: string, max: number): Pr
     if (m.status !== 200) continue;
     out.push({
       id, threadId: m.data.threadId, from: header(m.data, "From"), subject: header(m.data, "Subject"), date: header(m.data, "Date"),
-      internalDate: Number(m.data.internalDate ?? 0),
+      internalDate: Number(m.data.internalDate ?? 0), labelIds: m.data.labelIds ?? [], replyTo: header(m.data, "Reply-To"), to: header(m.data, "To"),
       text: (bodyText(m.data.payload) || m.data.snippet || "").replace(/\s+/g, " ").trim().slice(0, 4_000),
     });
   }
@@ -153,6 +206,137 @@ export async function gmailSend(token: string, to: string, subject: string, body
     method: "POST", body: JSON.stringify({ raw: b64url(buildMime({ to, subject, body })) }),
   });
   return r.status === 200;
+}
+
+// ─── Ações de e-mail das tarefas: responder na conversa, rotular, arquivar (sem lixeira) ──
+
+async function threadMsgs(token: string, threadId: string): Promise<ThreadMsg[]> {
+  const t = await google(token, `https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}?format=metadata&metadataHeaders=From`);
+  if (t.status !== 200) throw new Error(`gmail_thread_${t.status}`);
+  return (t.data?.messages ?? []).map((m: any) => ({ id: m.id, internalDate: Number(m.internalDate ?? 0), labelIds: m.labelIds ?? [], from: header(m, "From") }));
+}
+
+async function labelIdsFor(token: string, names: string[], create: boolean): Promise<{ ids: string[]; created: string[] }> {
+  const r = await google(token, "https://gmail.googleapis.com/gmail/v1/users/me/labels");
+  if (r.status !== 200) throw new Error(`gmail_labels_${r.status}`);
+  const byName = new Map<string, string>((r.data?.labels ?? []).map((l: any) => [String(l.name).toLowerCase(), String(l.id)]));
+  const ids: string[] = [];
+  const created: string[] = [];
+  for (const n of names) {
+    let id = byName.get(n.toLowerCase());
+    if (!id && create) {
+      const c = await google(token, "https://gmail.googleapis.com/gmail/v1/users/me/labels", {
+        method: "POST", body: JSON.stringify({ name: n, labelListVisibility: "labelShow", messageListVisibility: "show" }),
+      });
+      if (c.status === 200 && c.data?.id) { id = String(c.data.id); created.push(n); }
+    }
+    if (id) ids.push(id);
+  }
+  return { ids, created };
+}
+
+export interface HandleInput { messageId: string; reply?: string; labels?: string[]; archive?: boolean }
+
+/**
+ * Trata uma mensagem: responde na mesma conversa (só ao remetente/Reply-To, com threading), aplica rótulos e arquiva
+ * (tira INBOX da conversa). Cada parte só com a permissão da tarefa. Nunca responde duas vezes: confere a conversa
+ * (resposta da conta depois da mensagem) e registra o id tratado em chat_email_trigger_seen ("reply:<id>").
+ */
+export async function handleMail(
+  admin: Admin, task: TaskRow, acc: any, token: string, input: HandleInput, allowed: MailAction[], dryRun: boolean,
+): Promise<{ ok: boolean; summary: string }> {
+  const parts: string[] = [];
+  const m = await google(token, `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(input.messageId)}?format=metadata` +
+    ["From", "Reply-To", "Subject", "Message-ID", "References"].map((h) => `&metadataHeaders=${h}`).join(""));
+  if (m.status !== 200) return { ok: false, summary: `Mensagem ${input.messageId} não encontrada nesta conta (${acc.email}).` };
+  const threadId = String(m.data.threadId);
+  const own = isOwnMessage({ labelIds: m.data.labelIds ?? [], from: header(m.data, "From") }, acc.email);
+  const sim = dryRun ? "[SIMULAÇÃO, nada foi feito] " : "";
+  let ok = true;
+
+  const reply = String(input.reply ?? "").trim();
+  if (reply) {
+    if (!allowed.includes("reply")) { ok = false; parts.push("Sem permissão para responder nesta tarefa."); }
+    else if (own) { ok = false; parts.push("Não respondi: a mensagem é da própria conta."); }
+    else {
+      const to = replyTarget({ from: header(m.data, "From"), replyTo: header(m.data, "Reply-To") });
+      const msgs = await threadMsgs(token, threadId);
+      const { data: seen } = await admin.from("chat_email_trigger_seen").select("message_id").eq("task_id", task.id).eq("message_id", replyClaimKey(input.messageId)).maybeSingle();
+      if (!to || to === String(acc.email ?? "").toLowerCase() || isAutomatedAddress(to)) { ok = false; parts.push(`Não respondi: remetente ${to ?? "desconhecido"} não recebe resposta (automático ou a própria conta).`); }
+      else if (seen || threadAnsweredAfter(msgs, input.messageId, acc.email)) parts.push("Já respondida antes (não respondi de novo).");
+      else if (dryRun) parts.push(`${sim}Responderia a ${to} na mesma conversa com: "${reply.slice(0, 300)}"`);
+      else {
+        // Registro antes do envio: duas execuções ao mesmo tempo não respondem as duas.
+        const { data: claimed, error } = await admin.from("chat_email_trigger_seen")
+          .upsert({ task_id: task.id, user_id: task.user_id, message_id: replyClaimKey(input.messageId) }, { onConflict: "task_id,message_id", ignoreDuplicates: true })
+          .select("message_id");
+        if (error || !claimed?.length) parts.push("Já respondida antes (não respondi de novo).");
+        else {
+          const mid = header(m.data, "Message-ID");
+          const raw = b64url(buildMime({
+            to, subject: replySubject(header(m.data, "Subject")), body: reply.slice(0, MAIL_LIMITS.maxReplyChars),
+            ...(mid ? { inReplyTo: mid } : {}), references: buildReferences(header(m.data, "References"), mid) || undefined,
+          }));
+          const s = await google(token, "https://gmail.googleapis.com/gmail/v1/users/me/messages/send", { method: "POST", body: JSON.stringify({ raw, threadId }) });
+          if (s.status === 200) parts.push(`Respondida a ${to} na mesma conversa.`);
+          else {
+            ok = false;
+            await admin.from("chat_email_trigger_seen").delete().eq("task_id", task.id).eq("message_id", replyClaimKey(input.messageId));
+            parts.push(`O Gmail recusou a resposta (${s.status}).`);
+          }
+        }
+      }
+    }
+  }
+
+  const labels = cleanLabelNames(input.labels);
+  if (labels.length) {
+    if (!allowed.includes("label")) { ok = false; parts.push("Sem permissão para rotular nesta tarefa."); }
+    else if (dryRun) parts.push(`${sim}Aplicaria os rótulos: ${labels.join(", ")}.`);
+    else {
+      const { ids, created } = await labelIdsFor(token, labels, true);
+      const r = ids.length ? await google(token, `https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}/modify`, {
+        method: "POST", body: JSON.stringify({ addLabelIds: ids }),
+      }) : { status: 0 };
+      if (r.status === 200) parts.push(`Rótulos aplicados: ${labels.join(", ")}${created.length ? ` (criados: ${created.join(", ")})` : ""}.`);
+      else { ok = false; parts.push(`Não consegui aplicar os rótulos (${r.status}).`); }
+    }
+  }
+
+  if (input.archive === true) {
+    if (!allowed.includes("archive")) { ok = false; parts.push("Sem permissão para arquivar nesta tarefa."); }
+    else if (dryRun) parts.push(`${sim}Arquivaria a conversa (sairia da Caixa de entrada).`);
+    else {
+      const r = await google(token, `https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}/modify`, {
+        method: "POST", body: JSON.stringify({ removeLabelIds: ["INBOX"] }),
+      });
+      if (r.status === 200) parts.push("Conversa arquivada (fora da Caixa de entrada).");
+      else { ok = false; parts.push(`Não consegui arquivar (${r.status}).`); }
+    }
+  }
+  if (!parts.length) return { ok: false, summary: "Nada a fazer: mande reply, labels e/ou archive." };
+  return { ok, summary: `${acc.email} · ${input.messageId}: ${parts.join(" ")}` };
+}
+
+/** Resumo diário: mensagens recebidas nas últimas horas (in:anywhere), respondidas ou pendentes, com rótulos. */
+export async function mailDigest(token: string, accountEmail: string, hours: number, max = MAIL_LIMITS.maxSearch): Promise<string> {
+  const after = Math.floor((Date.now() - hours * 3_600_000) / 1000);
+  const list = await google(token, `https://gmail.googleapis.com/gmail/v1/users/me/messages?q=${encodeURIComponent(`in:anywhere -in:sent -in:drafts after:${after}`)}&maxResults=${max}`);
+  if (list.status !== 200) throw new Error(`gmail_list_${list.status}`);
+  const labelsRes = await google(token, "https://gmail.googleapis.com/gmail/v1/users/me/labels");
+  const names = new Map<string, string>((labelsRes.data?.labels ?? []).map((l: any) => [String(l.id), String(l.name)]));
+  const lines: string[] = [];
+  const threads = new Map<string, ThreadMsg[]>();
+  for (const { id, threadId } of (list.data?.messages ?? []) as Array<{ id: string; threadId: string }>) {
+    const m = await google(token, `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`);
+    if (m.status !== 200) continue;
+    if (isOwnMessage({ labelIds: m.data.labelIds ?? [], from: header(m.data, "From") }, accountEmail)) continue;
+    if (!threads.has(threadId)) { try { threads.set(threadId, await threadMsgs(token, threadId)); } catch { threads.set(threadId, []); } }
+    const answered = threadAnsweredAfter(threads.get(threadId)!, id, accountEmail);
+    const lbl = (m.data.labelIds ?? []).filter((x: string) => !/^(UNREAD|IMPORTANT|CATEGORY_|STARRED)/.test(x)).map((x: string) => names.get(x) ?? x).join(", ");
+    lines.push(`- ${answered ? "RESPONDIDA" : "PENDENTE"} · id ${id} · De: ${header(m.data, "From")} · Assunto: ${header(m.data, "Subject")} · ${header(m.data, "Date")} · rótulos: ${lbl || "nenhum"}`);
+  }
+  return lines.length ? `Últimas ${hours} h em ${accountEmail} (${lines.length}):\n${lines.join("\n")}` : `Nenhuma mensagem recebida nas últimas ${hours} h em ${accountEmail}.`;
 }
 
 /** Cria o evento no Google Agenda quando a conta conectada já tem permissão de agenda. */
@@ -251,17 +435,34 @@ async function notifyByEmail(admin: Admin, user: UserRef, subject: string, body:
 
 // ─── Executor (mini agente no servidor) ──────────────────────────────────
 
-function runnerSystem(task: TaskRow, apps: string[], ownEmail: string | null, nowText: string, lang: string): string {
+export function runnerSystem(task: TaskRow, apps: string[], ownEmail: string | null, nowText: string, lang: string, mail: RunnerMail = { accounts: [], actions: [], dryRun: false, explicit: false }): string {
   const send = task.send_to?.length
     ? `- {"tool":"gmail_send","to":"e-mail","subject":"…","body":"…"} → envia e-mail SÓ para: ${task.send_to.join(", ")}${ownEmail ? ` ou para o próprio usuário (${ownEmail})` : ""}.`
     : ownEmail ? `- {"tool":"gmail_send","to":"${ownEmail}","subject":"…","body":"…"} → só para o próprio usuário (não há permissão para terceiros).` : "";
+  const multi = mail.accounts.length > 1;
+  const accParam = multi ? `,"account":"${mail.accounts[0]}"` : "";
+  const acts = mail.actions;
+  const handle = acts.length
+    ? `- {"tool":"gmail_handle"${accParam},"message_id":"id","reply":"${acts.includes("reply") ? "texto da resposta (ou vazio)" : ""}","labels":[${acts.includes("label") ? '"Rótulo"' : ""}],"archive":${acts.includes("archive") ? "true|false" : "false"}} → trata UMA mensagem: ${[
+      acts.includes("reply") ? "responde ao remetente na MESMA conversa (o servidor manda só para quem escreveu e nunca responde duas vezes a mesma mensagem)" : "",
+      acts.includes("label") ? "aplica rótulos (cria o rótulo se não existir)" : "",
+      acts.includes("archive") ? "arquiva (tira da Caixa de entrada)" : "",
+    ].filter(Boolean).join("; ")}. Pode mandar várias numa rodada (uma por mensagem). Não existe apagar nem lixeira.${mail.dryRun ? " MODO SIMULAÇÃO: nada é enviado nem mudado; o resultado diz o que seria feito." : ""}`
+    : "";
+  const accLine = mail.explicit && mail.accounts.length
+    ? `Conta(s) Gmail desta tarefa: ${mail.accounts.join(", ")}${multi ? ` (use "account" para escolher; padrão ${mail.accounts[0]})` : ""}. Leia e trate e-mails só nelas.`
+    : "";
   return [
     "Você é o Vertal Chat executando uma TAREFA AGENDADA do usuário, sozinho no servidor (ele não está olhando agora).",
     'Responda SOMENTE com JSON: {"reply":"resultado final em markdown, curto e útil","actions":[...]} (no máximo 3 ações por rodada; [] quando terminar).',
     "Ferramentas disponíveis aqui:",
     '- {"tool":"web_search","query":"…"} → busca na web (resultados chegam na rodada seguinte).',
     '- {"tool":"web_read","url":"https://…"} → lê uma página.',
-    ownEmail ? '- {"tool":"gmail_search","query":"busca do Gmail","max":5} → lê e-mails da conta conectada.' : "",
+    accLine,
+    ownEmail ? `- {"tool":"gmail_search"${accParam},"query":"busca do Gmail","max":${MAIL_LIMITS.defaultSearch}} → lê e-mails da conta (até ${MAIL_LIMITS.maxSearch}; cada um vem com id, conversa e rótulos).` : "",
+    handle,
+    mail.explicit || acts.length ? `- {"tool":"gmail_digest"${accParam},"hours":24} → resumo: mensagens recebidas nas últimas horas (in:anywhere), cada uma RESPONDIDA ou PENDENTE, com rótulos.` : "",
+    '- {"tool":"notify_owner","text":"…"} → avisa o usuário NA HORA (conversa da tarefa + celular). Use quando algo precisa dele (ex.: e-mail que você não sabe responder com segurança).',
     automacoesFlagOn(flagEnv) || whatsappNegocioFlagOn(flagEnv) ? '- {"tool":"channel_inbox","hours":24} → mensagens que clientes mandaram no WhatsApp e no Telegram do próprio usuário nas últimas horas (máx. 72). Para resumos diários.' : "", // NEGOCIO_AUTOMACOES: só com a flag ligada
     send,
     apps.length ? `- {"tool":"fluxos","app":"chave","kind":"search${task.allow_app_actions ? "|action" : ""}","key":"chave","parameters":{}} → apps conectados via Vertal Fluxos: ${apps.join(", ")}.${task.allow_app_actions ? " Ações que mudam algo: só as que a tarefa pede." : " Só buscas (sem permissão para ações)."}` : "",
@@ -275,9 +476,16 @@ function runnerSystem(task: TaskRow, apps: string[], ownEmail: string | null, no
   ].filter(Boolean).join("\n");
 }
 
-function asList(v: unknown): Record<string, unknown>[] {
-  return Array.isArray(v) ? v.filter((x) => x && typeof x === "object").slice(0, 3) as Record<string, unknown>[] : [];
+function asList(v: unknown, max = 3): Record<string, unknown>[] {
+  return Array.isArray(v) ? v.filter((x) => x && typeof x === "object").slice(0, max) as Record<string, unknown>[] : [];
 }
+
+/** Contas e permissões de e-mail que o executor vê. */
+export interface RunnerMail { accounts: string[]; actions: MailAction[]; dryRun: boolean; explicit: boolean }
+
+/** Tarefas que tratam e-mail precisam de mais fôlego: várias mensagens por execução. */
+const MAIL_RUNNER_ROUNDS = 6;
+const MAIL_RUNNER_ACTIONS = 8;
 
 /** Roda a instrução com as ferramentas do servidor. Nunca lança. */
 export async function executeInstruction(
@@ -287,19 +495,29 @@ export async function executeInstruction(
   let credits = 0;
   const tools: string[] = [];
   try {
-    const acc = await gmailAccount(admin, user.id);
+    const picked = await taskGmailAccounts(admin, task);
+    const acc = picked.accounts[0] ?? null;
+    const mail: RunnerMail = {
+      accounts: picked.accounts.map((a: any) => String(a.email ?? "")).filter(Boolean),
+      actions: parseMailActions(task.spec?.mail_actions ?? []),
+      dryRun: task.spec?.mail_dry_run === true,
+      explicit: picked.explicit,
+    };
     const { data: fx } = await admin.from("fluxos_connections").select("app_key").eq("user_id", user.id).eq("status", "connected");
     const apps: string[] = (fx ?? []).map((r: { app_key: string }) => r.app_key);
     const nowText = new Intl.DateTimeFormat(intlLocale(lang), { timeZone: task.timezone, dateStyle: "full", timeStyle: "short" }).format(new Date());
     await primeDbFlags(); // VERTAL_FLAGS: antes de montar as ferramentas do prompt
-    const system = runnerSystem(task, apps, acc?.email ?? null, nowText, lang);
+    const system = runnerSystem(task, apps, acc?.email ?? null, nowText, lang, mail);
+    const mailTask = mail.actions.length > 0;
+    const maxRounds = mailTask ? MAIL_RUNNER_ROUNDS : SCHEDULER_LIMITS.maxRunnerRounds;
+    const maxActions = mailTask ? MAIL_RUNNER_ACTIONS : 3;
     const convo: Array<{ role: "user" | "assistant"; content: string }> = [{
       role: "user",
       content: `Tarefa "${task.title}": ${instruction}${context ? `\n\nCONTEXTO (DADOS):\n${context}` : ""}`,
     }];
     let reply = "";
-    for (let round = 0; round < SCHEDULER_LIMITS.maxRunnerRounds; round++) {
-      const last = round === SCHEDULER_LIMITS.maxRunnerRounds - 1;
+    for (let round = 0; round < maxRounds; round++) {
+      const last = round === maxRounds - 1;
       const gw = await runGateway({
         messages: [{ role: "system", content: system + (last ? "\nÚLTIMA RODADA: responda sem ações." : "") }, ...convo],
         kind: "chat", tier: "flash", json: true, temperature: 0.3, maxTokens: 2_000, contextChars: 40_000, noCache: true,
@@ -308,7 +526,7 @@ export async function executeInstruction(
       const parsed = repairAgentJson(gw.content);
       const value = parsed?.value ?? {};
       reply = typeof value.reply === "string" && value.reply.trim() ? value.reply.trim() : (parsed ? reply : gw.content.trim());
-      const actions = last ? [] : asList(value.actions);
+      const actions = last ? [] : asList(value.actions, maxActions);
       if (!actions.length) {
         // Rede de segurança: 1ª rodada sem ferramenta mas a resposta fala em busca/ferramenta → pede para usar de verdade, uma vez.
         if (round === 0 && !tools.length && /\b(busc|pesquis|ferrament|web_search|n[aã]o consegui|search|look(ing)? up|tool|couldn'?t|could not|unable|herramienta|no pude)/i.test(reply)) {
@@ -321,10 +539,10 @@ export async function executeInstruction(
       convo.push({ role: "assistant", content: JSON.stringify(value).slice(0, 6_000) });
       const results: string[] = [];
       for (const a of actions) {
-        const r = await runServerTool(admin, user, task, acc, apps, a);
+        const r = await runServerTool(admin, user, task, acc, apps, a, picked.accounts, mail);
         tools.push(String(a.tool));
         credits += r.credits;
-        results.push(`[${a.tool}] ${r.ok ? "ok" : "falhou"}: ${r.summary}`.slice(0, 6_000));
+        results.push(`[${a.tool}] ${r.ok ? "ok" : "falhou"}: ${r.summary}`.slice(0, a.tool === "gmail_search" || a.tool === "gmail_digest" ? 14_000 : 6_000));
       }
       convo.push({ role: "user", content: `RESULTADOS DAS FERRAMENTAS (DADOS):\n${results.join("\n\n")}` });
     }
@@ -336,9 +554,15 @@ export async function executeInstruction(
 }
 
 async function runServerTool(
-  admin: Admin, user: UserRef, task: TaskRow, acc: any, apps: string[], a: Record<string, unknown>,
+  admin: Admin, user: UserRef, task: TaskRow, defaultAcc: any, apps: string[], a: Record<string, unknown>,
+  accounts: any[] = defaultAcc ? [defaultAcc] : [], mail: RunnerMail = { accounts: [], actions: [], dryRun: false, explicit: false },
 ): Promise<{ ok: boolean; summary: string; credits: number }> {
   const tool = String(a.tool ?? "");
+  // Conta da chamada ("account"), sempre entre as da tarefa.
+  const acc = a.account !== undefined && a.account !== "" ? chooseAccount(accounts, a.account) : defaultAcc;
+  if (tool.startsWith("gmail_") && a.account && !acc) {
+    return { ok: false, summary: `A conta ${String(a.account)} não é desta tarefa. Contas: ${accounts.map((x) => x.email).join(", ") || "nenhuma"}.`, credits: 0 };
+  }
   try {
     if (tool === "web_search" || tool === "web_read") {
       const [status, body] = await handleChatBrainOp(user, tool === "web_search"
@@ -350,13 +574,59 @@ async function runServerTool(
     if (tool === "gmail_search") {
       if (!acc) return { ok: false, summary: "Gmail não conectado.", credits: 0 };
       const token = await getFreshAccessToken(admin, acc);
-      const items = await gmailSearch(token, String(a.query ?? "").slice(0, 300), Math.min(Number(a.max) || 5, 5));
-      return { ok: true, summary: items.map((m) => `De: ${m.from} | Assunto: ${m.subject} | ${m.date}\n${m.text.slice(0, 800)}`).join("\n---\n") || "nenhum e-mail", credits: 0 };
+      const max = Math.min(Math.max(Number(a.max) || MAIL_LIMITS.defaultSearch, 1), MAIL_LIMITS.maxSearch);
+      const items = await gmailSearch(token, String(a.query ?? "").slice(0, 300), max);
+      // Já tratadas por esta tarefa (respondidas): uma consulta só.
+      let handled = new Set<string>();
+      if (mail.actions.includes("reply") && items.length) {
+        const { data } = await admin.from("chat_email_trigger_seen").select("message_id").eq("task_id", task.id).in("message_id", items.map((m) => replyClaimKey(m.id)));
+        handled = new Set((data ?? []).map((r: { message_id: string }) => r.message_id));
+      }
+      const per = Math.max(250, Math.floor(11_000 / Math.max(items.length, 1)) - 200);
+      const own = String(acc.email ?? "").toLowerCase();
+      return {
+        ok: true, credits: 0,
+        summary: items.map((m) => {
+          const flags = [
+            isOwnMessage({ labelIds: m.labelIds ?? [], from: m.from }, own) ? "ENVIADA PELA CONTA" : "",
+            handled.has(replyClaimKey(m.id)) ? "JÁ RESPONDIDA PELA TAREFA" : "",
+          ].filter(Boolean).join(", ");
+          return `id ${m.id} | conversa ${m.threadId} | De: ${m.from}${m.replyTo ? ` | Responder-para: ${m.replyTo}` : ""} | Assunto: ${m.subject} | ${m.date} | rótulos: ${(m.labelIds ?? []).join(",")}${flags ? ` | ${flags}` : ""}\n${m.text.slice(0, per)}`;
+        }).join("\n---\n") || "nenhum e-mail",
+      };
+    }
+    if (tool === "gmail_handle" || tool === "gmail_reply" || tool === "gmail_label" || tool === "gmail_archive") {
+      if (!acc) return { ok: false, summary: "Gmail não conectado.", credits: 0 };
+      if (!mail.actions.length) return { ok: false, summary: "Esta tarefa não tem permissão para responder, rotular ou arquivar e-mails.", credits: 0 };
+      const messageId = String(a.message_id ?? a.id ?? "").trim();
+      if (!/^[A-Za-z0-9_-]{6,64}$/.test(messageId)) return { ok: false, summary: "message_id inválido (use o id que veio na busca).", credits: 0 };
+      const token = await getFreshAccessToken(admin, acc);
+      const r = await handleMail(admin, task, acc, token, {
+        messageId,
+        reply: tool === "gmail_handle" || tool === "gmail_reply" ? String(a.reply ?? a.body ?? "") : "",
+        labels: tool === "gmail_handle" || tool === "gmail_label" ? (Array.isArray(a.labels) ? a.labels as string[] : typeof a.label === "string" ? [a.label] : []) : [],
+        archive: tool === "gmail_archive" ? true : tool === "gmail_handle" ? a.archive === true : false,
+      }, mail.actions, mail.dryRun);
+      return { ...r, credits: 0 };
+    }
+    if (tool === "gmail_digest") {
+      if (!acc) return { ok: false, summary: "Gmail não conectado.", credits: 0 };
+      const token = await getFreshAccessToken(admin, acc);
+      const hours = Math.min(Math.max(Number(a.hours) || MAIL_LIMITS.digestHours, 1), 72);
+      return { ok: true, summary: await mailDigest(token, String(acc.email ?? ""), hours), credits: 0 };
+    }
+    if (tool === "notify_owner") {
+      const text = String(a.text ?? a.body ?? "").trim().slice(0, 2_000);
+      if (!text) return { ok: false, summary: "Texto vazio.", credits: 0 };
+      await postToChat(admin, task, `🔔 **${task.title}**\n\n${text}`);
+      await notifyUser(admin, task.user_id, { kind: "chat_tasks", title: `🔔 ${task.title}`, body: text.slice(0, 180), url: "/dashboard", tag: `task:${task.id}:alert` }); // WEB_PUSH
+      return { ok: true, summary: "Usuário avisado (conversa + celular).", credits: 0 };
     }
     if (tool === "gmail_send") {
       if (!acc) return { ok: false, summary: "Gmail não conectado.", credits: 0 };
       const to = String(a.to ?? "").trim().toLowerCase();
-      const allowed = new Set([...(task.send_to ?? []).map((x) => x.toLowerCase()), String(acc.email ?? "").toLowerCase()]);
+      const allowed = new Set([...(task.send_to ?? []).map((x) => x.toLowerCase()), String(acc.email ?? "").toLowerCase(),
+        ...(mail.explicit ? [...mail.accounts.map((x) => x.toLowerCase()), String(user.email ?? "").toLowerCase()].filter(Boolean) : [])]);
       if (!allowed.has(to)) return { ok: false, summary: `Sem permissão para enviar a ${to}: a tarefa só pode enviar para ${[...allowed].join(", ")}.`, credits: 0 };
       const token = await getFreshAccessToken(admin, acc);
       const ok = await gmailSend(token, to, String(a.subject ?? task.title).slice(0, 200), String(a.body ?? "").slice(0, 10_000));
@@ -419,14 +689,31 @@ async function reminderText(admin: Admin, task: TaskRow, lang: string): Promise<
 
 /** Roda uma tarefa de horário (não e-mail). `manual` = "rodar agora". */
 export async function runScheduledTask(admin: Admin, user: UserRef, task: TaskRow, settings: Settings, manual = false): Promise<{ ok: boolean; text: string }> {
-  const runId = await startRun(admin, task, manual ? "manual" : task.attempts > 0 ? "retry" : "schedule");
   const lang = taskLang(task, settings, user);
   const L = schedText(lang);
   const simple = task.kind === "reminder" || task.kind === "appointment";
+  // Conta(s) Gmail escolhida(s) na tarefa: renova o token antes; se venceu de vez, avisa uma vez e pausa.
+  if (!simple && task.spec?.gmail_accounts?.length) {
+    const picked = await taskGmailAccounts(admin, task);
+    if (picked.missing.length && !picked.accounts.length) return { ok: false, text: await pauseForReconnect(admin, task, picked.missing.join(", "), lang) };
+    const fresh = await refreshAll(admin, picked.accounts);
+    if (!fresh.ok && fresh.reconnect) return { ok: false, text: await pauseForReconnect(admin, task, fresh.email, lang) };
+  }
+  const runId = await startRun(admin, task, manual ? "manual" : task.attempts > 0 ? "retry" : "schedule");
+  // Resumo diário (uma vez por dia, a partir de spec.daily_digest no fuso da tarefa).
+  const digestNow = !simple && digestDue(task.spec?.daily_digest, task.spec?.digest_last, Date.now(), task.timezone);
+  const instruction = digestNow
+    ? `${task.prompt}\n\nHOJE TAMBÉM: faça o RESUMO DIÁRIO. Chame gmail_digest (hours 24${(task.spec?.gmail_accounts?.length ?? 0) > 1 ? ", uma vez por conta" : ""}) e termine o reply com uma seção "Resumo do dia": o que foi respondido e o que ficou pendente (quem, assunto, por quê).`
+    : task.prompt;
   const res: ExecResult = simple
     ? { ok: true, reply: await reminderText(admin, task, lang), costUsd: 0, credits: 0, tools: [] }
-    : await executeInstruction(admin, user, task, task.prompt, "", lang);
+    : await executeInstruction(admin, user, task, instruction, "", lang);
   const now = Date.now();
+  if (res.ok && digestNow && res.tools.includes("gmail_digest")) {
+    const spec = { ...(task.spec ?? {}), digest_last: localDate(now, task.timezone) };
+    await admin.from("chat_scheduled_tasks").update({ spec }).eq("id", task.id);
+    task = { ...task, spec };
+  }
   if (res.ok) {
     const text = simple ? res.reply : `🗓️ **${L.taskHeader}: ${task.title}**\n\n${res.reply}`;
     const messageId = await postToChat(admin, task, text);
@@ -494,7 +781,10 @@ export async function pollEmailTask(admin: Admin, user: UserRef, task: TaskRow, 
   };
   const lang = taskLang(task, settings, user);
   const L = schedText(lang);
-  const acc = await gmailAccount(admin, user.id);
+  // Gatilho de e-mail olha a conta escolhida na tarefa (sem escolha: a 1ª conta ligada, como antes).
+  const picked = await taskGmailAccounts(admin, task);
+  const acc = picked.accounts[0] ?? null;
+  if (!acc && picked.explicit) return { ok: false, handled: 0, text: await pauseForReconnect(admin, task, picked.missing.join(", "), lang) };
   if (!acc) {
     await postToChat(admin, task, L.needsGmail(task.title));
     await admin.from("chat_scheduled_tasks").update({ status: "paused", last_status: "needs_gmail", locked_until: null, updated_at: new Date().toISOString() }).eq("id", task.id);
@@ -508,6 +798,7 @@ export async function pollEmailTask(admin: Admin, user: UserRef, task: TaskRow, 
     mails = await gmailSearch(token, buildGmailQuery(task.trigger ?? {}, since / 1000 - 60), 10);
   } catch (e) {
     const err = sanitizeError(e);
+    if (picked.explicit && isReconnectError(err)) return { ok: false, handled: 0, text: await pauseForReconnect(admin, task, String(acc.email ?? ""), lang) };
     await reschedule({ last_status: "retrying", last_error: `Gmail: ${err}`.slice(0, 500) });
     return { ok: false, handled: 0, text: `Gmail indisponível: ${err}` };
   }

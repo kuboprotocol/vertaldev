@@ -1,6 +1,7 @@
 // Vertal Chat · Agendador — executor da ação "agendador" no navegador.
 // Criar e apagar passam pelo cartão de confirmação (o mesmo cartão de permissão do chat);
 // o servidor (vertal-chat-scheduler) valida tudo de novo.
+import { mailSummaryLines } from '../../../supabase/functions/_shared/chatSchedulerMail';
 import type { AgentAction, ToolResult } from '@/lib/chatAgent/contract';
 import {
   callScheduler, getSchedulerLangSetting, notifySchedulerChanged, openSchedulerPanel, type SchedulerRun, type SchedulerTaskView,
@@ -135,7 +136,8 @@ export async function runScheduler(action: SchedulerAgentAction, ctx: SchedulerA
     }
     case 'update': {
       const c = action.changes;
-      if (c.send_to?.length || c.allow_app_actions || c.notify_email) {
+      const mailLines = mailSummaryLines(c, c.lang ?? getSchedulerLangSetting());
+      if (c.send_to?.length || c.allow_app_actions || c.notify_email || c.mail_actions?.length || c.gmail_accounts?.length) {
         await ensureSchedulerLangs();
         const lang = schedulerUiLang(c.lang ?? getSchedulerLangSetting());
         const U = schedUi(lang);
@@ -145,6 +147,7 @@ export async function runScheduler(action: SchedulerAgentAction, ctx: SchedulerA
             c.send_to?.length ? U.permSendTo(c.send_to.join(', ')) : '',
             c.allow_app_actions ? U.permApps : '',
             c.notify_email ? U.permNotify : '',
+            ...mailLines,
           ].filter(Boolean).join('\n'),
           secrets: [], hasBody: false, labels: schedApprovalLabels(lang),
         });

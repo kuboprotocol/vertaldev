@@ -37,6 +37,9 @@ export interface SchedulerTaskView {
   appointment_id: string | null;
   trigger?: { from?: string; subject?: string } | null;
   branches?: { positive?: string; negative?: string; neutral?: string } | null;
+  gmail_accounts?: string[];
+  mail_actions?: string[];
+  daily_digest?: string | null;
 }
 
 export interface SchedulerRun {
