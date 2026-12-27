@@ -1,0 +1,66 @@
+# KUBO Local Agent, alvos Linux, no GitMoon Action: o job "linux" (daemon x64) e o "extension" (.vsix) do
+# .github/workflows/kubo-agent-release.yml. Windows, macOS e a GitHub Release pública (que a página "Baixe nosso app"
+# lê pela API de releases) continuam no GitHub: lá o workflow segue inteiro, para a release não perder os arquivos Linux.
+# Aqui os binários ficam como artefatos da execução do motor (kubo-agent-linux.zip, kubo-vibe-vsix.zip); nada é publicado.
+# Quando roda: workflow_dispatch (sempre) e push (main ou branch) que mexe em kubo-agent/ ou neste arquivo.
+name: KUBO Local Agent (Linux)
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    name: Daemon Linux x64 + extensão .vsix
+    timeout-minutes: 40
+    steps:
+      - name: Precisa montar? (kubo-agent/)
+        run: |
+          RE='^(kubo-agent/|\.gitmoom/workflows/kubo-agent-linux\.yml$)'
+          if [ "$GITMOON_EVENT_NAME" = "workflow_dispatch" ]; then echo "GM_BUILD=1" >> "$GITHUB_ENV"; echo "Disparo manual: monta."; exit 0; fi
+          if [ "$GITMOON_REF_NAME" = "main" ]; then
+            base=$(git rev-parse -q --verify HEAD^) || { echo "GM_BUILD=1" >> "$GITHUB_ENV"; exit 0; }
+            files=$(git diff --name-only "$base" HEAD)
+          else
+            git rev-parse -q --verify origin/main >/dev/null || { echo "GM_BUILD=1" >> "$GITHUB_ENV"; exit 0; }
+            files=$(git diff --name-only origin/main...HEAD)
+          fi
+          if echo "$files" | grep -Eq "$RE"; then echo "GM_BUILD=1" >> "$GITHUB_ENV"; echo "kubo-agent/ mudou: monta."; else echo "kubo-agent/ não mudou: pula."; fi
+      - name: Rust (cache do repositório)
+        run: |
+          [ "$GM_BUILD" = 1 ] || exit 0
+          set -euo pipefail
+          export RUSTUP_HOME="$GITMOON_CACHE_DIR/rustup" CARGO_HOME="$GITMOON_CACHE_DIR/cargo"
+          [ -x "$CARGO_HOME/bin/rustup" ] || curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
+          "$CARGO_HOME/bin/rustup" default stable
+          echo "RUSTUP_HOME=$RUSTUP_HOME" >> "$GITHUB_ENV"; echo "CARGO_HOME=$CARGO_HOME" >> "$GITHUB_ENV"; echo "$CARGO_HOME/bin" >> "$GITHUB_PATH"
+      - name: Daemon (cargo build --release)
+        run: |
+          [ "$GM_BUILD" = 1 ] || exit 0
+          set -euo pipefail
+          cd kubo-agent/daemon
+          cargo build --release
+          tar -C target/release -czf kubo-vibe-linux-x64.tar.gz kubo-agent
+          cp target/release/kubo-agent kubo-agent-linux-x64
+          ./kubo-agent-linux-x64 --version 2>/dev/null || true
+          sha256sum kubo-vibe-linux-x64.tar.gz kubo-agent-linux-x64
+          zip -qj "$GITMOON_ARTIFACTS/kubo-agent-linux.zip" kubo-vibe-linux-x64.tar.gz kubo-agent-linux-x64
+      - name: Extensão (.vsix)
+        run: |
+          [ "$GM_BUILD" = 1 ] || exit 0
+          set -euo pipefail
+          cd kubo-agent/extension
+          npm install --no-audit --no-fund
+          npm run compile
+          npx vsce package
+          ls -la *.vsix
+          zip -qj "$GITMOON_ARTIFACTS/kubo-vibe-vsix.zip" *.vsix
+  limpar:
+    name: Limpar o checkout
+    needs: build
+    if: always()
+    steps:
+      - name: Limpar
+        run: |
+          rm -rf kubo-agent/daemon/target kubo-agent/extension/node_modules kubo-agent/extension/out
+          git checkout -q -- .
+          git clean -qfd
+          git status --short | head -20
