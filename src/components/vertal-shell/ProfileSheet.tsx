@@ -4,9 +4,10 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  ChevronRight, Coins, Globe, Gift, HelpCircle, Info, LayoutDashboard, LogOut, Plug, ShieldCheck, UserRound, X,
+  Bell, ChevronRight, Coins, Globe, Gift, HelpCircle, Info, LayoutDashboard, LogOut, Plug, ShieldCheck, UserRound, X,
 } from 'lucide-react';
-import type { ComponentType, ReactNode } from 'react';
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
+import { fetchPushStatus } from '@/lib/webPush/client'; // WEB_PUSH
 import { useAuth } from '@/hooks/useAuth';
 import { useSubscription } from '@/hooks/useSubscription';
 import { CLASSIC_DASHBOARD_HREF } from '@/lib/vertalShell/flags';
@@ -61,6 +62,16 @@ export function ProfileSheet({ open, onOpenChange, functions }: { open: boolean;
   const { subscription, editsRemaining } = useSubscription();
   const { name, email } = useShellUser();
   const groups = groupFunctions(functions);
+  // WEB_PUSH: a linha "Notificações no celular" só aparece quando o servidor libera a conta.
+  const [pushOn, setPushOn] = useState(false);
+  useEffect(() => {
+    if (!open || pushOn) return;
+    let alive = true;
+    void fetchPushStatus().then((s) => alive && setPushOn(s.enabled === true)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [open, pushOn]);
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -107,6 +118,7 @@ export function ProfileSheet({ open, onOpenChange, functions }: { open: boolean;
             <Card label="Sua conta">
               <Row icon={UserRound} label="Perfil" to="/profile" />
               <Row icon={Plug} label="Conexões" to="/connectors" />
+              {pushOn ? <Row icon={Bell} label="Notificações no celular" hint="Avisos com o site fechado" to="/profile#notificacoes" testId="vertal-profile-push" /> : null}
               <Row icon={ShieldCheck} label="Segurança e segredos" to="/secrets" />
               <Row icon={Globe} label="Domínios" to="/domains" />
               <Row icon={Gift} label="Recompensas" to="/recompensas" />

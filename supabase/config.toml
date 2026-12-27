@@ -30,6 +30,9 @@ project_id = "sccizjlpwezsgaxkclot"
   # NEGOCIO_AUTOMACOES: webhook do bot do Telegram do cliente (o Telegram não manda JWT; a função confere o segredo).
   [functions.telegram-negocio-webhook]
     verify_jwt = false
+  # WEB_PUSH: notificação por push do vertal.dev (função nova; declarada aqui para a integração do Supabase criá-la).
+  [functions.web-push]
+    verify_jwt = true
   [functions.virtual-chat-instagram-webhook]
     verify_jwt = false
   [functions.github-signin-callback]

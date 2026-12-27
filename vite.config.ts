@@ -71,6 +71,9 @@ export default defineConfig(({ command, mode }) => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
+          // WEB_PUSH: avisos com o site fechado (public/push-sw.js; docs/PUSH-VERTAL-DEV.md). Sem a flag no servidor,
+          // ninguém assina e o arquivo só fica parado.
+          importScripts: ['push-sw.js'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: [
             'index.html',

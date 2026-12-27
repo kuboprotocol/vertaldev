@@ -16,6 +16,7 @@ import { AFFILIATE_RATE, formatCents, referralLink } from '@/lib/referral'
 import WalletSection from '@/components/profile/WalletSection'
 import AffiliateMfaSettingsNotice from '@/components/affiliates/AffiliateMfaSettingsNotice'
 import { VibePayPromo } from '@/components/vibepay/VibePayPromo'
+import { PushNotificationsCard } from '@/components/push/PushNotificationsCard' // WEB_PUSH: Notificações no celular (só aparece com a flag do servidor)
 import { MemoryImportSettingsLink } from '@/components/memory-import/MemoryImportSettingsLink' // Importar memória (VITE_VERTAL_MEMORY_IMPORT; desligado = nada aparece)
 
 export default function ProfilePage() {
@@ -177,6 +178,7 @@ export default function ProfilePage() {
 
           {/* Configurações → Memória (Importar memória). Some quando a flag está desligada. */}
           <MemoryImportSettingsLink />
+          <PushNotificationsCard />
 
           {/* Vertal Vibe Pay shortcut at the top of the profile */}
           <VibePayPromo variant="compact" />

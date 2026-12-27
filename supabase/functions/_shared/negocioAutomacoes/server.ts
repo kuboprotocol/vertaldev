@@ -10,6 +10,7 @@ import { isFreeformWindowOpen } from "../virtualChat/whatsapp.ts";
 import { newHookId } from "../whatsappNegocio/core.ts";
 import { sendOwnText } from "../whatsappNegocio/edge.ts";
 import { createAgendaEvent, postToChat } from "../../vertal-chat-scheduler/engine.ts";
+import { notifyUser } from "../webPush/server.ts"; // WEB_PUSH: aviso no celular (flag VERTAL_WEB_PUSH)
 import {
   AUTOMACOES_TABLE, AUTO_LIMITS, autoReplyDecision, autoReplyMessages, BOOKINGS_TABLE, bookingNotice, DEFAULT_SETTINGS, localDay,
   parseAutoReply, sheetRow, sheetRowParameters, TELEGRAM_TABLE, telegramSecret, telegramWebhookUrl,
@@ -165,6 +166,11 @@ export async function onInbound(admin: Admin, userId: string, ev: InboundEvent):
         const when = new Intl.DateTimeFormat("pt-BR", { timeZone: settings.timezone, dateStyle: "full", timeStyle: "short" }).format(new Date(parsed.booking.start));
         await postToChat(admin, { user_id: userId, conversation_id: null },
           `📅 Pedido de horário pelo ${ev.channel === "whatsapp" ? "WhatsApp" : "Telegram"}: ${ev.displayName ?? ev.contact} quer ${when} (${parsed.booking.title}). Confirme ou recuse em Conectores → WhatsApp → Automações.`);
+        // WEB_PUSH: o pedido de horário espera o dono confirmar.
+        await notifyUser(admin, userId, {
+          kind: "messages", title: "📅 Pedido de horário", body: `${ev.displayName ?? "Um contato"} quer ${when}. Confirme ou recuse no Vertal.`,
+          url: "/connectors", tag: `booking:${bk.id}`,
+        });
       }
     }
   } catch (e) {

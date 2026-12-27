@@ -15,6 +15,7 @@ import { hookAppSecret, hookById, touchHook } from "../_shared/whatsappNegocio/s
 import { automacoesAllowed } from "../_shared/negocioAutomacoes/core.ts"; // NEGOCIO_AUTOMACOES
 import { onInbound } from "../_shared/negocioAutomacoes/server.ts"; // NEGOCIO_AUTOMACOES
 import { flagEnv as env, primeDbFlags } from "../_shared/vertalFlags/db.ts"; // VERTAL_FLAGS: chave do Supabase ou tabela vertal_flags
+import { notifyInbound } from "../_shared/webPush/server.ts"; // WEB_PUSH: aviso no celular (flag VERTAL_WEB_PUSH)
 
 Deno.serve(async (req) => {
   const url = new URL(req.url);
@@ -66,6 +67,8 @@ Deno.serve(async (req) => {
           occurred_at: new Date(m.receivedAt).toISOString(),
           owner_user_id: hook.user_id,
         });
+        // WEB_PUSH: avisa o dono no celular (só mensagem nova; reenvio da Meta não avisa de novo).
+        if (fresh) await notifyInbound(admin, hook.user_id, { channel: "whatsapp", displayName: m.displayName, contact: m.externalUserId, text: m.text });
         // NEGOCIO_AUTOMACOES: planilha, resposta automática e pedido de horário (flag própria; reenvio da Meta não roda de novo).
         if (fresh && automacoesAllowed(env, hook.user_id)) {
           await onInbound(admin, hook.user_id, {

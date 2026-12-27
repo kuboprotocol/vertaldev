@@ -9,6 +9,7 @@ import { channelAdminClient } from "../_shared/virtualChat/adminClient.ts";
 import { automacoesAllowed, parseTelegram, sameSecret, telegramSecret } from "../_shared/negocioAutomacoes/core.ts";
 import { onInbound, telegramBotByHook } from "../_shared/negocioAutomacoes/server.ts";
 import { flagEnv as env, primeDbFlags } from "../_shared/vertalFlags/db.ts"; // VERTAL_FLAGS: chave do Supabase ou tabela vertal_flags
+import { notifyInbound } from "../_shared/webPush/server.ts"; // WEB_PUSH: aviso no celular (flag VERTAL_WEB_PUSH)
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return new Response("method not allowed", { status: 405 });
@@ -45,6 +46,8 @@ Deno.serve(async (req) => {
         owner_user_id: bot.user_id,
       });
       await admin.from("telegram_negocio_bots").update({ last_event_at: new Date().toISOString() }).eq("hook_id", bot.hook_id);
+      // WEB_PUSH: avisa o dono no celular (só mensagem nova).
+      if (fresh) await notifyInbound(admin, bot.user_id, { channel: "telegram", displayName: msg.displayName, contact: String(msg.chatId), text: msg.text });
       if (fresh) {
         await onInbound(admin, bot.user_id, {
           channel: "telegram", contact: msg.chatId, displayName: msg.displayName,
