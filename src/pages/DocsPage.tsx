@@ -60,7 +60,7 @@ const WhatsAppLogo = ({ className }: { className?: string }) => (
 /** Comandos /, conectores guiados e memória: selo "Coming soon" até o build ligar VITE_VERTAL_COMMANDS. */
 const AGENT_COMMANDS_LIVE = agentCommandsLive(import.meta.env as Record<string, unknown>)
 
-/** Posts automáticos nas redes: selo "Early access" até o build ligar VITE_SOCIAL_POSTS_LIVE (docs/POSTS-AUTOMATICOS-REDES.md). */
+/** Posts automáticos nas redes: selo "Early access" até o build ligar VITE_SOCIAL_POSTS_LIVE (ligado em 27/12/2026, aberto para todos). */
 const SOCIAL_POSTS_LIVE = /^(1|true|yes|on|sim)$/i.test(String(import.meta.env.VITE_SOCIAL_POSTS_LIVE ?? '').trim())
 /** Crescer na internet (WEB_GROWTH): selo "Early access" até o build ligar VITE_VERTAL_WEB_GROWTH_LIVE (docs/VERTAL-WEB-GROWTH.md). */
 const WEB_GROWTH_LIVE = /^(1|true|yes|on|sim)$/i.test(String(import.meta.env.VITE_VERTAL_WEB_GROWTH_LIVE ?? '').trim())
@@ -745,7 +745,7 @@ testimonials and a waitlist form.`}</Pre>
         </UL>
         <H3>Post through your browser (no API)</H3>
         <P>
-          Instead of a connection, Vertal can post from your own browser session in{' '}
+          For most accounts, posts go out this way. Instead of a connection, Vertal can post from your own browser session in{' '}
           <strong>Vertal Navigator</strong>, the cloud browser inside the chat. Say{' '}
           <Code>post it through the browser</Code> (or <Code>posta pelo navegador</Code>), or accept when the
           chat offers it because the network&apos;s API is not available (for example X without API credit, a
@@ -768,8 +768,9 @@ testimonials and a waitlist form.`}</Pre>
             did not confirm, it does not try again (the post may be up) and tells you to check.
           </li>
           <li>
-            Same limits as above (12 posts per network per day, 1 hour minimum, 3 @mentions, 280 characters on
-            X), and a spam or restriction warning stops the series.
+            Stricter limits to protect your account: at least <strong>4 hours</strong> between two posts on the
+            same network (with a few random minutes added, so it doesn&apos;t look like a bot), at most 6 posts per
+            network per day, 3 @mentions, 280 characters on X. A spam or restriction warning stops the series.
           </li>
           <li>
             Works on X, Instagram (with a photo), your Facebook Page (give its address, like
@@ -785,7 +786,7 @@ testimonials and a waitlist form.`}</Pre>
         </Callout>
         <H3>Networks</H3>
         <UL>
-          <li><strong>X</strong>: available in early access.</li>
+          <li><strong>X</strong>: available through the browser.</li>
           <li>
             <strong>Facebook Page</strong> and <strong>Instagram</strong>: requires review. Until Meta
             approves the Vertal app, only test accounts can post. Instagram posts need a photo.
@@ -803,10 +804,11 @@ testimonials and a waitlist form.`}</Pre>
         </UL>
         <H3>Credits</H3>
         <P>
-          Writing drafts, listing, pausing and cancelling are free. Publishing a post will use credits; the
-          price is not final yet and will be shown before launch (posting through the browser is planned to cost a
-          little more than through a connection, because it runs a cloud browser). If a post fails, its credits
-          are refunded.
+          Writing drafts, listing, pausing and cancelling are free. Each post published through the browser
+          costs <strong>3 credits</strong>. The approval card shows the price before you turn on a post or a
+          series, and credits are only used when a post actually goes out: if a post fails, its 3 credits are
+          refunded. If you don&apos;t have enough credits, nothing is posted or scheduled and the chat tells you
+          how many you need.
           For Dona Maria Pix merchants, posting is planned to be free.
         </P>
         <Callout type="info">

@@ -38,7 +38,7 @@ describe('runSocial (cartão de aprovação)', () => {
     expect(r.ok).toBe(false);
     expect(f.cards[0].reason).toMatch(/Rascunho do bolo/);
     expect(f.cards[0].reason).toMatch(/a cada 3h/);
-    expect(f.calls.map((c) => c.op)).toEqual(['compose']);
+    expect(f.calls.map((c) => c.op).filter((op) => op !== 'quote')).toEqual(['compose']); // quote = preço (grátis)
   });
 
   it('série aprovada: manda approved:true e o rascunho aprovado como 1º post', async () => {
@@ -55,7 +55,7 @@ describe('runSocial (cartão de aprovação)', () => {
     const f = fake(false);
     await runSocial({ tool: 'social', op: 'publish', args: { network: 'x', text: 'Bolo saindo agora!' } }, f.ctx);
     expect(f.cards[0].reason).toMatch(/Bolo saindo agora!/);
-    expect(f.calls).toHaveLength(0);
+    expect(f.calls.filter((c) => c.op !== 'quote')).toHaveLength(0); // só a consulta de preço
   });
 
   it('pausar e listar não pedem cartão', async () => {

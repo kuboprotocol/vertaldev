@@ -4,18 +4,20 @@ O usuário conecta as PRÓPRIAS contas em **Conectores** (Vertal Fluxos, `fluxos
 "poste sobre a minha loja a cada 3 horas, girando meus produtos". O chat escreve, mostra o 1º post num
 cartão, e com o **Permitir** a série roda sozinha no servidor, com texto novo a cada vez.
 
-**Flag desligada por padrão.** Nada muda para ninguém até `SOCIAL_POSTS_ENABLED=true` + `SOCIAL_POSTS_USER_IDS`.
+**Flag desligada por padrão no código.** Nada muda para ninguém sem `SOCIAL_POSTS_ENABLED=true` + `SOCIAL_POSTS_USER_IDS`.
 
-> **Estado (06/12/2026):** #464 entrou na `main` (flag desligada). O **modo via navegador** está no PR rascunho
-> `feat/social-autopost-browser` (seção "Modo via navegador" abaixo), também desligado. Nada foi publicado em produção.
-> Preço por post é **proposta, não final**. Redes além do X dependem de análise das plataformas (ver tabela abaixo),
-> ou do modo via navegador.
+> **Estado (27/12/2026): ABERTO PARA TODOS pelo navegador.** Decisão do Laércio (27/12/2026 02:21): posts automáticos
+> pelo navegador para todas as contas, **3 créditos por post publicado** (reservados na hora de publicar e devolvidos se
+> falhar), no mínimo **4 h** entre posts por conta/rede (+ alguns minutos aleatórios) e no máximo **6 por dia** por
+> conta/rede. As contas do Laércio seguem isentas (`SOCIAL_POSTS_FREE_USER_IDS`). A publicação pela **API** (conexão do
+> Vertal Fluxos, 2 créditos — preço **não decidido**) fica só para `SOCIAL_POSTS_API_USER_IDS`; para os outros o servidor
+> manda o post pelo navegador e o cartão mostra isso. Redes além do X dependem de análise das plataformas (tabela abaixo).
 
 ## Para o usuário (linguagem simples)
 
 Guia público em **vertal.dev/docs#social-posts** (inglês, como o resto de `/docs`; seção "Social auto-posting"
 em `src/pages/DocsPage.tsx`, resumo para buscadores em `DOCS_OVERVIEW` de `src/config/seo.ts`). Enquanto
-`VITE_SOCIAL_POSTS_LIVE` não estiver ligada no build, a seção mostra o selo **"Early access"**.
+`VITE_SOCIAL_POSTS_LIVE` não estiver ligada no build, a seção mostra o selo **"Early access"** (ligada em 27/12/2026: sem selo).
 
 1. **Conecte suas contas** em vertal.dev/connectors (as mesmas conexões do Vertal Fluxos). Uma vez só; o Vertal Chat
    e a Dona Maria Pix usam a mesma conexão. Senha de rede social nunca vai para o chat.
@@ -23,29 +25,35 @@ em `src/pages/DocsPage.tsx`, resumo para buscadores em `DOCS_OVERVIEW` de `src/c
    "posta sobre a minha loja a cada 3 horas, girando os produtos", "mostra meus posts agendados", "pausa", "retoma", "cancela".
 3. **Aprove o 1º post:** um cartão mostra o texto exato e o plano (redes, horário, frequência). Nada sai sem **Permitir**.
    Retomar uma série pausada mostra o cartão de novo. Cada post seguinte da série é escrito de novo (não repete os últimos 12).
-4. **Proteções:** até 12 posts por rede por dia; no mínimo 1 h entre posts; até 5 séries; até 3 @menções; X com 280
+4. **Proteções:** pelo navegador (o modo de quase todo mundo): no mínimo **4 h** entre posts na mesma rede, com alguns minutos
+   de variação, e até **6 por dia** por rede; pela API: até 12 por rede por dia e no mínimo 1 h. Sempre: até 5 séries; até 3 @menções; X com 280
    caracteres (link conta 23); até 2 novas tentativas se falhar; a série **para e avisa** se a rede marcar spam/restrição,
    se a conexão cair ou se acabarem os créditos.
 5. **Redes hoje:** X em acesso antecipado; Página do Facebook e Instagram **dependem da análise da Meta** (só contas de
    teste até lá; Instagram precisa de foto); LinkedIn **em breve** (precisa do app LinkedIn da Vertal, que exige Página
    de empresa); Threads **em breve**; TikTok só vídeo/foto e privado até a auditoria; YouTube sem API de post da
    Comunidade (Shorts só por upload de vídeo).
-6. **Créditos:** rascunho, listar, pausar e cancelar são grátis. Publicar vai custar créditos (valor **ainda não definido**);
-   se o post falhar, os créditos voltam. **A Dona Maria Pix tem preço próprio, separado** (ver abaixo).
+6. **Créditos:** rascunho, listar, pausar e cancelar são grátis. Cada post publicado **pelo navegador custa 3 créditos**:
+   o cartão de aprovação mostra o preço antes de publicar ou ligar a série; se o post falhar, os 3 créditos voltam. Sem
+   saldo para o post, nada é publicado nem agendado e o chat diz quanto falta (série que fica sem saldo **para** e avisa).
+   **A Dona Maria Pix tem preço próprio, separado** (ver abaixo).
 
 ## Variáveis e flags (resumo para operação)
 
 | Onde | Variável | Padrão | Efeito |
 |---|---|---|---|
 | Segredo Supabase (edge) | `SOCIAL_POSTS_ENABLED` | desligada | `true` liga a ferramenta `social` e o tick do cron. Qualquer outro valor = o tick não faz nada. |
-| Segredo Supabase (edge) | `SOCIAL_POSTS_USER_IDS` | vazia = ninguém | Allowlist (ids ou e-mails, ou `*`) de quem vê a ferramenta no chat. |
+| Segredo Supabase (edge) | `SOCIAL_POSTS_USER_IDS` | vazia = ninguém | Allowlist (ids ou e-mails, ou `*`) de quem vê a ferramenta no chat. **Hoje `*`** (27/12/2026). |
+| Segredo Supabase (edge) | `SOCIAL_POSTS_FREE_USER_IDS` | vazia = todos pagam | Contas que não pagam créditos (hoje as 2 contas do Laércio). |
+| Segredo Supabase (edge) | `SOCIAL_POSTS_API_USER_IDS` | vazia = todos da allowlist | Quem publica pela API (Vertal Fluxos). Com lista, os outros publicam pelo navegador. Hoje = contas do Laércio. |
+| Segredo Supabase (edge) | `SOCIAL_POSTS_SIMULATE_USER_IDS` | vazia | Só teste: para estas contas o post não vai à rede (sucesso simulado; `#falha-simulada` no texto simula falha). Nunca `*`. |
 | Segredo Supabase (edge) | `SOCIAL_POSTS_CRON_KEY` | — | Chave que o pg_cron manda em `x-vertal-social-key` (guardar também no Vault como `social_posts_cron_key`). |
 | Segredo Supabase (edge) | `SOCIAL_POSTS_CREDITS` | 2 (proposta) | Créditos por post publicado, todas as redes. |
 | Segredo Supabase (edge) | `SOCIAL_POSTS_CREDITS_X_LINK` | = `SOCIAL_POSTS_CREDITS` | Créditos por post no X **com link** (a API do X cobra US$ 0,20 nesse caso). |
 | Segredo Supabase (edge) | `SOCIAL_POSTS_SERVICE_ENABLED` | desligada | `true` liga a ponte de serviço para a Dona Maria. |
 | Segredo Supabase (edge) | `SOCIAL_POSTS_SERVICE_KEY` | — | Chave que a Dona Maria manda em `x-vertal-social-service` (= `VERTAL_SOCIAL_BRIDGE_KEY` no Railway dela). |
 | Segredo Supabase (edge) | `SOCIAL_POSTS_SERVICE_CREDITS` | 0 | Créditos do Vertal Dev cobrados por post vindo da ponte (0 = grátis para o lojista). |
-| Build do front (Vite) | `VITE_SOCIAL_POSTS_LIVE` | desligada | Só tira o selo "Early access" da seção em `/docs`. Não liga nada no servidor. |
+| Build do front (Vite) | `VITE_SOCIAL_POSTS_LIVE` | desligada | Só tira o selo "Early access" da seção em `/docs`. Não liga nada no servidor. **Ligada** em `.env.production` (27/12/2026). |
 
 Migração: `supabase/migrations/20261207010000_social_posts.sql` (aditiva: `social_post_series`, `social_posts`, RLS só
 leitura do dono). Cron: job `social-posts-tick` a cada minuto (SQL em "Ligar", abaixo). Sem edge function nova.
@@ -140,9 +148,11 @@ pg_cron chama o mesmo `creative-router` com o cabeçalho `x-vertal-social-key`.
   Sem link: 8 × 0,015 = US$ 0,12/dia ≈ US$ 3,60/mês.
 - Bônus (opcional, exige cartão): US$ 20 no 1º crédito comprado + até US$ 50 na 1ª recarga automática.
 
-## Créditos (PROPOSTA — decisão do Laércio)
+## Créditos
 
-- Padrão igual ao Vertal Fluxos: **2 créditos por post publicado**, devolvidos se falhar. Rascunho/listar/pausar grátis.
+- **Navegador: 3 créditos por post — PREÇO ATIVO** (decisão do Laércio, 27/12/2026). Ver "Modo via navegador".
+- API (proposta, **não decidida**): igual ao Vertal Fluxos, **2 créditos por post publicado**, devolvidos se falhar.
+  Só vale para `SOCIAL_POSTS_API_USER_IDS` (hoje as contas isentas do Laércio). Rascunho/listar/pausar grátis.
 - Ajustável sem código: `SOCIAL_POSTS_CREDITS` (todas as redes) e `SOCIAL_POSTS_CREDITS_X_LINK` (X com link).
 - Recomendação: X **com link** mais caro que os outros (a API custa US$ 0,20 por post) — definir pelo valor do crédito.
 
@@ -150,19 +160,27 @@ pg_cron chama o mesmo `creative-router` com o cabeçalho `x-vertal-social-key`.
 
 1. Merge + aplicar a migração `20261207010000_social_posts.sql`.
 2. Segredos: `SOCIAL_POSTS_ENABLED=true`, `SOCIAL_POSTS_USER_IDS=<seu id ou e-mail>`, `SOCIAL_POSTS_CRON_KEY=<aleatória>`.
-3. Job do pg_cron (à mão, a cada minuto):
+3. Job do pg_cron (à mão, a cada 5 minutos — é o que está no ar, job `social-posts-tick`):
+
+O `creative-router` tem `verify_jwt = true`: sem `Authorization: Bearer <chave anon>` o gateway do Supabase responde
+401 antes de chegar ao código. A chave **anon** é pública (é a mesma do front, `VITE_SUPABASE_PUBLISHABLE_KEY`); a
+proteção de verdade é o `x-vertal-social-key`.
 
 ```sql
 select vault.create_secret('<mesma chave>', 'social_posts_cron_key');
-select cron.schedule('social-posts-tick', '* * * * *', $$
+select cron.schedule('social-posts-tick', '*/5 * * * *', $$
   select net.http_post(
     url := 'https://sccizjlpwezsgaxkclot.supabase.co/functions/v1/creative-router',
     headers := jsonb_build_object('Content-Type', 'application/json',
+      'Authorization', 'Bearer <CHAVE ANON DO PROJETO>',
       'x-vertal-social-key', (select decrypted_secret from vault.decrypted_secrets where name = 'social_posts_cron_key')),
     body := '{}'::jsonb,
     timeout_milliseconds := 10000)
 $$);
 ```
+
+Conferir: `select status_code, left(content::text, 80) from net._http_response order by id desc limit 3;` → 202
+(`{"ok":true,"queued":true}`). 401 = faltou o `Authorization` anon ou a `x-vertal-social-key` não bate.
 
 Desligar tudo na hora: `SOCIAL_POSTS_ENABLED=false` (o tick não faz nada) ou `select cron.unschedule('social-posts-tick');`.
 Tirar alguém da allowlist esconde a ferramenta, mas séries já ligadas dessa pessoa continuam até `SOCIAL_POSTS_ENABLED=false`
@@ -199,15 +217,23 @@ Nenhum desses é falta de escopo ou de URL de volta no código: os escopos de po
 estão cadastradas no X. O que falta é saldo (X), análise/modo Live (Meta), cliente (LinkedIn) ou não existe API (TikTok/YouTube/Threads).
 
 
-## Modo via navegador (Vertal Navigator) — mesclado em 26/12/2026 (só as contas admin do Laércio)
+## Modo via navegador (Vertal Navigator) — mesclado em 26/12/2026, ABERTO PARA TODOS em 27/12/2026
 
 Quando o usuário pede ("posta pelo navegador") ou aceita a oferta do chat porque a API não está disponível (X sem
 saldo de API, Meta em análise, LinkedIn sem app, Threads sem API), o post sai do **navegador do próprio usuário** no
 Vertal Navigator, com a sessão (cookies) que ele mesmo abriu na rede. Igual ao que o Hark faz para a Vertal no X.
 
-**Desligado por padrão.** Precisa de TUDO isto: `SOCIAL_POSTS_ENABLED` + allowlist (já existentes), a flag do
-Navigator/KYC do usuário (`VERTAL_KYC_HANDOFF_ENABLED` + `VERTAL_KYC_HANDOFF_USER_IDS`, hoje só a conta do Laércio)
-e, no Worker, `NAVIGATOR_SOCIAL=on`.
+**Desligado por padrão no código.** Precisa de TUDO isto: `SOCIAL_POSTS_ENABLED` + allowlist (já existentes), a flag do
+Navigator/KYC do usuário (`VERTAL_KYC_HANDOFF_ENABLED` + `VERTAL_KYC_HANDOFF_USER_IDS`), o cartão seguro de login do
+Navigator (`VERTAL_NAV_LOGIN_CARD_USER_IDS`) e, no Worker, `NAVIGATOR_SOCIAL=on`. **Hoje (27/12/2026) tudo isso está
+em `*`** (servidor em `VERTAL_GPU_CONFIG`; front `VITE_VERTAL_KYC_HANDOFF_USER_IDS=*` e
+`VITE_VERTAL_NAV_LOGIN_CARD_USER_IDS=*` em `.env.production`).
+
+**Cartão de aprovação único:** a série só nasce depois do **Permitir**, e o mesmo pedido não cria série duplicada:
+o chat não abre um 2º cartão enquanto o 1º está aberto (nem nos 15 min depois de criar), e o servidor recusa
+(`409 duplicate_series`, devolvendo a série que já existe) um 2º `schedule` aprovado na mesma conversa e rede nos
+últimos 15 min (antes, o cartão aparecia 2 vezes e criava uma 2ª série). Antes do cartão o chat consulta `op: "quote"`
+(grátis): entrega (navegador/API), preço por rodada e se o saldo basta — sem saldo, nem abre o cartão.
 
 ### Como funciona
 
@@ -270,12 +296,16 @@ edge function nova.
 | Worker (Cloudflare) | `NAVIGATOR_SOCIAL` | desligada | `on` liga `POST /api/navigator/internal/social`. Fora disso: 404. |
 | Worker + Supabase | `NAVIGATOR_INTERNAL_TOKEN` | já existe | O `creative-router` manda no cabeçalho `x-navigator-token` (o mesmo token do kubo-secrets). |
 | Segredo Supabase (edge) | `NAVIGATOR_WORKER_URL` | `https://vertal.dev` | Onde o `creative-router` chama o Worker. |
-| Segredo Supabase (edge) | `SOCIAL_POSTS_CREDITS_BROWSER` | 3 (proposta) | Créditos por post pelo navegador. |
-| `VERTAL_GPU_CONFIG` / segredo | `VERTAL_KYC_HANDOFF_ENABLED` + `_USER_IDS` | conta do Laércio | Quem pode usar o modo via navegador (mesma flag do Navigator/KYC). |
+| Segredo Supabase (edge) | `SOCIAL_POSTS_CREDITS_BROWSER` | 3 (**ativo**) | Créditos por post pelo navegador. |
+| `VERTAL_GPU_CONFIG` / segredo | `VERTAL_KYC_HANDOFF_ENABLED` + `_USER_IDS` | conta do Laércio | Quem pode usar o modo via navegador (mesma flag do Navigator/KYC). Hoje `*`. |
+| `VERTAL_GPU_CONFIG` / segredo | `VERTAL_NAV_LOGIN_CARD_USER_IDS` | conta do Laércio | Cartão seguro de login no Navigator (usuário entra na rede). Hoje `*`. |
 
-### Créditos (PROPOSTA — decisão do Laércio)
+### Créditos (ATIVO — decisão do Laércio, 27/12/2026)
 
-- **3 créditos por post pelo navegador**, devolvidos se falhar (`SOCIAL_POSTS_CREDITS_BROWSER`). Conta: um post leva
+- **3 créditos por post pelo navegador**, devolvidos se falhar (`SOCIAL_POSTS_CREDITS_BROWSER`). O débito acontece no
+  momento de publicar, com chave idempotente por post (`social:<série>:<rodada>:<rede>:<tentativa>`); falhou = estorno
+  com a mesma chave. Antes de publicar/criar/retomar o servidor confere o saldo (402 `insufficient_credits`, nada
+  acontece); se o débito for recusado na hora da rodada, a série **para** e avisa no chat ("faltaram créditos"). Conta: um post leva
   ~1–3 min de Navigator (1 crédito/min no uso normal) + VM; a rota interna **não** cobra minutos à parte.
 - Sem custo de API do X (US$ 0,015/US$ 0,20 por post) — por isso não há a taxa extra de "X com link".
 - `browser_check` e `browser_login` são grátis na ferramenta (o login no Navigator cobra os minutos normais da sessão).
@@ -287,8 +317,8 @@ edge function nova.
   termos sobre acesso por meios não publicados; Meta: sem coleta/ações automatizadas sem permissão; LinkedIn User
   Agreement: sem bots/métodos automatizados). Postar pelo navegador com a conta do próprio usuário, no ritmo humano,
   com aprovação e limites baixos reduz o risco, mas **a rede pode limitar, pedir verificação ou suspender a conta**.
-  O cliente precisa aceitar isso (texto no `/docs` e no cartão). Recomendação: manter como opção pedida pelo usuário,
-  nunca padrão; avaliar com jurídico antes de abrir para todos.
+  O cliente precisa aceitar isso (texto no `/docs` e no cartão). Aberto para todos em 27/12/2026 por decisão do Laércio;
+  o aviso continua no `/docs`.
 - **IP de datacenter:** o navegador roda na VM da Oracle (vertalrun.com). Redes desconfiam de login vindo de nuvem:
   é provável pedir captcha/código com mais frequência (aí a série pausa e pede login).
 - **Seletores mudam:** um passo que some quebra o fluxo (falha sem publicar). Testado só em página simulada.

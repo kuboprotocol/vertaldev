@@ -39,7 +39,9 @@ const MESSAGES: Record<string, string> = {
   network_not_available: 'Esta rede ainda não está disponível nos posts automáticos.',
   too_many_mentions: 'No máximo 3 @menções por post.',
   too_many_series: 'Você já tem o máximo de séries ativas. Pause ou cancele uma.',
-  insufficient_credits: 'Créditos insuficientes.',
+  insufficient_credits: 'Créditos insuficientes para este post. Recarregue em vertal.dev/pricing. Nada foi publicado.',
+  charge_failed: 'Não consegui reservar os créditos agora. Nada foi publicado nem cobrado.',
+  duplicate_series: 'Esta série já foi criada agora há pouco. Não criei outra.',
   instagram_needs_image: 'O Instagram só publica com foto.',
   recurring_needs_items: 'Série recorrente precisa de uma lista de produtos/links (o mesmo texto repetido é recusado e parece spam).',
   interval_out_of_range: 'O intervalo precisa ser de pelo menos 1 hora.',
@@ -62,6 +64,35 @@ const priceFor = (browser: boolean, credits?: number | null) => {
 };
 /** Anti-bloqueio do navegador (espelho de SOCIAL_LIMITS no servidor): série a cada 4 h no mínimo, 4 h por padrão. */
 const BROWSER_MIN_HOURS = 4;
+
+/** Preço e entrega que o servidor vai usar (op quote). null = não deu para consultar (o cartão usa o padrão). */
+type Quote = { via: 'browser' | 'api' | null; perRun: number | null; balance: number | null; enough: boolean };
+async function quote(call: NonNullable<SocialCtx['call']>, networks: string[], args: Record<string, unknown>, hasLink: boolean): Promise<Quote | null> {
+  const r = await call({ op: 'quote', networks, ...(viaBrowser(args) ? { via: 'browser' } : {}), hasLink }).catch(() => null);
+  if (!r || !r.ok) return null;
+  const d = r.data as Record<string, unknown>;
+  return {
+    via: d.via === 'browser' || d.via === 'api' ? d.via : null,
+    perRun: typeof d.perRun === 'number' ? d.perRun : null,
+    balance: typeof d.balance === 'number' ? d.balance : null,
+    enough: d.enough !== false,
+  };
+}
+const shortBalance = (q: Quote): SocialOutcome => {
+  const msg = `Créditos insuficientes: ${q.via === 'browser' ? 'cada post pelo navegador' : 'este post'} custa ${q.perRun ?? '?'} créditos e você tem ${q.balance ?? 0}. Recarregue em vertal.dev/pricing. Nada foi publicado nem agendado.`;
+  return { ok: false, summary: msg, error: msg };
+};
+
+/**
+ * Cartão "Permitir" da série só uma vez: o mesmo pedido (mesma conversa e rede) enquanto um cartão está aberto ou
+ * logo depois de criar a série não abre um 2º cartão nem cria série duplicada (o servidor também recusa: duplicate_series).
+ */
+const SERIES_GUARD_MS = 15 * 60_000;
+const seriesInFlight = new Set<string>();
+const seriesDone = new Map<string, { at: number; summary: string }>();
+const seriesKey = (conv: string | null | undefined, nets: string[], browser: boolean) => `${conv ?? '-'}|${[...nets].sort().join('+')}|${browser ? 'b' : 'a'}`;
+/** Testes: limpa a trava entre casos. */
+export function resetSocialSeriesGuard() { seriesInFlight.clear(); seriesDone.clear(); }
 
 async function defaultCall(body: Record<string, unknown>) {
   const { supabase } = await import('@/integrations/supabase/client');
@@ -118,10 +149,13 @@ export async function runSocial(action: SocialAction, ctx: SocialCtx): Promise<S
     const network = String(args.network ?? '');
     // O cartão mostra o texto exato; o servidor ainda revalida (limite, menções, repetição) antes de publicar.
     const text = String(args.text ?? '');
-    const browser = viaBrowser(args);
+    const q = await quote(call, [network], args, !!args.link);
+    if (q && !q.enough) return shortBalance(q);
+    const browser = q?.via ? q.via === 'browser' : viaBrowser(args);
+    if (browser) (args as Record<string, unknown>).via = 'browser';
     const ok = await ctx.approveApi({
       method: 'PUBLICAR', url: `${NAMES[network] ?? network}${browser ? ' · pelo navegador' : ''}`, host: 'Posts automáticos',
-      reason: `Publicar AGORA na sua conta ${NAMES[network] ?? network}${browser ? ' pelo navegador (a sua sessão no Vertal Navigator)' : ''}:\n\n${text}${args.link && !text.includes(String(args.link)) ? `\n${args.link}` : ''}\n\n${priceFor(browser)}`,
+      reason: `Publicar AGORA na sua conta ${NAMES[network] ?? network}${browser ? ' pelo navegador (a sua sessão no Vertal Navigator)' : ''}:\n\n${text}${args.link && !text.includes(String(args.link)) ? `\n${args.link}` : ''}\n\n${priceFor(browser, q?.perRun ?? null)}`,
       secrets: [], hasBody: true,
     });
     if (!ok) return { ok: false, summary: 'O usuário não autorizou a publicação.', error: 'Publicação não autorizada.' };
@@ -133,46 +167,65 @@ export async function runSocial(action: SocialAction, ctx: SocialCtx): Promise<S
   if (action.op === 'schedule') {
     const nets = (Array.isArray(args.networks) ? args.networks : [args.network]).map(String).filter(Boolean);
     const items = Array.isArray(args.items) ? args.items as Array<Record<string, unknown> | string> : [];
-    const browser = viaBrowser(args);
-    const askedEvery = args.everyHours ? Number(args.everyHours) : null;
-    // Pelo navegador a série é a cada 4 h por padrão e nunca menos (o servidor aplica o mesmo).
-    const every = browser && !args.text ? Math.max(askedEvery ?? BROWSER_MIN_HOURS, BROWSER_MIN_HOURS) : askedEvery;
-    let credits: number | null = null;
-    // 1º rascunho real (por rede) para o cartão; vira o 1º post da série se aprovado.
-    let firstTexts: Record<string, string> = {};
-    if (!args.text && items.length) {
-      const first = typeof items[0] === 'string' ? { name: items[0] } : items[0];
-      const d = await call({ op: 'compose', networks: nets, item: first, mentions: args.mentions, hashtags: args.hashtags, lang: args.lang, tone: args.tone, ...(browser ? { via: 'browser' } : {}) });
-      if (!d.ok) return fail(d.data);
-      for (const x of (d.data.drafts as Array<{ network: string; text?: string; error?: string; credits?: number }>) ?? []) {
-        if (x.text) firstTexts[x.network] = x.text;
-        if (typeof x.credits === 'number') credits = Math.max(credits ?? 0, x.credits);
+    const q = await quote(call, nets, args, items.some((i) => typeof i === 'object' && i && !!(i as Record<string, unknown>).url));
+    if (q && !q.enough) return shortBalance(q);
+    const browser = q?.via ? q.via === 'browser' : viaBrowser(args);
+    if (browser) (args as Record<string, unknown>).via = 'browser';
+    const gkey = seriesKey(ctx.chatConversationId, nets, browser);
+    const done = seriesDone.get(gkey);
+    if (seriesInFlight.has(gkey)) return { ok: false, summary: 'Já há um cartão de aprovação aberto para esta série. Não abri outro: espere o usuário responder.', error: 'Cartão já aberto.' };
+    if (done && Date.now() - done.at < SERIES_GUARD_MS) return { ok: true, summary: dados(`Esta série já foi criada agora há pouco; não criei outra (não repita a ação). ${done.summary}`) };
+    const scheduleSeries = async (): Promise<{ ok: boolean; created: boolean; summary: string; result: SocialOutcome }> => {
+      const wrap = (result: SocialOutcome, created = false) => ({ ok: result.ok, created, summary: result.summary, result });
+      const askedEvery = args.everyHours ? Number(args.everyHours) : null;
+      // Pelo navegador a série é a cada 4 h por padrão e nunca menos (o servidor aplica o mesmo).
+      const every = browser && !args.text ? Math.max(askedEvery ?? BROWSER_MIN_HOURS, BROWSER_MIN_HOURS) : askedEvery;
+      let credits: number | null = q?.perRun != null && nets.length ? Math.round(q.perRun / nets.length) : null;
+      // 1º rascunho real (por rede) para o cartão; vira o 1º post da série se aprovado.
+      let firstTexts: Record<string, string> = {};
+      if (!args.text && items.length) {
+        const first = typeof items[0] === 'string' ? { name: items[0] } : items[0];
+        const d = await call({ op: 'compose', networks: nets, item: first, mentions: args.mentions, hashtags: args.hashtags, lang: args.lang, tone: args.tone, ...(browser ? { via: 'browser' } : {}) });
+        if (!d.ok) return wrap(fail(d.data));
+        for (const x of (d.data.drafts as Array<{ network: string; text?: string; error?: string; credits?: number }>) ?? []) {
+          if (x.text) firstTexts[x.network] = x.text;
+          if (typeof x.credits === 'number') credits = Math.max(credits ?? 0, x.credits);
+        }
+        if (!Object.keys(firstTexts).length) firstTexts = {};
       }
-      if (!Object.keys(firstTexts).length) firstTexts = {};
+      const names = items.map((i) => (typeof i === 'string' ? i : String(i.name ?? ''))).filter(Boolean);
+      const preview = args.text ? String(args.text) : Object.entries(firstTexts).map(([n, t]) => `${NAMES[n] ?? n}:\n${t}`).join('\n\n');
+      const plan = every
+        ? `Depois, um post novo a cada ${every}h${browser ? ' (com alguns minutos de variação, para não parecer robô)' : ''}${names.length > 1 ? `, girando: ${names.slice(0, 10).join(', ')}${names.length > 10 ? '…' : ''}` : ''}. O texto muda a cada vez (sem repetir). Você pode pausar ou cancelar quando quiser; se a rede reclamar de spam, eu paro e aviso.`
+        : `Uma vez só${args.startAt ? `, em ${new Date(String(args.startAt)).toLocaleString('pt-BR')}` : ', agora'}.`;
+      const ok = await ctx.approveApi({
+        method: every ? 'LIGAR SÉRIE' : 'AGENDAR',
+        url: `${nets.map((n) => NAMES[n] ?? n).join(' + ')}${browser ? ' · pelo navegador' : ''}`, host: 'Posts automáticos',
+        reason: `1º post:\n\n${preview}\n\n${plan}${browser ? '\n\nPelo navegador: cada post abre o seu navegador do Vertal com a sua sessão na rede. Se a rede pedir login, captcha ou código, eu pauso a série e te aviso para entrar de novo pelo cartão seguro. Aviso de spam ou conta restrita: eu paro a série.' : ''}\n\n${priceFor(browser, credits)}`,
+        secrets: [], hasBody: true,
+      });
+      if (!ok) return wrap({ ok: false, summary: 'O usuário não aprovou a série.', error: 'Série não aprovada.' });
+      const r = await call({ ...args, ...(every ? { everyHours: every } : {}), op: 'schedule', approved: true, firstTexts });
+      if (!r.ok && r.data.error === 'duplicate_series') return wrap({ ok: true, summary: dados(`Esta série já existia (criada agora há pouco); não criei outra e não repita a ação. ${JSON.stringify(r.data.series ?? {}).slice(0, 800)}`) }, true);
+      if (!r.ok) return wrap(fail({ network: nets[0], ...r.data }));
+      // Pelo navegador e deslogado na rede: a série nasce PAUSADA e o cartão seguro de login já abre.
+      if (typeof r.data.loginRequired === 'string' && typeof r.data.loginUrl === 'string' && r.data.loginUrl) {
+        const network = r.data.loginRequired;
+        return wrap({
+          ok: true, navigatorTask: { task: browserLoginTask(network, r.data.loginUrl), url: r.data.loginUrl },
+          summary: dados(`Série criada e PAUSADA esperando o login no ${NAMES[network] ?? network} (nada publicado). Abrindo o navegador no login: o usuário entra no cartão seguro (você não vê senha nem código). Depois do login, peça para ele dizer "retomar a série". ${JSON.stringify(r.data.series ?? {}).slice(0, 800)}`),
+        }, true);
+      }
+      return wrap({ ok: true, summary: dados(`Série ligada: ${JSON.stringify(r.data).slice(0, 1500)}`) }, true);
+    };
+    seriesInFlight.add(gkey);
+    try {
+      const out = await scheduleSeries();
+      if (out.ok && out.created) seriesDone.set(gkey, { at: Date.now(), summary: out.summary.slice(0, 600) });
+      return out.result;
+    } finally {
+      seriesInFlight.delete(gkey);
     }
-    const names = items.map((i) => (typeof i === 'string' ? i : String(i.name ?? ''))).filter(Boolean);
-    const preview = args.text ? String(args.text) : Object.entries(firstTexts).map(([n, t]) => `${NAMES[n] ?? n}:\n${t}`).join('\n\n');
-    const plan = every
-      ? `Depois, um post novo a cada ${every}h${browser ? ' (com alguns minutos de variação, para não parecer robô)' : ''}${names.length > 1 ? `, girando: ${names.slice(0, 10).join(', ')}${names.length > 10 ? '…' : ''}` : ''}. O texto muda a cada vez (sem repetir). Você pode pausar ou cancelar quando quiser; se a rede reclamar de spam, eu paro e aviso.`
-      : `Uma vez só${args.startAt ? `, em ${new Date(String(args.startAt)).toLocaleString('pt-BR')}` : ', agora'}.`;
-    const ok = await ctx.approveApi({
-      method: every ? 'LIGAR SÉRIE' : 'AGENDAR',
-      url: `${nets.map((n) => NAMES[n] ?? n).join(' + ')}${browser ? ' · pelo navegador' : ''}`, host: 'Posts automáticos',
-      reason: `1º post:\n\n${preview}\n\n${plan}${browser ? '\n\nPelo navegador: cada post abre o seu navegador do Vertal com a sua sessão na rede. Se a rede pedir login, captcha ou código, eu pauso a série e te aviso para entrar de novo pelo cartão seguro. Aviso de spam ou conta restrita: eu paro a série.' : ''}\n\n${priceFor(browser, credits)}`,
-      secrets: [], hasBody: true,
-    });
-    if (!ok) return { ok: false, summary: 'O usuário não aprovou a série.', error: 'Série não aprovada.' };
-    const r = await call({ ...args, ...(every ? { everyHours: every } : {}), op: 'schedule', approved: true, firstTexts });
-    if (!r.ok) return fail({ network: nets[0], ...r.data });
-    // Pelo navegador e deslogado na rede: a série nasce PAUSADA e o cartão seguro de login já abre.
-    if (typeof r.data.loginRequired === 'string' && typeof r.data.loginUrl === 'string' && r.data.loginUrl) {
-      const network = r.data.loginRequired;
-      return {
-        ok: true, navigatorTask: { task: browserLoginTask(network, r.data.loginUrl), url: r.data.loginUrl },
-        summary: dados(`Série criada e PAUSADA esperando o login no ${NAMES[network] ?? network} (nada publicado). Abrindo o navegador no login: o usuário entra no cartão seguro (você não vê senha nem código). Depois do login, peça para ele dizer "retomar a série". ${JSON.stringify(r.data.series ?? {}).slice(0, 800)}`),
-      };
-    }
-    return { ok: true, summary: dados(`Série ligada: ${JSON.stringify(r.data).slice(0, 1500)}`) };
   }
 
   if (action.op === 'resume') {
