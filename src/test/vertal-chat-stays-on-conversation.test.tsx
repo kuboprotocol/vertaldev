@@ -7,7 +7,7 @@
  * Conserto: (1) não recarrega enquanto o chat/builder espera resposta; (2) a conversa aberta fica lembrada
  * na aba e é reaberta (com as mensagens) ao recarregar/remontar.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { installServiceWorkerAutoReload } from '@/lib/swAutoReload';
 import { beginPageBusy, isPageBusy, __resetPageBusyForTests } from '@/lib/pageBusy';
@@ -89,6 +89,12 @@ describe('Vertal Chat: a new site version does not reload the page in the middle
 });
 
 describe('Vertal Chat: the open conversation survives a reload/remount', () => {
+  // O hook é grande: a 1ª importação (transformação a frio) passava de 5 s no runner do motor sob carga
+  // (run eee80f48, 27/12) e derrubava este teste e o seguinte. Aquece a importação fora do tempo dos testes.
+  beforeAll(async () => {
+    await import('@/hooks/useVertalChat');
+  }, 60_000);
+
   it('remembers, reads and clears the conversation per user and per chat screen', () => {
     const key = activeConversationKey('u-1', '/creative/chat');
     expect(key).not.toBe(activeConversationKey('u-1', '/creative/dona-maria-pix'));
