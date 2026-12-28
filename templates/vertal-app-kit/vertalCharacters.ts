@@ -89,8 +89,19 @@ export interface Character {
   /** Motion meter (rad/s): a character that never moves reads ~0. */
   energy(): number;
 }
+/** Fase 11 (Game Kit 4.2): the most a head may roll to one side (rad ≈ 4°). People keep their eyes level. */
+export const HEAD_ROLL_MAX = 0.07;
+/**
+ * Keeps a head upright: the head's roll offset plus the body's (hips + torso + neck) is held within ±max, so a tilt /
+ * shrug / scratch gesture or the idle weight shift never leaves a crooked head. Changes `off.head` in place.
+ */
+export function uprightOffsets(off: Partial<Record<Joint, V3>>, max = HEAD_ROLL_MAX): number {
+  const body = (off.hips?.[2] ?? 0) + (off.torso?.[2] ?? 0) + (off.neck?.[2] ?? 0), h = off.head ?? [0, 0, 0];
+  const total = Math.max(-max, Math.min(max, h[2] + body)); off.head = [h[0], h[1], total - body];
+  return total;
+}
 /** Brings a rigged character to life: idle breathing / weight / glances, gestures, emotion faces. reduceMotion skips fidgets. */
-export function createCharacter(bones: Partial<Record<Joint, Rot>>, opts: { reduceMotion?: boolean; elder?: boolean } = {}): Character {
+export function createCharacter(bones: Partial<Record<Joint, Rot>>, opts: { reduceMotion?: boolean; elder?: boolean; /** max head roll (rad), default 0.07 ≈ 4° */ headRoll?: number } = {}): Character {
   const rest = new Map<Joint, V3>(); for (const [j, b] of Object.entries(bones) as [Joint, Rot][]) rest.set(j, [b.rotation.x, b.rotation.y, b.rotation.z]);
   let t = Math.random() * 10, g: { name: Gesture; t: number; w: number } | null = null, fid = 4 + Math.random() * 6, blinkT = 2, mood: Emotion = "calm", en = 0;
   const f = { ...EMOTIONS.calm };
@@ -119,6 +130,8 @@ export function createCharacter(bones: Partial<Record<Joint, Rot>>, opts: { redu
         for (const [j, v] of Object.entries(d.f(g.t, Math.min(1, kk))) as [Joint, V3][]) add(j, v, g.w);
         if (kk >= 1 && g.w < 0.04) g = null;
       }
+      // fase 11 (Game Kit 4.2): cabeça sempre reta — o giro lateral da cabeça (roll) somado ao do corpo fica em ±4°
+      uprightOffsets(off, opts.headRoll);
       let move = 0;
       for (const [j, b] of Object.entries(bones) as [Joint, Rot][]) {
         const r = rest.get(j)!, o = off[j] ?? [0, 0, 0], left = j.endsWith("L"), v = left ? mirror(o) : o;

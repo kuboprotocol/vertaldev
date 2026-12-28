@@ -69,7 +69,7 @@ describe('v3.6.2 engine director', () => {
     const g = file('src/engine/game.ts');
     expect(g).toMatch(/private fadeMarker\(\)/);
     expect(g).toMatch(/smoothstep\(dl, 1\.5, 4\)/);
-    expect(g).toMatch(/this\.marker\.visible && \(this\.fadeMarker\(\), this\.markerFade > 0\.3\)/);
+    expect(g).toMatch(/this\.marker\.visible && \(this\.fadeMarker\(\), this\.(markerFade|beamFade) > 0\.3\)/); // 4.2.1: the beam's own fade
   });
 });
 
