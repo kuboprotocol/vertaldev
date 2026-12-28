@@ -41,6 +41,8 @@ import {
   topicHead,
   validateChapters,
   EBOOK_CHAPTER_MODE_WORDS,
+  chapterSectionsPrompt,
+  parseSections,
 } from "../../supabase/functions/_shared/ebookPages/core";
 import { decodeMessage } from "../lib/chatAgent/artifacts";
 import { EBOOK_PAGES_TOOL_LINE, buildAgentSystemPrompt, parseAgentAction } from "../../supabase/functions/_shared/chatAgent";
@@ -532,5 +534,37 @@ describe("Motor Vertal de Skills aprende com o e-book", () => {
     expect(src).toContain('reportEbookToMotor(jobId, "success")');
     expect(src).toContain('reportEbookToMotor(jobId, "fail")');
     expect(src).toMatch(/async function reportEbookToMotor[\s\S]*?try \{[\s\S]*?\} catch/);
+  });
+});
+
+describe("livro não fica parado sem o chat", () => {
+  it("varredura do pg_cron chama a etapa parada e entrega o livro pronto; etapa cabe no tempo do Supabase", () => {
+    const job = readFileSync(path.resolve(__dirname, "../../supabase/functions/_shared/ebookPages/job.ts"), "utf8");
+    const idx = readFileSync(path.resolve(__dirname, "../../supabase/functions/creative-ebook/index.ts"), "utf8");
+    expect(job).toContain("export async function sweepEbookJobs");
+    expect(job).toMatch(/deliverEbookJob\(j\.id, false\)/);
+    expect(idx).toContain('body?.action === "sweep"');
+    const budget = Number(/STEP_BUDGET_MS = ([\d_]+)/.exec(job)![1].replace(/_/g, ""));
+    const start = Number(/START_WINDOW_MS = ([\d_]+)/.exec(job)![1].replace(/_/g, ""));
+    expect(budget).toBeLessThanOrEqual(115_000);
+    expect(start).toBeLessThan(budget / 2);
+    const sql = readFileSync(path.resolve(__dirname, "../../supabase/migrations/20261228090000_ebook_sweep_cron.sql"), "utf8");
+    expect(sql).toContain("ebook-jobs-sweep");
+    expect(sql).toContain('"action":"sweep"');
+  });
+});
+
+describe("esboço rápido + subtítulos por capítulo", () => {
+  it("o esboço do livro não pede mais a lista de subtítulos (ficava lento demais)", () => {
+    const job = readFileSync(path.resolve(__dirname, "../../supabase/functions/_shared/ebookPages/job.ts"), "utf8");
+    expect(job).toMatch(/outlinePrompt\(topic, job\.language, job\.chapters, job\.pages\),/);
+    expect(job).toContain("chapterSectionsPrompt(");
+  });
+  it("prompt e leitura dos subtítulos de um capítulo", () => {
+    const m = chapterSectionsPrompt({ title: "L", language: "pt-BR", toc: "1. A\n2. B", chapter: 1, chapterTitle: "B", summary: "s", sections: 10 });
+    expect(m[0].content).toContain("exatamente 10 subtítulos");
+    expect(m[1].content).toContain("Capítulo 2: B");
+    expect(parseSections('```json\n{"sections":["Capítulo 2: Um","um","Dois"]}\n```')).toEqual(["Um", "Dois"]);
+    expect(parseSections("não é json")).toEqual([]);
   });
 });

@@ -23,6 +23,7 @@ import { motorKey } from "../skillsMotor/vault.ts";
 import {
   assembleChapters,
   clampPages,
+  chapterSectionsPrompt,
   cleanUnitText,
   countWords,
   dedupeSections,
@@ -42,6 +43,7 @@ import {
   outlinePrompt,
   pagesOf,
   parseOutline,
+  parseSections,
   planEbook,
   progressPercent,
   readyParts,
@@ -59,11 +61,14 @@ import {
   type WrittenUnit,
 } from "./core.ts";
 
-/** Fim da etapa: tudo termina até aqui (150 s do Supabase − folga). */
-const STEP_BUDGET_MS = 138_000;
-/** Uma parte nova só começa nos primeiros 45 s da etapa (uma parte leva até ~90 s). */
-const START_WINDOW_MS = 45_000;
-const LEASE_SECONDS = 170;
+/** Fim da etapa: tudo termina até aqui. 28/12: com 138 s a etapa morria antes do fim (o Supabase corta o segundo
+ * plano antes dos 150 s), então ficou em 110 s. */
+const STEP_BUDGET_MS = 110_000;
+/** Uma parte nova só começa nos primeiros 30 s da etapa (uma parte leva até ~75 s). */
+const START_WINDOW_MS = 30_000;
+const LEASE_SECONDS = 150;
+/** Esboço: tempo por tentativa. Da 3ª etapa em diante o esboço sai sem a lista de seções (menor e mais rápido). */
+const OUTLINE_TRY_MS = 90_000;
 const UNIT_CONCURRENCY = 8;
 /** Tentativas por parte. Passou disso, a parte é pulada (words = -1) e o complemento cobre as palavras: uma parte
  * ruim não derruba o livro inteiro. */
@@ -371,17 +376,29 @@ async function doOutline(job: Job, deadline: number): Promise<boolean> {
   const admin = supaAdmin();
   await admin.from("ebook_jobs").update({ status: "outline" }).eq("id", job.id);
   const plan = planEbook(job.pages, job.mode === "chapters" ? { chapters: job.chapters, targetWords: job.target_words } : {});
+  // O esboço vem sem subtítulos (rápido); os subtítulos de cada capítulo vêm depois, numa chamada pequena por capítulo.
   const sections = sectionsPerChapter(Math.round(job.target_words / Math.max(1, job.chapters)));
   const topic = job.title_hint ? `Título: ${job.title_hint}\n\n${job.topic}` : job.topic;
   let r: { content: string };
   try {
-    r = await ebookChatEx(outlinePrompt(topic, job.language, job.chapters, job.pages, sections), Math.min(12_000, 800 + job.chapters * (220 + sections * 24)), { json: true, deadline, perTryMs: 100_000 });
+    r = await ebookChatEx(outlinePrompt(topic, job.language, job.chapters, job.pages), Math.min(8_000, 800 + job.chapters * 220), { json: true, deadline, perTryMs: OUTLINE_TRY_MS });
   } catch (e) {
-    if (job.steps < 4) return true; // IA lenta ou fora do ar: tenta o esboço de novo na próxima etapa
+    if (job.steps < 6) return true; // IA lenta ou fora do ar: tenta o esboço de novo na próxima etapa
     throw e;
   }
   const outline = parseOutline(r.content, job.topic, job.chapters);
   if (job.title_hint && (!outline.title || outline.title === job.topic.slice(0, 200))) outline.title = job.title_hint;
+  // Subtítulos por capítulo, todos ao mesmo tempo (cada um ~10 s). Capítulo sem resposta segue sem a lista: as partes
+  // ainda recebem os subtítulos já usados e o fim da parte anterior.
+  const toc = outline.chapters.map((c, i) => `${i + 1}. ${c.title}`).join("\n");
+  await Promise.all(outline.chapters.map(async (c, i) => {
+    if (c.sections?.length) return;
+    try {
+      const sr = await ebookChatEx(chapterSectionsPrompt({ title: outline.title, language: job.language, toc, chapter: i, chapterTitle: c.title, summary: c.summary, sections }), 900, { json: true, deadline, perTryMs: Math.min(45_000, Math.max(8_000, deadline - Date.now() - 5_000)) });
+      const list = parseSections(sr.content);
+      if (list.length) c.sections = list;
+    } catch { /* segue sem a lista deste capítulo */ }
+  }));
   const rows = plan.units.map((u) => ({ job_id: job.id, idx: u.idx, chapter: u.chapter, part: u.part, parts: u.parts, target_words: u.targetWords }));
   const { error } = await admin.from("ebook_job_parts").upsert(rows, { onConflict: "job_id,idx", ignoreDuplicates: true });
   if (error) throw new Error("parts_insert_failed");
@@ -548,4 +565,28 @@ async function failJob(jobId: string, reason: string): Promise<void> {
   await admin.from("ebook_jobs").update({ status: "failed", error: reason.slice(0, 200), refunded }).eq("id", jobId);
   await kickNextQueued(jobId);
   await reportEbookToMotor(jobId, "fail");
+}
+
+// ── varredura (pg_cron a cada minuto) ───────────────────────────────────────────────────────────────────────────────
+/**
+ * Livro parado (etapa morreu e ninguém está consultando o andamento) ou pronto e não entregue: chama a próxima etapa
+ * ou entrega na conversa. Não precisa de login: só faz andar o que já existe (a vez de cada etapa é atômica).
+ */
+export async function sweepEbookJobs(): Promise<{ kicked: number; delivered: number }> {
+  const admin = supaAdmin();
+  const now = Date.now();
+  const { data: stuck } = await admin.from("ebook_jobs").select("id,lease_until,updated_at")
+    .not("status", "in", "(done,failed)").lt("updated_at", new Date(now - 30_000).toISOString()).gt("created_at", new Date(now - 24 * 3_600_000).toISOString())
+    .order("updated_at", { ascending: true }).limit(10);
+  let kicked = 0;
+  for (const j of (stuck ?? []) as Array<{ id: string; lease_until: string | null }>) {
+    if (j.lease_until && Date.parse(j.lease_until) > now) continue;
+    await kickStep(j.id);
+    kicked++;
+  }
+  const { data: ready } = await admin.from("ebook_jobs").select("id")
+    .eq("status", "done").is("delivered_at", null).not("conversation_id", "is", null).lt("updated_at", new Date(now - 60_000).toISOString()).limit(5);
+  let delivered = 0;
+  for (const j of (ready ?? []) as Array<{ id: string }>) if (await deliverEbookJob(j.id, false)) delivered++;
+  return { kicked, delivered };
 }
