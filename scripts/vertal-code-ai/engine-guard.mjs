@@ -1291,7 +1291,16 @@ export function vertalAutocutAllow(violations, mergeBase) {
  * Game Agents (GAME_AGENTS, docs/GAME-AGENTS.md): o agente de jogos compartilhado entra no creative-router (tool
  * "gamekit" + ferramenta game_agent do chat), no prompt do chat e no runAction — uma linha por ponto de ligação, com o
  * marcador. Nenhuma linha existente sai ou muda. Coberto por src/test/game-agents.test.ts.
+ * No motor do Vibe Code (vibe-code-agent/index.ts, fase 11, teste ao vivo) entram só linhas NOVAS marcadas GAME_AGENTS
+ * e a troca exata das 4 linhas de GAME_AGENTS_REPLACED (robustChat, projeto próprio, sem navegador, sem ask_chat).
  */
+export const GAME_AGENTS_ENGINE = 'supabase/functions/vibe-code-agent/index.ts';
+export const GAME_AGENTS_REPLACED = [
+  "const robustChat = origin === \"vertal_chat\" && personaV2Allowed(loadPersonaV2Config(Deno.env.toObject()), userId);",
+  "projectId = (await freshProjectForChatRequest({ env: Deno.env.toObject(), admin, userClient, userId, lang: vibeUserLang.enabled ? vibeUserLang.lang : \"pt\", send }, { origin, projectId, conversationId: body.conversationId, prompt })) ?? projectId; // VIBE_HANDOFF_PROJECT: pedido do Vertal Chat em conversa nova sem projeto escolhido → projeto novo antes de qualquer arquivo (VIBE_USER_LANG: idioma do passo)",
+  "const allowedBrowser = canUseBrowser(origin, browserRequests);",
+  "const allowed = canAskChat(origin, chatDelegations);",
+];
 export const GAME_AGENTS_FLAGGED = [
   'supabase/functions/creative-router/index.ts',
   'supabase/functions/_shared/chatAgent.ts',
@@ -1301,7 +1310,7 @@ export const GAME_AGENTS_LINE = /GAME_AGENTS/;
 export function gameAgentsAllow(violations, mergeBase) {
   if (!mergeBase) return violations;
   const own = new Map();
-  for (const f of GAME_AGENTS_FLAGGED) {
+  for (const f of [...GAME_AGENTS_FLAGGED, GAME_AGENTS_ENGINE]) {
     const set = new Set();
     let diff = '';
     try { diff = git(['diff', '-U0', mergeBase, '--', f]); } catch { diff = ''; }
@@ -1324,7 +1333,9 @@ export function gameAgentsAllow(violations, mergeBase) {
       continue;
     }
     const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
-    if (m && own.get(m[1])?.has(m[2])) violations.splice(i, 1);
+    if (m && own.get(m[1])?.has(m[2])) { violations.splice(i, 1); continue; }
+    const r = /^(.+?): linha existente removida\/alterada: (.*)$/.exec(violations[i]);
+    if (r && r[1] === GAME_AGENTS_ENGINE && GAME_AGENTS_REPLACED.some((t) => t.slice(0, 120) === r[2])) violations.splice(i, 1);
   }
   return violations;
 }

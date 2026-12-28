@@ -604,7 +604,7 @@ Deno.serve(async (req) => {
     origin?: string;
     delegationDepth?: number;
     /** GAME_AGENTS: pedido do agente de jogos (creative-router gamekit) — grava como Vibe Code, sem ask_chat nem navegador. */
-    gameAgent?: boolean;
+    gameAgent?: boolean; // GAME_AGENTS
     delegate?: unknown;
     /** Conversa do Vertal Chat que delegou (vai para agent_state.handoff). */
     chatConversationId?: string;
