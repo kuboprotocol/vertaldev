@@ -75,6 +75,7 @@ import { VoiceCloneError, browserVoiceLang, listVoices, startSing, startSpeak, w
 import { chatMusicActionLabel, chatMusicFixClientOn, runChatMusic } from '@/lib/chatMusic/runChatMusic'; // CHAT_MUSIC_FIX: música (e música com a voz clonada) com erro honesto e canto em seguida
 import { voiceServerLang as chatMusicLang } from '@/lib/voiceClone/i18n'; // CHAT_MUSIC_FIX
 import { runEbookPages } from '@/lib/ebookPages/client'; // EBOOK_PAGES: e-book com o número de páginas pedido, escrito em etapas no servidor
+import { ebookTitleHint } from '@/lib/ebookPages/client'; // EBOOK_PAGES (28/12/2026): título dado pela pessoa (esboço + casar pedido repetido)
 
 export interface ApiApprovalRequest {
   method: string;
@@ -1450,6 +1451,16 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
       case 'music':
         return await runMusic(action, ctx);
       case 'ebook': {
+        if (action.topic) { // EBOOK_PAGES (28/12/2026): todo e-book do chat (páginas ou capítulos) vai pelo trabalho em etapas, ligado à conversa; o caminho antigo abaixo fica sem uso
+          const ebookPagesReq = 'pages' in action && action.pages ? action.pages : undefined; // EBOOK_PAGES
+          const ebookPagesRun = await runEbookPages({ topic: action.topic, ...(ebookPagesReq ? { pages: ebookPagesReq } : { chapters: action.chapters }), conversationId: ctx.chatConversationId ?? null, title: ebookTitleHint(action.topic) }, { invoke: (fn, o) => supabase.functions.invoke(fn, o), idempotencyKey: crypto.randomUUID(), onProgress: ctx.onProgress }); // EBOOK_PAGES
+          if (!ebookPagesRun.ok && ebookPagesRun.stillRunning) return { result: { tool: 'ebook', ok: true, summary: `${ebookPagesRun.message} (O livro segue sendo escrito no servidor e será gravado nesta conversa quando terminar: diga isso em uma frase, sem pedir desculpas longas e sem gerar outro.)` } }; // EBOOK_PAGES
+          if (!ebookPagesRun.ok) return fail('ebook', ebookPagesRun.message); // EBOOK_PAGES
+          const ebookPagesSize = `${ebookPagesRun.chapters ? `${ebookPagesRun.chapters} capítulos, ` : ''}${ebookPagesRun.pages} páginas${ebookPagesReq ? ` (pedido: ${ebookPagesRun.pagesRequested})` : ''}`; // EBOOK_PAGES
+          const ebookPagesCharged = ebookPagesRun.attached ? 'mesmo pedido de antes, sem cobrar de novo' : `${ebookPagesRun.credits} créditos`; // EBOOK_PAGES
+          if (ebookPagesRun.deliveredByServer) return { result: { tool: 'ebook', ok: true, summary: `Ebook "${ebookPagesRun.title}" (${ebookPagesSize}) já foi entregue nesta conversa, na mensagem com o cartão do livro (${ebookPagesCharged}). Não gere de novo.` } }; // EBOOK_PAGES
+          return { artifact: { id: ctx.newId(), kind: 'ebook', title: ebookPagesRun.title || titleFrom(action.topic), content: ebookPagesRun.content, cover: ebookPagesRun.cover }, result: { tool: 'ebook', ok: true, summary: `Ebook "${ebookPagesRun.title}" com ${ebookPagesSize}; ${ebookPagesCharged}. O cartão tem Ler, PDF e EPUB.` } }; // EBOOK_PAGES
+        } // EBOOK_PAGES
         if ('pages' in action && action.pages) { const ebookPagesOut = await runEbookPages({ topic: action.topic, pages: action.pages }, { invoke: (fn, o) => supabase.functions.invoke(fn, o), idempotencyKey: crypto.randomUUID(), onProgress: ctx.onProgress }); if (!ebookPagesOut.ok) return fail('ebook', ebookPagesOut.message); return { artifact: { id: ctx.newId(), kind: 'ebook', title: ebookPagesOut.title || titleFrom(action.topic), content: ebookPagesOut.content, cover: ebookPagesOut.cover }, result: { tool: 'ebook', ok: true, summary: `Ebook "${ebookPagesOut.title}" com ${ebookPagesOut.pages} páginas (pedido: ${ebookPagesOut.pagesRequested}; ${ebookPagesOut.credits} créditos).` } }; } // EBOOK_PAGES
         const { data, error } = await supabase.functions.invoke('creative-ebook', {
           body: { topic: action.topic, chapters: action.chapters },

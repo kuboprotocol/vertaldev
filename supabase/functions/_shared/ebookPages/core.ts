@@ -118,10 +118,10 @@ export function chaptersFor(pages: number): number {
   return Math.min(Math.max(Math.round(pages / EBOOK_PAGES_PER_CHAPTER), EBOOK_PAGES_MIN_CHAPTERS), EBOOK_PAGES_MAX_CHAPTERS);
 }
 
-/** Divide o livro em capítulos e partes com o total exato de palavras. */
-export function planEbook(pages: number): EbookPlan {
-  const targetWords = pages * EBOOK_WORDS_PER_PAGE;
-  const chapters = chaptersFor(pages);
+/** Divide o livro em capítulos e partes com o total exato de palavras. `opts` = modo por capítulos (EbookStudio). */
+export function planEbook(pages: number, opts: { chapters?: number; targetWords?: number } = {}): EbookPlan {
+  const targetWords = opts.targetWords ?? pages * EBOOK_WORDS_PER_PAGE;
+  const chapters = opts.chapters ? Math.min(Math.max(Math.round(opts.chapters), 1), EBOOK_PAGES_MAX_CHAPTERS) : chaptersFor(pages);
   const units: EbookUnitPlan[] = [];
   const base = Math.floor(targetWords / chapters);
   let rest = targetWords - base * chapters;
@@ -226,7 +226,12 @@ export function trimExcess<T extends WrittenUnit>(written: T[], targetWords: num
   return units.map(({ paras, ...u }) => ({ ...u, text: paras.join("\n\n") }) as unknown as T);
 }
 
-/** Prompt de uma parte. `parts` = 0 para partes de complemento. */
+/** Prompt de uma parte. `parts` = 0 para partes de complemento.
+ *
+ * 28/12/2026: as partes de um capítulo eram escritas às cegas (em paralelo, sem saber o que a outra parte dizia) e o
+ * livro saía repetido: o mesmo subtítulo três vezes no mesmo capítulo ("A Privatização do Panóptico" ×3). Agora cada
+ * parte recebe as SEÇÕES que são dela (do esboço), as que são das outras partes, o fim da parte anterior e os
+ * subtítulos que o capítulo já tem. */
 export function unitPrompt(args: {
   title: string;
   language: string;
@@ -237,6 +242,14 @@ export function unitPrompt(args: {
   part: number;
   parts: number;
   targetWords: number;
+  /** Seções (subtítulos ##) que esta parte escreve. */
+  sections?: string[];
+  /** Seções do capítulo que ficam com as outras partes (não escrever). */
+  otherSections?: string[];
+  /** Fim da parte anterior do capítulo (para continuar do ponto certo). */
+  previousTail?: string;
+  /** Subtítulos que o capítulo já tem (não repetir). */
+  usedHeadings?: string[];
 }): Array<{ role: "system" | "user"; content: string }> {
   const { title, language, toc, chapterTitle, chapterSummary, chapter, part, parts, targetWords } = args;
   const where = parts === 0
@@ -244,39 +257,182 @@ export function unitPrompt(args: {
     : parts === 1
     ? "Escreva o capítulo inteiro, com abertura e um fechamento que conecte ao próximo capítulo."
     : part === 0
-    ? `Esta é a parte 1 de ${parts} do capítulo: abra o capítulo e desenvolva o primeiro terço do assunto. Não feche o capítulo.`
+    ? `Esta é a parte 1 de ${parts} do capítulo: abra o capítulo e desenvolva o começo do assunto. Não feche o capítulo.`
     : part === parts - 1
     ? `Esta é a parte ${part + 1} de ${parts} (a última) do capítulo: continue o assunto sem reintroduzir o capítulo e termine com um fechamento que conecte ao próximo capítulo.`
     : `Esta é a parte ${part + 1} de ${parts} do capítulo: continue o assunto do ponto onde a parte anterior parou, sem reintroduzir o capítulo e sem fechá-lo.`;
+  const sections = (args.sections ?? []).filter(Boolean);
+  const others = (args.otherSections ?? []).filter(Boolean);
+  const used = (args.usedHeadings ?? []).filter(Boolean);
+  const plan = [
+    sections.length ? `Escreva exatamente estas seções, nesta ordem, cada uma com o seu subtítulo (##):\n${sections.map((x) => `- ${x}`).join("\n")}` : "",
+    others.length ? `Estas seções do capítulo ficam com OUTRAS partes: não escreva sobre elas nem antecipe o conteúdo delas:\n${others.map((x) => `- ${x}`).join("\n")}` : "",
+    used.length ? `O capítulo já tem estes subtítulos: não repita nenhum deles nem o assunto deles:\n${used.map((x) => `- ${x}`).join("\n")}` : "",
+    args.previousTail ? `A parte anterior terminou assim (continue a partir daqui, sem repetir):\n"""\n${args.previousTail}\n"""` : "",
+  ].filter(Boolean).join("\n\n");
   return [
     {
       role: "system",
-      content: `Você é um autor profissional escrevendo o livro "${title}" em ${language}. Sumário:\n${toc}\n\n${where}\nEscreva cerca de ${targetWords} palavras (nem muito menos, nem muito mais), em markdown, com subtítulos (##), parágrafos completos e exemplos práticos. Não escreva o título do capítulo (#) no começo. Responda só com o texto do livro.`,
+      content: `Você é um autor profissional escrevendo o livro "${title}" em ${language}. Sumário:\n${toc}\n\n${where}${plan ? `\n\n${plan}` : ""}\n\nEscreva cerca de ${targetWords} palavras (nem muito menos, nem muito mais), em markdown, com subtítulos (##), parágrafos completos e exemplos práticos. Não escreva o título do capítulo (#) no começo. Termine com uma frase completa. Responda só com o texto do livro.`,
     },
     { role: "user", content: `Capítulo ${chapter + 1}: ${chapterTitle}\nResumo: ${chapterSummary}` },
   ];
 }
 
-export type Outline = { title: string; subtitle?: string; chapters: { title: string; summary: string }[] };
+export type Outline = { title: string; subtitle?: string; chapters: { title: string; summary: string; sections?: string[] }[] };
 
-export function outlinePrompt(topic: string, language: string, chapters: number, pages: number) {
+/** Seções (subtítulos ##) por capítulo pedidas no esboço: ~1 a cada 400 palavras, de 3 a 16. */
+export function sectionsPerChapter(chapterWords: number): number {
+  return Math.min(16, Math.max(3, Math.round(chapterWords / 400)));
+}
+
+export function outlinePrompt(topic: string, language: string, chapters: number, pages: number, sections = 0) {
+  const sec = sections > 0
+    ? ` Cada capítulo tem "sections": uma lista de exatamente ${sections} subtítulos (##) diferentes, em ordem, sem repetir assunto dentro do capítulo nem entre capítulos.`
+    : "";
   return [
     {
       role: "system" as const,
-      content: `Você é um editor-chefe de livros best-seller. Planeje um eBook de ${pages} páginas em ${language}. Responda APENAS JSON: {"title": string, "subtitle": string, "chapters": [{"title": string, "summary": string}]} com exatamente ${chapters} capítulos, em ordem lógica, sem repetição de conteúdo. Cada "summary" tem 2 a 3 frases dizendo o que o capítulo cobre.`,
+      content: `Você é um editor-chefe de livros best-seller. Planeje um eBook de ${pages} páginas em ${language}. Responda APENAS JSON: {"title": string, "subtitle": string, "chapters": [{"title": string, "summary": string${sections > 0 ? ', "sections": [string]' : ""}}]} com exatamente ${chapters} capítulos, em ordem lógica, sem repetição de conteúdo. Cada "summary" tem 2 a 3 frases dizendo o que o capítulo cobre. Não numere os títulos dos capítulos (nada de "Capítulo 1:").${sec}`,
     },
     { role: "user" as const, content: topic },
   ];
 }
 
+/** Tira numeração do título do capítulo ("Capítulo 3: X" → "X"); o livro já numera ("# Capítulo 3 — X"). */
+export function cleanChapterTitle(raw: string): string {
+  const t = String(raw ?? "").replace(/^\s*#+\s*/, "").trim();
+  let c = t;
+  // "Capítulo 2 — Capítulo 1: X" (o livro já numera e o esboço também numerou) → "X"
+  for (let i = 0; i < 3; i++) {
+    const next = c.replace(/^(cap[ií]tulo|chapter|cap\.)\s*(n[ºo°.]\s*)?[\divxlc]+\s*[—–:.\-]\s*/i, "").replace(/^\d{1,2}\s*[—–:.)\-]\s+/, "").trim();
+    if (next === c) break;
+    c = next;
+  }
+  return (c || t).slice(0, 200);
+}
+
+const normHeading = (h: string) => String(h ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
 export function parseOutline(raw: string, topic: string, chapters: number): Outline {
   let o: Partial<Outline> = {};
   try { o = JSON.parse(String(raw ?? "").replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch { /* fallback abaixo */ }
+  const seen = new Set<string>();
   const list = Array.isArray(o.chapters)
-    ? o.chapters.filter((c) => c && c.title).slice(0, chapters).map((c) => ({ title: String(c.title).slice(0, 200), summary: String(c.summary ?? topic).slice(0, 1_000) }))
+    ? o.chapters.filter((c) => c && c.title).slice(0, chapters).map((c) => {
+      const sections = Array.isArray(c.sections)
+        ? c.sections.map((x) => cleanChapterTitle(String(x ?? "")).slice(0, 160)).filter((x) => {
+          const k = normHeading(x);
+          if (!k || seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        }).slice(0, 24)
+        : [];
+      return { title: cleanChapterTitle(String(c.title)), summary: String(c.summary ?? topic).slice(0, 1_000), ...(sections.length ? { sections } : {}) };
+    })
     : [];
   while (list.length < chapters) list.push({ title: `Parte ${list.length + 1}`, summary: topic });
   return { title: String(o.title || topic).slice(0, 200), subtitle: o.subtitle ? String(o.subtitle).slice(0, 300) : undefined, chapters: list };
+}
+
+/** Seções do capítulo que cabem à parte `part` de `parts` (blocos contíguos; parte de complemento = nenhuma). */
+export function sectionsForPart(sections: string[] | undefined, part: number, parts: number): { mine: string[]; others: string[] } {
+  const all = (sections ?? []).filter(Boolean);
+  if (!all.length || parts <= 0) return { mine: [], others: all };
+  if (parts === 1) return { mine: all, others: [] };
+  const per = all.length / parts;
+  const from = Math.round(part * per);
+  const to = part === parts - 1 ? all.length : Math.round((part + 1) * per);
+  const mine = all.slice(from, Math.max(to, from + (from < all.length ? 1 : 0)));
+  return { mine, others: all.filter((x) => !mine.includes(x)) };
+}
+
+/** Subtítulos (##…) de um texto, na ordem. */
+export function headingsOf(text: string): string[] {
+  return String(text ?? "").split("\n").filter((l) => /^#{2,6}\s+\S/.test(l)).map((l) => l.replace(/^#{2,6}\s+/, "").trim());
+}
+
+/** Últimas ~`words` palavras de um texto (fim da parte anterior). */
+export function tailWords(text: string, words = 120): string {
+  const w = String(text ?? "").trim().split(/\s+/).filter(Boolean);
+  return w.slice(-words).join(" ");
+}
+
+/**
+ * Tira de `text` as seções (## subtítulo + texto até o próximo ##) cujo subtítulo já está em `used` ou já apareceu
+ * antes no próprio texto. Um subtítulo "Capítulo N: X" vira "X". `used` recebe os subtítulos que ficaram.
+ */
+export function dropRepeatedSections(text: string, used: Set<string> = new Set()): { text: string; removed: number } {
+  const lines = String(text ?? "").split("\n");
+  const kept: string[] = [];
+  let skipping = false;
+  let removed = 0;
+  for (const l of lines) {
+    const m = /^(#{2,6})\s+(.+)$/.exec(l);
+    if (m) {
+      const clean = cleanChapterTitle(m[2]);
+      const k = normHeading(clean);
+      if (k && used.has(k)) { skipping = true; removed++; continue; }
+      if (k) used.add(k);
+      skipping = false;
+      kept.push(`${m[1]} ${clean}`);
+      continue;
+    }
+    if (!skipping) kept.push(l);
+  }
+  return { text: removed ? kept.join("\n").replace(/\n{3,}/g, "\n\n").trim() : kept.join("\n"), removed };
+}
+
+/**
+ * Tira seções repetidas dentro de cada capítulo (mantém a primeira). Não muda a ordem. `changed` = idx das partes
+ * alteradas. Uso: na montagem (e na conta do complemento), em memória.
+ */
+export function dedupeSections<T extends WrittenUnit>(written: T[]): { units: T[]; changed: number[] } {
+  const order = [...written].sort((a, b) => a.chapter - b.chapter || (a.part - b.part) || a.idx - b.idx);
+  const seenByChapter = new Map<number, Set<string>>();
+  const changed: number[] = [];
+  const out = new Map<number, T>();
+  for (const u of order) {
+    const seen = seenByChapter.get(u.chapter) ?? new Set<string>();
+    seenByChapter.set(u.chapter, seen);
+    const r = dropRepeatedSections(u.text, seen);
+    if (r.removed) changed.push(u.idx);
+    out.set(u.idx, { ...u, text: r.removed ? r.text : u.text });
+  }
+  return { units: written.map((u) => out.get(u.idx)!), changed };
+}
+
+/**
+ * Partes que podem ser escritas agora: dentro de um capítulo, em ordem (a parte k espera todas as anteriores do
+ * capítulo, inclusive as de complemento); capítulos diferentes andam em paralelo.
+ */
+export function readyParts<T extends { idx: number; chapter: number; part: number; parts: number; words: number }>(parts: T[]): T[] {
+  return parts
+    // words -1 = parte pulada depois de várias tentativas (conta como resolvida: o capítulo segue).
+    .filter((p) => !p.words && parts.every((o) => o.chapter !== p.chapter || o.part >= p.part || o.words !== 0))
+    .sort((a, b) => a.part - b.part || a.chapter - b.chapter);
+}
+
+/** Capítulo que termina no meio da frase: corta até o fim da última frase completa (nunca deixa vazio). */
+export function fixChapterEnding(content: string): string {
+  const t = String(content ?? "").trimEnd();
+  const end = t.replace(/[*_)\]"'»”’\s]+$/, "");
+  if (!t || /[.!?…:;]$/.test(end)) return t;
+  const m = /[\s\S]*[.!?…](?:[*_)\]"'»”’]*)(?=\s|$)/.exec(t);
+  if (!m || countWords(m[0]) < countWords(t) * 0.5) return `${t}.`;
+  return m[0].trimEnd();
+}
+
+/** Validação final: todo capítulo tem texto e termina numa frase completa. Devolve os problemas (vazio = ok). */
+export function validateChapters(chapters: Array<{ title: string; content: string }>, minWordsPerChapter = 150): string[] {
+  const issues: string[] = [];
+  chapters.forEach((c, i) => {
+    const w = countWords(c.content);
+    if (w < minWordsPerChapter) issues.push(`capítulo ${i + 1} curto (${w} palavras)`);
+    const end = c.content.trim().replace(/[*_)\]"'»”’\s]+$/, "");
+    if (w && !/[.!?…:;]$/.test(end)) issues.push(`capítulo ${i + 1} termina no meio da frase`);
+  });
+  return issues;
 }
 
 /** Junta as partes escritas em capítulos (na ordem do capítulo e da parte). */
@@ -298,4 +454,98 @@ export function progressPercent(status: string, done: number, total: number): nu
   if (status === "finishing") return 95;
   if (!total) return 5;
   return Math.min(92, 5 + Math.round((done / total) * 87));
+}
+
+/** Modo por capítulos (EbookStudio / pedido sem páginas): palavras por capítulo, como o prompt antigo (1.200–1.600). */
+export const EBOOK_CHAPTER_MODE_WORDS = 1_400;
+
+/**
+ * Chave do pedido para não abrir dois livros iguais ("Continue" no chat, clique duplo): começo do tema até ":" / "—" /
+ * ponto, sem acento e sem pontuação, mais o tamanho. O mesmo livro pedido com outra explicação depois dos ":" casa.
+ */
+export function topicHead(topic: string): string {
+  const head = String(topic ?? "").split(/[:—–\n]|\.\s|\s-\s/)[0] ?? "";
+  return normHeading(head).slice(0, 80);
+}
+
+/** Mensagem do chat com o e-book pronto (mesmo formato do encodeMessage do cliente: texto + marcador base64). */
+export function ebookChatMessage(args: { artifactId: string; title: string; content: string; cover?: string | null; pages: number; chapters: number }): string {
+  const text = `Seu e-book **${args.title.replace(/\*/g, "")}** ficou pronto: ${args.chapters} capítulos, cerca de ${args.pages} páginas. Abra o cartão abaixo para ler ou baixar.`;
+  const payload = JSON.stringify({
+    v: 1,
+    artifacts: [{ id: args.artifactId, kind: "ebook", title: args.title, content: args.content, ...(args.cover ? { cover: args.cover } : {}) }],
+    panels: [],
+    errors: [],
+  });
+  const bytes = new TextEncoder().encode(payload);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `${text}\n\n<!--vertal-chat:${btoa(bin)}-->`;
+}
+
+/** Pedido de e-book já em andamento (ou pronto e ainda não entregue) que um novo pedido deve reaproveitar. */
+export type EbookJobLite = {
+  id: string;
+  status: string;
+  topic_key: string | null;
+  title_key?: string | null;
+  conversation_id: string | null;
+  created_at: string;
+  delivered_at: string | null;
+};
+
+export const EBOOK_REPEAT_WINDOW_MS = 3 * 60 * 60_000;
+
+/**
+ * "Continue" no chat ou clique duplo: o mesmo livro pedido de novo em até 3 h não abre outro trabalho nem cobra de
+ * novo. Casa: (a) trabalho ainda escrevendo com o mesmo tema, o mesmo título ou na mesma conversa; (b) trabalho pronto
+ * que o chat ainda não recebeu, com o mesmo tema ou título. Pronto e entregue = pedido novo (a pessoa quer outro).
+ */
+export function findRepeatJob<T extends EbookJobLite>(
+  jobs: T[],
+  req: { topicKey: string; titleKey?: string | null; conversationId?: string | null; now: number },
+): T | null {
+  const sameBook = (j: T) => (!!req.topicKey && j.topic_key === req.topicKey) || (!!req.titleKey && !!j.title_key && j.title_key === req.titleKey);
+  const recent = jobs
+    .filter((j) => req.now - Date.parse(j.created_at) <= EBOOK_REPEAT_WINDOW_MS && j.status !== "failed")
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  for (const j of recent) {
+    const active = j.status !== "done";
+    if (active && (sameBook(j) || (!!req.conversationId && j.conversation_id === req.conversationId))) return j;
+    if (!active && !j.delivered_at && sameBook(j)) return j;
+  }
+  return null;
+}
+
+/** Título dado pelo chat → chave para casar pedidos repetidos. */
+export function titleKey(title: unknown): string {
+  return normHeading(cleanChapterTitle(String(title ?? ""))).slice(0, 80);
+}
+
+/**
+ * Relato do e-book para o Motor Vertal de Skills (o motor só aprende no fim do turno do chat, e o livro termina depois
+ * dele). Texto = o pedido da pessoa (última mensagem dela na conversa antes do livro) ou o tema. Passos reais.
+ */
+export function ebookMotorReport(args: {
+  requestText?: string | null;
+  topic: string;
+  outcome: "success" | "fail";
+  chapters?: number;
+  pages?: number;
+  parts?: number;
+  skipped?: number;
+  delivered?: boolean;
+  error?: string | null;
+}): { text: string; outcome: "success" | "fail"; steps: Array<{ tool: string; ok: boolean; note?: string }> } {
+  const text = String(args.requestText ?? "").trim() || String(args.topic ?? "").trim();
+  if (args.outcome === "fail") {
+    return { text, outcome: "fail", steps: [{ tool: "ebook", ok: false, note: String(args.error ?? "ebook_failed").slice(0, 120) }] };
+  }
+  const steps = [
+    { tool: "ebook_esboco", ok: true, note: `${args.chapters ?? 0} capítulos com seções planejadas` },
+    { tool: "ebook_partes", ok: true, note: `${args.parts ?? 0} partes em ordem por capítulo${args.skipped ? `, ${args.skipped} puladas` : ""}` },
+    { tool: "ebook_montagem", ok: true, note: `${args.pages ?? 0} páginas, sem seções repetidas` },
+  ];
+  if (args.delivered !== undefined) steps.push({ tool: "ebook_entrega_chat", ok: args.delivered, note: args.delivered ? "cartão do livro na conversa" : "sem conversa" });
+  return { text, outcome: "success", steps };
 }
