@@ -34,7 +34,8 @@ export const EBOOK_PAGES_MAX_CHAPTERS = 20;
 /** Páginas por capítulo, em média. */
 export const EBOOK_PAGES_PER_CHAPTER = 15;
 /** Tamanho máximo de uma parte (uma chamada de IA). ~1.250 palavras ≈ 2.500 tokens em português. */
-export const EBOOK_UNIT_MAX_WORDS = 1_250;
+/** 28/12: 1.250 palavras não cabiam na etapa (110 s) com o modelo lento: complemento de 1.250 ficava em laço. */
+export const EBOOK_UNIT_MAX_WORDS = 900;
 /** Partes extras: no máximo estas rodadas de complemento. */
 export const EBOOK_MAX_TOPUP_ROUNDS = 3;
 

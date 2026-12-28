@@ -576,3 +576,12 @@ describe("parte que nunca cabe na etapa não vira laço", () => {
     expect(Number(/UNIT_MAX_TRIES = (\d+)/.exec(job)![1])).toBeLessThanOrEqual(8);
   });
 });
+
+describe("cada parte cabe na etapa", () => {
+  it("partes e complementos de no máximo 900 palavras", () => {
+    expect(EBOOK_UNIT_MAX_WORDS).toBeLessThanOrEqual(900);
+    expect(planEbook(199).units.every((u) => u.targetWords <= 900)).toBe(true);
+    const extra = topUpUnits([{ idx: 0, chapter: 0, part: 0, text: "x" }], { targetWords: 5_000, chapters: 1 });
+    expect(extra.every((u) => u.targetWords <= 900)).toBe(true);
+  });
+});
