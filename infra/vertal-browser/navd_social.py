@@ -30,9 +30,10 @@ from typing import Any, Awaitable, Callable
 NETWORKS = ("x", "instagram", "facebook", "linkedin", "threads")
 
 # "simulated" = fluxo inteiro testado em página simulada (test_navd_social.py, Chromium headless);
-# "live_logout" = detecção de "deslogado" conferida também no site real. Publicação real: nenhum ainda.
+# "live_logout" = detecção de "deslogado" conferida também no site real; "live_dryrun" = login, editor e botão
+# conferidos no site real logado sem publicar.
 FLOW_STATUS = {
-    "x": "simulated",
+    "x": "live_dryrun",  # site novo do X: prévia (dryRun) conferida no X real logado em 28/12/2026
     "instagram": "simulated",
     "facebook": "simulated",
     "linkedin": "simulated",
@@ -47,25 +48,53 @@ LOGIN_URLS = {
     "threads": "https://www.threads.com/login",
 }
 
+NETWORK_NAMES = {"x": "X", "instagram": "Instagram", "facebook": "Facebook", "linkedin": "LinkedIn", "threads": "Threads"}
+
 MAX_TEXT = {"x": 560, "instagram": 2200, "facebook": 5000, "linkedin": 3000, "threads": 500}
 
 DIALOG = 'div[role="dialog"]'
 DISCARD = ["Discard", "Descartar", "Discard post", "Descartar publicação", "Don't save", "Não salvar", "Leave", "Sair"]
 
+# X: seletores do site novo primeiro, os do antigo (data-testid) como reserva.
+X_EDITOR = [
+    'form [data-composer] textarea', 'form textarea[aria-label="What\'s happening?"]', 'form textarea[aria-label="O que está acontecendo?"]',
+    'textarea[aria-label="Post text"]', 'textarea[aria-label="Texto do post"]', 'textarea[aria-label="What\'s happening?"]',
+    'textarea[aria-label="O que está acontecendo?"]',
+    '[data-testid="tweetTextarea_0"][contenteditable="true"]', '[data-testid="tweetTextarea_0"] [contenteditable="true"]', '[data-testid="tweetTextarea_0"]',
+]
+X_FORM = "form:has(textarea)"
+X_PROFILE = ['nav a[aria-label="Profile"]', 'nav a[aria-label="Perfil"]', 'a[aria-label="Profile"]', 'a[aria-label="Perfil"]', '[data-testid="AppTabBar_Profile_Link"]']
+X_LOGGED_IN = [
+    'button[aria-label="Account menu"]', 'button[aria-label="Menu da conta"]', 'nav a[aria-label="Profile"]', 'nav a[aria-label="Perfil"]',
+    'nav a[href="/compose/post"]', 'form [data-composer] textarea',
+    '[data-testid="SideNav_AccountSwitcher_Button"]', '[data-testid="AppTabBar_Profile_Link"]', '[data-testid="tweetTextarea_0"]',
+]
+
 # Cada passo: op = goto | click | file | type | submit | done. "optional" não falha se não achar.
 # text: rótulos visíveis/aria-label (pt e en), comparados sem acento e sem caixa; "*" no fim = "começa com".
 FLOWS: dict[str, dict[str, Any]] = {
     "x": {
+        # Site novo do X (dez/2026, arquivos abs.twimg.com/x-web/…): sem os data-testid antigos. A caixa é um
+        # <textarea aria-label="What's happening?"> dentro de um <form> (div[data-composer]) na própria home, o botão
+        # "Post" é type=button (desabilitado até ter texto) e Ctrl+Enter também publica. Os seletores do site antigo
+        # ficam como reserva (o X troca de versão por conta/teste A/B).
         "home": "https://x.com/home",
-        "logged_in": ['[data-testid="SideNav_AccountSwitcher_Button"]', '[data-testid="AppTabBar_Profile_Link"]', '[data-testid="tweetTextarea_0"]'],
+        "logged_in": X_LOGGED_IN,
         "steps": [
-            {"op": "goto", "url": "https://x.com/compose/post"},
-            {"op": "type", "sel": ['[data-testid="tweetTextarea_0"][contenteditable="true"]', '[data-testid="tweetTextarea_0"] [contenteditable="true"]', '[data-testid="tweetTextarea_0"]']},
-            {"op": "file", "sel": ['input[data-testid="fileInput"]', 'input[type="file"][accept*="image"]'], "wait": ['[data-testid="attachments"]']},
-            {"op": "submit", "sel": ['[data-testid="tweetButton"]', '[data-testid="tweetButtonInline"]']},
-            {"op": "done", "sel": ['[data-testid="toast"]'], "gone": ['[data-testid="tweetTextarea_0"]'],
-             "url": ['[data-testid="toast"] a[href*="/status/"]'], "url_re": r"/status/\d+",
-             "profile": ['[data-testid="AppTabBar_Profile_Link"]'], "profile_post": ['article a[href*="/status/"]']},
+            {"op": "goto", "url": "https://x.com/home"},
+            {"op": "type", "sel": X_EDITOR},
+            {"op": "file", "sel": ['form:has(textarea) input[type="file"]', 'input[data-testid="fileInput"]', 'input[type="file"][accept*="image"]'],
+             "wait": ['[data-testid="attachments"]', 'form:has(textarea) img[src^="blob:"]', 'form:has(textarea) video[src^="blob:"]',
+                      'form:has(textarea) [aria-label="Remove media"]', 'form:has(textarea) [aria-label="Remover mídia"]']},
+            {"op": "submit", "scope": X_FORM, "sel": ['[data-testid="tweetButton"]', '[data-testid="tweetButtonInline"]', 'button[type="submit"]'],
+             "text": ["Post", "Postar", "Publicar", "Post all", "Postar tudo"], "hotkey": "ctrl+enter", "hotkey_sel": X_EDITOR},
+            {"op": "done", "timeout": 30,
+             "sel": ['[data-testid="toast"]', '[aria-live] a[href*="/status/"]', '[role="alert"] a[href*="/status/"]', '[role="status"] a[href*="/status/"]'],
+             "text": ["Your post was sent*", "Sua postagem foi enviada*", "Seu post foi enviado*", "Post enviado*", "Your post is live*"],
+             "gone": ['[data-testid="tweetTextarea_0"]'], "cleared": X_EDITOR,
+             "url": ['[data-testid="toast"] a[href*="/status/"]', '[aria-live] a[href*="/status/"]', '[role="alert"] a[href*="/status/"]', '[role="status"] a[href*="/status/"]'],
+             "url_re": r"/status/\d+", "url_trim": r"^(.*?/status/\d+)",
+             "profile": X_PROFILE, "profile_post": ['article a[href*="/status/"]'], "profile_match": True},
         ],
     },
     "instagram": {
@@ -226,15 +255,27 @@ def steps_for(network: str, page_url: str | None, has_image: bool) -> list[dict]
 
 
 def pick_post_url(network: str, hrefs: list[str], base: str) -> str | None:
-    rx = re.compile(FLOWS[network]["steps"][-1].get("url_re") or r"$^")
+    last = FLOWS[network]["steps"][-1]
+    rx = re.compile(last.get("url_re") or r"$^")
+    trim = re.compile(last["url_trim"]) if last.get("url_trim") else None
     for h in hrefs:
         if not isinstance(h, str) or not rx.search(h):
             continue
+        if trim and trim.match(h):
+            h = trim.match(h).group(1)  # /status/123/photo/1 ou /analytics → /status/123
         if h.startswith("/"):
             h = base.rstrip("/") + h
         if h.startswith(("https://", "http://")):
             return h.split("?")[0][:500]
     return None
+
+
+def match_prefix(text: str) -> str:
+    """Começo do texto do post para achá-lo no perfil (antes do 1º link: a rede encurta/reescreve links)."""
+    t = norm(re.split(r"https?://", str(text or ""), maxsplit=1)[0])
+    if len(t) < 12:
+        t = norm(text)
+    return t[:60].strip()
 
 
 def image_ext(data: bytes) -> str | None:
@@ -408,16 +449,27 @@ async def check_login(page: Page, network: str) -> dict:
     return {"ok": True, "signedIn": False, "errorClass": cls, "loginUrl": LOGIN_URLS[network]}
 
 
-async def discard(page: Page) -> None:
-    """Fecha o compositor sem publicar (Esc + "Descartar")."""
+async def discard(page: Page, editor: list[str] | None = None) -> None:
+    """Fecha o compositor sem publicar (Esc + "Descartar"). Compositor fixo na página (home do X novo): apaga o texto."""
     await page.key("Escape", "Escape", 27)
     await asyncio.sleep(0.6)
     if await page.wait_for(None, DISCARD, None, timeout=2):
         await page.click(None, DISCARD, None, enabled_wait=1)
+    if editor and (await page.editor_text(editor)).strip():
+        await page.clear_editor(editor)
 
 
-async def from_profile(page: Page, net: str, st: dict) -> str | None:
-    """Plano B do link: abre o perfil e pega o post mais recente."""
+PROFILE_POSTS_JS = r"""
+((sel, n) => [...document.querySelectorAll('article')].slice(0, n).map((a) => ({
+  text: (a.innerText || '').slice(0, 3000),
+  hrefs: [...a.querySelectorAll(sel)].map((x) => (x.closest('a') || x).getAttribute('href')).filter(Boolean).slice(0, 12),
+})))
+"""
+
+
+async def from_profile(page: Page, net: str, st: dict, text: str | None = None) -> str | None:
+    """Plano B do link: abre o perfil e pega o post mais recente. Com profile_match, só o post cujo texto bate
+    com o publicado (um post fixado ou antigo no topo não vira link errado)."""
     try:
         base = _origin(FLOWS[net]["home"])
         prof = next((h for h in await page.hrefs_of(st["profile"]) if h.startswith("/") or h.startswith(base)), None)
@@ -425,7 +477,21 @@ async def from_profile(page: Page, net: str, st: dict) -> str | None:
             return None
         await page.goto(prof if prof.startswith("http") else base + prof)
         await asyncio.sleep(1.5)
-        return pick_post_url(net, await page.hrefs_of(st["profile_post"]), base)
+        if not (st.get("profile_match") and text):
+            return pick_post_url(net, await page.hrefs_of(st["profile_post"]), base)
+        want = match_prefix(text)
+        sel = st["profile_post"][0].split(" ", 1)[-1] if st["profile_post"][0].startswith("article ") else 'a[href]'
+        deadline = time.time() + 12
+        while True:
+            arts = await page.ev(f"({PROFILE_POSTS_JS})({json.dumps(sel)}, 8)") or []
+            for a in arts if isinstance(arts, list) else []:
+                if want and want in norm(a.get("text")):
+                    url = pick_post_url(net, a.get("hrefs") or [], base)
+                    if url:
+                        return url
+            if time.time() >= deadline:
+                return None
+            await asyncio.sleep(1.5)
     except Exception:
         return None
 
@@ -440,7 +506,25 @@ async def post(page: Page, req: dict, image_path: str | None, emit: Callable[[st
         cls = classify_page(snap.get("url", ""), snap.get("text", ""), bool(snap.get("pw"))) or default
         return {"ok": False, "errorClass": cls, "message": message, "step": step}
 
-    for i, st in enumerate(steps_for(net, req.get("pageUrl"), bool(image_path))):
+    steps = steps_for(net, req.get("pageUrl"), bool(image_path))
+    editor = next((s["sel"] for s in steps if s["op"] == "type"), None)
+    done_st = next((s for s in steps if s["op"] == "done"), {})
+    before: dict = {}
+
+    async def press_submit(st: dict) -> bool:
+        """Clica em publicar; sem botão clicável e com "hotkey" no passo, Ctrl+Enter no editor (reserva)."""
+        found = await page.wait_for(st.get("sel"), st.get("text"), st.get("scope"), timeout=float(st.get("timeout") or 15))
+        if found and await page.click(st.get("sel"), st.get("text"), st.get("scope")):
+            return True
+        if st.get("hotkey") == "ctrl+enter" and await page.exists(st.get("hotkey_sel"), None, None):
+            await page.ev(f"(() => {{ const e = {page.q(st.get('hotkey_sel'), [], None)}; if (e) e.focus(); return !!e; }})()")
+            await asyncio.sleep(0.2)
+            await page.key("Enter", "Enter", 13, None, modifiers=2)
+            emit("Publiquei com Ctrl+Enter (botão não estava clicável).")
+            return True
+        return False
+
+    for i, st in enumerate(steps):
         name = f"{i + 1}:{st['op']}"
         op = st["op"]
         if op == "goto":
@@ -455,21 +539,32 @@ async def post(page: Page, req: dict, image_path: str | None, emit: Callable[[st
         if st.get("delay"):
             await asyncio.sleep(float(st["delay"]))
         timeout = float(st.get("timeout") or 15)
-        if op in ("click", "submit"):
+        if op == "submit":
+            found = await page.wait_for(st.get("sel"), st.get("text"), st.get("scope"), timeout=timeout)
+            if not found and not (st.get("hotkey") and await page.exists(st.get("hotkey_sel"), None, None)):
+                return await fail(name, "ui_not_found", "Não achei o botão de publicar na página da rede.")
+            if req.get("dryRun"):
+                emit("Prévia pronta: texto conferido, não publiquei (teste).")
+                await discard(page, editor)
+                return {"ok": True, "dryRun": True, "submit": "button" if found else "hotkey"}
+            # Estado antes do clique: "gone"/"cleared" só confirmam se existiam/tinham texto antes (no X novo o
+            # tweetTextarea_0 nunca existe; sem isto "sumiu" seria verdade antes mesmo de publicar).
+            before["gone"] = bool(done_st.get("gone")) and await page.exists(done_st["gone"], None, None)
+            before["text"] = (await page.editor_text(done_st["cleared"])).strip() if done_st.get("cleared") else ""
+            if not await press_submit(st):
+                return await fail(name, "ui_not_found", "Não consegui clicar no botão de publicar.")
+            emit("Cliquei em publicar.")
+            await asyncio.sleep(1.0)
+            continue
+        if op == "click":
             if not await page.wait_for(st.get("sel"), st.get("text"), st.get("scope"), timeout=timeout):
                 if st.get("optional"):
                     continue
                 return await fail(name, "ui_not_found", "Não achei o botão na página da rede.")
-            if op == "submit" and req.get("dryRun"):
-                emit("Prévia pronta: texto conferido, não publiquei (teste).")
-                await discard(page)
-                return {"ok": True, "dryRun": True}
             if not await page.click(st.get("sel"), st.get("text"), st.get("scope")):
                 if st.get("optional"):
                     continue
                 return await fail(name, "ui_not_found", "Não consegui clicar no botão.")
-            if op == "submit":
-                emit("Cliquei em publicar.")
             await asyncio.sleep(1.0)
             continue
         if op == "file":
@@ -482,13 +577,18 @@ async def post(page: Page, req: dict, image_path: str | None, emit: Callable[[st
             continue
         if op == "type":
             if not await page.wait_for(st["sel"], None, None, timeout=timeout):
-                return await fail(name, "ui_not_found", "Não achei a caixa de texto.")
+                out = await fail(name, "ui_not_found", "Não achei a caixa de texto.")
+                if out["errorClass"] == "ui_not_found" and await page.exists(flow.get("logged_in"), None, None):
+                    # Logado, mas sem a caixa: a rede mudou o site (seletores velhos). Não é problema de login.
+                    out["message"] = f"Você está logado no {NETWORK_NAMES.get(net, net)}, mas não achei a caixa de texto: o {NETWORK_NAMES.get(net, net)} mudou o site. A Vertal precisa atualizar o navegador (nada foi publicado)."
+                    out["siteChanged"] = True
+                return out
             got = await page.type_text(st["sel"], req["text"])
             if not same_text(req["text"], got):
                 await page.clear_editor(st["sel"])
                 got = await page.type_text(st["sel"], req["text"])
             if not same_text(req["text"], got):
-                await discard(page)
+                await discard(page, st["sel"])
                 return {"ok": False, "errorClass": "compose_mismatch", "message": "O texto no editor ficou diferente do aprovado; não publiquei.", "step": name}
             emit("Texto conferido no editor.")
             continue
@@ -502,16 +602,25 @@ async def post(page: Page, req: dict, image_path: str | None, emit: Callable[[st
                     return {"ok": False, "errorClass": cls, "message": "A rede recusou o post.", "step": name}
                 if (st.get("sel") or st.get("text")) and await page.exists(st.get("sel"), st.get("text"), None):
                     confirmed = True
-                elif st.get("gone") and not await page.exists(st["gone"], None, None):
+                elif st.get("gone") and before.get("gone", True) and not await page.exists(st["gone"], None, None):
                     confirmed = True
+                elif st.get("cleared") and before.get("text") and not (await page.editor_text(st["cleared"])).strip():
+                    confirmed = True  # a caixa esvaziou (ou o compositor fechou) depois de publicar
                 if confirmed or time.time() >= deadline:
                     break
                 await asyncio.sleep(1.0)
             if not confirmed:
+                if st.get("cleared") and before.get("text") and same_text(before["text"], await page.editor_text(st["cleared"])):
+                    # O texto continua inteiro na caixa: a rede não enviou (no X o envio esvazia a caixa).
+                    out = await fail(name, "ui_not_found", "Cliquei em publicar, mas a rede não enviou (o texto continua na caixa).")
+                    if out["errorClass"] == "ui_not_found":
+                        await discard(page, editor)
+                    return out
                 return await fail(name, "unconfirmed", "Cliquei em publicar, mas a rede não confirmou.")
+            await asyncio.sleep(1.0)
             url = pick_post_url(net, await page.hrefs_of(st["url"]), _origin(flow["home"])) if st.get("url") else None
             if not url and st.get("profile") and st.get("profile_post"):
-                url = await from_profile(page, net, st)
+                url = await from_profile(page, net, st, req.get("text"))
             emit("Publicado." + (f" {url}" if url else ""))
             return {"ok": True, "url": url}
     return {"ok": False, "errorClass": "ui_not_found", "message": "Fluxo incompleto.", "step": "end"}

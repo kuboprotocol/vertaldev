@@ -70,6 +70,26 @@ class Pure(unittest.TestCase):
     def test_pick_url(self):
         self.assertEqual(SOC.pick_post_url("x", ["/home", "/vertal/status/123?s=20"], "https://x.com"), "https://x.com/vertal/status/123")
         self.assertIsNone(SOC.pick_post_url("x", ["/home"], "https://x.com"))
+        # site novo do X: links do post com /photo/1 e /analytics viram o link do post
+        self.assertEqual(SOC.pick_post_url("x", ["/Vertaldev/status/2136761403641860414/photo/1"], "https://x.com"), "https://x.com/Vertaldev/status/2136761403641860414")
+        self.assertEqual(SOC.pick_post_url("x", ["/Vertaldev/status/99/analytics"], "https://x.com"), "https://x.com/Vertaldev/status/99")
+
+    def test_match_prefix(self):
+        # o X mostra "vertal.dev" no lugar de https://vertal.dev: compara só o começo, antes do link
+        self.assertEqual(SOC.match_prefix("Automação para empresas\nsem código https://vertal.dev #IA"), "automacao para empresas sem codigo")
+        self.assertEqual(SOC.match_prefix("https://vertal.dev é o app"), "https://vertal.dev e o app")
+
+    def test_x_flow_uses_new_site_first(self):
+        # site novo (dez/2026): home + textarea, seletores antigos ficam como reserva
+        steps = SOC.FLOWS["x"]["steps"]
+        self.assertEqual(steps[0]["url"], "https://x.com/home")
+        typ = next(s for s in steps if s["op"] == "type")
+        self.assertTrue(typ["sel"][0].startswith("form "))
+        self.assertIn('[data-testid="tweetTextarea_0"]', typ["sel"])
+        sub = next(s for s in steps if s["op"] == "submit")
+        self.assertEqual(sub["hotkey"], "ctrl+enter")
+        self.assertIn('button[aria-label="Account menu"]', SOC.FLOWS["x"]["logged_in"])
+        self.assertIn('[data-testid="SideNav_AccountSwitcher_Button"]', SOC.FLOWS["x"]["logged_in"])
 
     def test_image_ext(self):
         self.assertEqual(SOC.image_ext(b"\xff\xd8\xff\xe0...."), "jpg")
@@ -92,9 +112,44 @@ function show(html){const d=document.createElement('div');d.innerHTML=html;docum
 </script>
 """
 
+X_NEW = """<html><body>""" + COMMON_JS + """
+<nav aria-label="Primary" style="width:200px;height:120px">
+  <a href="/home" aria-label="Home" style="display:block;width:50px;height:20px">Home</a>
+  <a id=prof aria-label="Profile" style="display:block;width:50px;height:20px">Profile</a>
+  <a id=navpost href="#" aria-label="Post" style="display:block;width:50px;height:20px">Post</a>
+  <button aria-label="Account menu" style="width:100px;height:20px">VERTAL DEV @Vertaldev</button>
+</nav>
+<form id=f style="width:600px;height:200px"><div data-composer="v1">
+  <textarea aria-label="What's happening?" placeholder="What's happening?" rows=1 style="width:400px;height:60px"></textarea>
+  <input type=file class=sr-only multiple accept=".jpg,.jpeg,.png,image/jpeg,image/png" style="display:none">
+  <button type=button aria-label="Add media" style="width:20px;height:20px"></button>
+  <button type=button id=post disabled style="width:60px;height:30px"><span>Post</span></button>
+</div></form>
+<section aria-live="polite" aria-label="Notifications" id=toasts style="width:300px;min-height:5px"></section>
+<script>
+const seg = location.pathname.split('/')[1];
+$('#prof').setAttribute('href', '/' + seg + '/vertal');
+if (seg === 'xchanged') $('#f').remove();
+const ta = $('textarea'), bt = $('#post'), fi = $('input[type=file]');
+window.__nav = 0; $('#navpost').addEventListener('click', (e) => { e.preventDefault(); window.__nav++; });
+ta && ta.addEventListener('input', () => { bt.disabled = seg === 'xkey' || !ta.value.trim(); });
+fi && fi.addEventListener('change', () => $('#f').insertAdjacentHTML('beforeend', '<img src="blob:https://x.com/1" width=40 height=40 alt="">'));
+function send() {
+  if (seg === 'xstuck') return;
+  window.__posted = ta.value; sessionStorage.setItem('posted', ta.value);
+  if (location.search.includes('spam')) { show('<div>This request looks like it might be automated.</div>'); return; }
+  ta.value = ''; bt.disabled = true;
+  if (seg !== 'xnotoast') $('#toasts').innerHTML = '<div role=status><span>Your post was sent.</span> <a href="/x/vertal/status/2001">View</a></div>';
+}
+bt && bt.addEventListener('click', () => { if (!bt.disabled) send(); });
+ta && ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && ta.value.trim()) { e.preventDefault(); send(); } });
+</script></body></html>"""
+
 PAGES = {
-    # X: compositor com botão desabilitado até ter texto; toast com link do post.
-    "/x/compose/post": """<html><body>""" + COMMON_JS + """
+    # X ANTIGO (até dez/2026): editor contenteditable tweetTextarea_0, botão tweetButton desabilitado até ter texto,
+    # toast data-testid=toast com link do post.
+    "/xold/home": """<html><body>""" + COMMON_JS + """
+<div data-testid="SideNav_AccountSwitcher_Button" style="width:10px;height:10px">eu</div>
 <a data-testid="AppTabBar_Profile_Link" href="/x/vertal">Perfil</a>
 <div data-testid="tweetTextarea_0" contenteditable="true" role="textbox" style="width:400px;height:80px;border:1px solid"></div>
 <input data-testid="fileInput" type="file" accept="image/*" style="display:none" onchange="show('<div data-testid=attachments>foto</div>')">
@@ -114,7 +169,17 @@ bt.addEventListener('click',()=>{ if(bt.getAttribute('aria-disabled')==='true')r
 $('[data-testid=tweetButton]').addEventListener('click',()=>{window.__posted='BAD'});</script></body></html>""",
     "/xlogin/compose/post": """<html><body><form><input name=u><input type=password name=p></form></body></html>""",
     "/xlogin/home": """<html><body><h1>Entrar no X</h1><input type=password></body></html>""",
-    "/x/home": """<html><body><div data-testid="SideNav_AccountSwitcher_Button" style="width:10px;height:10px">eu</div></body></html>""",
+    # X NOVO (dez/2026, abs.twimg.com/x-web): sem data-testid; textarea "What's happening?" num <form> na home,
+    # botão "Post" type=button desabilitado até ter texto, Ctrl+Enter publica, toast numa região aria-live.
+    # Variações pelo caminho: /x (toast com link), /xnotoast (só esvazia a caixa; link vem do perfil, com post fixado
+    # antigo no topo), /xkey (botão nunca habilita: só Ctrl+Enter), /xstuck (clique não envia), /xchanged (logado, sem caixa).
+    "/x/home": X_NEW, "/xnotoast/home": X_NEW, "/xkey/home": X_NEW, "/xstuck/home": X_NEW, "/xchanged/home": X_NEW,
+    "/xnotoast/vertal": """<html><body><main id=m></main><script>
+const p = sessionStorage.getItem('posted') || '';
+document.getElementById('m').innerHTML = '<article style="display:block;width:400px;height:40px">Fixado · Post fixado antigo <a href="/xnotoast/vertal/status/100">1d</a></article>'
+  + '<article id=a2 style="display:block;width:400px;height:40px"><a href="/xnotoast/vertal/status/2002/analytics">agora</a></article>';
+document.getElementById('a2').prepend(document.createTextNode(p.replace('https://', '')));
+</script></body></html>""",
     "/ig/": """<html><body>""" + COMMON_JS + """
 <a href="/ig/vertal" role="link"><img alt="vertal's profile picture" width=10 height=10></a>
 <a href="#" id=np><svg aria-label="New post" width="20" height="20"><rect width=20 height=20></rect></svg></a>
@@ -251,20 +316,97 @@ class Simulated(unittest.TestCase):
                     return out, posted
         return asyncio.run(go())
 
+    def x_url(self, path):
+        SOC.FLOWS["x"]["steps"][0]["url"] = f"{self.base}{path}"
+
+    # ── X novo (site de dez/2026) ──
     def test_x_post_exact_text_and_url(self):
         text = "Lancei o Vertal Dev 🚀\nTeste com @vertal e #ia https://vertal.dev"
         out, posted = self.run_flow(lambda p: SOC.post(p, {"network": "x", "text": text}, None))
         self.assertTrue(out["ok"], out)
         self.assertTrue(SOC.same_text(text, posted))
-        self.assertTrue(out["url"].endswith("/x/vertal/status/1999"), out)
+        self.assertTrue(out["url"].endswith("/x/vertal/status/2001"), out)
+
+    def test_x_new_site_never_clicks_nav_post_link(self):
+        async def flow(p):
+            out = await SOC.post(p, {"network": "x", "text": "só o botão do formulário"}, None)
+            return out, await p.ev("window.__nav")
+        (out, nav), posted = self.run_flow(flow)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(nav, 0)  # o link "Post" do menu (abre outro compositor) não é o botão de publicar
 
     def test_x_with_image(self):
         out, posted = self.run_flow(lambda p: SOC.post(p, {"network": "x", "text": "com foto"}, self.img))
         self.assertTrue(out["ok"], out)
+        self.assertEqual(posted, "com foto")
 
     def test_x_dry_run_does_not_post(self):
+        async def flow(p):
+            out = await SOC.post(p, {"network": "x", "text": "só teste", "dryRun": True}, None)
+            return out, await p.editor_text(SOC.X_EDITOR)
+        (out, left), posted = self.run_flow(flow)
+        self.assertEqual(out, {"ok": True, "dryRun": True, "submit": "button"})
+        self.assertIsNone(posted)
+        self.assertEqual(left, "")  # compositor fixo da home: o rascunho de teste é apagado
+
+    def test_x_no_toast_link_from_profile_matching_text(self):
+        self.x_url("/xnotoast/home")
+        text = "Automação para empresas 40+ com IA\nhttps://vertal.dev #VibeCode"
+        out, posted = self.run_flow(lambda p: SOC.post(p, {"network": "x", "text": text}, None))
+        self.assertTrue(out["ok"], out)
+        self.assertTrue(SOC.same_text(text, posted))
+        # pula o post fixado antigo do topo e tira o /analytics
+        self.assertTrue(out["url"].endswith("/xnotoast/vertal/status/2002"), out)
+
+    def test_x_ctrl_enter_when_button_never_enables(self):
+        self.x_url("/xkey/home")
+        SOC.FLOWS["x"]["steps"][3]["timeout"] = 2
+        out, posted = self.run_flow(lambda p: SOC.post(p, {"network": "x", "text": "pelo atalho"}, None))
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(posted, "pelo atalho")
+        self.assertTrue(out["url"].endswith("/status/2001"), out)
+
+    def test_x_click_that_does_not_send_is_not_success(self):
+        self.x_url("/xstuck/home")
+        SOC.FLOWS["x"]["steps"][-1]["timeout"] = 3
+        SOC.FLOWS["x"]["steps"][3]["timeout"] = 2
+        async def flow(p):
+            out = await SOC.post(p, {"network": "x", "text": "não vai"}, None)
+            return out, await p.editor_text(SOC.X_EDITOR)
+        (out, left), posted = self.run_flow(flow)
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["errorClass"], "ui_not_found")  # texto continua na caixa: não saiu (pode tentar de novo)
+        self.assertEqual(left, "")
+
+    def test_x_logged_in_but_site_changed(self):
+        self.x_url("/xchanged/home")
+        SOC.FLOWS["x"]["steps"][1]["timeout"] = 2
+        out, posted = self.run_flow(lambda p: SOC.post(p, {"network": "x", "text": "oi"}, None))
+        self.assertFalse(out["ok"])
+        self.assertEqual(out["errorClass"], "ui_not_found")
+        self.assertTrue(out.get("siteChanged"), out)
+        self.assertIn("mudou o site", out["message"])
+        self.assertIsNone(posted)
+
+    def test_x_check_login_new_site(self):
+        chk, _ = self.run_flow(lambda p: SOC.check_login(p, "x"))
+        self.assertTrue(chk["signedIn"], chk)
+
+    # ── X antigo (reserva) ──
+    def test_x_old_site_still_works(self):
+        self.x_url("/xold/home")
+        text = "Site antigo do X\n#ia"
+        out, posted = self.run_flow(lambda p: SOC.post(p, {"network": "x", "text": text}, None))
+        self.assertTrue(out["ok"], out)
+        self.assertTrue(SOC.same_text(text, posted))
+        self.assertTrue(out["url"].endswith("/x/vertal/status/1999"), out)
+
+    def test_x_old_site_with_image_and_dry_run(self):
+        self.x_url("/xold/home")
+        out, _ = self.run_flow(lambda p: SOC.post(p, {"network": "x", "text": "com foto"}, self.img))
+        self.assertTrue(out["ok"], out)
         out, posted = self.run_flow(lambda p: SOC.post(p, {"network": "x", "text": "só teste", "dryRun": True}, None))
-        self.assertEqual(out, {"ok": True, "dryRun": True})
+        self.assertEqual(out, {"ok": True, "dryRun": True, "submit": "button"})
         self.assertIsNone(posted)
 
     def test_x_spam_warning(self):
@@ -287,7 +429,7 @@ class Simulated(unittest.TestCase):
         chk, _ = self.run_flow(lambda p: SOC.check_login(p, "x"))
         self.assertFalse(chk["signedIn"])
         self.assertEqual(chk["errorClass"], "login_required")
-        SOC.FLOWS["x"]["home"] = f"{self.base}/x/home"
+        SOC.FLOWS["x"]["home"] = f"{self.base}/xold/home"
         chk, _ = self.run_flow(lambda p: SOC.check_login(p, "x"))
         self.assertTrue(chk["signedIn"])
 
@@ -341,6 +483,9 @@ class LiveLoggedOut(Simulated):
 
     # os testes de fluxo simulados não rodam aqui
     test_x_post_exact_text_and_url = test_x_with_image = test_x_dry_run_does_not_post = test_x_spam_warning = None
+    test_x_new_site_never_clicks_nav_post_link = test_x_no_toast_link_from_profile_matching_text = test_x_ctrl_enter_when_button_never_enables = None
+    test_x_click_that_does_not_send_is_not_success = test_x_logged_in_but_site_changed = test_x_check_login_new_site = None
+    test_x_old_site_still_works = test_x_old_site_with_image_and_dry_run = None
     test_x_mismatch_never_posts = test_x_logged_out = test_instagram_photo_caption = test_facebook_page = test_linkedin = test_threads = None
 
 
