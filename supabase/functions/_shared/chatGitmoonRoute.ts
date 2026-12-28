@@ -27,6 +27,9 @@ export function parseGitmoonCreateRequest(text: string): { name: string; private
   // Nome: entre aspas, ou logo depois de "repositório [público|privado] [chamado|com o nome]".
   const quoted = /["'“”‘’`]([A-Za-z0-9._-]{1,100})["'“”‘’`]/.exec(t);
   let name = quoted?.[1] ?? "";
+  // "chamado X" / "com o nome X" / "named X" em qualquer lugar vence a palavra logo depois de "repositório"
+  // (teste ao vivo 20/12: "repositório público teste no GitMoon chamado teste-hark-20261220" virava "teste").
+  if (!name) name = /\b(?:chamad[oa]|com o nome|de nome|named|called)\s+([A-Za-z0-9._-]{2,100})/i.exec(t)?.[1] ?? "";
   if (!name) {
     const m = /\b(?:reposit[oó]rio|repo|repository)\s+(?:(?:p[uú]blico|privado|public|private)\s+)?(?:(?:chamado|com o nome|named|called|de nome)\s+)?([A-Za-z0-9._-]{2,100})/i.exec(t);
     const cand = m?.[1] ?? "";
