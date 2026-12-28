@@ -23,6 +23,7 @@ import { motorKey } from "../skillsMotor/vault.ts";
 import {
   assembleChapters,
   clampPages,
+  chapterSectionsPrompt,
   cleanUnitText,
   countWords,
   dedupeSections,
@@ -42,6 +43,7 @@ import {
   outlinePrompt,
   pagesOf,
   parseOutline,
+  parseSections,
   planEbook,
   progressPercent,
   readyParts,
@@ -374,18 +376,29 @@ async function doOutline(job: Job, deadline: number): Promise<boolean> {
   const admin = supaAdmin();
   await admin.from("ebook_jobs").update({ status: "outline" }).eq("id", job.id);
   const plan = planEbook(job.pages, job.mode === "chapters" ? { chapters: job.chapters, targetWords: job.target_words } : {});
-  // Sem seções da 3ª tentativa em diante: as partes ainda sabem os subtítulos já usados e o fim da parte anterior.
-  const sections = job.steps >= 3 ? 0 : sectionsPerChapter(Math.round(job.target_words / Math.max(1, job.chapters)));
+  // O esboço vem sem subtítulos (rápido); os subtítulos de cada capítulo vêm depois, numa chamada pequena por capítulo.
+  const sections = sectionsPerChapter(Math.round(job.target_words / Math.max(1, job.chapters)));
   const topic = job.title_hint ? `Título: ${job.title_hint}\n\n${job.topic}` : job.topic;
   let r: { content: string };
   try {
-    r = await ebookChatEx(outlinePrompt(topic, job.language, job.chapters, job.pages, sections), Math.min(12_000, 800 + job.chapters * (220 + sections * 24)), { json: true, deadline, perTryMs: OUTLINE_TRY_MS });
+    r = await ebookChatEx(outlinePrompt(topic, job.language, job.chapters, job.pages), Math.min(8_000, 800 + job.chapters * 220), { json: true, deadline, perTryMs: OUTLINE_TRY_MS });
   } catch (e) {
     if (job.steps < 6) return true; // IA lenta ou fora do ar: tenta o esboço de novo na próxima etapa
     throw e;
   }
   const outline = parseOutline(r.content, job.topic, job.chapters);
   if (job.title_hint && (!outline.title || outline.title === job.topic.slice(0, 200))) outline.title = job.title_hint;
+  // Subtítulos por capítulo, todos ao mesmo tempo (cada um ~10 s). Capítulo sem resposta segue sem a lista: as partes
+  // ainda recebem os subtítulos já usados e o fim da parte anterior.
+  const toc = outline.chapters.map((c, i) => `${i + 1}. ${c.title}`).join("\n");
+  await Promise.all(outline.chapters.map(async (c, i) => {
+    if (c.sections?.length) return;
+    try {
+      const sr = await ebookChatEx(chapterSectionsPrompt({ title: outline.title, language: job.language, toc, chapter: i, chapterTitle: c.title, summary: c.summary, sections }), 900, { json: true, deadline, perTryMs: Math.min(45_000, Math.max(8_000, deadline - Date.now() - 5_000)) });
+      const list = parseSections(sr.content);
+      if (list.length) c.sections = list;
+    } catch { /* segue sem a lista deste capítulo */ }
+  }));
   const rows = plan.units.map((u) => ({ job_id: job.id, idx: u.idx, chapter: u.chapter, part: u.part, parts: u.parts, target_words: u.targetWords }));
   const { error } = await admin.from("ebook_job_parts").upsert(rows, { onConflict: "job_id,idx", ignoreDuplicates: true });
   if (error) throw new Error("parts_insert_failed");

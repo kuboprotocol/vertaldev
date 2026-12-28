@@ -41,6 +41,8 @@ import {
   topicHead,
   validateChapters,
   EBOOK_CHAPTER_MODE_WORDS,
+  chapterSectionsPrompt,
+  parseSections,
 } from "../../supabase/functions/_shared/ebookPages/core";
 import { decodeMessage } from "../lib/chatAgent/artifacts";
 import { EBOOK_PAGES_TOOL_LINE, buildAgentSystemPrompt, parseAgentAction } from "../../supabase/functions/_shared/chatAgent";
@@ -549,5 +551,20 @@ describe("livro não fica parado sem o chat", () => {
     const sql = readFileSync(path.resolve(__dirname, "../../supabase/migrations/20261228090000_ebook_sweep_cron.sql"), "utf8");
     expect(sql).toContain("ebook-jobs-sweep");
     expect(sql).toContain('"action":"sweep"');
+  });
+});
+
+describe("esboço rápido + subtítulos por capítulo", () => {
+  it("o esboço do livro não pede mais a lista de subtítulos (ficava lento demais)", () => {
+    const job = readFileSync(path.resolve(__dirname, "../../supabase/functions/_shared/ebookPages/job.ts"), "utf8");
+    expect(job).toMatch(/outlinePrompt\(topic, job\.language, job\.chapters, job\.pages\),/);
+    expect(job).toContain("chapterSectionsPrompt(");
+  });
+  it("prompt e leitura dos subtítulos de um capítulo", () => {
+    const m = chapterSectionsPrompt({ title: "L", language: "pt-BR", toc: "1. A\n2. B", chapter: 1, chapterTitle: "B", summary: "s", sections: 10 });
+    expect(m[0].content).toContain("exatamente 10 subtítulos");
+    expect(m[1].content).toContain("Capítulo 2: B");
+    expect(parseSections('```json\n{"sections":["Capítulo 2: Um","um","Dois"]}\n```')).toEqual(["Um", "Dois"]);
+    expect(parseSections("não é json")).toEqual([]);
   });
 });

@@ -549,3 +549,30 @@ export function ebookMotorReport(args: {
   if (args.delivered !== undefined) steps.push({ tool: "ebook_entrega_chat", ok: args.delivered, note: args.delivered ? "cartão do livro na conversa" : "sem conversa" });
   return { text, outcome: "success", steps };
 }
+
+/**
+ * Subtítulos de UM capítulo (chamada pequena, em paralelo por capítulo). 28/12: pedir os subtítulos de 13 capítulos
+ * no mesmo esboço passava de 100 s e o esboço do livro de 199 páginas falhava ("all_providers_failed").
+ */
+export function chapterSectionsPrompt(args: { title: string; language: string; toc: string; chapter: number; chapterTitle: string; summary: string; sections: number }) {
+  return [
+    {
+      role: "system" as const,
+      content: `Você é editor do livro "${args.title}" (${args.language}). Sumário:\n${args.toc}\n\nResponda APENAS JSON: {"sections": [string]} com exatamente ${args.sections} subtítulos (##) diferentes para o capítulo pedido, em ordem lógica, sem repetir assunto de outros capítulos do sumário e sem numerar.`,
+    },
+    { role: "user" as const, content: `Capítulo ${args.chapter + 1}: ${args.chapterTitle}\nResumo: ${args.summary}` },
+  ];
+}
+
+export function parseSections(raw: string, max = 24): string[] {
+  let o: { sections?: unknown } = {};
+  try { o = JSON.parse(String(raw ?? "").replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch { return []; }
+  if (!Array.isArray(o.sections)) return [];
+  const seen = new Set<string>();
+  return o.sections.map((x) => cleanChapterTitle(String(x ?? "")).slice(0, 160)).filter((x) => {
+    const k = normHeading(x);
+    if (!k || seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  }).slice(0, max);
+}
