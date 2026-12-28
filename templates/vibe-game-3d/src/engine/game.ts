@@ -2655,6 +2655,8 @@ export class Game {
       motion: () => [...g.actors.values()].filter((a) => a.rig.root.visible).map((a) => ({ id: a.def.id, energy: +(a.rig.life?.energy ?? 0).toFixed(3), still: +(a.rig.life?.still ?? 0).toFixed(1), gesture: a.rig.life?.g?.name ?? null, face: a.rig.mood, pose: a.pose, speed: +a.speed.toFixed(2) })),
       /** v4.0.1 (tests / screenshots): the player stands `dist` m from someone, turned to them, camera behind the player. */
       watch: (id: string, dist = 4.5, ang = 0.6) => { const a = g.actors.get(id), p = g.actors.get(g.playerId); if (!a || !p || a === p) return false; const yw = a.yaw + ang, x = a.pos.x + Math.sin(yw) * dist, z = a.pos.z + Math.cos(yw) * dist; const f = g.world.freeSpot(x, z, 0.33, 4) ?? [x, z]; p.pos.set(f[0], g.world.height(f[0], f[1]), f[1]); p.nav = undefined; p.yaw = Math.atan2(a.pos.x - p.pos.x, a.pos.z - p.pos.z); g.cam.yaw = p.yaw + Math.PI; g.camCut = true; return true; },
+      /** v4.3 (tests / screenshots): orbit the follow camera round the player without moving anyone (side = radians off "behind"). */
+      orbit: (side = 1.6, dist = 2.6, pitch = 0.14) => { const p = g.actors.get(g.playerId); if (!p) return false; g.cam.yaw = p.yaw + Math.PI + side; g.cam.dist = dist; g.cam.pitch = pitch; g.cam.first = false; g.camCut = true; return true; },
       gesture: (id: string, name: string) => { const a = g.actors.get(id); if (a) gesture(a.rig, name as never, 0, true); return !!a; },
       mouthCheck: (id: string) => { const a = g.actors.get(id); if (!a) return null; return { covered: g.mouthCovered(a), hit: g.mouthHit }; },
       get speaker() { return g.dlgSpeaker; },

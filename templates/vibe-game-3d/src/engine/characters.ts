@@ -409,16 +409,34 @@ function applyFace(r: Rig, dt: number) {
 export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand") {
   const H = r.height, d = r.dims;
   const old = r.hunch > 0.25;
-  const stride = d.hipY * (old ? 1.1 : 1.6);
   const move = Math.min(speed / (old ? 1.4 : 3.0), 1.4);
-  r.phase += dt * (speed / Math.max(stride, 0.1)) * Math.PI + dt * 0.0;
+  // v4.3 planted feet: one step per half cycle, and the step is exactly as long as the body travels in it, so the foot on the
+  // ground stays put (before 4.3 the leg swept ~0.3 m per step while the body moved ~0.9 m: the feet skated). Cadence rises
+  // with speed (kids 1.7–4 steps/s, elders 1.3–2.4); the leg angle comes from the step length. The knee bends on the forward
+  // swing (lifting that foot), not during the stance as before.
+  const leg = d.thigh + d.shin;
+  const f0 = old ? THREE.MathUtils.clamp(1.3 + 0.4 * speed, 1.3, 2.4) : THREE.MathUtils.clamp(1.7 + 0.45 * speed, 1.7, 4);
+  const f = Math.min(old ? 2.4 : 4, Math.max(f0, speed / (2 * leg * 0.7)));
+  const stepLen = speed / f;
+  r.phase += dt * f * Math.PI;
   const ph = r.phase, sw = Math.sin(ph), cw = Math.cos(ph);
-  const A = Math.min(move, 1) * (old ? 0.45 : 0.62);
+  const sMax = 2 * leg * 0.7, sl = speed < 0.05 ? 0 : Math.min(stepLen, sMax);
+  const A = Math.asin(sl / (2 * leg));
+  // each foot: on the ground it moves back at exactly the body's speed (linear in the phase), in the air it swings forward
+  // on a smooth curve with the knee lifting it. q = the leg's own phase: [0, π) stance, [π, 2π) swing.
+  const lift = Math.min(1, 0.35 + move) * (old ? 0.8 : 1.1) * (speed < 0.05 ? 0 : 1);
+  const legPose = (q: number) => {
+    q = ((q % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    const st = q < Math.PI, z = st ? sl / 2 - sl * (q / Math.PI) : -sl / 2 + sl * (1 - Math.cos(q - Math.PI)) / 2;
+    return { th: -Math.asin(THREE.MathUtils.clamp(z / leg, -0.95, 0.95)), knee: st ? 0 : Math.sin(q - Math.PI) * lift, st };
+  };
+  const pl = legPose(ph + Math.PI / 2), pr = legPose(ph + Math.PI / 2 + Math.PI);
   // legs
-  r.legL.rotation.set(sw * A, 0, 0); r.legR.rotation.set(-sw * A, 0, 0);
-  const kneeL = Math.max(0, -Math.sin(ph - 0.9)) * 1.1 * Math.min(move, 1) + 0.05, kneeR = Math.max(0, Math.sin(ph - 0.9)) * 1.1 * Math.min(move, 1) + 0.05;
+  r.legL.rotation.set(pl.th, 0, 0); r.legR.rotation.set(pr.th, 0, 0);
+  const kneeL = pl.knee + 0.05, kneeR = pr.knee + 0.05;
+  const stanceTh = pl.st ? pl.th : pr.th;
   r.shinL.rotation.set(kneeL, 0, 0); r.shinR.rotation.set(kneeR, 0, 0);
-  r.footL.rotation.set(-sw * A * 0.4 - kneeL * 0.3, 0, 0); r.footR.rotation.set(sw * A * 0.4 - kneeR * 0.3, 0, 0);
+  r.footL.rotation.set(-pl.th * 0.4 - kneeL * 0.3, 0, 0); r.footR.rotation.set(-pr.th * 0.4 - kneeR * 0.3, 0, 0);
   // arms swing opposite the legs, elbows bend more on the forward swing
   const AA = Math.min(move, 1) * (old ? 0.3 : 0.55);
   r.armL.rotation.set(-sw * AA, 0, 0.08); r.armR.rotation.set(sw * AA, 0, -0.08);
@@ -426,8 +444,10 @@ export function animate(r: Rig, dt: number, speed: number, pose: Pose = "stand")
   r.foreR.rotation.set(-(0.25 + Math.max(0, sw) * 0.5 * Math.min(move, 1)), 0, 0);
   // body
   r.breath += dt;
-  const bob = Math.abs(cw) * 0.025 * H * Math.min(move, 1);
-  r.body.position.set(0, bob - (old ? 0.015 * H : 0), 0);
+  // v4.3: the hips drop as the legs spread (a straight stance leg at angle a holds the hip at leg·cos a), so the planted foot
+  // stays on the ground instead of lifting off at the end of each step
+  const drop = leg * (1 - Math.cos(stanceTh));
+  r.body.position.set(0, -drop - (old ? 0.015 * H : 0), 0);
   r.body.rotation.set(0, 0, 0);
   r.hips.rotation.set(0, sw * 0.12 * Math.min(move, 1), cw * 0.04 * Math.min(move, 1));
   r.torso.rotation.set(r.hunch * 0.42 + Math.min(move, 1.4) * 0.06, -sw * 0.16 * Math.min(move, 1), 0);
