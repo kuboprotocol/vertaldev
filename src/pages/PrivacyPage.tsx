@@ -103,7 +103,7 @@ export default function PrivacyPage() {
             <p className="mt-4">
               <strong>Cookies por categoria (pt).</strong> O aviso de cookies pede, separadamente, Análise (pixel de medição
               Vertal), Publicidade (Google AdSense) e Dados de uso agregados para parceiros (estatísticas somadas e anônimas,
-              nunca dados sensíveis). Os essenciais ficam sempre ligados. “Só essenciais” é tão fácil quanto “Aceitar tudo”, e
+              nunca dados sensíveis). Os essenciais ficam sempre ligados. “Não” recusa tudo em um toque, nada liga antes de “Aceitar”, e
               nada opcional carrega sem a sua escolha. Detalhes, a troca (benefícios pagos por anúncios e dados agregados) e
               como revogar estão em{' '}
               <a href="/cookies" className="text-primary hover:underline">

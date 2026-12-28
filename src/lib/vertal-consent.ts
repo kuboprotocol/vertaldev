@@ -9,8 +9,10 @@
  *   - data_partners  aggregated, anonymised usage statistics sold to partner companies. Never sensitive data
  *                    (LGPD art. 5º II / art. 11), content, precise location, documents or children's data.
  *
- * - Buttons: "Aceitar tudo", "Só essenciais", "Personalizar". All optional categories start OFF. The banner never
- *   blocks the site and "Só essenciais" is as easy as "Aceitar tudo".
+ * - Compact banner (2026-12-28): one short line, "Ver detalhes", "Não" and "Aceitar". Inside "Ver detalhes" every
+ *   optional category starts ticked and the visitor unticks what they don't want. Nothing is saved or turned on before
+ *   the click on "Aceitar" (it saves what is ticked); "Não" refuses everything optional in one click; ignoring the
+ *   banner saves nothing and turns nothing on. The banner never blocks the site.
  * - The choice is stored with the text version and the date (cookie vertal_prefs, 12 months, renewed on each
  *   visit). It is not asked again until CONSENT_TEXT_VERSION changes; then the old choice stops counting and the
  *   banner shows once more.
@@ -26,7 +28,7 @@ export type Category = "analytics" | "ads" | "data_partners";
 export const CATEGORIES: readonly Category[] = ["analytics", "ads", "data_partners"];
 
 /** Version of the banner + cookie policy text. Changed the text or the categories? Bump it (everyone is asked again). */
-export const CONSENT_TEXT_VERSION = "2026-12-27";
+export const CONSENT_TEXT_VERSION = "2026-12-28";
 
 export interface ConsentPrefs {
   version: string;
@@ -208,62 +210,73 @@ export function onConsentChange(cb: (p: ConsentPrefs) => void): () => void {
   return () => window.removeEventListener(EVENT, h);
 }
 
+// Compact banner (2026-12-28): one short line + "Ver detalhes" + "Não" / "Aceitar". Details ("rolo") open in place.
 const CSS = `
-.vtc{position:fixed;z-index:2147483000;left:16px;right:16px;bottom:16px;max-width:420px;max-height:calc(100vh - 32px);overflow:auto;
-box-sizing:border-box;padding:16px 16px 14px;border-radius:14px;background:rgba(255,255,255,.97);color:#1d1d1f;
-border:1px solid rgba(0,0,0,.08);box-shadow:0 8px 30px rgba(0,0,0,.12);
+.vtc{position:fixed;z-index:2147483000;left:8px;right:8px;bottom:8px;max-width:600px;margin:0 auto;max-height:calc(100vh - 16px);overflow:auto;
+box-sizing:border-box;padding:7px 8px 7px 12px;border-radius:12px;background:rgba(255,255,255,.97);color:#1d1d1f;
+border:1px solid rgba(0,0,0,.08);box-shadow:0 4px 18px rgba(0,0,0,.12);
 -webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);
-font:13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Helvetica,Arial,sans-serif;
--webkit-font-smoothing:antialiased;animation:vtc-in .25s ease-out}
-.vtc p{margin:0 0 12px;padding:0;color:inherit;font:inherit}
+font:12px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Helvetica,Arial,sans-serif;
+-webkit-font-smoothing:antialiased;animation:vtc-in .2s ease-out}
+.vtc p{margin:0;padding:0;color:inherit;font:inherit}
 .vtc a{color:inherit;text-decoration:underline;text-underline-offset:2px}
-.vtc-b{display:flex;gap:8px;flex-wrap:wrap}
-.vtc button{flex:1 1 auto;appearance:none;border:0;margin:0;cursor:pointer;border-radius:980px;padding:8px 12px;
-font-family:inherit;font-size:13px;font-weight:500;line-height:1.2;transition:opacity .15s;white-space:nowrap}
+.vtc-r{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+.vtc-t{flex:1 1 200px;min-width:0}
+.vtc-b{display:flex;gap:6px;flex:none;margin-left:auto}
+.vtc button{appearance:none;border:0;margin:0;cursor:pointer;border-radius:980px;padding:5px 12px;
+font-family:inherit;font-size:12px;font-weight:500;line-height:1.2;transition:opacity .15s;white-space:nowrap}
 .vtc button:hover{opacity:.85}
 .vtc button:focus-visible,.vtc input:focus-visible{outline:2px solid #0071e3;outline-offset:2px}
-.vtc .vtc-n,.vtc .vtc-c{background:rgba(0,0,0,.06);color:#1d1d1f}
-.vtc .vtc-y,.vtc .vtc-save{background:#1d1d1f;color:#fff}
-.vtc-p{margin:0 0 12px;padding:0;list-style:none}
-.vtc-p li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid rgba(0,0,0,.08)}
+.vtc .vtc-more{background:none;padding:0 2px;text-decoration:underline;text-underline-offset:2px;color:inherit;font-weight:400}
+.vtc .vtc-n{background:rgba(0,0,0,.06);color:#1d1d1f}
+.vtc .vtc-y{background:#1d1d1f;color:#fff}
+.vtc-d{margin:6px 0 4px;max-height:min(55vh,360px);overflow:auto}
+.vtc-d>p{margin:0 0 6px;opacity:.85}
+.vtc-p{margin:0;padding:0;list-style:none}
+.vtc-p li{display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-top:1px solid rgba(0,0,0,.08)}
 .vtc-p li:first-child{border-top:0}
-.vtc-p input{margin:2px 0 0;flex:none;width:16px;height:16px}
+.vtc-p input{margin:1px 0 0;flex:none;width:14px;height:14px}
 .vtc-p strong{display:block;font-weight:600}
-.vtc-p span{display:block;opacity:.8;font-size:12px}
+.vtc-p span{display:block;opacity:.75;font-size:11px}
 @media (prefers-color-scheme:dark){.vtc{background:rgba(28,28,30,.95);color:#f5f5f7;border-color:rgba(255,255,255,.1)}
-.vtc .vtc-n,.vtc .vtc-c{background:rgba(255,255,255,.12);color:#f5f5f7}.vtc .vtc-y,.vtc .vtc-save{background:#f5f5f7;color:#1d1d1f}
+.vtc .vtc-n{background:rgba(255,255,255,.12);color:#f5f5f7}.vtc .vtc-y{background:#f5f5f7;color:#1d1d1f}
 .vtc-p li{border-top-color:rgba(255,255,255,.1)}}
-@media (min-width:640px){.vtc{left:24px;right:auto;bottom:24px}}
-@keyframes vtc-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (min-width:640px){.vtc{left:16px;right:auto;bottom:16px;margin:0;max-width:560px}}
+@keyframes vtc-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.vtc{animation:none}}
 `;
 
 type CatCopy = { name: string; desc: string };
 export type BannerCopy = {
   label: string;
+  /** The one short line of the closed banner. */
+  short: string;
+  /** Full text, shown inside "Ver detalhes". */
   text: string;
   policy: string;
-  acceptAll: string;
-  essentials: string;
-  customize: string;
-  save: string;
+  details: string;
+  hide: string;
+  accept: string;
+  refuse: string;
   alwaysOn: string;
   essential: CatCopy;
   analytics: CatCopy;
   ads: CatCopy;
   data_partners: CatCopy;
 };
+export type Lang = "pt" | "es" | "en";
 
-export const BANNER_COPY: Record<"pt" | "es" | "en", BannerCopy> = {
+export const BANNER_COPY: Record<Lang, BannerCopy> = {
   pt: {
     label: "Cookies e dados",
+    short: "Usamos cookies e dados de uso anônimos para manter benefícios como cashback.",
     text:
-      "Usamos cookies essenciais para o site funcionar. Se você permitir, também usamos cookies de análise e de publicidade e compartilhamos dados de uso agregados e anônimos com empresas parceiras. Isso ajuda a pagar benefícios como cashback e preços menores. Nunca dados sensíveis. Você escolhe e pode mudar quando quiser. ",
-    policy: "Cookies e dados",
-    acceptAll: "Aceitar tudo",
-    essentials: "Só essenciais",
-    customize: "Personalizar",
-    save: "Salvar escolhas",
+      "Cookies essenciais fazem o site funcionar. Se você tocar em \"Aceitar\", também usamos as opções marcadas abaixo: cookies de análise e de publicidade e dados de uso somados e anônimos para empresas parceiras, o que ajuda a pagar cashback e preços menores. Nunca dados sensíveis. Desmarque o que não quiser, ou toque em \"Não\". Nada é ligado antes do seu \"Aceitar\" e você pode mudar quando quiser.",
+    policy: "Política de cookies e dados",
+    details: "Ver detalhes",
+    hide: "Fechar detalhes",
+    accept: "Aceitar",
+    refuse: "Não",
     alwaysOn: "sempre ativos",
     essential: { name: "Essenciais", desc: "Login, segurança e lembrar esta escolha. Sem eles o site não funciona." },
     analytics: { name: "Análise", desc: "Contar visitas e entender como o site é usado (pixel Vertal)." },
@@ -275,13 +288,14 @@ export const BANNER_COPY: Record<"pt" | "es" | "en", BannerCopy> = {
   },
   es: {
     label: "Cookies y datos",
+    short: "Usamos cookies y datos de uso anónimos para mantener beneficios como cashback.",
     text:
-      "Usamos cookies esenciales para que el sitio funcione. Si lo permites, también usamos cookies de análisis y de publicidad y compartimos datos de uso agregados y anónimos con empresas socias. Eso ayuda a pagar beneficios como cashback y precios más bajos. Nunca datos sensibles. Tú eliges y puedes cambiarlo cuando quieras. ",
-    policy: "Cookies y datos",
-    acceptAll: "Aceptar todo",
-    essentials: "Solo esenciales",
-    customize: "Personalizar",
-    save: "Guardar",
+      "Las cookies esenciales hacen funcionar el sitio. Si tocas \"Aceptar\", también usamos las opciones marcadas abajo: cookies de análisis y de publicidad y datos de uso sumados y anónimos para empresas socias, lo que ayuda a pagar cashback y precios más bajos. Nunca datos sensibles. Desmarca lo que no quieras, o toca \"No\". Nada se activa antes de tu \"Aceptar\" y puedes cambiarlo cuando quieras.",
+    policy: "Política de cookies y datos",
+    details: "Ver detalles",
+    hide: "Cerrar detalles",
+    accept: "Aceptar",
+    refuse: "No",
     alwaysOn: "siempre activas",
     essential: { name: "Esenciales", desc: "Inicio de sesión, seguridad y recordar esta elección. Sin ellas el sitio no funciona." },
     analytics: { name: "Análisis", desc: "Contar visitas y entender cómo se usa el sitio (píxel Vertal)." },
@@ -293,13 +307,14 @@ export const BANNER_COPY: Record<"pt" | "es" | "en", BannerCopy> = {
   },
   en: {
     label: "Cookies and data",
+    short: "We use cookies and anonymous usage data to fund perks like cashback.",
     text:
-      "We use essential cookies to run this site. If you allow it, we also use analytics and advertising cookies and share aggregated, anonymous usage data with partner companies. This helps pay for perks like cashback and lower prices. Never sensitive data. You choose, and you can change it anytime. ",
-    policy: "Cookies and data",
-    acceptAll: "Accept all",
-    essentials: "Essentials only",
-    customize: "Customize",
-    save: "Save choices",
+      "Essential cookies run this site. If you tap \"Accept\", we also use the options ticked below: analytics and advertising cookies and summed, anonymous usage data for partner companies, which helps pay for cashback and lower prices. Never sensitive data. Untick what you don't want, or tap \"No\". Nothing is turned on before your \"Accept\", and you can change it anytime.",
+    policy: "Cookie and data policy",
+    details: "See details",
+    hide: "Hide details",
+    accept: "Accept",
+    refuse: "No",
     alwaysOn: "always on",
     essential: { name: "Essential", desc: "Sign-in, security and remembering this choice. The site does not work without them." },
     analytics: { name: "Analytics", desc: "Count visits and understand how the site is used (Vertal pixel)." },
@@ -315,7 +330,7 @@ export const BANNER_COPY: Record<"pt" | "es" | "en", BannerCopy> = {
  * Visitor's language: first supported entry of navigator.languages. The page's own lang is used only when the
  * browser gives no language. Anything unsupported falls back to plain English.
  */
-export function pickLang(langs?: readonly string[] | null, pageLang?: string | null): "pt" | "es" | "en" {
+export function pickLang(langs?: readonly string[] | null, pageLang?: string | null): Lang {
   const own = (langs || []).filter(Boolean);
   const all = own.length ? own : [pageLang || ""];
   for (const l of all) {
@@ -325,7 +340,7 @@ export function pickLang(langs?: readonly string[] | null, pageLang?: string | n
   return "en";
 }
 
-function visitorLang(): "pt" | "es" | "en" {
+function visitorLang(): Lang {
   try {
     const n = navigator as Navigator;
     const langs = n.languages && n.languages.length ? n.languages : [n.language];
@@ -338,11 +353,22 @@ function visitorLang(): "pt" | "es" | "en" {
 export interface BannerOptions {
   /** Link to the cookie and data policy. */
   privacyHref: string;
-  /** Show even if a choice exists (used by "Preferências de cookies" links); opens the category list. */
+  /** Show even if a choice exists (used by "Preferências de cookies" links); opens the details. */
   force?: boolean;
+  /**
+   * Categories this app offers (default: all). An app with sensitive data (e.g. health) passes ["analytics"]:
+   * the other categories are not shown and are always saved as off.
+   */
+  categories?: readonly Category[];
+  /** Per-language text changes for this app (e.g. a health app's own wording). */
+  copy?: Partial<Record<Lang, Partial<BannerCopy>>>;
 }
 
-/** Shows the banner when there is no choice for this text version yet (and no GPC). Safe to call more than once. */
+/**
+ * Shows the compact banner when there is no choice for this text version yet (and no GPC). Safe to call more than
+ * once. Inside "Ver detalhes" every optional category starts ticked (or as saved, when reopened); nothing is saved
+ * or turned on until "Aceitar" (saves what is ticked). "Não" = only essentials. Ignoring it saves nothing.
+ */
 export function mountConsentBanner(o: BannerOptions): void {
   if (typeof document === "undefined") return;
   if (document.getElementById("vertal-consent")) return;
@@ -355,8 +381,9 @@ export function mountConsentBanner(o: BannerOptions): void {
     st.textContent = CSS;
     document.head.appendChild(st);
   }
+  const offered = CATEGORIES.filter((c) => !o.categories || o.categories.includes(c));
   const lang = visitorLang();
-  const t = BANNER_COPY[lang];
+  const t: BannerCopy = { ...BANNER_COPY[lang], ...(o.copy?.[lang] || {}) };
   const el = document.createElement("div");
   el.id = "vertal-consent";
   el.className = "vtc";
@@ -365,17 +392,24 @@ export function mountConsentBanner(o: BannerOptions): void {
   el.setAttribute("aria-live", "polite");
   el.setAttribute("lang", lang);
   el.setAttribute("aria-label", t.label);
-  const p = document.createElement("p");
-  p.append(t.text);
-  const a = document.createElement("a");
-  a.href = o.privacyHref;
-  a.textContent = t.policy;
-  p.append(a);
 
-  // Category list (hidden until "Personalizar"). Optional ones start off, or as saved when reopened.
+  const mk = (cls: string, label: string, onClick: () => void) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = cls;
+    btn.textContent = label;
+    btn.addEventListener("click", onClick);
+    return btn;
+  };
+
+  // Details ("rolo"): full text, every category (ticked unless a saved choice says otherwise), policy link.
+  const det = document.createElement("div");
+  det.className = "vtc-d";
+  det.id = "vertal-consent-prefs";
+  const full = document.createElement("p");
+  full.textContent = t.text;
   const list = document.createElement("ul");
   list.className = "vtc-p";
-  list.id = "vertal-consent-prefs";
   const boxes: Partial<Record<Category, HTMLInputElement>> = {};
   const row = (key: "essential" | Category) => {
     const li = document.createElement("li");
@@ -386,7 +420,7 @@ export function mountConsentBanner(o: BannerOptions): void {
       box.checked = true;
       box.disabled = true;
     } else {
-      box.checked = Boolean(current && current[key]);
+      box.checked = current ? Boolean(current[key]) : true;
       boxes[key] = box;
     }
     const lab = document.createElement("label");
@@ -400,57 +434,57 @@ export function mountConsentBanner(o: BannerOptions): void {
     list.append(li);
   };
   row("essential");
-  for (const c of CATEGORIES) row(c);
-  const open = Boolean(o.force);
-  if (!open) list.hidden = true;
+  for (const c of offered) row(c);
+  const pol = document.createElement("p");
+  const a = document.createElement("a");
+  a.href = o.privacyHref;
+  a.textContent = t.policy;
+  pol.append(a);
+  det.append(full, list, pol);
+  det.hidden = !o.force;
 
+  const line = document.createElement("div");
+  line.className = "vtc-r";
+  const p = document.createElement("p");
+  p.className = "vtc-t";
+  p.append(`${t.short} `);
+  const more = mk("vtc-more", o.force ? t.hide : t.details, () => {
+    det.hidden = !det.hidden;
+    more.textContent = det.hidden ? t.details : t.hide;
+    more.setAttribute("aria-expanded", String(!det.hidden));
+  });
+  more.setAttribute("aria-controls", det.id);
+  more.setAttribute("aria-expanded", String(!det.hidden));
+  p.append(more);
+  const close = () => el.remove();
   const b = document.createElement("div");
   b.className = "vtc-b";
-  const mk = (cls: string, label: string, onClick: () => void) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = cls;
-    btn.textContent = label;
-    btn.addEventListener("click", onClick);
-    return btn;
-  };
-  const close = () => el.remove();
-  const essentials = mk("vtc-n", t.essentials, () => {
-    essentialsOnly();
-    close();
-  });
-  const all = mk("vtc-y", t.acceptAll, () => {
-    acceptAll();
-    close();
-  });
-  const save = mk("vtc-save", t.save, () => {
-    setPrefs({
-      analytics: Boolean(boxes.analytics?.checked),
-      ads: Boolean(boxes.ads?.checked),
-      data_partners: Boolean(boxes.data_partners?.checked),
-    });
-    close();
-  });
-  const customize = mk("vtc-c", t.customize, () => {
-    list.hidden = false;
-    customize.remove();
-    b.insertBefore(save, all);
-  });
-  if (open) b.append(essentials, save, all);
-  else b.append(essentials, customize, all);
-  el.append(p, list, b);
+  b.append(
+    mk("vtc-n", t.refuse, () => {
+      essentialsOnly();
+      close();
+    }),
+    mk("vtc-y", t.accept, () => {
+      const choice: Partial<Record<Category, boolean>> = {};
+      for (const c of offered) choice[c] = Boolean(boxes[c]?.checked);
+      setPrefs(choice);
+      close();
+    }),
+  );
+  line.append(p, b);
+  el.append(line, det);
   (document.body || document.documentElement).appendChild(el);
   // Lets privacy pages offer "Preferências de cookies": window.VertalConsent.open()
 }
 
 /** Exposes window.VertalConsent = { get, prefs, has, open } for plain links/buttons. */
-export function exposeConsentGlobal(privacyHref: string): void {
+export function exposeConsentGlobal(privacyHref: string, opts: Omit<BannerOptions, "privacyHref" | "force"> = {}): void {
   if (typeof window === "undefined") return;
   (window as unknown as { VertalConsent: unknown }).VertalConsent = {
     get: getConsent,
     prefs: getPrefs,
     has: hasConsent,
     version: CONSENT_TEXT_VERSION,
-    open: () => mountConsentBanner({ privacyHref, force: true }),
+    open: () => mountConsentBanner({ ...opts, privacyHref, force: true }),
   };
 }

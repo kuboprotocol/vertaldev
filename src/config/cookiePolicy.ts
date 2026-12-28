@@ -38,7 +38,7 @@ export const COOKIE_POLICY: Record<PolicyLang, CookiePolicy> = {
         heading: 'A troca, sem rodeios',
         paragraphs: [
           'Parte dos benefícios do Vertal, como cashback, créditos grátis e preços baixos, é paga por anúncios e pela venda de estatísticas de uso agregadas e anônimas para empresas parceiras.',
-          'Por isso pedimos a sua permissão. Ela é opcional: "Só essenciais" é tão fácil quanto "Aceitar tudo", recusar não bloqueia nada no site, e você pode mudar a qualquer momento.',
+          'Por isso pedimos a sua permissão. Ela é opcional: no aviso, as opções vêm marcadas e você desmarca o que não quiser em "Ver detalhes"; nada é ligado antes de você tocar em "Aceitar", "Não" recusa tudo em um toque, ignorar o aviso não liga nada, recusar não bloqueia nada no site, e você pode mudar a qualquer momento.',
         ],
       },
       {
@@ -76,7 +76,7 @@ export const COOKIE_POLICY: Record<PolicyLang, CookiePolicy> = {
         paragraphs: [
           'A escolha fica no cookie vertal_prefs, com a versão deste texto, as categorias ligadas e a data. Ele dura 12 meses e é renovado a cada visita. O cookie vertal_consent repete só a categoria Análise, para o servidor saber se pode registrar eventos.',
           'Não perguntamos de novo enquanto este texto não mudar. Quando ele mudar (nova versão nesta página), o aviso aparece uma vez para você escolher outra vez.',
-          'Se o seu navegador envia o sinal Global Privacy Control, tratamos como "Só essenciais" e não mostramos o aviso.',
+          'Se o seu navegador envia o sinal Global Privacy Control, tratamos como "Não" e não mostramos o aviso.',
         ],
       },
       {
@@ -103,7 +103,7 @@ export const COOKIE_POLICY: Record<PolicyLang, CookiePolicy> = {
         heading: 'The trade, plainly',
         paragraphs: [
           'Part of what Vertal gives you, like cashback, free credits and low prices, is paid for by ads and by selling aggregated, anonymous usage statistics to partner companies.',
-          'That is why we ask for your permission. It is optional: "Essentials only" is as easy as "Accept all", saying no blocks nothing on the site, and you can change it anytime.',
+          'That is why we ask for your permission. It is optional: in the notice the options come ticked and you untick anything you do not want under "See details"; nothing is turned on before you tap "Accept", "No" refuses everything in one tap, ignoring the notice turns nothing on, saying no blocks nothing on the site, and you can change it anytime.',
         ],
       },
       {
@@ -141,7 +141,7 @@ export const COOKIE_POLICY: Record<PolicyLang, CookiePolicy> = {
         paragraphs: [
           'Your choice is stored in the vertal_prefs cookie, with the version of this text, the categories you turned on and the date. It lasts 12 months and is renewed on each visit. The vertal_consent cookie repeats only the Analytics category, so our server knows whether it may record events.',
           'We do not ask again until this text changes. When it does (a new version on this page), the notice shows once so you can choose again.',
-          'If your browser sends the Global Privacy Control signal, we treat it as "Essentials only" and do not show the notice.',
+          'If your browser sends the Global Privacy Control signal, we treat it as "No" and do not show the notice.',
         ],
       },
       {
