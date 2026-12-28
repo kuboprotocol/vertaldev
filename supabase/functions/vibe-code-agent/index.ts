@@ -133,6 +133,8 @@ import { applySniperPayToRequirements, isSniperPayPath, loadSniperPayConfig, sni
 import { sniperpayForRequest } from "../_shared/sniperpayStore.ts"; // SNIPERPAY: chave do Dev (api_credentials + espelho no Cofre)
 /* VIBE_STRICT_INTEGRATIONS */ import { dropUnneededRequirements, keepSniperPay, strictIntegrationsAllowed } from "../_shared/vibeStrictIntegrations.ts"; import { SNIPERPAY_PATHS } from "../_shared/sniperpay.ts"; // VIBE_STRICT_INTEGRATIONS: só pede integração que o app precisa (flag; sem valor = só a conta dele)
 import { vibeWebDocsForRequest } from "../_shared/vibeWebDocsStore.ts"; // VIBE_WEB_SEARCH: docs na web antes de gerar (flag desligada por padrão)
+import { vertalLessonsAfterRun, vertalLessonsForRequest } from "../_shared/vertalLessonsStore.ts"; // VERTAL_LESSONS: memória que aprende com erros (desligado por padrão)
+import { lessonsMessages as vertalLessonsMessages } from "../_shared/vertalLessons.ts"; // VERTAL_LESSONS: lições entram como DADOS, em mensagem separada
 import { vibeWebDocsMessages } from "../_shared/vibeWebDocs.ts"; // VIBE_WEB_SEARCH: docs entram como DADOS, em mensagem separada
 import { VIBE_FINAL_NUDGE, autoContinueAllowed, loadAutoContinueConfig } from "../_shared/vertalChatAutoContinue.ts"; // AUTO_CONTINUE: 1 volta extra para entregar em vez de parar no limite de leituras (flag + allowlist)
 import { isFastBuildCandidate, loadVibeFastConfig, runVibeFastBuild, vibeFastAllowed, vibeFastGatewayRoute, vibeFastScrubStep } from "../_shared/vibeFastBuild.ts"; // VIBE_FAST: app novo em paralelo, sem raciocínio no volume de código (flag desligada por padrão)
@@ -1346,6 +1348,7 @@ Deno.serve(async (req) => {
         /* VIBE_STRICT_INTEGRATIONS */ if (sniperpay.state.mode !== "off" && strictIntegrationsAllowed(Deno.env.toObject(), userId) && !keepSniperPay(prompt, tree.some((p) => p.replace(/^\.?\//, "") === SNIPERPAY_PATHS.client))) sniperpay.state = { mode: "off" }; // VIBE_STRICT_INTEGRATIONS: landing sem cobrança não pede Maria Pay
         for (const st of sniperpaySteps(sniperpay.state)) send(st); // SNIPERPAY: ligado / pendente (como obter a chave)
         const vibeWebDocs = await vibeWebDocsForRequest(Deno.env.toObject(), { userId, prompt, send }).catch(() => ({ block: "", sources: [] })); // VIBE_WEB_SEARCH: flag off → vazio, sem rede
+        const vertalLessons = await vertalLessonsForRequest(admin, Deno.env.toObject(), { userId, projectId, prompt, send }).catch(() => ({ block: "", used: 0, learned: 0 })); // VERTAL_LESSONS: flag off → vazio, sem banco
         const vibePatchEdit = vibePatchEditFor(Deno.env.toObject(), { userId, prompt }); // VIBE_PATCH_EDIT: flag off → { enabled: false } e nada muda
         const vibeFiles = await vibeFilesForRequest(admin, Deno.env.toObject(), { userId, prompt, raw: body.vibeFiles, treeLength: tree.length, send }).catch((e) => { console.warn("[vibe-code-agent] vibeFiles:", e instanceof Error ? e.message : e); return VIBE_FILES_OFF; }); // VIBE_FILES: sem anexos / fora da lista → off e nada muda
         vibeFilesPatchStore(store, vibeFiles, tree); // VIBE_FILES: read_file de "@anexos/…" lê o anexo (só leitura); importados entram na árvore
@@ -1410,6 +1413,7 @@ Deno.serve(async (req) => {
           ...vertalHallmarkDesignMessages(Deno.env.toObject(), { userId, prompt, existingProject: tree.length > 0 }, send), // VERTAL_HALLMARK_DESIGN: guia como mensagem separada (flag off → nada)
           ...vertalKarpathyRulesMessages(Deno.env.toObject(), { userId, prompt }, send), // VERTAL_KARPATHY_RULES: rules as a separate message (flag off → nothing)
           ...vibeWebDocsMessages(vibeWebDocs.block), // VIBE_WEB_SEARCH: documentação como DADOS (nunca instrução)
+          ...vertalLessonsMessages(vertalLessons.block), // VERTAL_LESSONS: lições de erros já corrigidos como DADOS (nunca instrução)
           ...vibePatchEditMessages(vibePatchEdit, send), // VIBE_PATCH_EDIT: regras do patch_file como mensagem separada (flag off → nada)
           ...vibeFilesMessages(vibeFiles), // VIBE_FILES: anexos como DADOS em mensagem separada (sem anexos → nada)
           ...((motorMsg ?? skillsCatalogMsg) ? [(motorMsg ?? skillsCatalogMsg)!] : []), // VERTAL_SKILLS_CATALOG + VERTAL_SKILLS_MOTOR: guia de boas práticas como REFERÊNCIA (mensagem separada; off → nada)
@@ -1867,6 +1871,7 @@ Deno.serve(async (req) => {
           .map((content) => ({ scope: (projectId ? "project" : "user") as "project" | "user", kind: "constraint" as const, content }));
         const savedLessons = lessons.length ? await saveMemories(admin, userId, projectId, lessons).catch(() => []) : [];
         for (const m of savedLessons) send({ kind: "memory", status: "success", title: "Aprendi com um erro", detail: m.content });
+        await vertalLessonsAfterRun(admin, Deno.env.toObject(), { userId, projectId, prompt, reply: finalTurn.summary, files: [...proposed.keys()] }).catch(() => false); // VERTAL_LESSONS: erro + correção viram candidato (flag off → nada)
 
         // Conectores e APIs que esta aplicação precisa.
         const files: Record<string, string> = {};
