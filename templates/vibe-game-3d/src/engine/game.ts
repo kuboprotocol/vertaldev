@@ -427,15 +427,16 @@ export class Game {
   }
   /**
    * v4.2.1: see-through effects (the objective light column, light shafts, haze, glow, blob shadows: transparent, no depth
-   * write) are left out of the ambient-occlusion pass. GTAO drew them into its depth/normal buffer as solids, so each one cast
-   * a dark AO band along its silhouette — the "translucent pillar" with dark slabs at its sides.
+   * write, meshes and sprites) are left out of the ambient-occlusion pass. GTAO drew them into its depth/normal buffer as solids,
+   * so each one cast a dark AO band along its silhouette — the "translucent pillar" with dark slabs at its sides, and a dark
+   * square round the marker's glow sprite.
    */
   private aoSkipFx(ao: GTAOPass) {
     const pass = ao as unknown as { overrideVisibility: () => void };
     const base = pass.overrideVisibility.bind(ao);
     pass.overrideVisibility = () => {
       base();
-      this.scene.traverse((o) => { const m = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null; if (m && !Array.isArray(m) && m.transparent && !m.depthWrite) o.visible = false; });
+      this.scene.traverse((o) => { const m = (o as THREE.Mesh).isMesh || (o as THREE.Sprite).isSprite ? (o as THREE.Mesh).material : null; if (m && !Array.isArray(m) && m.transparent && !m.depthWrite) o.visible = false; });
     };
   }
   private markerBeam = 0.12;

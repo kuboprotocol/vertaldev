@@ -30,5 +30,6 @@ describe('v4.2.1 objective light column', () => {
     const g = file('src/engine/game.ts');
     expect(g).toMatch(/this\.aoSkipFx\(ao\); c\.addPass\(ao\)/);
     expect(g).toMatch(/m\.transparent && !m\.depthWrite\) o\.visible = false/);
+    expect(g).toMatch(/isSprite/); // the marker's glow is a sprite
   });
 });
