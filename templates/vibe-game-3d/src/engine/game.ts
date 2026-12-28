@@ -30,7 +30,7 @@ import { CSS } from "./styles";
 import type { ChapterDef, CharacterDef, DialogueDef, Emotion, Gesture, GameAssets, GameConfig, Line, NpcBehavior, Step, StoryDef, Vec2, WorldDef } from "./types";
 import { UI } from "./ui";
 import { angleLerp, clamp, damp, el, lineKey } from "./util";
-import { glowTex, World } from "./world";
+import { beamAlpha, glowTex, World } from "./world";
 import { basePixelRatio, deviceInfo, DynamicResolution, type DeviceInfo } from "./quality";
 import { gradeFor, setRimTime, shadeCharacter, type GradingStyle } from "./shading";
 import { Ambient, contactShadow } from "./environment";
@@ -430,7 +430,8 @@ export class Game {
     const g = new THREE.Group();
     const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), new THREE.MeshBasicMaterial({ color: "#ffd77a" }));
     gem.position.y = 2.4; g.add(gem);
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.4, 6, 12, 1, true), new THREE.MeshBasicMaterial({ color: "#ffd77a", transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide }));
+    // v4.2.1: a softer, narrower column whose alpha fades in from the ground and out toward the top (no hard ring at its foot)
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.28, 6, 12, 1, true), new THREE.MeshBasicMaterial({ color: "#ffd77a", transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide, alphaMap: beamAlpha() }));
     beam.position.y = 3; g.add(beam);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: "#ffd77a", transparent: true, opacity: 0.7, depthWrite: false }));
     glow.scale.set(1.4, 1.4, 1); glow.position.y = 2.4; g.add(glow);
@@ -889,6 +890,7 @@ export class Game {
   private frame() {
     if (this.selfTesting) { this.clock.getDelta(); return; } // the self-test drives update() itself; drawing would only slow it down
     const dt = Math.min(this.clock.getDelta(), 0.05);
+    this.lastDt = dt; // v4.2.1
     const t = this.clock.elapsedTime;
     this.fpsAvg = this.fpsAvg * 0.95 + (dt > 0 ? 1 / dt : 60) * 0.05;
     this.update(dt, t);
@@ -1750,6 +1752,7 @@ export class Game {
     this.pend = null; p.speed = 0; this.firePlay(p, a, pd.act);
   }
   private firePlay(p: Actor, a: Actor, act: PlayAct) {
+    this.beamQuiet = 6; // v4.2.1: no light column across a play moment
     const re = REACTIONS[act]; this.playLog.acts[act] = (this.playLog.acts[act] ?? 0) + 1;
     const face = () => { p.yaw = Math.atan2(a.pos.x - p.pos.x, a.pos.z - p.pos.z); if (a.pose === "stand" && !a.group) a.yaw = Math.atan2(p.pos.x - a.pos.x, p.pos.z - a.pos.z); };
     if (act === "pass" || act === "kick") {
@@ -2362,6 +2365,8 @@ export class Game {
   private narFocus = false;
   /** v3.6.2: how much of the objective beam shows (0 = faded because it stands right at the lens). */
   private markerFade = 1;
+  /** v4.2.1: how much of the light column shows (lens × player distance × play); seconds the beam stays down after an action. */
+  private beamFade = 1; private beamK = 1; private beamQuiet = 0; private lastDt = 0.016;
   /**
    * v3.6.2: the objective beam (a 6 m light column) fades out when it stands within ~1.5 m of the lens (an objective right
    * behind/at the camera would fill the whole view with a translucent slab) and is fully back from ~4 m.
@@ -2370,7 +2375,15 @@ export class Game {
     const mk = this.marker.position, dl = Math.hypot(mk.x - this.camPos.x, mk.z - this.camPos.z);
     const k = THREE.MathUtils.smoothstep(dl, 1.5, 4); this.markerFade = k;
     const [gem, beam, glow] = this.marker.children as [THREE.Mesh, THREE.Mesh, THREE.Sprite];
-    if (beam) (beam.material as THREE.MeshBasicMaterial).opacity = this.markerBeam * k;
+    // v4.2.1: the light column is a far guide. It fades out while the player is already close to the objective (gem + glow
+    // stay), and while the player plays with friends (an action, riding/pushing a swing, sitting together), so a play moment
+    // or a close-up is never cut by a translucent pillar.
+    const p = this.actors.get(this.playerId); const dp = p ? Math.hypot(mk.x - p.pos.x, mk.z - p.pos.z) : 99;
+    const playing = this.beamQuiet > 0 || !!this.pend || !!this.playRide || !!this.playSit || !!this.playerPush;
+    this.beamK += ((playing ? 0 : 1) - this.beamK) * Math.min(1, (this.lastDt || 0.016) * 3);
+    if (this.beamQuiet > 0) this.beamQuiet -= this.lastDt || 0.016;
+    const kb = k * THREE.MathUtils.smoothstep(dp, 2.5, 7) * this.beamK; this.beamFade = kb;
+    if (beam) { (beam.material as THREE.MeshBasicMaterial).opacity = this.markerBeam * kb; beam.visible = kb > 0.02; }
     if (glow) (glow.material as THREE.SpriteMaterial).opacity = 0.7 * k;
     if (gem) gem.visible = k > 0.15;
   }
@@ -2661,7 +2674,7 @@ export class Game {
       /** v4.1: the player stands `dist` m in front of `who`, facing them (free ground; screenshots and tests). */
       standBy: (who: string, dist = 1.2, side = 0) => { const a = g.actors.get(who), p = g.actors.get(g.playerId)!; if (!a) return false; const yy = a.yaw + side; const f = g.world.freeSpot(a.pos.x + Math.sin(yy) * dist, a.pos.z + Math.cos(yy) * dist, 0.33, 3); if (!f) return false; p.pos.set(f[0], g.world.height(f[0], f[1]), f[1]); p.yaw = Math.atan2(a.pos.x - p.pos.x, a.pos.z - p.pos.z); p.nav = undefined; return true; },
       actionsNear: () => { const t = g.playTarget(g.actors.get(g.playerId)!); return t ? { who: t.a.def.id, acts: t.acts } : null; },
-      get playFacts() { return { groups: g.groups.map((x) => ({ kind: x.kind, members: x.members.map((m) => m.def.id), temp: x.temp !== undefined, ball: x.body ? { held: x.body.held, holder: x.members[x.holder]?.def.id ?? null, ...x.body.facts, y: +x.body.pos.y.toFixed(2) } : null, rope: x.rope ? { sweeps: x.rope.sweeps, low: +x.rope.low.toFixed(3), visible: x.rope.mesh.visible, inScene: !!x.rope.mesh.parent, verts: (x.rope.mesh.geometry.getAttribute("position") as THREE.BufferAttribute)?.count ?? 0, radius: +(x.rope.mesh.geometry.boundingSphere?.radius ?? -1).toFixed(2), ndc: x.rope.pts[10]?.clone().project(g.camera).toArray().map((v) => +v.toFixed(2)), parent: x.rope.mesh.parent?.type, pts: [0, 10, 20].map((i) => x.rope!.pts[i]?.toArray().map((v) => +v.toFixed(2))) } : null })), companions: [...g.companions], bubble: g.bubble?.t ? { who: g.bubble.who, text: g.bubble.el.textContent } : null, sitting: !!g.playSit }; },
+      get playFacts() { return { groups: g.groups.map((x) => ({ kind: x.kind, members: x.members.map((m) => m.def.id), temp: x.temp !== undefined, ball: x.body ? { held: x.body.held, holder: x.members[x.holder]?.def.id ?? null, ...x.body.facts, y: +x.body.pos.y.toFixed(2) } : null, rope: x.rope ? { sweeps: x.rope.sweeps, low: +x.rope.low.toFixed(3), visible: x.rope.mesh.visible, inScene: !!x.rope.mesh.parent, verts: (x.rope.mesh.geometry.getAttribute("position") as THREE.BufferAttribute)?.count ?? 0, radius: +(x.rope.mesh.geometry.boundingSphere?.radius ?? -1).toFixed(2), ndc: x.rope.pts[10]?.clone().project(g.camera).toArray().map((v) => +v.toFixed(2)), parent: x.rope.mesh.parent?.type, pts: [0, 10, 20].map((i) => x.rope!.pts[i]?.toArray().map((v) => +v.toFixed(2))) } : null })), companions: [...g.companions], bubble: g.bubble?.t ? { who: g.bubble.who, text: g.bubble.el.textContent } : null, sitting: !!g.playSit, beam: +g.beamFade.toFixed(2), marker: g.marker.visible }; },
       playCheck: () => g.playCheck(g.chapter?.id ?? ""),
       /** v4.2: every visible head's roll (degrees, before / after the upright clamp) and every swing (angle, rider, pusher). */
       heads: () => [...g.actors.values()].filter((a) => a.rig.root.visible).map((a) => ({ id: a.def.id, raw: +((a.headRaw ?? 0) * 57.2958).toFixed(2), roll: +((a.headRoll ?? 0) * 57.2958).toFixed(2) })),
@@ -2749,7 +2762,7 @@ export class Game {
       if (dialogue || this.stepI === 0) {
         // v3.6.2: scene facts for the vision check (player from behind, speaker + distance, people in frame, objective light beam)
         const others = [...this.actors.values()].filter((a) => a.rig.root.visible && a.pos.distanceTo(this.camPos) < 40).map((a) => view(a)!);
-        const context = frameContext({ camera: this.camera, player: view(this.actors.get(this.playerId)), speaker: sp, listener: dialogue ? view(this.actors.get(this.shotLs ?? "")) : null, people: others, marker: this.marker.visible && (this.fadeMarker(), this.markerFade > 0.3) ? this.marker.position.clone() : null, narrator: dialogue && !this.dlgSpeaker, time: this.world.time, shot: dialogue ? `${this.shotKind} shot` : "chapter start", clipping: this.clipping().map((c) => ({ who: c.name, prop: c.prop })), sight: (a) => this.sightOf(a) });
+        const context = frameContext({ camera: this.camera, player: view(this.actors.get(this.playerId)), speaker: sp, listener: dialogue ? view(this.actors.get(this.shotLs ?? "")) : null, people: others, marker: this.marker.visible && (this.fadeMarker(), this.beamFade > 0.3) ? this.marker.position.clone() : null, narrator: dialogue && !this.dlgSpeaker, time: this.world.time, shot: dialogue ? `${this.shotKind} shot` : "chapter start", clipping: this.clipping().map((c) => ({ who: c.name, prop: c.prop })), sight: (a) => this.sightOf(a) });
         qa.snap(this.renderer, this.scene, this.camera, ch, at, context);
       }
     };

@@ -681,6 +681,17 @@ export function glowTex() {
   _glow = new THREE.CanvasTexture(c); return _glow;
 }
 
+let _beamA: THREE.Texture | null = null;
+/** v4.2.1: alpha for the objective light column (uv.y 0 = ground → 1 = top): soft foot, brightest low, fades out up high. */
+export function beamAlpha() {
+  if (_beamA) return _beamA;
+  const c = document.createElement("canvas"); c.width = 4; c.height = 64;
+  const x = c.getContext("2d")!; const g = x.createLinearGradient(0, 64, 0, 0);
+  g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(0.12, "rgba(255,255,255,0.85)"); g.addColorStop(0.35, "rgba(255,255,255,1)"); g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g; x.fillRect(0, 0, 4, 64);
+  _beamA = new THREE.CanvasTexture(c); return _beamA;
+}
+
 const B = new THREE.BoxGeometry(1, 1, 1), C = new THREE.CylinderGeometry(1, 1, 1, 14), S = new THREE.SphereGeometry(1, 18, 12), K = new THREE.ConeGeometry(1, 1, 12);
 const Lumpy = (() => { const g = new THREE.IcosahedronGeometry(1, 2); const p = g.attributes.position as THREE.BufferAttribute; const v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = 1 + Math.sin(v.x * 4.1) * Math.cos(v.y * 3.7) * Math.sin(v.z * 4.6) * 0.12; v.multiplyScalar(k); p.setXYZ(i, v.x, v.y, v.z); } g.computeVertexNormals(); return g; })();
 function part(g: THREE.BufferGeometry, m: THREE.Material | THREE.Material[], s: [number, number, number], p: [number, number, number], rot?: [number, number, number]) {
