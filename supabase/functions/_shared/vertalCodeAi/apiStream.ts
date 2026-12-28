@@ -14,6 +14,7 @@
 //   • sempre sobra tempo para a reserva paga (o pedido nunca morre em grátis lentos);
 //   • texto limpo: sem "\n\n" nem <think>…</think> no começo.
 // Desligar sem deploy: VERTAL_AI_API_CHAIN_V2="false" (segredo ou chave no VERTAL_GPU_CONFIG) volta ao caminho antigo.
+import { llmTurboConfig, skipGpuForSmall } from "./llmTurbo.ts"; // VERTAL_LLM_TURBO (desligado por padrão)
 import { publicModelInfo, requestBody, shouldFallback, type VcaChatMessage, type VcaEffort, type VcaEnv, type VcaModel, selfHostedOutputTokens } from "./router.ts";
 import { GatewayError, estimateTokens, messagesText, type GatewayResult } from "./gateway.ts";
 import type { QuotaEvent } from "./freeQuota.ts";
@@ -253,12 +254,18 @@ export async function runApiChain(o: ApiChainOptions, deps: ApiChainDeps): Promi
   const inputTokens = estimateTokens(messagesText(o.messages));
   const trail: string[] = [];
   let attempts = 0;
+  // VERTAL_LLM_TURBO.gpuMinTokens (desligado por padrão): pedido pequeno não tenta nem acorda a GPU própria.
+  const turbo = llmTurboConfig(deps.env);
   for (let i = 0; i < o.chain.length; i++) {
     const m = o.chain[i];
     const left = deadline - now();
     if (left < 5_000) {
       trail.push(`${m.id}:sem_tempo`);
       break;
+    }
+    if (skipGpuForSmall(m, inputTokens, turbo, o.chain.length - 1)) {
+      trail.push(`${m.id}:skip(turbo <${turbo.gpuMinTokens}tok)`);
+      continue;
     }
     const why = deps.quota?.skipReason(m, inputTokens) ?? null;
     if (why) {

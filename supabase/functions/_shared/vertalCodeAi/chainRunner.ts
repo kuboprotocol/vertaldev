@@ -13,6 +13,15 @@
 import { type ModelReply, parseVcaTurn } from "./core.ts";
 import type { QuotaEvent } from "./freeQuota.ts";
 import {
+  compactHistory,
+  decodeCached,
+  dropSmallForGpu,
+  encodeCached,
+  llmTurboConfig,
+  responseCacheKey,
+  type TurboCacheStore,
+} from "./llmTurbo.ts"; // VERTAL_LLM_TURBO (desligado por padrão)
+import {
   estimateCostUsd,
   estimateTokens,
   publicModelInfo,
@@ -266,6 +275,8 @@ export interface ChainRunnerDeps {
   defer?: (p: Promise<unknown>) => void;
   /** Latências recentes (a edge function passa modelLatency). Sem ele, nada muda (ordem de antes). */
   latency?: LatencyBook;
+  /** VERTAL_LLM_TURBO.cache: armazenamento do cache de resposta (ai_gateway_cache). Sem ele, sem cache. */
+  turboCache?: TurboCacheStore | null;
 }
 
 /** Lê o streaming OpenAI-compatível; `onFirst` é chamado no 1º pedaço com texto. */
@@ -314,7 +325,37 @@ export async function runChain(
 ): Promise<ModelReply> {
   const e = deps.env;
   const failures: string[] = [];
+  // VERTAL_LLM_TURBO (desligado por padrão = nada abaixo muda a cadeia nem as mensagens).
+  const turbo = llmTurboConfig(e);
+  if (turbo.compactHistory) {
+    const c = compactHistory(messages, turbo.compactKeep);
+    if (c.savedChars > 0) {
+      messages = c.messages;
+      deps.log?.(`[vertal-code-ai] turbo compact -${c.savedChars} chars`);
+    }
+  }
   const inputTokens = estimateTokens(messages);
+  if (turbo.gpuMinTokens > 0) {
+    const d = dropSmallForGpu(chain, inputTokens, turbo);
+    if (d.dropped) {
+      chain = d.chain;
+      failures.push(`vca-self-hosted-2:skip(turbo <${turbo.gpuMinTokens}tok)`);
+    }
+  }
+  let cacheKey: string | null = null;
+  if (turbo.cache && deps.turboCache) {
+    try {
+      cacheKey = await responseCacheKey({ chain, messages, json: opts.json, maxTokens: opts.maxTokens, effort: opts.effort });
+      const hit = decodeCached(await deps.turboCache.get(cacheKey));
+      if (hit) {
+        deps.log?.(`[vertal-code-ai] turbo cache hit (${hit.label})`);
+        // Resposta guardada: custo zero para a Vertal; rótulo Vertal próprio e classe "free" (não conta como GPU/pago).
+        return { content: hit.content, label: "Vertal Cache", cost: "free", fellBack: false, usage: { inputTokens, outputTokens: 0, costUsd: 0 } };
+      }
+    } catch {
+      cacheKey = null; // cache fora do ar = segue sem cache
+    }
+  }
   const fast = fastChainOn(e);
   // Só quem passa `health` (a edge function vertal-code-ai) usa a ordem por saúde; sem ele, a cadeia é a de antes.
   const health = deps.health ?? new Map<string, number>();
@@ -450,6 +491,10 @@ export async function runChain(
       if (budget) health.set(m.id, Date.now());
       if (deps.latency && (budget || m.provider === "ollama_cloud" || m.provider === "cerebras")) recordLatency(deps.latency, m.id, Date.now() - sentAt);
       const info = publicModelInfo(m);
+      if (cacheKey && deps.turboCache) {
+        const store = deps.turboCache.set(cacheKey, encodeCached({ content, label: info.label, cost: info.cost }), turbo.cacheTtlS).catch(() => {});
+        if (deps.defer) deps.defer(store);
+      }
       return {
         content,
         label: info.label,
