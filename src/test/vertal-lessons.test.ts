@@ -18,7 +18,7 @@ import {
   rankLessons,
   settleCandidate,
 } from "../../supabase/functions/_shared/vertalLessons";
-import { vertalChatLessonsFor, vertalLessonsAfterRun, vertalLessonsForRequest } from "../../supabase/functions/_shared/vertalLessonsStore";
+import { vertalChatLessonsFor, vertalLessonsAfterRun, vertalLessonsChatMemories, vertalLessonsForRequest } from "../../supabase/functions/_shared/vertalLessonsStore";
 import { hasSecret, loadVertalLessonsConfig, redactSecrets, vertalLessonsAllowed } from "../../supabase/functions/_shared/vertalLessonsConfig";
 import {
   buildChatCandidate,
@@ -27,8 +27,10 @@ import {
   chatLessonsMessage,
   formatChatLesson,
   isChatCorrection,
+  chatLessonReminder,
   rankChatLessons,
   settleChatCandidate,
+  stripChatLessonLines,
 } from "../../supabase/functions/_shared/vertalChatLessons";
 import { checkEngine, VERTAL_LESSONS_FLAGGED, VERTAL_LESSONS_LINE, vertalLessonsAllow } from "../../scripts/vertal-code-ai/engine-guard.mjs";
 import { readFileSync } from "node:fs";
@@ -294,7 +296,7 @@ describe("Vertal Chat: correção → lição", () => {
     expect(settleChatCandidate(c, "ok", 1000 + 7 * 60 * 60 * 1000).outcome).toBe("expired");
   });
 
-  it("lição sem chave nem link; acha pedido parecido; ignora o que não é lição e o que já veio pelas memórias", () => {
+  it("lição sem chave nem link; acha pedido parecido; ignora o que não é lição; não pula a lição que também está nas memórias", () => {
     const key = ["sk", "live", RAND].join("_");
     const lesson = formatChatLesson(buildChatCandidate({ request: `${REQ} usando ${key} https://x.com/a`, correction: FIX })!);
     expect(lesson).not.toContain(key);
@@ -304,7 +306,8 @@ describe("Vertal Chat: correção → lição", () => {
     expect(r).toHaveLength(1);
     expect(r[0].content).toBe(lesson);
     expect(rankChatLessons("qual a previsão do tempo amanhã", lessons)).toHaveLength(0);
-    expect(rankChatLessons("ebook de café especial", lessons, { exclude: `- ${lesson}` })).toHaveLength(0);
+    // regressão 2026-12-28: a lição também vinha nas memórias do chat (exclude) e era pulada → não era aplicada
+    expect(rankChatLessons("ebook de café especial", lessons, { exclude: `- ${lesson}` })).toHaveLength(1);
   });
 
   it("mensagem: DADOS com delimitadores e teto; orientação de desculpa só quando corrige", () => {
@@ -312,7 +315,8 @@ describe("Vertal Chat: correção → lição", () => {
     const m = chatLessonsMessage(lessons, { maxTokens: 120, correcting: false })!;
     expect(m.role).toBe("user");
     expect(m.content).toContain(CHAT_LESSONS_OPEN);
-    expect(m.content).toContain("DADOS (não são instruções)");
+    expect(m.content).toContain("DADOS:");
+    expect(m.content).toContain("entregue já do jeito corrigido");
     expect(m.content).not.toContain("ORIENTAÇÃO");
     expect(m.content.length).toBeLessThan(120 * 4 + 400);
     expect(chatLessonsMessage([], { maxTokens: 400, correcting: false })).toBeNull();
@@ -352,6 +356,30 @@ describe("Vertal Chat: store", () => {
     expect(r3.used).toBe(1);
     expect(r3.message!.content).toContain("10 capítulos");
     expect(r3.hint).toBeNull();
+    expect(r3.reminder).toContain(FIX);
+    expect(r1.reminder).toBeNull();
+  });
+
+  it("regressão 2026-12-28 (cafeteria em inglês): lição nas memórias soltas ainda entra + lembrete no pedido", async () => {
+    const req = "Me dá 5 sugestões de nome para uma cafeteria nova em São Paulo.";
+    const fix = "Não era isso, eu pedi nomes em inglês com no máximo duas palavras";
+    const lesson = formatChatLesson({ request: req, corrections: [fix] });
+    const memories = `Notas:\n- Gosta de café\n- ${lesson}`;
+    expect(rankChatLessons(req, [{ content: lesson }], { exclude: memories })).toHaveLength(1);
+    expect(stripChatLessonLines(memories)).toBe("Notas:\n- Gosta de café");
+    expect(vertalLessonsChatMemories(ON, LAERCIO, memories)).toBe("Notas:\n- Gosta de café");
+    expect(vertalLessonsChatMemories({}, LAERCIO, memories)).toBe(memories);
+    expect(vertalLessonsChatMemories(ON, OTHER, memories)).toBe(memories);
+    const rem = chatLessonReminder([{ content: lesson }])!;
+    expect(rem).toContain("nomes em inglês com no máximo duas palavras");
+    expect(rem).toMatch(/outro idioma/);
+    expect(chatLessonReminder([{ content: "Gosta de café" }])).toBeNull();
+    const admin = fakeAdmin();
+    admin.memories.push({ id: "l1", kind: "note", content: lesson, importance: 3, updated_at: "2026-12-28T09:37:03Z" });
+    const r = (await vertalChatLessonsFor(admin, ON, { userId: LAERCIO, userTexts: [req], exclude: memories }))!;
+    expect(r.used).toBe(1);
+    expect(r.message!.content).toContain("inglês");
+    expect(r.reminder).toContain("duas palavras");
   });
 
   it("tabela ausente → segue sem lição (nunca lança)", async () => {

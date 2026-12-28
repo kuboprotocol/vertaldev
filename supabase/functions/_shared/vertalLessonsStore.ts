@@ -36,6 +36,8 @@ import {
   isChatCorrection,
   parseChatCandidate,
   rankChatLessons,
+  chatLessonReminder,
+  stripChatLessonLines,
   settleChatCandidate,
   type StoredChatLesson,
 } from "./vertalChatLessons.ts";
@@ -111,6 +113,8 @@ export interface ChatLessonsResult {
   message: { role: "user"; content: string } | null;
   /** Orientação curta para a rodada em que a pessoa corrige a resposta anterior (desculpa + corrige + termina). */
   hint: string | null;
+  /** Lembrete curto para colar no pedido atual, depois da regra de idioma (só quando há lição usada). */
+  reminder: string | null;
   used: number;
   learned: number;
   correcting: boolean;
@@ -158,16 +162,29 @@ export async function vertalChatLessonsFor(
   }
   let used = 0;
   let message: ChatLessonsResult["message"] = null;
+  let reminder: string | null = null;
   try {
     const query = correcting ? texts[texts.length - 2] ?? current : current;
-    const ranked = rankChatLessons(query, (await loadByPrefix(admin, input.userId, CHAT_LESSON_PREFIX)) as StoredChatLesson[], { exclude: input.exclude });
+    const ranked = rankChatLessons(query, (await loadByPrefix(admin, input.userId, CHAT_LESSON_PREFIX)) as StoredChatLesson[], {});
     message = chatLessonsMessage(ranked, { maxTokens: cfg.maxTokens, correcting: false });
     used = message ? ranked.length : 0;
+    reminder = used && !correcting ? chatLessonReminder(ranked) : null;
   } catch {
     message = null;
   }
   console.log(`[vertal-lessons] chat used=${used} learned=${learned} correcting=${correcting}`);
-  return { message, hint: correcting ? CHAT_CORRECTION_HINT : null, used, learned, correcting };
+  return { message, hint: correcting ? CHAT_CORRECTION_HINT : null, reminder, used, learned, correcting };
+}
+
+/**
+ * Memórias do chat sem as linhas de lição, quando as lições estão ligadas para a pessoa
+ * (a lição entra pelo bloco próprio + lembrete no pedido; como nota solta ela era ignorada).
+ * Desligado → o mesmo texto.
+ */
+export function vertalLessonsChatMemories(env: Env, userId: string | null | undefined, memories: string): string {
+  const cfg = loadVertalLessonsConfig(env);
+  if (!vertalLessonsAllowed(cfg, userId) || !cfg.chat) return memories;
+  return stripChatLessonLines(memories);
 }
 
 // ---------------------------------------------------------------------------
