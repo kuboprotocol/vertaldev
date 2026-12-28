@@ -8,7 +8,7 @@ import { clampChapters, ebookCost } from "../_shared/ebookPricing.ts";
 import { coverPrompt, ebookChat as chat, ebookImage, ebookWarmImage, mapLimit } from "../_shared/ebookAi.ts";
 import { ebookToMarkdown, type EbookDoc } from "../_shared/ebookDoc.ts";
 import { ebookPagesAllowed, ebookPagesConfig } from "../_shared/ebookPages/core.ts"; // EBOOK_PAGES: e-book com N páginas, em etapas (VERTAL_EBOOK_PAGES desligada por padrão)
-import { deliverEbookJob, ebookJobStatus, runEbookStep, startEbookJob, validStepSignature } from "../_shared/ebookPages/job.ts"; // EBOOK_PAGES
+import { deliverEbookJob, ebookJobStatus, runEbookStep, startEbookJob, sweepEbookJobs, validStepSignature } from "../_shared/ebookPages/job.ts"; // EBOOK_PAGES
 import { flagEnvReady } from "../_shared/vertalFlags/db.ts"; // EBOOK_PAGES: flag do Supabase ou da tabela vertal_flags
 
 type Outline = { title: string; subtitle?: string; chapters: { title: string; summary: string }[] };
@@ -39,6 +39,9 @@ Deno.serve(withRefundOnFailure(async (req) => {
     else await p;
     return j(202, { ok: true });
   }
+
+  // EBOOK_PAGES: varredura do pg_cron (a cada minuto): livro parado anda, livro pronto não entregue vai para a conversa.
+  if (body?.action === "sweep") return j(200, { ok: true, ...(await sweepEbookJobs()) });
 
   const user = await getUser(req.headers.get("Authorization"));
   if (!user) return j(401, { error: "Unauthorized" });
