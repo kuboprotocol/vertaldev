@@ -15,7 +15,7 @@ const PRIVACY_HREF = '/cookies';
  * PageView a cada troca de rota, exceto nos apps dos clientes (/app/*, /embed).
  * Usuário logado: só sha256("vertal-dev:<user id>").
  * Banner de cookies por categoria (src/lib/vertal-consent.ts): Essenciais sempre; Análise, Publicidade e Dados de uso
- * agregados para parceiros só com a escolha da pessoa ("Aceitar tudo", "Só essenciais" ou "Personalizar").
+ * agregados para parceiros só com a escolha da pessoa (aviso compacto: "Não" ou "Aceitar"; em "Ver detalhes" a pessoa desmarca o que não quiser).
  *   - vertal.js (pixel) só baixa com Análise ligada;
  *   - Google AdSense só baixa com Publicidade ligada (antes ia direto no index.html);
  * A escolha vale até mudar a versão do texto (CONSENT_TEXT_VERSION). Sem resposta ou com GPC, nada opcional carrega.
