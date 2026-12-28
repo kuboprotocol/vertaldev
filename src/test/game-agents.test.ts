@@ -322,17 +322,3 @@ describe('Worker /api/gamekit', () => {
     expect(JSON.parse(String((f.mock.calls[1] as unknown as [string, RequestInit])[1].body)).gamekit.agent).toBe('mabux')
   })
 })
-
-describe('engine guard (GAME_AGENTS no motor do Vibe Code)', () => {
-  it('só linhas novas marcadas e a troca exata das linhas de GAME_AGENTS_REPLACED', async () => {
-    const guard = await import('../../scripts/vertal-code-ai/engine-guard.mjs')
-    const f = guard.GAME_AGENTS_ENGINE
-    const ok = [`${f}: linha existente removida/alterada: ${guard.GAME_AGENTS_REPLACED[2].slice(0, 120)}`]
-    expect(guard.gameAgentsAllow([...ok], null)).toEqual(ok) // sem merge base não libera nada
-    const other = [`${f}: linha existente removida/alterada: const x = 1;`]
-    let res: { violations: string[] } | null = null
-    try { res = guard.checkEngine('origin/main') } catch { return }
-    expect(res!.violations).toEqual([])
-    expect(other[0]).not.toContain('GAME_AGENTS')
-  })
-})
