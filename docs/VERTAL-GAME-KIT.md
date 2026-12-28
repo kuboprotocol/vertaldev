@@ -292,6 +292,7 @@ Any Vibe Code / Vertal Chat 3D app where the player plays with characters gets `
 - **Auto-QA `swing`.** Per rider and chapter: hips on the seat (attachment ≤ 0.12 m), feet clear of the ground, angle ≤ 34°, clips; self-test result `swing { groups, rides, pushes, autoPushes, playerRide, playerPush, getOff, turns, maxAngleDeg, maxAttach, minFoot, clips }`. Test API `__game.swings`, `__game.rides`.
 - Old Man ch1 (data only): Lia, Pedrinho and Tico take turns on the creaky swing (was a ball game between Pedrinho and Tico; Lia now waits at the swing instead of the mango tree). A jump-rope group whose spot is on a swing's path moves to open ground (ch4 Tico + Lia: 2.3 m clearance).
 - Tests: `src/test/vibe-game-kit-v42.test.ts`.
+- **4.2.1 (2026-12-28) objective light column.** The 6 m column over the objective is a far guide only: narrower (0.28 m foot), a soft alpha ramp (no hard ring on the ground), and it fades out while the player is within ~2.5–7 m of the objective and for 6 s after any play action / while riding or pushing a swing or sitting together. The gem and its glow stay. Before, a 0.8 m translucent pillar stood inside play moments and close-ups. QA reads the faded value (`playFacts.beam`). Test: `vibe-game-kit-v421.test.ts`.
 
 ### Absorção 4.2 (phase 11)
 `vertalCharacters.ts`: `HEAD_ROLL_MAX`, `uprightOffsets()` — `createCharacter()` keeps heads upright (option `headRoll`). `vertalInteract.ts`: `SwingSeat` (the same pendulum, gentle push, brake), `SWING_LIMITS`, `swingLabel()` for any 3D app with a playground.
