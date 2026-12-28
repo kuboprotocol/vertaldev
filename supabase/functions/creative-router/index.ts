@@ -166,6 +166,7 @@ import { agentPayChatTurn, agentPayEdge } from "../_shared/vertalAgentPay/edge.t
 import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; // VERTAL_SKILLS_CATALOG
 import { motorKey } from "../_shared/skillsMotor/vault.ts"; // VERTAL_SKILLS_MOTOR
 import { catalogIdsFrom, hasDeliverable, isComplaint, loadMotorConfig, motorMessage, motorReport, motorRoute, scrubSkillNames } from "../_shared/skillsMotor/motor.ts"; // VERTAL_SKILLS_MOTOR
+import { vertalChatLessonsFor } from "../_shared/vertalLessonsStore.ts"; // VERTAL_LESSONS: memória que aprende com os próprios erros (desligado por padrão)
 import { universalInputAgentMessage } from "../_shared/universalInput/server.ts"; // UNIVERSAL_INPUT_AGENT: Input Universal como ferramenta do agente (passos com a ação exata + skills ligadas; VERTAL_UNIVERSAL_INPUT_AGENT=off desliga)
 import { projectRecipesMessage } from "../_shared/projectRecipes/server.ts"; // PROJECT_RECIPES: 20 receitas de projeto (o que montar + limites) como DADOS ao lado do Input Universal; VERTAL_PROJECT_RECIPES=off desliga
 import { youtubeWatchAgentMessage, youtubeWatchOnFor, youtubeWatchOp } from "../_shared/youtubeWatch/server.ts"; // YOUTUBE_WATCH: o chat assiste o vídeo do YouTube (fala, imagem, texto na tela) pelo link; VERTAL_YOUTUBE_WATCH desligada por padrão
@@ -1077,6 +1078,8 @@ async function handleAgentChat(
   const youtubeWatchOn = !delegated && await youtubeWatchOnFor(user.id); // YOUTUBE_WATCH: flag VERTAL_YOUTUBE_WATCH (+ _USER_IDS), do Supabase ou da tabela vertal_flags; desligada → false e nada muda
   const youtubeWatchMsg = youtubeWatchOn && !results.length ? await youtubeWatchAgentMessage(user.id, motorUserText) : null; // YOUTUBE_WATCH: pedido "assista/resuma/explique <link do YouTube>" vira DADOS: usar web_read no link (o servidor assiste), não o player
   if (youtubeWatchMsg) brain.window = [youtubeWatchMsg, ...brain.window]; // YOUTUBE_WATCH: entra antes do histórico; sem link do YouTube → null e o array é o mesmo
+  const vertalLessonsChat = delegated || results.length ? null : await vertalChatLessonsFor(supaAdmin(), Deno.env.toObject(), { userId: user.id, userTexts: all.filter((m) => m.role === "user").map((m) => String(m.content ?? "")), exclude: brain.memories }).catch(() => null); // VERTAL_LESSONS: correção da pessoa vira lição confirmada na mensagem seguinte; lições parecidas como DADOS (só na 1ª rodada; off → null sem banco)
+  if (vertalLessonsChat?.message) brain.window = [vertalLessonsChat.message, ...brain.window]; // VERTAL_LESSONS: entra antes do histórico; sem lição o array é o mesmo
   const navLoginOn = !delegated && navLoginCardAllowed(loadNavLoginCardConfig(Deno.env.toObject()), user.id) && (navigatorOn || wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content))); // NAV_LOGIN_CARD: fora da allowlist o prompt é o mesmo
   const convo = results.length
     ? [...brain.window, { role: "user" as const, content: formatToolResults(results, { final }) }]
@@ -1091,6 +1094,7 @@ async function handleAgentChat(
   const chatUserLang = userLang(all.filter((m) => m.role === "user").map((m) => m.content)); // CHAT_LANG_LOCK
   if (langLockOn && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n${langLockLine(chatUserLang)}` }; // CHAT_LANG_LOCK: frases entre ferramentas também
   if (navLoginOn && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${NAV_LOGIN_CARD_CHAT_RULE}` }; // NAV_LOGIN_CARD: regra perto do pedido (não escrever "pare no login"; lembrete ≠ postagem)
+  if (vertalLessonsChat?.hint && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${vertalLessonsChat.hint}` }; // VERTAL_LESSONS: a pessoa corrigiu a resposta anterior → desculpa curta, corrige e termina
   const socialReadyLine = !delegated && wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content)) ? await socialReadinessEdge(user) : null; // SOCIAL_READY: só quando a conversa fala de postar nas redes; erro/off → null
   if (socialReadyLine && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${socialReadyLine}` }; // SOCIAL_READY: pronta → série com aprovação única (nada de lembrete); faltando → lista do que falta
   const whatsappNegocioLine = !delegated && wantsWhatsApp(all.filter((m) => m.role === "user").map((m) => m.content)) ? await whatsappNegocioReadinessEdge(user) : null; // WHATSAPP_NEGOCIO: só quando a conversa fala de WhatsApp e a flag está ligada para a conta; erro/off → null

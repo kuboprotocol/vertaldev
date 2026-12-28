@@ -227,6 +227,7 @@ export function checkEngine(base = 'origin/main') {
   vertalAppShellAllow(violations); // VERTAL_APP_SHELL: layout novo do Vertal Dev (Chat como tela principal + menu do perfil), só as próprias linhas novas (ver abaixo)
   youtubeWatchAllow(violations); // YOUTUBE_WATCH: o Vertal Chat assiste vídeos do YouTube pelo link (web_read → Gemini), só as próprias linhas novas (ver abaixo)
   socialBrowserAllow(violations); // SOCIAL_BROWSER: série de posts pelo navegador do próprio usuário (login no cartão do Navigator), só as próprias linhas novas (ver abaixo)
+  vertalLessonsAllow(violations); // VERTAL_LESSONS: memória que aprende com os próprios erros (Chat + Vibe Code), só as próprias linhas novas (ver abaixo)
   ebookPagesAllow(violations, mergeBase); // EBOOK_PAGES: e-book do Vertal Chat com o número de páginas pedido (escrito em etapas), só as próprias linhas novas (ver abaixo)
   return { mergeBase, changed, violations };
 }
@@ -1617,6 +1618,21 @@ export function socialBrowserAllow(violations) {
   for (let i = violations.length - 1; i >= 0; i--) {
     const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
     if (m && SOCIAL_BROWSER_FLAGGED.includes(m[1]) && SOCIAL_BROWSER_LINE.test(m[2])) violations.splice(i, 1);
+  }
+  return violations;
+}
+
+/**
+ * Memória que aprende com os próprios erros (VERTAL_LESSONS_ENABLED, desligada por padrão; ver docs/VERTAL-LICOES-DE-ERROS.md).
+ * Revive a parte "lições" do PR #346. Nos arquivos do motor entram só linhas NOVAS marcadas VERTAL_LESSONS / vertalLessons.
+ * Lista fechada; coberta por src/test/vertal-lessons.test.ts ("engine guard").
+ */
+export const VERTAL_LESSONS_FLAGGED = ['supabase/functions/vibe-code-agent/index.ts', 'supabase/functions/creative-router/index.ts'];
+export const VERTAL_LESSONS_LINE = /VERTAL_LESSONS|vertalLessons|VertalLessons/;
+export function vertalLessonsAllow(violations) {
+  for (let i = violations.length - 1; i >= 0; i--) {
+    const m = /^(.+?): linha nova fora d[oa] [^:]*: (.*)$/.exec(violations[i]);
+    if (m && VERTAL_LESSONS_FLAGGED.includes(m[1]) && VERTAL_LESSONS_LINE.test(m[2])) violations.splice(i, 1);
   }
   return violations;
 }
