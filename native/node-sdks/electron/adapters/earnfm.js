@@ -25,7 +25,7 @@
 //   * desligar sempre fácil, e o desligamento manda revoke.
 // A EarnFM não tem tela de consentimento própria no SDK: quem mostra é o app (diálogo nativo do Electron).
 //   * com o aceite único do Dephin (setHostConsentScreen, chamado pelo main.js): a tela mostra o texto do
-//     gateway do Dephin (título, texto, "Aceitar e ativar" / "Agora não"). É UM toque só: não há segunda tela;
+//     gateway do Dephin (título, texto, "Aceitar" / "Não"). É UM toque só: não há segunda tela;
 //   * sem o Dephin: o texto de ../../consent/earnfm-consent.json, que nomeia a EarnFM e a TeraShift GmbH.
 //
 // Registro do consentimento (suporte EarnFM, chamado 2647, 2026-12-27: aparelhos com o SDK e a chave

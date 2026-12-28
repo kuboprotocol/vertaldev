@@ -15,7 +15,7 @@ const TEXTS = {
       "Com a sua permissão, o Vertal Node compartilha a internet que este aparelho não usa com empresas " +
       "parceiras, e você ganha créditos Vertal. Antes de ligar, você lê o aceite completo. Desliga quando quiser.",
     activate: "ATIVAR",
-    activateHint: "Abre o aviso do aceite. Nada liga antes de você clicar em \"Aceitar e ativar\".",
+    activateHint: "Abre o aviso do aceite. Nada liga antes de você clicar em \"Aceitar\".",
     share: "Compartilhar internet",
     running: "Compartilhando agora",
     stopped: "Parado",
@@ -31,7 +31,7 @@ const TEXTS = {
       "With your permission, Vertal Node shares the internet this device isn't using with partner companies, " +
       "and you earn Vertal credits. You read the full terms before anything turns on. Turn it off anytime.",
     activate: "TURN ON",
-    activateHint: "Opens the consent notice. Nothing turns on before you click \"Accept and turn on\".",
+    activateHint: "Opens the consent notice. Nothing turns on before you click \"Accept\".",
     share: "Share internet",
     running: "Sharing now",
     stopped: "Stopped",

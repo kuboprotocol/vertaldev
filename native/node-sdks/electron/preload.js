@@ -40,7 +40,12 @@ const vertalNode = {
     onShow: (callback) => {
       ipcRenderer.on("vertal-node:consent-show", (_event, payload) => callback(payload));
     },
-    answer: (id, accepted) => ipcRenderer.send("vertal-node:consent-answer", { id: Number(id), accepted: accepted === true }),
+    answer: (id, accepted, partners) =>
+      ipcRenderer.send("vertal-node:consent-answer", {
+        id: Number(id),
+        accepted: accepted === true,
+        partners: Array.isArray(partners) ? partners.map(String).slice(0, 50) : undefined,
+      }),
   },
 };
 

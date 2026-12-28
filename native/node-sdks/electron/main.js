@@ -7,7 +7,7 @@
 // Regras comuns a todos os provedores:
 //   * consentimento primeiro: activate() abre a tela de consentimento e só inicia se o usuário aceitar;
 //   * com o aceite único do Dephin (NODE_SDK_REQUIRE_DEPHIN_CONSENT=1): a tela é a do Dephin, com o texto do
-//     gateway, UM toque ("Aceitar e ativar" / "Agora não"); firstRun() a mostra na primeira abertura e nunca mais
+//     gateway, UM toque ("Aceitar" / "Não"); firstRun() a mostra na primeira abertura e nunca mais
 //     depois de decidida (só se o texto do gateway mudar). Parceiro com tela própria no SDK (Cash Raven, Honeygain)
 //     ainda mostra a dele em seguida; a EarnFM não tem, então é um toque só. Cookies de site nunca ligam nada;
 //   * opt-out sempre fácil: o renderer mostra o interruptor "Compartilhar internet" → optOut();
@@ -107,14 +107,18 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
   // Aceite dentro da janela (visual do aviso de cookies, resumo + "rolo" com o texto completo). Só quando o
   // renderer montou o banner (dephinConsentBanner.js); senão, o diálogo nativo de sempre.
   const consentUi = createConsentUi({ ipcMain, getWindow });
+
   if (dephin && typeof dephin.useDialog === "function") {
-    dephin.useDialog((args, prev) => (consentUi.ready() ? consentUi.show(args) : prev(args)));
+    // O parceiro deste build (um SDK por build): desmarcado em "Ver detalhes" = recusa.
+    dephin.useDialog((args, prev) =>
+      consentUi.ready() ? consentUi.show({ ...args, activePartner: provider }) : prev(args),
+    );
   }
   if (dephin && typeof sdk.setConsentDialog === "function") {
     // EarnFM (tela do Dephin mostrada pelo adapter): mesmo banner; a decisão continua registrada pelo adapter.
     sdk.setConsentDialog((args, prev) =>
       consentUi.ready() && args && args.screen
-        ? consentUi.show({ screen: args.screen, partners: args.screen.partners || [], ui: dephin.ui || {} })
+        ? consentUi.show({ screen: args.screen, partners: args.screen.partners || [], ui: dephin.ui || {}, activePartner: provider })
         : prev(args),
     );
   }
@@ -256,7 +260,7 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
    *     vale para os dois; recusa vai como revoke para o parceiro;
    *   - parceiro já aceito antes: só a tela do Dephin;
    *   - parceiro com tela própria no SDK: a tela do Dephin e, se aceitar, a do parceiro em seguida.
-   * O aceite só é gravado no gateway depois de todos os toques. "Agora não" fica lembrado para este texto.
+   * O aceite só é gravado no gateway depois de todos os toques. "Não" fica lembrado para este texto.
    * `consentRef` (vc_... de opt-ins antigos feitos no site) só liga o registro do app ao recibo do site.
    */
   async function activate(opts = {}) {

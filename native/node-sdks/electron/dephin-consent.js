@@ -9,7 +9,7 @@
 //   * o texto da tela é o do gateway (GET /v1/share-consent/partners → text[lang]: label, detail, accept, later,
 //     toggle). O app não tem texto próprio do aceite: o que a pessoa lê é exatamente o que fica registrado e o
 //     que vai para o parceiro (label + "\n" + detail);
-//   * uma tela na primeira abertura (firstRun no main.js), UM toque: "Aceitar e ativar" ou "Agora não". "Agora não"
+//   * uma tela na primeira abertura (firstRun no main.js), UM toque: "Aceitar" ou "Não". "Não"
 //     fica lembrado para esta versão do texto (não pergunta de novo sozinho); quem desligou também não é
 //     perguntado de novo. Texto novo no gateway (text_version) = o aceite antigo deixa de valer e a tela volta uma vez;
 //   * o registro do app (source=app) só é gravado depois desse toque visível DENTRO do app;
@@ -40,7 +40,7 @@ const UI = {
     partners: "Parceiros",
     fromSite: "Você já tinha aceitado no site. Confirme aqui, no app:",
     summary:
-      "Opcional: com a sua permissão, a internet que este aparelho não usa é compartilhada com empresas parceiras (terceiros) e você ganha créditos Vertal. Desliga quando quiser.",
+      "Opcional: com a sua permissão, a internet que este aparelho não usa é compartilhada com as empresas parceiras marcadas abaixo (terceiros) e você ganha créditos Vertal. Desmarque quem não quiser. Desliga quando quiser.",
     details: "Ver detalhes",
     hide: "Fechar detalhes",
     privacy: "Política de privacidade",
@@ -49,17 +49,17 @@ const UI = {
     partners: "Partners",
     fromSite: "You already agreed on the website. Confirm here, in the app:",
     summary:
-      "Optional: with your permission, the internet this device isn't using is shared with partner companies (third parties) and you earn Vertal credits. Turn it off anytime.",
+      "Optional: with your permission, the internet this device isn't using is shared with the partner companies ticked below (third parties) and you earn Vertal credits. Untick any you don't want. Turn it off anytime.",
     details: "See details",
     hide: "Hide details",
     privacy: "Privacy policy",
   },
 };
-// Botões, só se o gateway ainda for de uma versão sem eles (mesmas palavras do gateway 2026-12-27).
+// Botões, só se o gateway ainda for de uma versão sem eles (mesmas palavras do gateway 2026-12-28).
 const FALLBACK_BUTTONS = {
-  pt: { accept: "Aceitar e ativar", later: "Agora não", toggle: "Compartilhar internet" },
-  es: { accept: "Aceptar y activar", later: "Ahora no", toggle: "Compartir internet" },
-  en: { accept: "Accept and turn on", later: "Not now", toggle: "Share internet" },
+  pt: { accept: "Aceitar", later: "Não", toggle: "Compartilhar internet" },
+  es: { accept: "Aceptar", later: "No", toggle: "Compartir internet" },
+  en: { accept: "Accept", later: "No", toggle: "Share internet" },
 };
 const TEXT_VERSION_KEY = "dephin.text_version";
 const DISMISS_KEY = "dephin.dismissed_text_version";
@@ -76,7 +76,7 @@ function covers(acceptedScope, currentScope) {
 
 /**
  * Tela do aceite (diálogo nativo): título e texto do gateway, lista de parceiros, botões do gateway.
- * Botão padrão e Esc = "Agora não" (nada pré-selecionado no aceite).
+ * Botão padrão e Esc = "Não" (nada pré-selecionado no aceite).
  */
 async function electronDephinDialog({ parent, screen, partners, fromSite, ui, loadModule }) {
   const { dialog } = loadModule("electron");
@@ -167,7 +167,7 @@ function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis
   const screen = (list) => screenFrom(list, gatewayLang(lang));
 
   /**
-   * Mostrar a tela sozinho ao abrir o app? Só se nunca houve decisão para este texto: não aceito, sem "Agora não"
+   * Mostrar a tela sozinho ao abrir o app? Só se nunca houve decisão para este texto: não aceito, sem "Não"
    * nesta versão do texto e sem desligamento feito pela pessoa (revogação vinda do gateway por texto/escopo novo
    * conta como "perguntar de novo").
    */
@@ -178,7 +178,7 @@ function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis
     if (s && s.action === "revoke" && !s.revoked_by) return false;
     return true;
   }
-  /** "Agora não": lembra só para esta versão do texto. Não grava nada no gateway (não houve aceite). */
+  /** "Não": lembra só para esta versão do texto. Não grava nada no gateway (não houve aceite). */
   function dismiss(list) {
     if (list && list.text_version) store.set(DISMISS_KEY, String(list.text_version));
   }

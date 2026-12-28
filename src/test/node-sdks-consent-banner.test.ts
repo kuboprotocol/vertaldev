@@ -17,7 +17,7 @@ const LIST = {
   scope: 'bandwidth',
   partners: [{ id: 'earnfm', name: 'EarnFM', operator: 'TeraShift GmbH', country: 'CH', shares: ['bandwidth'], privacy_url: 'https://earn.fm/en/privacy' }],
   text: {
-    pt: { label: 'Compartilhar a internet', detail: 'Parágrafo um.\n\nParágrafo dois.', accept: 'Aceitar e ativar', later: 'Agora não', toggle: 'Compartilhar internet' },
+    pt: { label: 'Compartilhar a internet', detail: 'Parágrafo um.\n\nParágrafo dois.', accept: 'Aceitar', later: 'Não', toggle: 'Compartilhar internet' },
     en: { label: 'Share internet', detail: 'One.\n\nTwo.', accept: 'Accept and turn on', later: 'Not now', toggle: 'Share internet' },
   },
   grant_sources: ['app'],
@@ -40,7 +40,7 @@ function fakeElectron() {
     handle: (ch: string, fn: (...a: unknown[]) => unknown) => void (handlers[ch] = fn),
   }
   const ready = () => on['vertal-node:consent-ui-ready']({ sender: webContents })
-  const answer = (id: number, accepted: boolean) => on['vertal-node:consent-answer']({ sender: webContents }, { id, accepted })
+  const answer = (id: number, accepted: boolean, partners?: string[]) => on['vertal-node:consent-answer']({ sender: webContents }, { id, accepted, partners })
   return { ipcMain, win, sent, handlers, ready, answer, destroy: () => destroyed.forEach((f) => f()) }
 }
 
@@ -62,7 +62,7 @@ describe('consent-ui.js', () => {
     const ui = createConsentUi({ ipcMain: fx.ipcMain, getWindow: () => fx.win })
     fx.ready()
     const p = ui.show({
-      screen: { title: 'T', body: 'B', accept: 'Aceitar e ativar', later: 'Agora não' },
+      screen: { title: 'T', body: 'B', accept: 'Aceitar', later: 'Não' },
       partners: LIST.partners,
       ui: { summary: 'Resumo', details: 'Ver detalhes', hide: 'Fechar detalhes', partners: 'Parceiros', privacy: 'Política' },
     })
@@ -85,6 +85,28 @@ describe('consent-ui.js', () => {
     expect(p2).toBe(p1)
     fx.destroy()
     await expect(p1).resolves.toBe(false)
+  })
+
+  it('parceiros: Aceitar com o parceiro do build marcado liga; desmarcado ou nenhum marcado = recusa', async () => {
+    const fx = fakeElectron()
+    const ui = createConsentUi({ ipcMain: fx.ipcMain, getWindow: () => fx.win })
+    fx.ready()
+    const partners = [{ id: 'earnfm', name: 'EarnFM' }, { id: 'massive', name: 'Massive' }]
+    const s = { screen: { title: 'T', body: 'B', accept: 'Aceitar', later: 'Não' }, partners, activePartner: 'earnfm' }
+    let p = ui.show(s)
+    fx.answer((fx.sent.at(-1)!.payload as { id: number }).id, true, ['earnfm'])
+    await expect(p).resolves.toBe(true)
+    expect(ui.lastChoice()).toEqual({ accepted: true, partners: ['earnfm'] })
+    p = ui.show(s)
+    fx.answer((fx.sent.at(-1)!.payload as { id: number }).id, true, ['massive'])
+    await expect(p).resolves.toBe(false)
+    p = ui.show(s)
+    fx.answer((fx.sent.at(-1)!.payload as { id: number }).id, true, [])
+    await expect(p).resolves.toBe(false)
+    p = ui.show({ ...s, activePartner: null })
+    fx.answer((fx.sent.at(-1)!.payload as { id: number }).id, true, ['massive', 'intruso'])
+    await expect(p).resolves.toBe(true)
+    expect(ui.lastChoice()).toEqual({ accepted: true, partners: ['massive'] })
   })
 
   it('link de privacidade só https', () => {
@@ -126,7 +148,7 @@ describe('Vertal Node: aceite no banner (main.js)', () => {
     const done = fx.handlers['vertal-node:activate']({}, {}) as Promise<{ running: boolean }>
     for (let i = 0; i < 20 && !fx.sent.some((s) => s.ch === 'vertal-node:consent-show'); i++) await flush()
     const show = fx.sent.find((s) => s.ch === 'vertal-node:consent-show')!.payload as { id: number; title: string; body: string; accept: string; summary: string }
-    expect(show).toMatchObject({ title: LIST.text.pt.label, body: LIST.text.pt.detail, accept: 'Aceitar e ativar' })
+    expect(show).toMatchObject({ title: LIST.text.pt.label, body: LIST.text.pt.detail, accept: 'Aceitar' })
     expect(show.summary.length).toBeGreaterThan(0)
     fx.answer(show.id, true)
     await done
@@ -134,7 +156,7 @@ describe('Vertal Node: aceite no banner (main.js)', () => {
     expect(adapter.start).toHaveBeenCalled()
   })
 
-  it('"Agora não" no banner não liga nada', async () => {
+  it('"Não" no banner não liga nada', async () => {
     const { fx, adapter } = setup()
     fx.ready()
     const done = fx.handlers['vertal-node:activate']({}, {}) as Promise<unknown>
@@ -147,58 +169,65 @@ describe('Vertal Node: aceite no banner (main.js)', () => {
 })
 
 describe('renderer/dephinConsentBanner.js', () => {
-  function mount() {
+  function mount(partners = [{ id: 'massive', name: 'Massive', operator: 'Massive Computing, Inc.', country: 'US', privacy_url: 'https://joinmassive.com/monetization-sdk-privacy-policy' }]) {
     document.body.innerHTML = ''
     let onShow: (p: unknown) => void = () => {}
     const consent = { ready: vi.fn(), onShow: (cb: (p: unknown) => void) => void (onShow = cb), answer: vi.fn() }
     mountDephinConsentBanner({ consent })
     onShow({
-      id: 1, title: 'Título', body: 'Um.\n\nDois.', summary: 'Resumo curto.', accept: 'Aceitar e ativar', later: 'Agora não',
+      id: 1, title: 'Título', body: 'Um.\n\nDois.', summary: 'Resumo curto.', accept: 'Aceitar', later: 'Não',
       details: 'Ver detalhes', hide: 'Fechar detalhes', partnersLabel: 'Parceiros', privacyLabel: 'Política de privacidade',
-      fromSite: '', partners: [{ name: 'Massive', operator: 'Massive Computing, Inc.', country: 'US', privacy_url: 'https://joinmassive.com/monetization-sdk-privacy-policy' }],
+      fromSite: '', partners,
     })
     return consent
   }
 
-  it('fechado: título, resumo e os dois botões; o rolo começa fechado', () => {
+  it('compacto: uma linha (título + Ver detalhes) e Não / Aceitar; o rolo começa fechado', () => {
     const consent = mount()
     expect(consent.ready).toHaveBeenCalled()
     const box = document.getElementById('vertal-node-consent')!
     expect(box.getAttribute('role')).toBe('region') // não é modal
-    expect(box.querySelector('.vtn-t')!.textContent).toBe('Título')
-    expect([...box.querySelectorAll('.vtc-b button')].map((b) => b.textContent)).toEqual(['Agora não', 'Aceitar e ativar'])
+    expect(box.querySelector('.vtn-r .vtn-t')!.textContent).toBe('Título')
+    expect([...box.querySelectorAll('.vtc-b button')].map((b) => b.textContent)).toEqual(['Não', 'Aceitar'])
     expect((box.querySelector('.vtn-roll') as HTMLElement).dataset.open).toBe('0')
     expect(box.querySelector('.vtn-more')!.getAttribute('aria-expanded')).toBe('false')
+    expect(consent.answer).not.toHaveBeenCalled() // nada é gravado antes do clique
   })
 
-  it('"Ver detalhes" abre o rolo com o texto completo e os parceiros; clicar de novo fecha', () => {
+  it('"Ver detalhes" abre o rolo: resumo, texto completo e parceiros JÁ MARCADOS; clicar de novo fecha', () => {
     mount()
     const more = document.querySelector('.vtn-more') as HTMLButtonElement
     more.click()
     const roll = document.querySelector('.vtn-roll') as HTMLElement
     expect(roll.dataset.open).toBe('1')
     expect(more.textContent).toBe('Fechar detalhes')
-    expect([...roll.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['Um.', 'Dois.', 'Parceiros'])
+    expect([...roll.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['Resumo curto.', 'Um.', 'Dois.', 'Parceiros'])
     expect(roll.querySelector('.vtc-p strong')!.textContent).toBe('Massive')
+    expect((roll.querySelector('input[type=checkbox]') as HTMLInputElement).checked).toBe(true)
     expect(roll.querySelector('a')!.getAttribute('href')).toBe('https://joinmassive.com/monetization-sdk-privacy-policy')
     more.click()
     expect(roll.dataset.open).toBe('0')
   })
 
-  it('clicar no resumo também abre o rolo; não existe botão "Ver parceiros"', () => {
+  it('clicar na linha também abre o rolo; não existe botão "Ver parceiros"', () => {
     mount()
     ;(document.querySelector('.vtn-s') as HTMLElement).click()
     expect((document.querySelector('.vtn-roll') as HTMLElement).dataset.open).toBe('1')
     expect([...document.querySelectorAll('button')].some((b) => /parceiros/i.test(b.textContent || ''))).toBe(false)
   })
 
-  it('cada botão responde uma vez e fecha o banner', () => {
-    const consent = mount()
+  it('Aceitar manda os parceiros marcados; desmarcar tira o parceiro; Não recusa tudo', () => {
+    const two = [{ id: 'earnfm', name: 'EarnFM' }, { id: 'massive', name: 'Massive' }]
+    const consent = mount(two)
     ;(document.querySelector('.vtc-y') as HTMLButtonElement).click()
-    expect(consent.answer).toHaveBeenCalledWith(1, true)
+    expect(consent.answer).toHaveBeenCalledWith(1, true, ['earnfm', 'massive'])
     expect(document.getElementById('vertal-node-consent')).toBeNull()
-    const c2 = mount()
+    const c2 = mount(two)
+    ;(document.getElementById('vtn-partner-1') as HTMLInputElement).checked = false
+    ;(document.querySelector('.vtc-y') as HTMLButtonElement).click()
+    expect(c2.answer).toHaveBeenCalledWith(1, true, ['earnfm'])
+    const c3 = mount(two)
     ;(document.querySelector('.vtc-n') as HTMLButtonElement).click()
-    expect(c2.answer).toHaveBeenCalledWith(1, false)
+    expect(c3.answer).toHaveBeenCalledWith(1, false, [])
   })
 })
