@@ -37,6 +37,7 @@ import {
 import type { BrowserFormFieldView, BrowserFormStage } from './artifacts';
 import { getNavigatorState, runNavigatorTask, startNavigator, stopNavigator } from '@/lib/navigator/store';
 import { eventsForTask, formatCents } from '@/lib/navigator/navigatorCore';
+import { honestSocialLogin, navCredentialsBlocked } from '@/lib/navigator/credentialBlockGuard'; // SOCIAL_BROWSER: filtro anti-senha honesto (incidente 27/12)
 import { chatFilesActionLabel, runChatFilesAction } from '@/lib/chatFiles/agentTool'; // CHAT_FILES: ferramenta files (list/search/read)
 import { navigatorStepLines } from '@/lib/navigator/describe';
 import { appPromptWithLang, cardText } from '@/lib/chatAgent/chatCardLang'; // CHAT_CARD_LANG
@@ -141,6 +142,7 @@ export interface ActionOutcome {
   needsFollowUp?: boolean;
   /** KYC no celular: a tarefa do navegador parou na verificação no celular (cancelada, vencida…). Só com a flag. */
   kycStop?: KycStopReason;
+  credentialsBlocked?: boolean; // SOCIAL_BROWSER: o filtro anti-senha recusou a tarefa do navegador (nada aberto); o chat não repete
 }
 
 const ERRORS: Record<string, string> = {
@@ -715,6 +717,7 @@ export async function runNavigator(action: Extract<AgentAction, { tool: 'navigat
       ...followUp(tool, true, `Navegador aberto${res.reused ? ' (sessão já existente)' : ''}${res.cookiesRestored ? `, com ${res.cookiesRestored} cookies de login restaurados` : ''}. O usuário pode assumir o controle no painel. Custo: ${res.creditsPerMinute ?? 1} crédito/min.`),
     };
   }
+  const blocked = navCredentialsBlocked(action.task); if (blocked) return blocked; // SOCIAL_BROWSER: filtro anti-senha ANTES de abrir o navegador (antes abria a sessão e recusava sem cartão)
   const started = await startNavigator(action.url);
   if (!started.ok) return followUp(tool, false, started.message ?? 'Não consegui abrir o navegador.', started.message);
   // "Automatizar tudo": só com o toque do usuário no cartão (o pedido do modelo não basta).
@@ -1587,6 +1590,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
         return await runScheduler(action, ctx);
       case 'social': { // SOCIAL_POSTS: publicar/agendar só depois do cartão de aprovação
         const r = await runSocial(action, { approveApi: ctx.approveApi, chatConversationId: ctx.chatConversationId });
+        if (r.ok && r.navigatorTask) return honestSocialLogin(r.summary, await runSocialLogin(r, ctx)); // SOCIAL_BROWSER: login que falhou não diz "Abrindo o navegador" (erro real)
         if (r.ok && r.navigatorTask) return await runSocialLogin(r, ctx); // SOCIAL_BROWSER: entrar na rede no cartão seguro do Navigator (senha/2FA só no cartão)
         return { ...followUp('social', r.ok, r.summary, r.error), ...(r.panel ? { panel: r.panel } : {}) };
       }

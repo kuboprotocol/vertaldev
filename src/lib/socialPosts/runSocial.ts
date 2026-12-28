@@ -51,9 +51,13 @@ const MESSAGES: Record<string, string> = {
   target_required: 'Falta o destino do post (para a Página do Facebook pelo navegador: o endereço https://www.facebook.com/…).',
 };
 
-/** Tarefa do Navigator para o usuário entrar na rede: nunca publica nada; senha/código só no cartão seguro. */
+/**
+ * Tarefa do Navigator para o usuário entrar na rede: nunca publica nada; senha/código só no cartão seguro.
+ * Sem "palavra-chave + :" (ex.: "código de verificação: …"): o filtro anti-senha (looksLikeCredentials, no cliente,
+ * no Worker e no navd) lê isso como senha em claro e recusa a própria tarefa (incidente 27/12). Teste: loginTaskFilter.test.ts.
+ */
 export function browserLoginTask(network: string, loginUrl: string): string {
-  return `Abra ${loginUrl} para o usuário entrar na conta dele no ${NAMES[network] ?? network}. Se a página pedir usuário e senha, chame request_login (o usuário preenche no cartão seguro); código de verificação: request_user_code. ` +
+  return `Abra ${loginUrl} para o usuário entrar na conta dele no ${NAMES[network] ?? network}. Se a página pedir usuário e senha, chame request_login (o usuário preenche no cartão seguro). Se a página pedir um código de verificação, chame request_user_code. ` +
     'Não publique, não curta, não siga ninguém e não mude configurações. Quando aparecer a página inicial com a conta logada, termine com done dizendo "Conta conectada no navegador".';
 }
 
