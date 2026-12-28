@@ -744,8 +744,17 @@ export function ArtifactViewer({ artifact, actions }: { artifact: Artifact; acti
     case 'ebook':
       toolbar = (
         <>
+          {/* EBOOK_PAGES (28/12/2026): PDF e EPUB direto do cartão do chat (antes só no Ebook Studio). */}
+          <ExportButton label="PDF" run={async () => {
+            const [{ markdownToEbook }, { exportPdf }] = await Promise.all([import('@/lib/ebook/ebookDoc'), import('@/lib/ebook/ebookExport')]);
+            saveBlob(await exportPdf(markdownToEbook(a.content, { title: a.title, cover: a.cover })), `${fileName(a.title)}.pdf`, 'application/pdf');
+          }} />
+          <ExportButton label="EPUB" run={async () => {
+            const [{ markdownToEbook }, { exportEpub }] = await Promise.all([import('@/lib/ebook/ebookDoc'), import('@/lib/ebook/ebookExport')]);
+            saveBlob(await exportEpub(markdownToEbook(a.content, { title: a.title, cover: a.cover })), `${fileName(a.title)}.epub`, 'application/epub+zip');
+          }} />
           <button type="button" className={actionBtn} onClick={() => saveBlob(a.content, `${fileName(a.title)}.md`, 'text/markdown')}>
-            <Download className="h-3.5 w-3.5" /> Baixar texto
+            <Download className="h-3.5 w-3.5" /> Texto
           </button>
           <CopyButton text={a.content} />
         </>

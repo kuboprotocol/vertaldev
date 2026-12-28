@@ -8,7 +8,7 @@ import { clampChapters, ebookCost } from "../_shared/ebookPricing.ts";
 import { coverPrompt, ebookChat as chat, ebookImage, ebookWarmImage, mapLimit } from "../_shared/ebookAi.ts";
 import { ebookToMarkdown, type EbookDoc } from "../_shared/ebookDoc.ts";
 import { ebookPagesAllowed, ebookPagesConfig } from "../_shared/ebookPages/core.ts"; // EBOOK_PAGES: e-book com N páginas, em etapas (VERTAL_EBOOK_PAGES desligada por padrão)
-import { ebookJobStatus, runEbookStep, startEbookJob, validStepSignature } from "../_shared/ebookPages/job.ts"; // EBOOK_PAGES
+import { deliverEbookJob, ebookJobStatus, runEbookStep, startEbookJob, validStepSignature } from "../_shared/ebookPages/job.ts"; // EBOOK_PAGES
 import { flagEnvReady } from "../_shared/vertalFlags/db.ts"; // EBOOK_PAGES: flag do Supabase ou da tabela vertal_flags
 
 type Outline = { title: string; subtitle?: string; chapters: { title: string; summary: string }[] };
@@ -30,6 +30,16 @@ Deno.serve(withRefundOnFailure(async (req) => {
     return j(202, { ok: true });
   }
 
+  // EBOOK_PAGES: entrega interna do livro pronto na conversa do chat (quando o chat não pegou). Assinada.
+  if (body?.action === "deliver") {
+    if (!(await validStepSignature(String(body?.job_id ?? ""), body?.sig, "deliver"))) return j(403, { error: "forbidden" });
+    const p = deliverEbookJob(String(body.job_id)).catch((e) => console.error("[creative-ebook] deliver error:", e instanceof Error ? e.message : e));
+    const rt = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+    if (rt?.waitUntil) rt.waitUntil(p);
+    else await p;
+    return j(202, { ok: true });
+  }
+
   const user = await getUser(req.headers.get("Authorization"));
   if (!user) return j(401, { error: "Unauthorized" });
 
@@ -37,12 +47,14 @@ Deno.serve(withRefundOnFailure(async (req) => {
   try {
     // EBOOK_PAGES: andamento de um e-book por páginas (o chat consulta até ficar pronto).
     if (body?.action === "status") {
-      const st = await ebookJobStatus(user.id, body?.job_id);
+      const st = await ebookJobStatus(user.id, body?.job_id, body?.claim === true);
       return j(st.status, st.body);
     }
     // EBOOK_PAGES: pedido com "pages" e a flag ligada para este usuário → trabalho em etapas (1 crédito a cada 10 páginas).
     // Flag desligada → segue o caminho de sempre (capítulos), sem mudar nada.
-    if (body?.pages !== undefined && body?.pages !== null) {
+    // async:true (chat e Ebook Studio) sem páginas → o mesmo trabalho em etapas, por capítulos, com o preço de sempre
+    // (uma requisição só passava dos 150 s do Supabase com 8 capítulos).
+    if ((body?.pages !== undefined && body?.pages !== null) || body?.async === true) {
       const cfg = ebookPagesConfig(await flagEnvReady());
       if (ebookPagesAllowed(cfg, user.id)) {
         const started = await startEbookJob(user, body, cfg, idempotencyKey);

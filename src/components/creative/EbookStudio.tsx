@@ -151,8 +151,27 @@ function CreateEbookCard({ onCreated }: { onCreated: (assetId: string) => void }
     if (!topic.trim()) return toast.error("Descreva o tema do e-book");
     setBusy(true);
     try {
-      const data = await invokeFn<{ asset_id?: string; credits: number }>("creative-ebook", { topic, chapters, language });
-      toast.success("E-book criado!", { description: `${data.credits} créditos usados. Abrindo o editor…` });
+      // EBOOK_PAGES (28/12/2026): em etapas no servidor (async) — numa requisição só, 8 capítulos passavam dos 150 s.
+      let data = await invokeFn<{ asset_id?: string; credits: number; job_id?: string; status?: string; progress?: number; error?: string }>("creative-ebook", { topic, chapters, language, async: true });
+      const credits = data.credits;
+      if (data.job_id && !data.asset_id) {
+        const jobId = data.job_id;
+        const toastId = toast.loading("Escrevendo o e-book…", { description: "Planejando os capítulos" });
+        const until = Date.now() + 60 * 60_000;
+        try {
+          for (;;) {
+            if (Date.now() > until) throw new Error("O e-book está demorando; ele vai aparecer na sua biblioteca quando terminar.");
+            await new Promise((r) => setTimeout(r, 6_000));
+            const st = await invokeFn<typeof data & { ok?: boolean; refunded?: boolean }>("creative-ebook", { action: "status", job_id: jobId });
+            if (st.status === "failed") throw new Error(st.refunded ? "Não deu para terminar o e-book. Os créditos foram devolvidos." : "Não deu para terminar o e-book.");
+            if (st.status === "done") { data = { ...st, credits }; break; }
+            toast.loading("Escrevendo o e-book…", { id: toastId, description: `${Math.round(st.progress ?? 0)}%` });
+          }
+        } finally {
+          toast.dismiss(toastId);
+        }
+      }
+      toast.success("E-book criado!", { description: `${credits} créditos usados. Abrindo o editor…` });
       setTopic("");
       if (data.asset_id) onCreated(data.asset_id);
     } catch (e) {
