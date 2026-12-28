@@ -1,6 +1,6 @@
 // Vertal Game Kit 3D · game loop, camera, player, NPCs and the story runner (engine file, do not edit).
 import * as THREE from "three";
-import { companionLagIssue, headTiltIssue, HEAD_TILT_LIMIT, swingIssue, playSilentIssue, propClipIssue, frozenIssue, friendMissingIssue, overlapIssue, checkFrame, clipIssue, Director, frameContext, missingSpeakerIssue, mouthIssue, perfIssue, PERF_BUDGET, type QaActor, type QaIssue } from "./director";
+import { companionLagIssue, handMeetIssue, HAND_MEET_LIMIT, headTiltIssue, HEAD_TILT_LIMIT, swingIssue, playSilentIssue, propClipIssue, frozenIssue, friendMissingIssue, overlapIssue, checkFrame, clipIssue, Director, frameContext, missingSpeakerIssue, mouthIssue, perfIssue, PERF_BUDGET, type QaActor, type QaIssue } from "./director";
 import { Atmosphere } from "./atmosphere";
 import { Audio, type Bed, type Surface } from "./audio";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -14,7 +14,7 @@ import { buildWater, GRADES, gradePass, HDRI_INTENSITY, hdriEnvironment, tickGra
 import { animateSkinned, dressRig, loadHumanoidLibrary, retargetGesture } from "./humanoid";
 import { LIBRARY_LICENSES } from "./library";
 import { applyGeneratedTextures, pbr } from "./textures";
-import { animate, buildCharacter, mat, portraitOf, setExpression, uprightHead, type Rig } from "./characters";
+import { animate, buildCharacter, mat, meetDistance, meetPoint, palmAt, portraitOf, reachArm, setExpression, uprightHead, type Rig } from "./characters";
 import { seatRider, SWING, swingQa, type SwingBody } from "./swing";
 import { arguePhase, busy, gesture, GESTURES, lifeOf, live, reaction, readLine, settle } from "./life";
 import { playtest } from "./playtest";
@@ -40,7 +40,7 @@ export { VGK_VERSION } from "./version";
 
 type State = "title" | "card" | "play" | "dialogue" | "mini" | "modal" | "ending" | "fade" | "photo";
 
-interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave" | "swing"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean; /** v3.8: a listener stepping out of a doorway (no camera change on arrival) */ side?: boolean; /** v3.9: brought in from far away (> 30 m): where they really stand, restored out of sight afterwards */ farHome?: THREE.Vector3 }; /** v3.8.1 walking around solids: the path being followed, where it leads, and the stuck watch */ nav?: { to: THREE.Vector3; pts: [number, number][]; t: number; stuck: number; last: THREE.Vector3 }; /** v3.9 face LOD */ faceFar?: boolean; faceParts?: THREE.Object3D[]; /** v3.9: brought in by a `place` step; checked once more when their talk starts */ joined?: boolean; /** v4.0 social: where the group wants them, how fast, whom they face, seconds of silent chat left, their group */ goal?: THREE.Vector3 | null; goalSp?: number; faceTo?: THREE.Vector3 | null; chat?: number; group?: Group; /** v4.1: lift from a jump (rope) this frame; seconds left answering the player (their game waits) */ hop?: number; reactT?: number; /** v4.2: the swing they ride; head roll this frame (rad, before / after the upright clamp) */ ride?: SwingBody; headRaw?: number; headRoll?: number }
+interface Actor { def: CharacterDef; rig: Rig; pos: THREE.Vector3; yaw: number; speed: number; behavior: NpcBehavior; pose: "stand" | "sit" | "sleep" | "crouch" | "carry" | "wave" | "swing"; t: number; patrolI: number; target?: THREE.Vector3; lens?: boolean; blob?: THREE.Mesh; /** v3.7 walk-in: a far speaker walks up to the player for the talk, then goes back */ approach?: { to: THREE.Vector3; home: THREE.Vector3; t: number; done: boolean; back: boolean; /** v3.8: a listener stepping out of a doorway (no camera change on arrival) */ side?: boolean; /** v3.9: brought in from far away (> 30 m): where they really stand, restored out of sight afterwards */ farHome?: THREE.Vector3 }; /** v3.8.1 walking around solids: the path being followed, where it leads, and the stuck watch */ nav?: { to: THREE.Vector3; pts: [number, number][]; t: number; stuck: number; last: THREE.Vector3 }; /** v3.9 face LOD */ faceFar?: boolean; faceParts?: THREE.Object3D[]; /** v3.9: brought in by a `place` step; checked once more when their talk starts */ joined?: boolean; /** v4.0 social: where the group wants them, how fast, whom they face, seconds of silent chat left, their group */ goal?: THREE.Vector3 | null; goalSp?: number; faceTo?: THREE.Vector3 | null; chat?: number; group?: Group; /** v4.1: lift from a jump (rope) this frame; seconds left answering the player (their game waits) */ hop?: number; reactT?: number; /** v4.2: the swing they ride; head roll this frame (rad, before / after the upright clamp) */ ride?: SwingBody; headRaw?: number; headRoll?: number; /** v4.3 hand-meet: the friend whose palm this high-five meets, seconds left */ meet?: { with: Actor; t: number } }
 /** v4.0: people doing something together (play / chat / friendly argument). */
 interface Group { kind: "ball" | "tag" | "jumprope" | "hideseek" | "clap" | "chat" | "argue" | "swing"; /** v4.2 the swing they take turns on */ sw?: SwingBody; offer?: number; members: Actor[]; anchor: THREE.Vector3; t: number; next: number; turn: number; dir: number; ball?: THREE.Mesh; fly?: { from: THREE.Vector3; to: THREE.Vector3; t: number; dur: number; apex: number; to_i: number } | null; holder: number; seeker: number; found: number; hide: THREE.Vector3[]; makeUp: "highfive" | "hug"; phase: string; beat: number; /** v4.1 real props + play with the player */ body?: BallBody; rope?: Rope; temp?: number; rounds?: number; toPlayer?: boolean; jumper?: number; ropeMode?: string }
 
@@ -1334,6 +1334,8 @@ export class Game {
       const LG = a.rig.life?.g; if (a.rig.skinned && LG) { const gd = GESTURES[LG.name]; const gp = gd.f(LG.t, Math.min(1, LG.t / LG.dur)); retargetGesture(a.rig, LG.w, { left: LG.left, hands: gd.hands, head: gp.add?.head, torso: gp.add?.torso }); }
       if (a.hop) a.rig.body.position.y += a.hop; // v4.1: jumping the rope
       if (talking) a.rig.head.rotation.y += Math.sin(a.t * 2) * 0.06;
+      // v4.3 hand-meet: a high-five with a friend aims the raised palm at the point between both raised shoulders
+      if (a.meet) { const m = a.meet; m.t -= dt; const LG2 = a.rig.life?.g; if (m.t <= 0 || a.rig.skinned || m.with.rig.skinned) a.meet = undefined; else if (LG2?.name === "highfive" && LG2.w > 0.02) { meetPoint(a.rig, LG2.left, m.with.rig, m.with.rig.life?.g?.left ?? false, this._meetP); reachArm(a.rig, LG2.left, this._meetP, LG2.w); } }
       // v4.2 upright heads: every layer above may turn the head; the roll is clamped to ±4° relative to the body (no crooked heads)
       { const hu = uprightHead(a.rig, a.pose); a.headRaw = hu.raw; a.headRoll = hu.roll; if (a.rig.root.visible) this.noteHead(a, hu); }
       if (a.ride && a.pose === "swing") this.noteRide(a);
@@ -1359,6 +1361,7 @@ export class Game {
       // v3.5 soft contact shadow under the feet
       if (a.blob) { a.blob.visible = a.rig.root.visible && a.pose !== "sleep"; a.blob.position.set(a.pos.x, a.pos.y + 0.03, a.pos.z); const k = a.rig.height * (a.pose === "sit" ? 0.62 : 0.5); a.blob.scale.set(k, k, 1); }
     }
+    this.noteMeets(); // v4.3 hand-meet: palm gap of each high-five, for Auto-QA
   }
   /** v3.7: where someone looks (relative to their body): in a talk the listeners look at the speaker and the speaker at the
    * one they talk to; while exploring, people standing near the player glance at them. Null = their own idle look-around. */
@@ -1512,7 +1515,7 @@ export class Game {
           g.phase = ph;
           if (ph === "sulk") { gesture(A.rig, "turnaway", 0); gesture(B.rig, "turnaway", 0.4); setExpression(A.rig, "sulky"); setExpression(B.rig, "sulky"); A.chat = B.chat = 0; }
           if (ph === "sorry") { setExpression(A.rig, "shy"); gesture(A.rig, "bow", 0.6); gesture(A.rig, "scratch", 0.2); A.chat = 2.2; gesture(B.rig, "pushaway", 1.2); }
-          if (ph === "makeup") { setExpression(A.rig, "warm"); setExpression(B.rig, "joy"); gesture(A.rig, g.makeUp, 0.3, true); gesture(B.rig, g.makeUp, 0.3, true); }
+          if (ph === "makeup") { setExpression(A.rig, "warm"); setExpression(B.rig, "joy"); gesture(A.rig, g.makeUp, 0.3, true); gesture(B.rig, g.makeUp, 0.3, true); if (g.makeUp === "highfive") this.highFive(A, B); }
           if (ph === "friends") { g.kind = "chat"; g.next = g.t + 1.5; g.beat = 3; for (const m of M) { m.goal = null; setExpression(m.rig, "joy"); gesture(m.rig, "laugh", 0.2); } continue; }
         }
         if (ph === "argue" && tick) { g.next = g.t + 1.8; g.turn = 1 - g.turn; const s = M[g.turn], l = M[1 - g.turn]; say(s, 1.6, pick<Gesture>(["hips", "point", "shake", "shrug"]), "cross"); setExpression(l.rig, "sulky"); if (Math.random() < 0.4) gesture(l.rig, Math.random() < 0.5 ? "crossed" : "shake", 0.5); }
@@ -1520,7 +1523,7 @@ export class Game {
         if (ph === "argue") { A.faceTo = B.pos; B.faceTo = A.pos; }
         else if (ph === "sulk") { A.faceTo = away(A, B); B.faceTo = away(B, A); }
         else if (ph === "sorry") { const d = A.pos.distanceTo(B.pos); A.faceTo = B.pos; B.faceTo = g.t > 15.6 ? A.pos : away(B, A); A.goal = d > 1.15 ? B.pos.clone().add(A.pos.clone().sub(B.pos).setY(0).normalize().multiplyScalar(1.05)) : null; A.goalSp = 0.8; } // never closer than an arm's length while B still says "leave me be"
-        else if (ph === "makeup") { const want = g.makeUp === "hug" ? 0.62 : 0.85, d = A.pos.distanceTo(B.pos); A.faceTo = B.pos; B.faceTo = A.pos; A.goal = d > want + 0.08 ? B.pos.clone().add(A.pos.clone().sub(B.pos).setY(0).normalize().multiplyScalar(want)) : null; A.goalSp = 0.9; }
+        else if (ph === "makeup") { const want = g.makeUp === "hug" ? 0.62 : meetDistance(A.rig, B.rig) /* v4.3 hand-meet: close enough for the palms to touch */, d = A.pos.distanceTo(B.pos); A.faceTo = B.pos; B.faceTo = A.pos; A.goal = d > want + 0.08 ? B.pos.clone().add(A.pos.clone().sub(B.pos).setY(0).normalize().multiplyScalar(want)) : null; A.goalSp = 0.9; }
       } else if (g.kind === "ball") {
         this.ballTick(g, dt, tick);
       } else if (g.kind === "jumprope") {
@@ -1747,7 +1750,7 @@ export class Game {
   /** Do a context action: walk to the right distance, then both play their part. */
   private doPlay(a: Actor, act: PlayAct, now = false) {
     const p = this.actors.get(this.playerId)!;
-    const want = act === "hug" ? 0.62 : act === "highfive" ? 0.85 : act === "clap" ? 0.7 : act === "wave" || act === "pass" || act === "kick" || act === "ball" || act === "stand" || act === "swing" || act === "pushswing" || act === "getoff" ? 99 : act === "sit" ? 99 : 1.4;
+    const want = act === "hug" ? 0.62 : act === "highfive" ? meetDistance(p.rig, a.rig) /* v4.3 hand-meet */ : act === "clap" ? 0.7 : act === "wave" || act === "pass" || act === "kick" || act === "ball" || act === "stand" || act === "swing" || act === "pushswing" || act === "getoff" ? 99 : act === "sit" ? 99 : 1.4;
     this.pend = { a, act, want, t: 0 };
     if (now) this.pendTick(p, 0, true);
   }
@@ -1816,6 +1819,7 @@ export class Game {
     // wave / high-five / hug
     a.reactT = act === "wave" ? 1.6 : 2.2;
     face(); settle(a.rig);
+    if (act === "highfive") this.highFive(p, a, 0); // v4.3 hand-meet: both palms to one point
     if (re.player) gesture(p.rig, re.player, 0, true);
     if (re.gesture) gesture(a.rig, re.gesture, act === "wave" ? 0.35 : 0.12, true);
     setExpression(a.rig, re.emotion); setExpression(p.rig, re.emotion);
@@ -1904,6 +1908,23 @@ export class Game {
   private playRide: SwingBody | null = null;
   private playerPush: { sw: SwingBody; t: number } | null = null;
   private headMax = new Map<string, { chapter: string; who: string; raw: number; roll: number }>();
+  private _meetP = new THREE.Vector3();
+  /** v4.3: closest palm gap per high-five pair and chapter (metres), for Auto-QA `hand-meet`. */
+  private meetMax = new Map<string, { chapter: string; who: string; gap: number }>();
+  private meetLog = { fives: 0 };
+  /** v4.3: two people high-five: both palms go to one point; the walk-up distance comes from their arm length. */
+  private highFive(a: Actor, b: Actor, delay = 0.3) {
+    a.meet = { with: b, t: 2.2 + delay }; b.meet = { with: a, t: 2.2 + delay }; this.meetLog.fives++;
+  }
+  /** v4.3: after everyone moved this frame, the gap between the two palms of each high-five at full reach. */
+  private noteMeets() {
+    for (const a of this.actors.values()) {
+      const m = a.meet, g = a.rig.life?.g, h = m?.with.rig.life?.g; if (!m || !g || !h || g.name !== "highfive" || h.name !== "highfive" || g.w < 0.85 || h.w < 0.85 || a.def.id > m.with.def.id) continue;
+      const gap = palmAt(a.rig, g.left, new THREE.Vector3()).distanceTo(palmAt(m.with.rig, h.left, new THREE.Vector3()));
+      const ch = this.chapter?.id ?? String(this.chapterI), k = `${ch}|${a.def.id}|${m.with.def.id}`, e = this.meetMax.get(k);
+      if (!e) this.meetMax.set(k, { chapter: ch, who: `${a.def.name ?? a.def.id} + ${m.with.def.name ?? m.with.def.id}`, gap }); else e.gap = Math.min(e.gap, gap);
+    }
+  }
   private rideMax = new Map<string, { chapter: string; who: string; attach: number; foot: number; amp: number; clips: number }>();
   private swingLog = { rides: 0, pushes: 0, turns: 0 };
   /** The biggest head roll per character and chapter (degrees, before and after the upright clamp) for Auto-QA. */
@@ -2817,6 +2838,7 @@ export class Game {
     let teamSeen = "";
     const play = { tried: 0, ok: 0, failed: [] as Array<{ chapter: string; who: string; act: string }>, ball: { catches: 0, clips: 0, passes: 0 }, rope: { sweeps: 0, clips: 0, miss: 0, holders: 0 }, companions: [] as Array<{ chapter: string; who: string; gap: number }>, overlaps: 0, swing: { groups: 0, pushes: 0, playerRide: 0, playerPush: 0, getOff: 0, turns: 0 } };
     this.headMax.clear(); this.rideMax.clear(); this.swingLog = { rides: 0, pushes: 0, turns: 0 }; // v4.2
+    this.meetMax.clear(); this.meetLog = { fives: 0 }; // v4.3 hand-meet
     const missingCheck = (ci: number) => {
       const c = this.data.story.chapters[ci]; if (!c) return;
       const ids = new Set<string>(); const walk = (st: Step[]) => { for (const x of st) { if (x.type === "if") { walk(x.then); walk(x.else ?? []); continue; } const d = "dialogue" in x && x.dialogue ? this.data.story.dialogues[x.dialogue] : null; for (const l of d?.lines ?? []) if (l.who !== "narrator" && l.who !== "player" && l.who !== this.playerId) ids.add(l.who); } };
@@ -2859,12 +2881,16 @@ export class Game {
     qa.add(heads.filter((h) => h.roll > HEAD_TILT_LIMIT).map((h) => headTiltIssue(h.chapter, h.who, h.roll)));
     const rides = [...this.rideMax.values()];
     for (const r of rides) { const v = swingQa({ maxAngle: r.amp, pushes: 0, rides: 1, attachErr: r.attach, footClear: r.foot, clips: r.clips, turns: 0 }); if (!v.ok) qa.add([swingIssue(r.chapter, r.who, v.why.join("; "))]); }
+    // v4.3: high-fives whose palms stayed apart (closest gap at full reach)
+    const meets = [...this.meetMax.values()];
+    qa.add(meets.filter((m) => m.gap > HAND_MEET_LIMIT).map((m) => handMeetIssue(m.chapter, m.who, m.gap)));
+    const meetOut = { limit: HAND_MEET_LIMIT, fives: this.meetLog.fives, pairs: meets.length, met: meets.filter((m) => m.gap <= HAND_MEET_LIMIT).length, worstGap: meets.length ? +Math.max(...meets.map((m) => m.gap)).toFixed(3) : null };
     const headOut = { limit: HEAD_TILT_LIMIT, maxRoll: +Math.max(0, ...heads.map((h) => h.roll)).toFixed(2), maxRaw: +Math.max(0, ...heads.map((h) => h.raw)).toFixed(2), fails: heads.filter((h) => h.roll > HEAD_TILT_LIMIT).length, clamped: heads.filter((h) => h.raw > h.roll + 0.5).length, checked: heads.length, worst: heads.sort((a, b) => b.raw - a.raw).slice(0, 6).map((h) => ({ chapter: h.chapter, who: h.who, raw: +h.raw.toFixed(1), roll: +h.roll.toFixed(1) })) };
     const swingOut = { ...play.swing, rides: this.swingLog.rides, autoPushes: this.swingLog.pushes, riders: rides.length, maxAngleDeg: +(Math.max(0, ...rides.map((r) => r.amp)) * 57.2958).toFixed(1), maxAttach: +Math.max(0, ...rides.map((r) => r.attach)).toFixed(3), minFoot: rides.length ? +Math.min(...rides.map((r) => r.foot)).toFixed(3) : null, clips: rides.reduce((n, r) => n + r.clips, 0) };
     const qaOut = qa.report();
     for (const i of qaOut.issues) console.warn(i.text);
     try { if (perf.length) localStorage.setItem(perfKey, JSON.stringify(Object.fromEntries(perf.map((p) => [p.chapter, { calls: p.calls, tris: p.tris }])))); } catch { /* private mode */ }
-    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots, notes: qaOut.notes, skipped: qaOut.skipped }, collision: { colliders: this.world.colliders.length, checks, sweepWalks, sweepStuck, clips: [...clips.values()].slice(0, 20) }, perf: { tier: this.settings.quality, budget: PERF_BUDGET[this.settings.quality] ?? PERF_BUDGET.medium, maxCalls: Math.max(0, ...perf.map((p) => p.calls)), maxTris: Math.max(0, ...perf.map((p) => p.tris)), chapters: perf, baseline: Object.keys(perfBase).length ? perfBase : null, lod: this.world.lodStats?.() ?? null }, mouth: mouthSeen.slice(0, 20), life: { frozen: frozen.size, overlaps: overl.size, missing: missing.length, groups: this.groups.length }, play: { ...play, failed: play.failed.slice(0, 20), maxGap: Math.max(0, ...play.companions.map((c) => c.gap)) }, head: headOut, swing: swingOut };
+    const result = { type: "vgk-selftest", ok: ok && errors.length === 0, finished: ok, chapters: this.data.story.chapters.length, reached: reached.size, seconds: Math.round((performance.now() - t0) / 100) / 10, errors: errors.slice(0, 10), qa: { version: 1, issues: qaOut.issues, shots: qaOut.shots, notes: qaOut.notes, skipped: qaOut.skipped }, collision: { colliders: this.world.colliders.length, checks, sweepWalks, sweepStuck, clips: [...clips.values()].slice(0, 20) }, perf: { tier: this.settings.quality, budget: PERF_BUDGET[this.settings.quality] ?? PERF_BUDGET.medium, maxCalls: Math.max(0, ...perf.map((p) => p.calls)), maxTris: Math.max(0, ...perf.map((p) => p.tris)), chapters: perf, baseline: Object.keys(perfBase).length ? perfBase : null, lod: this.world.lodStats?.() ?? null }, mouth: mouthSeen.slice(0, 20), life: { frozen: frozen.size, overlaps: overl.size, missing: missing.length, groups: this.groups.length }, play: { ...play, failed: play.failed.slice(0, 20), maxGap: Math.max(0, ...play.companions.map((c) => c.gap)) }, head: headOut, swing: swingOut, handMeet: meetOut };
     (window as unknown as Record<string, unknown>).__vgkSelfTest = result;
     try { parent.postMessage(result, "*"); } catch { /* not framed */ }
     console.error = orig;

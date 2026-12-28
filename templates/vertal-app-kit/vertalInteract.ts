@@ -88,7 +88,30 @@ const LABELS: Record<InteractAct, [string, string, string]> = {
 export function actLabel(act: InteractAct | string, name = "", lang = "pt"): string { const L = langOf(String(lang ?? "pt")); return LABELS[toAct(act)][L === "pt" ? 1 : L === "es" ? 2 : 0].replace("{n}", String(name ?? "")).replace(/\s+(com|para|a|con|to)\s*$/i, "").trim(); }
 export const ACT_ICON: Record<InteractAct, string> = { wave: "👋", highfive: "✋", hug: "🤗", ball: "⚽", pass: "🏐", kick: "⚽", rope: "🪢", clap: "👏", sit: "🪑", stand: "🧍", hide: "🙈" };
 /** How close the player stands for each action (m): the app walks the player there before both play their part. */
-export const ACT_DIST: Record<InteractAct, number> = { wave: 2.2, highfive: 0.85, hug: 0.62, ball: 2.6, pass: 3.5, kick: 4, rope: 1.6, clap: 0.8, sit: 0.9, stand: 0, hide: 1.4 };
+export const ACT_DIST: Record<InteractAct, number> = { wave: 2.2, highfive: 0.6 /* fase 12 (4.3): as palmas se encontram */, hug: 0.62, ball: 2.6, pass: 3.5, kick: 4, rope: 1.6, clap: 0.8, sit: 0.9, stand: 0, hide: 1.4 };
+/**
+ * Fase 12 (Game Kit 4.3): mãos que se encontram no "toca aqui". As duas palmas vão a UM ponto entre os dois ombros
+ * levantados, na altura que os dois braços alcançam. `shoulder` em coordenadas do mundo, `reach` = ombro → centro da palma (m).
+ */
+export interface ArmSide { shoulder: Required<P3>; reach: number }
+export function handMeetPoint(a: ArmSide, b: ArmSide): Required<P3> {
+  const m = { x: (a.shoulder.x + b.shoulder.x) / 2, y: 0, z: (a.shoulder.z + b.shoulder.z) / 2 };
+  const ra = a.reach * 0.94, rb = b.reach * 0.94, h = Math.hypot(a.shoulder.x - m.x, a.shoulder.z - m.z);
+  const va = Math.sqrt(Math.max(0, ra * ra - h * h)), vb = Math.sqrt(Math.max(0, rb * rb - h * h));
+  const ya = a.shoulder.y, yb = b.shoulder.y, top = Math.min(ya + ra * 0.8, yb + rb * 0.8), low = Math.max(ya, yb) + 0.05;
+  const want = Math.max(low, Math.min(top, Math.max(ya, yb) + Math.min(ra, rb) * Math.sin(0.62)));
+  const lo = Math.max(ya - va, yb - vb), hi = Math.min(ya + va, yb + vb);
+  m.y = lo <= hi ? Math.max(lo, Math.min(hi, want)) : (lo + hi) / 2;
+  return m;
+}
+/**
+ * Braço de dois ossos até um alvo: o ângulo do cotovelo (`flex`, 0 = esticado) e quanto o braço inclina para trás da linha
+ * ombro → alvo (`lean`), com `upper` (ombro → cotovelo) e `fore` (cotovelo → palma). `reached` = o alvo está ao alcance.
+ */
+export function twoBoneArm(dist: number, upper: number, fore: number): { flex: number; lean: number; reached: boolean } {
+  const d = Math.max(Math.abs(upper - fore) + 0.01, Math.min(dist, (upper + fore) * 0.999)), cl = (v: number) => Math.max(-1, Math.min(1, v));
+  return { flex: Math.PI - Math.acos(cl((upper * upper + fore * fore - d * d) / (2 * upper * fore))), lean: Math.acos(cl((upper * upper + d * d - fore * fore) / (2 * upper * d))), reached: dist <= upper + fore };
+}
 export function isKidSafe(act: string): act is InteractAct { return (INTERACT_ACTS as string[]).includes(act); }
 /** Ids apps write in their own words (pt/es/en) → the action. Unknown or unsafe → "wave" (never throws). */
 const ALIASES: Array<[RegExp, InteractAct]> = [

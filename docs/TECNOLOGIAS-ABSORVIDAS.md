@@ -75,6 +75,12 @@ Origem: motor 4.1 (PR #630) + regra do Laércio "toda tecnologia do Game Kit vai
 - **Balanço de verdade para apps 3D**: `SwingSeat` em `src/lib/vertalInteract.ts` (pêndulo, empurrão leve só no assento e só lá atrás, teto de altura, frear antes de descer, `pump()` para as pernas), `swingLabel()` com "Balançar" / "Empurrar o balanço de {n}" / "Descer do balanço".
 - Tudo no aparelho, sem crédito; mesmas chaves de desligar dos ajudantes (`VERTAL_VIBE_APP_CHARACTERS_ENABLED`).
 
+## Fase 12 · motor 4.3 "pés plantados + mãos que se encontram" (2026-12-28)
+- **Pés plantados em qualquer personagem que anda**: `plantedGait()` em `src/lib/vertalCharacters.ts` — passada do tamanho do que o corpo anda, cadência pela velocidade (crianças 1,7–4 passos/s, idosos 1,3–2,4), coxa/joelho por perna e quanto o quadril desce; o pé no chão não escorrega.
+- **Mãos que se encontram no "toca aqui"**: `handMeetPoint()` e `twoBoneArm()` em `src/lib/vertalInteract.ts` (as duas palmas no mesmo ponto, na altura que os dois braços alcançam; cotovelo dobra o quanto precisa); `ACT_DIST.highfive` agora 0,6 m.
+- No agente de jogos: jogos novos já saem com o motor 4.3; o check do servidor informa a versão do motor (`engine.version`).
+- Tudo no aparelho, sem crédito; mesmas chaves de desligar dos ajudantes (`VERTAL_VIBE_APP_CHARACTERS_ENABLED`, `VERTAL_VIBE_APP_INTERACT_ENABLED`).
+
 ## Checklist para promover uma tecnologia nova do Game Kit
 
 Quando uma fase do kit criar algo que não depende de 3D/história, antes de fechar a fase:

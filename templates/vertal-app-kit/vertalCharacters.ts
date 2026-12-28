@@ -100,6 +100,27 @@ export function uprightOffsets(off: Partial<Record<Joint, V3>>, max = HEAD_ROLL_
   const total = Math.max(-max, Math.min(max, h[2] + body)); off.head = [h[0], h[1], total - body];
   return total;
 }
+/**
+ * Fase 12 (Game Kit 4.3): pés plantados. Passada de uma caminhada em que o pé no chão fica parado: uma passada por meio
+ * ciclo, do tamanho exato do que o corpo anda; a cadência sobe com a velocidade (crianças 1,7–4 passos/s, idosos 1,3–2,4).
+ * `leg` = coxa + canela (m). Devolve a frequência (passos/s), o comprimento da passada e, para a fase q de UMA perna
+ * (0..π apoio, π..2π balanço), o ângulo da coxa (rad, + para trás), o joelho (rad) e se o pé está no chão; `drop` é quanto
+ * o quadril desce com as pernas abertas. Use as duas pernas com meia volta de diferença (q e q + π).
+ */
+export function plantedGait(speed: number, leg: number, opts: { elder?: boolean } = {}) {
+  const old = !!opts.elder, cl = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+  const fMax = old ? 2.4 : 4, f0 = old ? cl(1.3 + 0.4 * speed, 1.3, 2.4) : cl(1.7 + 0.45 * speed, 1.7, 4);
+  const f = Math.min(fMax, Math.max(f0, speed / (2 * leg * 0.7))), sl = speed < 0.05 ? 0 : Math.min(speed / f, 2 * leg * 0.7);
+  const lift = Math.min(1, 0.35 + Math.min(speed / (old ? 1.4 : 3), 1.4)) * (old ? 0.8 : 1.1) * (speed < 0.05 ? 0 : 1);
+  const legAt = (q: number) => {
+    q = ((q % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    const st = q < Math.PI, z = st ? sl / 2 - sl * (q / Math.PI) : -sl / 2 + sl * (1 - Math.cos(q - Math.PI)) / 2;
+    const th = -Math.asin(cl(z / leg, -0.95, 0.95));
+    return { thigh: th, knee: st ? 0 : Math.sin(q - Math.PI) * lift, planted: st, drop: st ? leg * (1 - Math.cos(th)) : 0 };
+  };
+  /** Phase advance per second (rad/s): add `dt * phaseRate` to the walk phase. */
+  return { stepsPerSec: f, stepLen: sl, phaseRate: f * Math.PI, legAt };
+}
 /** Brings a rigged character to life: idle breathing / weight / glances, gestures, emotion faces. reduceMotion skips fidgets. */
 export function createCharacter(bones: Partial<Record<Joint, Rot>>, opts: { reduceMotion?: boolean; elder?: boolean; /** max head roll (rad), default 0.07 ≈ 4° */ headRoll?: number } = {}): Character {
   const rest = new Map<Joint, V3>(); for (const [j, b] of Object.entries(bones) as [Joint, Rot][]) rest.set(j, [b.rotation.x, b.rotation.y, b.rotation.z]);

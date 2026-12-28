@@ -28,7 +28,7 @@
 // a far speaker framed with a long lens (readable face) is judged like any other speaker instead of "offscreen".
 import * as THREE from "three";
 
-export type QaKind = "camera-in-wall" | "hidden" | "face-cut" | "floating" | "tiny" | "empty" | "offscreen" | "clipping" | "mouth-hidden" | "speaker-missing" | "perf-budget" | "frozen" | "friend-missing" | "overlap" | "play-silent" | "companion-lag" | "prop-clip" | "head-tilt" | "swing";
+export type QaKind = "camera-in-wall" | "hidden" | "face-cut" | "floating" | "tiny" | "empty" | "offscreen" | "clipping" | "mouth-hidden" | "speaker-missing" | "perf-budget" | "frozen" | "friend-missing" | "overlap" | "play-silent" | "companion-lag" | "prop-clip" | "head-tilt" | "swing" | "hand-meet";
 export type QaSeverity = "high" | "low";
 export interface QaIssue { kind: QaKind; chapter: string; who?: string; at: string; hint: string; severity?: QaSeverity; chapters?: string[] }
 export interface QaShot { chapter: string; label: string; image: string; context?: QaContext }
@@ -118,6 +118,7 @@ const HINT: Record<QaKind, string> = {
   "prop-clip": "a play prop (ball or jump rope) went inside a solid or under the ground: put the group's spot 2–3 m into the open, away from walls, trunks and stalls",
   "head-tilt": "a head stays rolled to one side (crooked): reopen the game in Vibe Code to get engine 4.2 (heads kept upright, roll ±4°); a gesture written by hand that adds head roll every frame needs a reset",
   swing: "a swing ride went wrong (rider off the seat, feet in the ground or the swing too high): keep the swing on flat open ground 2 m from walls and trees, with game \"swing\" kids next to it, or reopen the game in Vibe Code to get engine 4.2",
+  "hand-meet": "a high-five where the palms did not touch: let the engine walk them up (behaviour argue with makeUp \"highfive\", or the player's High-five action) on open flat ground, or reopen the game in Vibe Code to get engine 4.3 (palms meet at one point)",
   "perf-budget": "fewer props in one place (merge decorative clutter, fewer lamps/flowers/fences in view), or turn on the engine's tree LOD (`world.lod: true`)",
 };
 /** v3.9: the speaker's mouth is covered in a frame facing them (lip-sync not visible). */
@@ -152,6 +153,11 @@ export function propClipIssue(chapter: string, what: string, at: string): QaIssu
 export const HEAD_TILT_LIMIT = 6;
 export function headTiltIssue(chapter: string, who: string, deg: number): QaIssue {
   return { kind: "head-tilt", chapter, who, at: `head rolled ${deg.toFixed(1)}° to one side`, hint: HINT["head-tilt"], severity: deg > HEAD_TILT_LIMIT ? "high" : "low" };
+}
+/** v4.3: a high-five whose palms stayed apart (closest gap in metres). */
+export const HAND_MEET_LIMIT = 0.08;
+export function handMeetIssue(chapter: string, who: string, gap: number): QaIssue {
+  return { kind: "hand-meet", chapter, who, at: `palms stayed ${(gap * 100).toFixed(0)} cm apart`, hint: HINT["hand-meet"], severity: gap > 0.2 ? "high" : "low" };
 }
 /** v4.2: a swing ride check that failed (seat attachment, feet, height, clips). */
 export function swingIssue(chapter: string, who: string, why: string): QaIssue {
@@ -254,6 +260,7 @@ export function issueText(i: QaIssue): string {
     "prop-clip": `the ${i.who ?? "play prop"} went inside something solid`,
     "head-tilt": `${i.who ?? "a character"}'s head is crooked (${i.at})`,
     swing: `${i.who ?? "a child"}'s swing ride is wrong (${i.at})`,
+    "hand-meet": `${i.who ?? "two friends"}'s high-five missed (${i.at})`,
     "friend-missing": `${i.who ?? "a character"} speaks in this chapter but never appears`,
     overlap: `${i.who ?? "two people"} stand inside each other`,
     empty: "the conversation frame shows nobody",

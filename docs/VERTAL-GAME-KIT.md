@@ -297,6 +297,16 @@ Any Vibe Code / Vertal Chat 3D app where the player plays with characters gets `
 ### Absorção 4.2 (phase 11)
 `vertalCharacters.ts`: `HEAD_ROLL_MAX`, `uprightOffsets()` — `createCharacter()` keeps heads upright (option `headRoll`). `vertalInteract.ts`: `SwingSeat` (the same pendulum, gentle push, brake), `SWING_LIMITS`, `swingLabel()` for any 3D app with a playground.
 
+## Engine v4.3 · planted feet + hands that meet (2026-12-28, phase 12)
+- **Planted feet.** One step per half cycle and the step is exactly as long as the body travels in it, so the foot on the ground stays put (before: the legs swept ~0.3 m per ~0.9 m walked and the feet skated). Cadence rises with speed (kids 1.7–4 steps/s, elders 1.3–2.4); the stance foot moves back linearly at the body's speed, the hips drop as the legs spread, the knee lifts on the forward swing. Kid at 1.4 m/s: foot slide 0.74 → 0.09 m per metre walked.
+- **Hands that meet (high-five).** Both palms go to one point between the two raised shoulders, at the height both arms reach (two-bone arm: shoulder aim + elbow bend, eased in with the gesture). The pair walks up to the distance their arms allow (≥ 0.58 m, outside the 0.55 m personal space; before: 0.85 m and each child raised a straight arm over its own head, palms ~0.3–0.45 m apart). Works for the argue → make-up high-five and the player's "High-five" action; storybook bodies (library bodies keep the retargeted gesture).
+- **Auto-QA `hand-meet`.** Closest palm gap per high-five pair and chapter at full reach; > 8 cm = issue (> 20 cm high). Self-test result `handMeet { limit, fives, pairs, met, worstGap }`.
+- Test API `orbit(side, dist, pitch)` turns the follow camera round the player for screenshots.
+- Tests: `src/test/vibe-game-kit-v43.test.ts`, `src/test/vibe-game-kit-v43-handmeet.test.ts`.
+
+### Absorção 4.3 (phase 12)
+`vertalCharacters.ts`: `plantedGait(speed, leg, { elder })` (cadence, step length, per-leg thigh/knee/planted/hip drop for any rig). `vertalInteract.ts`: `handMeetPoint(a, b)` (where two palms meet) and `twoBoneArm(dist, upper, fore)` (elbow bend + lean); `ACT_DIST.highfive` 0.85 → 0.6.
+
 ## Rollout para todos (2026-12-10)
 
 Pedido do Laércio (2026-12-10 07:12): "espalhe essa tecnologia para a base do Vertal Dev". Todos os usuários recebem o kit

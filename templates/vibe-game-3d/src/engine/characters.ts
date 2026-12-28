@@ -161,6 +161,8 @@ export interface Rig {
   dims: { hipY: number; thigh: number; shin: number; upper: number; fore: number; T: number };
   /** v4.2 swing: the rider's leg pump (-1 tucked back .. 1 stretched forward) and lean, set by the game while riding. */
   ride?: { pump: number; lean: number } | null;
+  /** v4.3 hand-meet: the wrist groups and the elbow → palm-centre length (high-five palms meet; Auto-QA measures the gap). */
+  handL?: THREE.Group; handR?: THREE.Group; palm?: number;
 }
 
 export function buildCharacter(def: CharacterDef): Rig {
@@ -385,6 +387,7 @@ export function buildCharacter(def: CharacterDef): Rig {
     eyes, mouth, sack, cane, props: [sack, cane].filter((o): o is THREE.Object3D => !!o), height: H, phase: Math.random() * 6, hunch, kid, blinkT: 1 + Math.random() * 3, talking: false, breath: Math.random() * 6,
     brows, smile, mood: "calm", face: { up: 0, tilt: 0, smile: 0.3, open: 0, wide: 1 }, idleT: Math.random() * 10, look: 0, gaze: null, sacc: { t: Math.random() * 2, x: 0, y: 0 },
     dims: { hipY, thigh, shin, upper, fore, T },
+    handL: AL.hand, handR: AR.hand, palm: fore + limbR * 0.85, // v4.3 hand-meet
   };
 }
 
@@ -577,6 +580,63 @@ export function uprightHead(r: Rig, pose: Pose = "stand", lim = HEAD_LIMITS): { 
     obj.updateMatrixWorld(true);
   }
   return { raw, roll };
+}
+
+/**
+ * v4.3 hand-meet (high-five): before 4.3 each child raised a straight arm over its own head and the palms never touched.
+ * Now both palms go to one shared point (between the two raised shoulders, at the height their arms reach), solved as a
+ * two-bone arm (shoulder aim + elbow bend in the arm's plane), blended in by the gesture's weight. Storybook bodies only.
+ */
+export const HAND_MEET = { reach: 0.94, elev: 0.62, maxElev: 1.05, gap: 0.06 };
+const _hs = new THREE.Vector3(), _ht = new THREE.Vector3(), _hb = new THREE.Vector3(), _hq2 = new THREE.Quaternion(), _hq3 = new THREE.Quaternion(), _hx = new THREE.Vector3(1, 0, 0), _hdn = new THREE.Vector3(0, -1, 0);
+/** Shoulder → palm-centre length of one arm (metres). */
+export function armReach(r: Rig) { return r.dims.upper + (r.palm ?? r.dims.fore * 1.2); }
+/** The height (world y) two people high-five at: a hand above the taller one's shoulder, as long as the shorter arm reaches. */
+function meetHeight(ya: number, yb: number, ra: number, rb: number) {
+  const top = Math.min(ya + ra * 0.8, yb + rb * 0.8), low = Math.max(ya, yb) + 0.05;
+  return Math.max(low, Math.min(top, Math.max(ya, yb) + Math.min(ra, rb) * Math.sin(HAND_MEET.elev)));
+}
+/** Where two facing people's palms meet: midway between the gesturing shoulders, as high as both arms reach (`out`, world). */
+export function meetPoint(a: Rig, leftA: boolean, b: Rig, leftB: boolean, out: THREE.Vector3): THREE.Vector3 {
+  (leftA ? a.armL : a.armR).getWorldPosition(_hs); (leftB ? b.armL : b.armR).getWorldPosition(_hb);
+  out.copy(_hs).add(_hb).multiplyScalar(0.5);
+  const ra = armReach(a) * HAND_MEET.reach, rb = armReach(b) * HAND_MEET.reach;
+  const h = Math.hypot(_hs.x - out.x, _hs.z - out.z); // the same for both (the midpoint)
+  const va = Math.sqrt(Math.max(0, ra * ra - h * h)), vb = Math.sqrt(Math.max(0, rb * rb - h * h));
+  const lo = Math.max(_hs.y - va, _hb.y - vb), hi = Math.min(_hs.y + va, _hb.y + vb), want = meetHeight(_hs.y, _hb.y, ra, rb);
+  out.y = lo <= hi ? THREE.MathUtils.clamp(want, lo, hi) : (lo + hi) / 2;
+  return out;
+}
+/** Root distance at which two facing people's palms meet (the walk-up distance; both standing, rest pose). */
+export function meetDistance(a: Rig, b: Rig) {
+  const ra = armReach(a) * HAND_MEET.reach, rb = armReach(b) * HAND_MEET.reach;
+  const sy = (r: Rig) => { r.root.updateMatrixWorld(true); return r.armR.getWorldPosition(_ht).y - r.root.getWorldPosition(_hb).y; };
+  const ya = sy(a), yb = sy(b), y = meetHeight(ya, yb, ra, rb);
+  const lat = (Math.abs(a.armR.position.x) + Math.abs(b.armR.position.x)) / 2; // the raised shoulders sit this far off the line
+  const hz = (r: number, ys: number) => { const v = Math.max(0, r * r * 0.96 - (y - ys) * (y - ys)); return Math.sqrt(Math.max(0.0004, v - lat * lat)); };
+  return THREE.MathUtils.clamp(2 * Math.min(hz(ra, ya), hz(rb, yb)), 0.58, 0.85); // never closer than the 0.55 m personal space (game.separate)
+}
+/** Aim one arm so its palm reaches `target` (world): shoulder turn + elbow bend, blended by `w`. Returns the palm gap (m). */
+export function reachArm(r: Rig, left: boolean, target: THREE.Vector3, w: number): number {
+  const arm = left ? r.armL : r.armR, fore = left ? r.foreL : r.foreR, par = arm.parent;
+  if (!par || w <= 0) return 9;
+  arm.updateWorldMatrix(true, false); arm.getWorldPosition(_hs);
+  const u = r.dims.upper, f = r.palm ?? r.dims.fore * 1.2;
+  _ht.copy(target).sub(_hs); const d = THREE.MathUtils.clamp(_ht.length(), Math.abs(u - f) + 0.01, (u + f) * 0.999);
+  par.getWorldQuaternion(_hq2); _ht.applyQuaternion(_hq2.invert()).normalize(); // the direction in the shoulder's parent space
+  const flex = Math.PI - Math.acos(THREE.MathUtils.clamp((u * u + f * f - d * d) / (2 * u * f), -1, 1)); // elbow bend
+  const alpha = Math.acos(THREE.MathUtils.clamp((u * u + d * d - f * f) / (2 * u * d), -1, 1)); // the upper arm leans back by this
+  _hq3.setFromUnitVectors(_hdn, _ht).multiply(_hq2.setFromAxisAngle(_hx, alpha));
+  const k = THREE.MathUtils.smoothstep(w, 0.05, 0.75); // full reach while the gesture holds, eased in and out
+  arm.quaternion.slerp(_hq3, k);
+  fore.rotation.set(fore.rotation.x + (-flex - fore.rotation.x) * k, fore.rotation.y * (1 - k), fore.rotation.z * (1 - k));
+  arm.updateMatrixWorld(true);
+  return palmAt(r, left, _hb).distanceTo(target);
+}
+/** The palm centre of one hand (world). */
+export function palmAt(r: Rig, left: boolean, out: THREE.Vector3): THREE.Vector3 {
+  const fore = left ? r.foreL : r.foreR; fore.updateWorldMatrix(true, false);
+  return out.set(0, -(r.palm ?? r.dims.fore * 1.2), 0).applyMatrix4(fore.matrixWorld);
 }
 
 /** Head-and-shoulders snapshot of a character for the dialogue portrait (used when the game has no portrait art). */
