@@ -1335,7 +1335,7 @@ export class Game {
       if (a.hop) a.rig.body.position.y += a.hop; // v4.1: jumping the rope
       if (talking) a.rig.head.rotation.y += Math.sin(a.t * 2) * 0.06;
       // v4.3 hand-meet: a high-five with a friend aims the raised palm at the point between both raised shoulders
-      if (a.meet) { const m = a.meet; m.t -= dt; const LG2 = a.rig.life?.g; if (m.t <= 0 || a.rig.skinned || m.with.rig.skinned) a.meet = undefined; else if (LG2?.name === "highfive" && LG2.w > 0.02) { meetPoint(a.rig, LG2.left, m.with.rig, m.with.rig.life?.g?.left ?? false, this._meetP); reachArm(a.rig, LG2.left, this._meetP, LG2.w); } }
+      if (a.meet) { const m = a.meet; m.t -= dt; const LG2 = a.rig.life?.g; if (m.t <= 0 || a.rig.skinned || m.with.rig.skinned || a.pose === "swing" || a.pose === "sleep") a.meet = undefined; else if (LG2?.name === "highfive" && LG2.w > 0.02) { meetPoint(a.rig, LG2.left, m.with.rig, m.with.rig.life?.g?.left ?? false, this._meetP); reachArm(a.rig, LG2.left, this._meetP, LG2.w); } }
       // v4.2 upright heads: every layer above may turn the head; the roll is clamped to ±4° relative to the body (no crooked heads)
       { const hu = uprightHead(a.rig, a.pose); a.headRaw = hu.raw; a.headRoll = hu.roll; if (a.rig.root.visible) this.noteHead(a, hu); }
       if (a.ride && a.pose === "swing") this.noteRide(a);
@@ -1765,13 +1765,17 @@ export class Game {
       // the self-test: stand at the right distance at once (on free ground)
       const k = (d - pd.want) / Math.max(d, 1e-3); const x = p.pos.x + (a.pos.x - p.pos.x) * k, z = p.pos.z + (a.pos.z - p.pos.z) * k;
       if (this.world.free(x, z, 0.3)) { p.pos.set(x, this.world.height(x, z), z); }
+      else if (pd.act === "highfive" || pd.act === "hug") { // v4.3: the straight line is blocked: try round the friend at the same distance
+        const a0 = Math.atan2(p.pos.x - a.pos.x, p.pos.z - a.pos.z);
+        let put = false; for (const rr of [0.3, 0.2]) { for (const da of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.3, -2.3, Math.PI]) { const xx = a.pos.x + Math.sin(a0 + da) * pd.want, zz = a.pos.z + Math.cos(a0 + da) * pd.want; if (this.world.free(xx, zz, rr)) { p.pos.set(xx, this.world.height(xx, zz), zz); put = true; break; } } if (put) break; }
+      }
     }
     this.pend = null; p.speed = 0; this.firePlay(p, a, pd.act);
   }
   private firePlay(p: Actor, a: Actor, act: PlayAct) {
     this.beamQuiet = 6; // v4.2.1: no light column across a play moment
     const re = REACTIONS[act]; this.playLog.acts[act] = (this.playLog.acts[act] ?? 0) + 1;
-    const face = () => { p.yaw = Math.atan2(a.pos.x - p.pos.x, a.pos.z - p.pos.z); if (a.pose === "stand" && !a.group) a.yaw = Math.atan2(p.pos.x - a.pos.x, p.pos.z - a.pos.z); };
+    const face = () => { p.yaw = Math.atan2(a.pos.x - p.pos.x, a.pos.z - p.pos.z); if (a.pose === "stand" && (!a.group || act === "highfive" || act === "hug")) a.yaw = Math.atan2(p.pos.x - a.pos.x, p.pos.z - a.pos.z); }; // v4.3: a high-five / hug turns the friend to the player even inside a game
     if (act === "pass" || act === "kick") {
       const g = this.groups.find((x) => x.kind === "ball" && x.members.includes(p)); if (!g) return;
       face(); this.passBall(g, p, a, act === "kick"); g.toPlayer = true; this.say(a, act); return;
@@ -1910,7 +1914,7 @@ export class Game {
   private headMax = new Map<string, { chapter: string; who: string; raw: number; roll: number }>();
   private _meetP = new THREE.Vector3();
   /** v4.3: closest palm gap per high-five pair and chapter (metres), for Auto-QA `hand-meet`. */
-  private meetMax = new Map<string, { chapter: string; who: string; gap: number }>();
+  private meetMax = new Map<string, { chapter: string; who: string; gap: number; apart: number }>();
   private meetLog = { fives: 0 };
   /** v4.3: two people high-five: both palms go to one point; the walk-up distance comes from their arm length. */
   private highFive(a: Actor, b: Actor, delay = 0.3) {
@@ -1922,7 +1926,8 @@ export class Game {
       const m = a.meet, g = a.rig.life?.g, h = m?.with.rig.life?.g; if (!m || !g || !h || g.name !== "highfive" || h.name !== "highfive" || g.w < 0.85 || h.w < 0.85 || a.def.id > m.with.def.id) continue;
       const gap = palmAt(a.rig, g.left, new THREE.Vector3()).distanceTo(palmAt(m.with.rig, h.left, new THREE.Vector3()));
       const ch = this.chapter?.id ?? String(this.chapterI), k = `${ch}|${a.def.id}|${m.with.def.id}`, e = this.meetMax.get(k);
-      if (!e) this.meetMax.set(k, { chapter: ch, who: `${a.def.name ?? a.def.id} + ${m.with.def.name ?? m.with.def.id}`, gap }); else e.gap = Math.min(e.gap, gap);
+      const apart = Math.hypot(a.pos.x - m.with.pos.x, a.pos.z - m.with.pos.z);
+      if (!e) this.meetMax.set(k, { chapter: ch, who: `${a.def.name ?? a.def.id} + ${m.with.def.name ?? m.with.def.id}`, gap, apart }); else if (gap < e.gap) { e.gap = gap; e.apart = apart; }
     }
   }
   private rideMax = new Map<string, { chapter: string; who: string; attach: number; foot: number; amp: number; clips: number }>();
@@ -2883,7 +2888,7 @@ export class Game {
     for (const r of rides) { const v = swingQa({ maxAngle: r.amp, pushes: 0, rides: 1, attachErr: r.attach, footClear: r.foot, clips: r.clips, turns: 0 }); if (!v.ok) qa.add([swingIssue(r.chapter, r.who, v.why.join("; "))]); }
     // v4.3: high-fives whose palms stayed apart (closest gap at full reach)
     const meets = [...this.meetMax.values()];
-    qa.add(meets.filter((m) => m.gap > HAND_MEET_LIMIT).map((m) => handMeetIssue(m.chapter, m.who, m.gap)));
+    qa.add(meets.filter((m) => m.gap > HAND_MEET_LIMIT).map((m) => handMeetIssue(m.chapter, m.who, m.gap, m.apart)));
     const meetOut = { limit: HAND_MEET_LIMIT, fives: this.meetLog.fives, pairs: meets.length, met: meets.filter((m) => m.gap <= HAND_MEET_LIMIT).length, worstGap: meets.length ? +Math.max(...meets.map((m) => m.gap)).toFixed(3) : null };
     const headOut = { limit: HEAD_TILT_LIMIT, maxRoll: +Math.max(0, ...heads.map((h) => h.roll)).toFixed(2), maxRaw: +Math.max(0, ...heads.map((h) => h.raw)).toFixed(2), fails: heads.filter((h) => h.roll > HEAD_TILT_LIMIT).length, clamped: heads.filter((h) => h.raw > h.roll + 0.5).length, checked: heads.length, worst: heads.sort((a, b) => b.raw - a.raw).slice(0, 6).map((h) => ({ chapter: h.chapter, who: h.who, raw: +h.raw.toFixed(1), roll: +h.roll.toFixed(1) })) };
     const swingOut = { ...play.swing, rides: this.swingLog.rides, autoPushes: this.swingLog.pushes, riders: rides.length, maxAngleDeg: +(Math.max(0, ...rides.map((r) => r.amp)) * 57.2958).toFixed(1), maxAttach: +Math.max(0, ...rides.map((r) => r.attach)).toFixed(3), minFoot: rides.length ? +Math.min(...rides.map((r) => r.foot)).toFixed(3) : null, clips: rides.reduce((n, r) => n + r.clips, 0) };

@@ -156,8 +156,8 @@ export function headTiltIssue(chapter: string, who: string, deg: number): QaIssu
 }
 /** v4.3: a high-five whose palms stayed apart (closest gap in metres). */
 export const HAND_MEET_LIMIT = 0.08;
-export function handMeetIssue(chapter: string, who: string, gap: number): QaIssue {
-  return { kind: "hand-meet", chapter, who, at: `palms stayed ${(gap * 100).toFixed(0)} cm apart`, hint: HINT["hand-meet"], severity: gap > 0.2 ? "high" : "low" };
+export function handMeetIssue(chapter: string, who: string, gap: number, apart?: number): QaIssue {
+  return { kind: "hand-meet", chapter, who, at: `palms stayed ${(gap * 100).toFixed(0)} cm apart${apart !== undefined ? ` (standing ${apart.toFixed(2)} m apart)` : ""}`, hint: HINT["hand-meet"], severity: gap > 0.2 ? "high" : "low" };
 }
 /** v4.2: a swing ride check that failed (seat attachment, feet, height, clips). */
 export function swingIssue(chapter: string, who: string, why: string): QaIssue {
