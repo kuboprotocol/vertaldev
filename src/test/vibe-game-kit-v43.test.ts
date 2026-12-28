@@ -7,6 +7,7 @@ vi.mock('../../templates/vibe-game-3d/src/engine/textures', () => ({ pbr: (_k: s
 import { animate, buildCharacter } from '../../templates/vibe-game-3d/src/engine/characters';
 import { VGK_PATCH, VGK_VERSION } from '../../templates/vibe-game-3d/src/engine/version';
 import { GAME_KIT_FILES } from '../../supabase/functions/_shared/vibeGameKit/template.generated';
+import { GAME_AGENT_ENGINE, GAME_AGENT_ENGINE_FEATURES } from '../../supabase/functions/_shared/gameAgent/core';
 import type { CharacterDef } from '../../templates/vibe-game-3d/src/engine/types';
 
 const file = (p: string) => GAME_KIT_FILES.find((f) => f.path === p)?.content ?? '';
@@ -45,5 +46,10 @@ describe('v4.3 planted feet', () => {
   });
   it('test API orbit() turns the follow camera round the player without moving anyone', () => {
     expect(file('src/engine/game.ts')).toMatch(/orbit: \(side = 1\.6, dist = 2\.6, pitch = 0\.14\)/);
+  });
+  it('game agent capabilities name the engine version and its 4.3 features', () => {
+    expect(GAME_AGENT_ENGINE).toBe(VGK_VERSION);
+    expect(GAME_AGENT_ENGINE_FEATURES.join(' ')).toMatch(/planted feet/);
+    expect(GAME_AGENT_ENGINE_FEATURES.join(' ')).toMatch(/hand-meet/);
   });
 });

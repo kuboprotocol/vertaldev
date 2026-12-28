@@ -30,6 +30,16 @@ export const GAME_AGENT_DEFAULT_AGENTS: readonly GameAgentId[] = ["chat", "squad
 
 export const GAME_AGENT_OPS = ["capabilities", "create", "status", "fix", "check", "qa", "export", "job", "online_check"] as const;
 export type GameAgentOp = (typeof GAME_AGENT_OPS)[number];
+/** O que o motor do Vertal Game Kit faz hoje (fase 12, motor 4.3) — o agente lê isso em `capabilities` para saber o que pode pedir. */
+export const GAME_AGENT_ENGINE = "4.3.0";
+export const GAME_AGENT_ENGINE_FEATURES: readonly string[] = [
+  "upright heads (head roll reset every frame, ±4° vs body) + Auto-QA head-tilt",
+  "real swings: ride, push, take turns, get off + Auto-QA swing",
+  "planted feet: step as long as the body travels, no foot skating",
+  "hand-meet: high-five/hug palms meet between the shoulders (two-bone arms) + Auto-QA hand-meet",
+  "play with characters: wave, high-five, hug, ball, jump rope, clapping, hide-and-seek, sit together",
+  "voices EN + pt-BR dub, lip-sync, accessibility, photo mode, Android/desktop export",
+];
 export type GameAgentStore = "android" | "desktop" | "itch" | "steam" | "web";
 export const GAME_AGENT_STORES: readonly GameAgentStore[] = ["android", "desktop", "itch", "steam", "web"];
 /** Lojas que o agente põe na fila sozinho (sem senha). Steam pede senha/Steam Guard → só pela tela; web → pela tela. */
