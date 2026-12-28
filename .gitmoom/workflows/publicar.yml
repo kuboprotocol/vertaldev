@@ -8,6 +8,8 @@
 #   vazio             só confere (--dry-run), em qualquer modo. O banco do kubovibe recebe as migrações
 #                     pela integração Supabase do GitHub; a conexão do motor é só leitura (gitmoon_action_ro).
 #   "aplicar"         com o modo "publicar", aplica as migrações (precisa de uma conexão com escrita)
+#   No --dry-run, versão que está no banco e não neste commit só AVISA (e o site segue) quando o arquivo dela
+#   existe na main mais nova ou num PR aberto do GitHub (scripts/publicar/migracoes-remotas.mjs); senão falha.
 #
 # Segredos do motor (SECRET_<NOME>, criados pelo dono no painel do serviço, nunca neste arquivo):
 #   SUPABASE_DB_URL        conexão do banco (Session pooler do projeto kubovibe)
@@ -38,7 +40,15 @@ jobs:
             printf 'y\n' | npx --yes supabase@2 db push --db-url "$SUPABASE_DB_URL"
           else
             echo "Migrações só conferidas: mostra o que seria aplicado (--dry-run)."
-            npx --yes supabase@2 db push --db-url "$SUPABASE_DB_URL" --dry-run
+            if npx --yes supabase@2 db push --db-url "$SUPABASE_DB_URL" --dry-run > /tmp/vertal-migracoes.log 2>&1; then
+              cat /tmp/vertal-migracoes.log
+            else
+              cat /tmp/vertal-migracoes.log
+              # Se o único problema for versão no banco que ainda não está neste commit (migração de PR aplicada
+              # antes do merge), procura o arquivo na main mais nova e nos PRs abertos do GitHub: achou tudo = AVISO
+              # e o site segue; faltou alguma = drift de verdade, falha. Nunca roda repair nem aplica nada.
+              node scripts/publicar/migracoes-remotas.mjs /tmp/vertal-migracoes.log || exit 1
+            fi
           fi
   site:
     name: Site (Cloudflare Worker vertaldev)

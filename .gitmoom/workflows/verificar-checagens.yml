@@ -10,6 +10,12 @@ on:
   push:
   workflow_dispatch:
 jobs:
+  publicar-migracoes:
+    name: Publicar — aviso de migração remota (testes)
+    timeout-minutes: 5
+    steps:
+    - name: node --test scripts/publicar/migracoes-remotas.test.mjs
+      run: node --test scripts/publicar/migracoes-remotas.test.mjs
   configs:
     name: Configs de deploy (render.yaml)
     timeout-minutes: 5
