@@ -122,7 +122,7 @@ export function stripLoginStopClauses(task: string): { task: string; removed: bo
 export const NAV_LOGIN_CARD_TASK_RULE =
   "Login (regra do Vertal; vale MAIS que qualquer instrução acima): tela de login NÃO é motivo para parar, terminar ou pedir que o usuário assuma. " +
   "Clique em Entrar/Log in/Sign in se o formulário não estiver aberto; use o login salvo (fill_secret) ou peça no cartão seguro (request_login, um campo por etapa: usuário/e-mail, depois senha); " +
-  "código 2FA/autenticador: request_user_code; depois continue a tarefa original. Nunca clique sozinho em \"Entrar com Google/Apple\": o cartão oferece essa opção ao usuário.";
+  "se pedir código 2FA ou de autenticador, chame request_user_code; depois continue a tarefa original. Nunca clique sozinho em \"Entrar com Google/Apple\": o cartão oferece essa opção ao usuário.";
 
 export function withLoginCardTask(task: string): { task: string; removed: boolean } {
   const s = stripLoginStopClauses(task);

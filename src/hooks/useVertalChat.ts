@@ -60,6 +60,7 @@ import { bindAttachments, hasAttachments, takeAttachments, waitAttachments } fro
 import { autosaveChatArtifacts } from '@/lib/chatFiles/autosave';
 import { setChatFilesConversation } from '@/components/vertal-chat/files/events';
 import { callWithOneRetry, deniedAgain, isDenialResult, personaV3ClientAllowed } from '@/lib/chatAgent/personaV3Client'; // PERSONA_V3
+import { credBlockRepeatOutcome, credBlockedAgain, newCredBlockGuard, recordCredBlock } from '@/lib/navigator/credentialBlockGuard';
 // LONG_RUN (2026-12-20): tarefa longa até 2000 passos, detecção de laço, parada por créditos e checkpoint no aparelho.
 import {
   LONG_RUN_LIMITS, creditsStopLine, loopNudgeSummary, loopStopSummary, newLoopState, parseAgentBudget, recordStep,
@@ -454,6 +455,7 @@ export function useVertalChat(options: {
     let liveNav: Artifact | null = null;
     let checkpointing: Promise<void> = Promise.resolve();
     const deniedThisTurn = new Set<string>();
+    const credBlocks = newCredBlockGuard(); // filtro anti-senha: não repete a mesma tarefa bloqueada neste pedido
 
     // Parar: cancela a chamada ao agente em voo e larga a ação em andamento (ela termina sozinha).
     const controller = new AbortController();
@@ -578,6 +580,10 @@ export function useVertalChat(options: {
           // KYC no celular: a verificação acabou de terminar (cancelada, vencida…) neste pedido; não abre outro cartão sozinho.
           return { result: { tool: action.tool, ok: false, summary: 'A verificação no celular já terminou neste pedido. Não reabro sozinho: diga ao usuário em uma frase e espere ele pedir de novo.' } };
         }
+        if (credBlockedAgain(credBlocks, action as unknown as { tool: string })) {
+          // Filtro anti-senha: esta tarefa já foi recusada neste pedido (ou já foram 2 recusas). Não roda de novo.
+          return credBlockRepeatOutcome(credBlocks, action.tool);
+        }
         const step = pushStep(actionLabel(action));
         try {
           await optionsRef.current.beforeAction?.(action);
@@ -609,6 +615,7 @@ export function useVertalChat(options: {
         }));
         if (action.tool === 'app') setLivePreview(null);
         if (v3 && isDenialResult(outcome.result)) deniedThisTurn.add(action.tool); // PERSONA_V3
+        recordCredBlock(credBlocks, action as unknown as { tool: string }, outcome);
         if (kycOn && action.tool === 'navigator' && (outcome.kycStop || (outcome.artifact?.kind === 'navigator' && isKycStopText(outcome.artifact.answer)))) {
           kycStoppedThisTurn = true;
           kycStopReason = outcome.kycStop ?? (outcome.artifact?.kind === 'navigator' ? kycStopReasonOf(outcome.artifact.answer) : null) ?? 'other';
