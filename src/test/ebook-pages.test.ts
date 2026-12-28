@@ -568,3 +568,11 @@ describe("esboço rápido + subtítulos por capítulo", () => {
     expect(parseSections("não é json")).toEqual([]);
   });
 });
+
+describe("parte que nunca cabe na etapa não vira laço", () => {
+  it("toda falha conta tentativa (inclusive sem tempo) e há limite", () => {
+    const job = readFileSync(path.resolve(__dirname, "../../supabase/functions/_shared/ebookPages/job.ts"), "utf8");
+    expect(job).not.toContain("if (!outOfTime) await admin");
+    expect(Number(/UNIT_MAX_TRIES = (\d+)/.exec(job)![1])).toBeLessThanOrEqual(8);
+  });
+});
