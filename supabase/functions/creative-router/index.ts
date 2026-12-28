@@ -167,6 +167,7 @@ import { skillsCatalogChatMessage } from "../_shared/skillsCatalog/server.ts"; /
 import { motorKey } from "../_shared/skillsMotor/vault.ts"; // VERTAL_SKILLS_MOTOR
 import { catalogIdsFrom, hasDeliverable, isComplaint, loadMotorConfig, motorMessage, motorReport, motorRoute, scrubSkillNames } from "../_shared/skillsMotor/motor.ts"; // VERTAL_SKILLS_MOTOR
 import { vertalChatLessonsFor } from "../_shared/vertalLessonsStore.ts"; // VERTAL_LESSONS: memória que aprende com os próprios erros (desligado por padrão)
+import { vertalLessonsChatMemories } from "../_shared/vertalLessonsStore.ts"; // VERTAL_LESSONS: lição sai das memórias soltas quando as lições estão ligadas
 import { universalInputAgentMessage } from "../_shared/universalInput/server.ts"; // UNIVERSAL_INPUT_AGENT: Input Universal como ferramenta do agente (passos com a ação exata + skills ligadas; VERTAL_UNIVERSAL_INPUT_AGENT=off desliga)
 import { projectRecipesMessage } from "../_shared/projectRecipes/server.ts"; // PROJECT_RECIPES: 20 receitas de projeto (o que montar + limites) como DADOS ao lado do Input Universal; VERTAL_PROJECT_RECIPES=off desliga
 import { youtubeWatchAgentMessage, youtubeWatchOnFor, youtubeWatchOp } from "../_shared/youtubeWatch/server.ts"; // YOUTUBE_WATCH: o chat assiste o vídeo do YouTube (fala, imagem, texto na tela) pelo link; VERTAL_YOUTUBE_WATCH desligada por padrão
@@ -999,6 +1000,7 @@ async function handleAgentChat(
       lastUserText: [...all].reverse().find((m) => m.role === "user")?.content,
     });
   }
+  if (!delegated) brain.memories = vertalLessonsChatMemories(Deno.env.toObject(), user.id, brain.memories); // VERTAL_LESSONS: lição entra pelo bloco próprio + lembrete no pedido (não como nota solta); off → o mesmo texto
   const systemBase = trivialV21 ? buildTrivialAgentSystemPrompt({ // PERSONA_V21: prompt curto (sem lista de ferramentas)
     localNow: now.text, timezone: now.timezone, today: new Date().toISOString().slice(0, 10),
     memoryEnabled: brain.memoryEnabled, memories: brain.memories, summary: brain.summary,
@@ -1095,6 +1097,7 @@ async function handleAgentChat(
   if (langLockOn && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n${langLockLine(chatUserLang)}` }; // CHAT_LANG_LOCK: frases entre ferramentas também
   if (navLoginOn && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${NAV_LOGIN_CARD_CHAT_RULE}` }; // NAV_LOGIN_CARD: regra perto do pedido (não escrever "pare no login"; lembrete ≠ postagem)
   if (vertalLessonsChat?.hint && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${vertalLessonsChat.hint}` }; // VERTAL_LESSONS: a pessoa corrigiu a resposta anterior → desculpa curta, corrige e termina
+  if (vertalLessonsChat?.reminder && convo.length && !results.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${vertalLessonsChat.reminder}` }; // VERTAL_LESSONS: lição parecida colada no pedido, depois da regra de idioma (senão o modelo segue só o idioma)
   const socialReadyLine = !delegated && wantsSocial(all.filter((m) => m.role === "user").map((m) => m.content)) ? await socialReadinessEdge(user) : null; // SOCIAL_READY: só quando a conversa fala de postar nas redes; erro/off → null
   if (socialReadyLine && convo.length) convo[convo.length - 1] = { ...convo[convo.length - 1], content: `${convo[convo.length - 1].content}\n\n[Regra do Vertal, não é do usuário] ${socialReadyLine}` }; // SOCIAL_READY: pronta → série com aprovação única (nada de lembrete); faltando → lista do que falta
   const whatsappNegocioLine = !delegated && wantsWhatsApp(all.filter((m) => m.role === "user").map((m) => m.content)) ? await whatsappNegocioReadinessEdge(user) : null; // WHATSAPP_NEGOCIO: só quando a conversa fala de WhatsApp e a flag está ligada para a conta; erro/off → null

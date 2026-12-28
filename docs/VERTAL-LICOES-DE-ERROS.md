@@ -53,3 +53,14 @@ Desligar na hora: `VERTAL_LESSONS_ENABLED=false` (sem deploy). Sem cobrança nov
 `src/test/vertal-lessons.test.ts` (assinatura, candidato → lição, correção do chat, ciclo completo com banco
 falso, flags, chaves, engine guard). Guarda do motor: `vertalLessonsAllow` em
 `scripts/vertal-code-ai/engine-guard.mjs` (só linhas novas marcadas `VERTAL_LESSONS`).
+
+## Correção 2026-12-28: lição não era aplicada em conversa nova
+
+A lição salva também aparece nas memórias normais do chat. O creative-router passava essas memórias como
+`exclude`, então `rankChatLessons` pulava a lição ("já veio pelas memórias") e ela ficava só como nota solta,
+que o modelo ignorava (a regra de idioma colada no pedido ganhava). Agora:
+
+- `rankChatLessons` não pula lição por estar nas memórias;
+- com lições ligadas para a pessoa, as linhas "Lição Vertal Chat" saem das memórias soltas (`vertalLessonsChatMemories`);
+- além do bloco DADOS, um lembrete curto com a correção da própria pessoa é colado no pedido atual, depois da regra
+  de idioma (`chatLessonReminder`), dizendo que conteúdo pedido em outro idioma vai nesse idioma.
