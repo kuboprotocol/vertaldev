@@ -72,7 +72,7 @@ const OUTLINE_TRY_MS = 90_000;
 const UNIT_CONCURRENCY = 8;
 /** Tentativas por parte. Passou disso, a parte é pulada (words = -1) e o complemento cobre as palavras: uma parte
  * ruim não derruba o livro inteiro. */
-const UNIT_MAX_TRIES = 4;
+const UNIT_MAX_TRIES = 6;
 const MAX_ACTIVE_JOBS = 2;
 const MAX_STEPS = 900; // inclui as consultas de quem espera na fila
 /** Sem etapa viva há este tempo → a consulta de andamento chama outra. */
@@ -470,10 +470,11 @@ async function doWriting(job: Job, started: number, deadline: number): Promise<b
         await admin.from("ebook_job_parts").update({ text, words, tries: p.tries + 1, truncated: r.truncated, updated_at: new Date().toISOString() }).eq("job_id", job.id).eq("idx", p.idx);
         doneNow++;
       } catch (e) {
-        // Cortada pelo fim da etapa (não pela IA): não conta como tentativa, a próxima etapa escreve.
+        // Toda falha conta, inclusive a cortada pelo fim da etapa (28/12: uma parte que nunca cabia na etapa ficava em
+        // laço sem contar tentativa). Passou de UNIT_MAX_TRIES, a parte é pulada e o complemento cobre as palavras.
         const outOfTime = deadline - Date.now() < 10_000;
-        console.warn(`[ebook-pages] ${job.id} part ${p.idx} ${outOfTime ? "sem tempo na etapa" : `try ${p.tries + 1}`}: ${e instanceof Error ? e.message : "error"}`);
-        if (!outOfTime) await admin.from("ebook_job_parts").update({ tries: p.tries + 1 }).eq("job_id", job.id).eq("idx", p.idx);
+        console.warn(`[ebook-pages] ${job.id} part ${p.idx} ${outOfTime ? "sem tempo na etapa" : "falhou"} (try ${p.tries + 1}): ${e instanceof Error ? e.message : "error"}`);
+        await admin.from("ebook_job_parts").update({ tries: p.tries + 1 }).eq("job_id", job.id).eq("idx", p.idx);
       }
     }
   };
