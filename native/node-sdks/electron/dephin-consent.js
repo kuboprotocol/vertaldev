@@ -9,7 +9,7 @@
 //   * o texto da tela é o do gateway (GET /v1/share-consent/partners → text[lang]: label, detail, accept, later,
 //     toggle). O app não tem texto próprio do aceite: o que a pessoa lê é exatamente o que fica registrado e o
 //     que vai para o parceiro (label + "\n" + detail);
-//   * uma tela na primeira abertura (firstRun no main.js), UM toque: "Aceitar e ativar" ou "Agora não". "Agora não"
+//   * uma tela na primeira abertura (firstRun no main.js), UM toque: "Aceitar" ou "Não". "Não"
 //     fica lembrado para esta versão do texto (não pergunta de novo sozinho); quem desligou também não é
 //     perguntado de novo. Texto novo no gateway (text_version) = o aceite antigo deixa de valer e a tela volta uma vez;
 //   * o registro do app (source=app) só é gravado depois desse toque visível DENTRO do app;
@@ -33,15 +33,33 @@ const REF = /^vc_[A-Za-z0-9_-]{20,40}$/;
 const APP = "vertalnode";
 
 // Só rótulos de interface que não fazem parte do aceite. O texto do aceite e os botões vêm do gateway.
+// summary: resumo curto do cartão fechado (aceite dentro da janela, consent-ui.js); o texto completo do gateway fica
+// no "rolo" aberto por details. Quando o gateway mandar text[lang].summary, vale o dele.
 const UI = {
-  "pt-BR": { partners: "Parceiros", fromSite: "Você já tinha aceitado no site. Confirme aqui, no app:" },
-  en: { partners: "Partners", fromSite: "You already agreed on the website. Confirm here, in the app:" },
+  "pt-BR": {
+    partners: "Parceiros",
+    fromSite: "Você já tinha aceitado no site. Confirme aqui, no app:",
+    summary:
+      "Opcional: com a sua permissão, a internet que este aparelho não usa é compartilhada com as empresas parceiras marcadas abaixo (terceiros) e você ganha créditos Vertal. Desmarque quem não quiser. Desliga quando quiser.",
+    details: "Ver detalhes",
+    hide: "Fechar detalhes",
+    privacy: "Política de privacidade",
+  },
+  en: {
+    partners: "Partners",
+    fromSite: "You already agreed on the website. Confirm here, in the app:",
+    summary:
+      "Optional: with your permission, the internet this device isn't using is shared with the partner companies ticked below (third parties) and you earn Vertal credits. Untick any you don't want. Turn it off anytime.",
+    details: "See details",
+    hide: "Hide details",
+    privacy: "Privacy policy",
+  },
 };
-// Botões, só se o gateway ainda for de uma versão sem eles (mesmas palavras do gateway 2026-12-27).
+// Botões, só se o gateway ainda for de uma versão sem eles (mesmas palavras do gateway 2026-12-28).
 const FALLBACK_BUTTONS = {
-  pt: { accept: "Aceitar e ativar", later: "Agora não", toggle: "Compartilhar internet" },
-  es: { accept: "Aceptar y activar", later: "Ahora no", toggle: "Compartir internet" },
-  en: { accept: "Accept and turn on", later: "Not now", toggle: "Share internet" },
+  pt: { accept: "Aceitar", later: "Não", toggle: "Compartilhar internet" },
+  es: { accept: "Aceptar", later: "No", toggle: "Compartir internet" },
+  en: { accept: "Accept", later: "No", toggle: "Share internet" },
 };
 const TEXT_VERSION_KEY = "dephin.text_version";
 const DISMISS_KEY = "dephin.dismissed_text_version";
@@ -58,7 +76,7 @@ function covers(acceptedScope, currentScope) {
 
 /**
  * Tela do aceite (diálogo nativo): título e texto do gateway, lista de parceiros, botões do gateway.
- * Botão padrão e Esc = "Agora não" (nada pré-selecionado no aceite).
+ * Botão padrão e Esc = "Não" (nada pré-selecionado no aceite).
  */
 async function electronDephinDialog({ parent, screen, partners, fromSite, ui, loadModule }) {
   const { dialog } = loadModule("electron");
@@ -88,6 +106,8 @@ function screenFrom(list, glang) {
     accept: typeof t.accept === "string" && t.accept ? t.accept : fb.accept,
     later: typeof t.later === "string" && t.later ? t.later : fb.later,
     toggle: typeof t.toggle === "string" && t.toggle ? t.toggle : fb.toggle,
+    /** Resumo do cartão fechado (só interface, não entra no texto do aceite). null = rótulo local. */
+    summary: typeof t.summary === "string" && t.summary ? t.summary : null,
     /** Texto exato do aceite (vai para o parceiro e bate com o hash do gateway). */
     full: `${t.label}\n${t.detail}`,
     text_version: list.text_version,
@@ -100,6 +120,8 @@ function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis
   if (!/^https:\/\/[^/\s]+(\/[^\s]*)?$/.test(base)) throw new Error("[vertal-node] dephin: VERTAL_DEPHIN_GATEWAY_URL precisa ser https");
   const lang = pickLocale(locale);
   const ui = UI[lang];
+  // Quem mostra a tela: diálogo nativo por padrão; o main.js troca pelo aceite dentro da janela (useDialog).
+  let dialogImpl = showDialog;
 
   let subject = store.get(SUBJECT_KEY);
   if (typeof subject !== "string" || !/^vd_[0-9a-f]{36}$/.test(subject)) {
@@ -145,7 +167,7 @@ function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis
   const screen = (list) => screenFrom(list, gatewayLang(lang));
 
   /**
-   * Mostrar a tela sozinho ao abrir o app? Só se nunca houve decisão para este texto: não aceito, sem "Agora não"
+   * Mostrar a tela sozinho ao abrir o app? Só se nunca houve decisão para este texto: não aceito, sem "Não"
    * nesta versão do texto e sem desligamento feito pela pessoa (revogação vinda do gateway por texto/escopo novo
    * conta como "perguntar de novo").
    */
@@ -156,7 +178,7 @@ function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis
     if (s && s.action === "revoke" && !s.revoked_by) return false;
     return true;
   }
-  /** "Agora não": lembra só para esta versão do texto. Não grava nada no gateway (não houve aceite). */
+  /** "Não": lembra só para esta versão do texto. Não grava nada no gateway (não houve aceite). */
   function dismiss(list) {
     if (list && list.text_version) store.set(DISMISS_KEY, String(list.text_version));
   }
@@ -267,10 +289,17 @@ function createDephinConsent({ gatewayUrl, store, locale, fetchImpl = globalThis
   async function confirm({ parent, list, fromSite = false } = {}) {
     const sc = screen(list);
     if (!sc) return false;
-    return Boolean(await showDialog({ parent, screen: sc, partners: list.partners, fromSite, ui, loadModule }));
+    return Boolean(await dialogImpl({ parent, screen: sc, partners: list.partners, fromSite, ui, loadModule }));
   }
 
-  return { granted, partners, siteRef, recordGrant, revoke, flushPendingRevoke, confirm, screen, shouldAsk, dismiss, status, grantedText, checkRevoked, subject: () => subject };
+  /** Troca quem mostra a tela: wrap(args, anterior). Ex.: aceite dentro da janela com o nativo de reserva. */
+  function useDialog(wrap) {
+    if (typeof wrap !== "function") return;
+    const prev = dialogImpl;
+    dialogImpl = (args) => wrap(args, prev);
+  }
+
+  return { granted, useDialog, ui, partners, siteRef, recordGrant, revoke, flushPendingRevoke, confirm, screen, shouldAsk, dismiss, status, grantedText, checkRevoked, subject: () => subject };
 }
 
 module.exports = { createDephinConsent, covers, pickLocale, screenFrom, STORE_KEY, SCOPE_KEY, TEXT_VERSION_KEY, DISMISS_KEY, REF, UI, FALLBACK_BUTTONS };

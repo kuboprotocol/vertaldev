@@ -94,18 +94,18 @@ inicia** sem o aceite "Compartilhar minha internet com o Dephin e parceiros" reg
 do contrato da EarnFM (opt-in separado, registro auditável, desligar fácil) e a LGPD.
 - **Tela do aceite = texto do gateway** (decisão de 2026-12-27). O app não tem texto próprio do aceite: título,
   texto e botões vêm de `GET /v1/share-consent/partners` → `text[lang]` (`label`, `detail`, `accept` =
-  "Aceitar e ativar", `later` = "Agora não", `toggle` = "Compartilhar internet"). O texto exato registrado e
+  "Aceitar", `later` = "Não", `toggle` = "Compartilhar internet"). O texto exato registrado e
   enviado ao parceiro é `label + "\n" + detail`. Texto atual (`TEXT_VERSION` 2026-12-27): diz que a internet
   ociosa é compartilhada com empresas parceiras (terceiros), que pode usar dados móveis, que a pessoa ganha
   créditos Vertal e que desliga a qualquer momento (ver `vertal-ai-grid/docs/COOKIES-E-COMPARTILHAMENTO.md`).
 - **Uma tela na primeira abertura, UM toque**: `node.firstRun()` (IPC `vertal-node:first-run`, o painel chama ao
   montar; Android: `MainActivity` com `node.shouldAskOnOpen`). Mostra a tela só se ainda não houve decisão para o
-  texto atual. "Agora não" fica lembrado para essa versão do texto; quem desligou no interruptor não é perguntado
+  texto atual. "Não" fica lembrado para essa versão do texto; quem desligou no interruptor não é perguntado
   de novo; aceito, nunca mais pergunta. Texto novo no gateway → o aceite antigo deixa de valer
   (`needs_reconsent`) e a tela volta uma vez.
 - **Quem mostra a tela**: EarnFM (sem tela própria no SDK) → o adapter mostra a tela do Dephin
   (`setHostConsentScreen`; Android: `EarnFmNodeSdk` com o texto do gateway) e o toque vale para os dois;
-  "Agora não" manda `revoke` à EarnFM. Parceiro com tela própria no SDK (Cash Raven, Honeygain) → a tela do
+  "Não" manda `revoke` à EarnFM. Parceiro com tela própria no SDK (Cash Raven, Honeygain) → a tela do
   Dephin e, aceitando, a do parceiro em seguida. Parceiro já aceito antes → só a tela do Dephin. O aceite só é
   gravado no gateway depois de todos os toques.
 - **Interruptor "Compartilhar internet"** sempre visível no painel: ligar abre a tela (se faltar o aceite);
@@ -123,7 +123,7 @@ do contrato da EarnFM (opt-in separado, registro auditável, desligar fácil) e 
   Vertal**: o gateway do Dephin não tem login do usuário final.
 - **Android** (flavor `earnfm`): `-PNODE_SDK_REQUIRE_DEPHIN_CONSENT=1` + `-PVERTAL_DEPHIN_GATEWAY_URL=https://…`
   (sem a URL, o factory devolve o stub `dephin_gateway_missing`). O `AlertDialog` mostra o texto do gateway;
-  em "Aceitar e ativar" o app grava o aceite no gateway (`DephinConsent.kt`, mesmo protocolo do desktop).
+  em "Aceitar" o app grava o aceite no gateway (`DephinConsent.kt`, mesmo protocolo do desktop).
   `DeepLink.kt` não lê `consent=vc_…` (sem `linked_ref` no Android; não faz falta, o banner não grava mais aceite).
 
 #### EarnFM recebe o texto do aceite do Dephin (`storeConsent`)
@@ -159,6 +159,34 @@ porque "no user consent is on record". Assinatura (guia Node.js e Android + Cons
   um novo toque.
 - Testes: `src/test/node-sdks-earnfm-store-consent.test.ts` e `src/test/node-sdks-dephin-consent.test.ts` (desktop) e
   `android/app/src/test/java/dev/vertal/node/sdk/{EarnFmConsentFlowTest,DephinConsentTest}.kt`.
+
+#### Aceite compacto, parceiros já marcados (28/12/2026)
+
+- Uma linha (título do gateway + "Ver detalhes") e os botões **"Não"** / **"Aceitar"** (gateway `TEXT_VERSION` 2026-12-28).
+- "Ver detalhes" abre o rolo: resumo, texto completo e os parceiros, cada um com caixa **já marcada**; a pessoa desmarca
+  quem não quiser. Nada é gravado nem ligado antes do clique em "Aceitar".
+- `consent-ui.js`: "Aceitar" com nenhum parceiro marcado, ou com o parceiro do build (`activePartner` = provedor)
+  desmarcado, conta como recusa. A escolha fica no aparelho (`lastChoice()`); o gateway ainda não guarda por parceiro.
+- A banda segue só aqui, no app. O aviso de cookies dos sites nunca liga banda.
+
+#### Tela do aceite no desktop: visual do aviso de cookies, resumo + "rolo" (27/12/2026)
+
+No Electron, a tela do aceite sai **dentro da janela**, com o mesmo visual do aviso de cookies dos apps Vertal
+(`src/lib/vertal-consent.ts` / `consent.js` do gateway: cartão no canto de baixo à esquerda, cantos 14px, botões em
+pílula, mesma fonte e cores; fundo sólido em vez de .97 translúcido para o texto do app não aparecer por trás).
+
+- Fechado: título (do gateway), resumo curto de 2–3 linhas, **"Aceitar"** e **"Não"**.
+- Um clique em **"Ver detalhes"** (ou no resumo) abre o **rolo**: o texto completo do gateway e a lista de parceiros
+  (nome, operador, país, link da política de privacidade), numa área com rolagem. Não há botão "Ver parceiros": a lista
+  fica dentro do rolo.
+- Não é modal; recusar é um clique; fechar a janela com a pergunta aberta conta como "Não".
+- Peças: `consent-ui.js` (main), `renderer/dephinConsentBanner.js` (montado pelo `vertalNodePanel.js` antes do
+  `firstRun`), `preload.js` → `window.vertalNode.consent`. Sem o banner montado, o main usa o diálogo nativo de antes.
+- O resumo é rótulo de interface (`UI.summary` em `dephin-consent.js`) e não entra no texto do aceite; quando o gateway
+  mandar `text[lang].summary`, vale o dele.
+- Pendente: o texto do gateway fala em "tocar", "Ver parceiros" e dados móveis; para o desktop falta uma variante
+  ("clicar", parágrafo sobre a rede/plano de internet), que exige nova `TEXT_VERSION` no gateway. Android segue com o
+  diálogo nativo (mesma ideia ainda não feita lá).
 
 ### Avisos de fornecedor e licenças (só aqui)
 

@@ -31,6 +31,22 @@ const vertalNode = {
   },
   /** Último deep link recebido antes do renderer montar (ou null). */
   pendingDeepLink: () => ipcRenderer.invoke("vertal-node:deep-link-pending"),
+  /**
+   * Aceite dentro da janela (renderer/dephinConsentBanner.js): o banner avisa que está montado (ready), recebe a
+   * pergunta (onShow) e devolve o clique (answer). Sem banner montado, o main usa o diálogo nativo.
+   */
+  consent: {
+    ready: () => ipcRenderer.send("vertal-node:consent-ui-ready"),
+    onShow: (callback) => {
+      ipcRenderer.on("vertal-node:consent-show", (_event, payload) => callback(payload));
+    },
+    answer: (id, accepted, partners) =>
+      ipcRenderer.send("vertal-node:consent-answer", {
+        id: Number(id),
+        accepted: accepted === true,
+        partners: Array.isArray(partners) ? partners.map(String).slice(0, 50) : undefined,
+      }),
+  },
 };
 
 contextBridge.exposeInMainWorld("vertalNode", vertalNode);
