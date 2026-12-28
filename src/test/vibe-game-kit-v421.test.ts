@@ -26,4 +26,9 @@ describe('v4.2.1 objective light column', () => {
     expect(g).toMatch(/this\.beamFade > 0\.3/);
     expect(g).toMatch(/beam: \+g\.beamFade\.toFixed\(2\)/);
   });
+  it('see-through effects are left out of the ambient-occlusion pass (no dark AO bands along the column / shafts)', () => {
+    const g = file('src/engine/game.ts');
+    expect(g).toMatch(/this\.aoSkipFx\(ao\); c\.addPass\(ao\)/);
+    expect(g).toMatch(/m\.transparent && !m\.depthWrite\) o\.visible = false/);
+  });
 });

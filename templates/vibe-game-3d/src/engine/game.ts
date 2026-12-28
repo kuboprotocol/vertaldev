@@ -379,7 +379,7 @@ export class Game {
     const c = new EffectComposer(this.renderer, rt);
     c.addPass(new RenderPass(this.scene, this.camera));
     if (hi) {
-      try { const ao = new GTAOPass(this.scene, this.camera, size.x, size.y); ao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 12 }); ao.blendIntensity = 0.85; c.addPass(ao); this.gtao = ao; } catch { /* AO is optional */ }
+      try { const ao = new GTAOPass(this.scene, this.camera, size.x, size.y); ao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 12 }); ao.blendIntensity = 0.85; this.aoSkipFx(ao); c.addPass(ao); this.gtao = ao; } catch { /* AO is optional */ }
     }
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.42, 0.55, 0.82);
     c.addPass(this.bloom);
@@ -424,6 +424,19 @@ export class Game {
     ring.visible = this.settings.markerStyle === "contrast";
     gem.scale.setScalar(this.settings.markerStyle === "contrast" ? 1.35 : 1);
     this.markerBeam = c.beamOpacity;
+  }
+  /**
+   * v4.2.1: see-through effects (the objective light column, light shafts, haze, glow, blob shadows: transparent, no depth
+   * write) are left out of the ambient-occlusion pass. GTAO drew them into its depth/normal buffer as solids, so each one cast
+   * a dark AO band along its silhouette — the "translucent pillar" with dark slabs at its sides.
+   */
+  private aoSkipFx(ao: GTAOPass) {
+    const pass = ao as unknown as { overrideVisibility: () => void };
+    const base = pass.overrideVisibility.bind(ao);
+    pass.overrideVisibility = () => {
+      base();
+      this.scene.traverse((o) => { const m = (o as THREE.Mesh).isMesh ? (o as THREE.Mesh).material : null; if (m && !Array.isArray(m) && m.transparent && !m.depthWrite) o.visible = false; });
+    };
   }
   private markerBeam = 0.12;
   private buildMarker() {
@@ -2383,7 +2396,7 @@ export class Game {
     this.beamK += ((playing ? 0 : 1) - this.beamK) * Math.min(1, (this.lastDt || 0.016) * 3);
     if (this.beamQuiet > 0) this.beamQuiet -= this.lastDt || 0.016;
     const kb = k * THREE.MathUtils.smoothstep(dp, 2.5, 7) * this.beamK; this.beamFade = kb;
-    if (beam) { (beam.material as THREE.MeshBasicMaterial).opacity = this.markerBeam * kb; beam.visible = kb > 0.02; }
+    if (beam) { (beam.material as THREE.MeshBasicMaterial).opacity = this.markerBeam * kb; beam.visible = kb > 0.05; }
     if (glow) (glow.material as THREE.SpriteMaterial).opacity = 0.7 * k;
     if (gem) gem.visible = k > 0.15;
   }
