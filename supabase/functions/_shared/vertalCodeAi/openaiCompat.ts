@@ -34,6 +34,8 @@ export interface CompatRequest {
   effort: VcaEffort;
   hasImages: boolean;
   user?: string;
+  /** response_format json_object/json_schema: o modelo tem que devolver um objeto JSON. Ausente = texto livre. */
+  json?: true;
   /** Só quando o pedido traz tools (lista não vazia); ausente = caminho de sempre. */
   tools?: ToolRequest;
 }
@@ -122,8 +124,26 @@ export function parseChatRequest(body: unknown, maxTokensCap: number): CompatReq
     effort,
     hasImages,
     user: typeof b.user === "string" ? b.user.slice(0, 64) : undefined,
+    ...(wantsJson(b.response_format) ? { json: true as const } : {}),
     ...(tools ? { tools } : {}),
   };
+}
+
+/** json_schema é atendido como modo JSON (o esquema em si não é repassado). */
+function wantsJson(rf: unknown): boolean {
+  const type = (rf as { type?: unknown } | null | undefined)?.type;
+  return type === "json_object" || type === "json_schema";
+}
+
+/** Modo JSON da API: ligado por padrão; VERTAL_AI_API_JSON_MODE=false volta a ignorar response_format. */
+export function apiJsonModeOn(env: Record<string, string | undefined>): boolean {
+  return !/^(0|false|off|no|nao|não)$/i.test((env.VERTAL_AI_API_JSON_MODE ?? "").trim());
+}
+
+/** Alguns provedores recusam o modo JSON (400) se a palavra "JSON" não aparece no pedido: garante que apareça. */
+export function withJsonHint(messages: ChatMessage[]): ChatMessage[] {
+  const said = messages.some((m) => /json/i.test(typeof m.content === "string" ? m.content : JSON.stringify(m.content)));
+  return said ? messages : [{ role: "system", content: "Responda somente com um objeto JSON válido." }, ...messages];
 }
 
 export interface CompletionOut {
