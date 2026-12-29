@@ -23,8 +23,22 @@
 //     EarnFM não conecta (o servidor recusa);
 //   * o texto EXATO mostrado vai em cada decisão (grant ao aceitar, revoke ao recusar ou desligar);
 //   * desligar sempre fácil, e o desligamento manda revoke.
-// A EarnFM não tem tela de consentimento própria no SDK: quem mostra é o app (diálogo nativo do
-// Electron com o texto de ../../consent/earnfm-consent.json, que nomeia a EarnFM e a TeraShift GmbH).
+// A EarnFM não tem tela de consentimento própria no SDK: quem mostra é o app (diálogo nativo do Electron).
+//   * com o aceite único do Dephin (setHostConsentScreen, chamado pelo main.js): a tela mostra o texto do
+//     gateway do Dephin (título, texto, "Aceitar" / "Não"). É UM toque só: não há segunda tela;
+//   * sem o Dephin: o texto de ../../consent/earnfm-consent.json, que nomeia a EarnFM e a TeraShift GmbH.
+//
+// Registro do consentimento (suporte EarnFM, chamado 2647, 2026-12-27: aparelhos com o SDK e a chave
+// eram recusados porque "no user consent is on record"): a ordem é SEMPRE
+//   initialize() → storeConsent(texto exato, null, "grant", metadata) === true → startSdk()
+// em CADA início (não só no primeiro aceite), e storeConsent(..., "revoke") ao recusar ou desligar.
+// Texto enviado:
+//   * com o aceite único do Dephin (setConsentSource, ligado pelo main.js com
+//     NODE_SDK_REQUIRE_DEPHIN_CONSENT=1): o texto do aceite registrado no gateway do Dephin
+//     (dephin-consent.js → grantedText()). Sem aceite valendo no gateway, não chama startSdk();
+//   * sem o Dephin: o texto exato do diálogo da EarnFM (consent/earnfm-consent.json).
+// Se o SDK carregado não tiver storeConsent (versão antiga), nada inicia e o erro fica claro em
+// status().authCode = "earnfm_store_consent_missing".
 "use strict";
 
 const path = require("node:path");
@@ -85,6 +99,12 @@ function createEarnFmAdapter({ loadModule = require, showConsentDialog = electro
   let uid = null;
   let text = null;
   let runningFlag = false;
+  let consentSource = null;
+  let hostScreen = null;
+  // Quem mostra a tela: diálogo nativo por padrão; o main.js pode trocar pelo aceite dentro da janela.
+  let dialogImpl = showConsentDialog;
+  let lastSentText = null;
+  let lastError = null;
   const listeners = new Set();
 
   const need = () => {
@@ -99,6 +119,23 @@ function createEarnFmAdapter({ loadModule = require, showConsentDialog = electro
     return Boolean(s && s.status === "granted" && s.hash === text.hash);
   };
   const metadata = () => ({ vertal_device: uid, consent_version: text.version, lang: text.lang });
+  /** O SDK carregado tem storeConsent? Sem ele a EarnFM recusa o aparelho: nunca inicia. */
+  const hasStoreConsent = () => Boolean(sdk) && typeof sdk.storeConsent === "function";
+  const MISSING = "earnfm_store_consent_missing";
+  function requireStoreConsent() {
+    if (hasStoreConsent()) return;
+    lastError = MISSING;
+    throw new Error(`[vertal-node] earnfm: o SDK carregado não tem storeConsent() (${MISSING}); compartilhamento não iniciado. Instale o SDK da EarnFM com a API de consentimento.`);
+  }
+  /** storeConsent seguro: só true conta como registrado (exceção ou outro valor = não registrado). */
+  async function storeConsent(consent, action, meta) {
+    if (!hasStoreConsent()) return false;
+    try {
+      return (await sdk.storeConsent(consent, null, action, meta)) === true;
+    } catch {
+      return false;
+    }
+  }
 
   async function rawStatus() {
     const s = need();
@@ -123,8 +160,31 @@ function createEarnFmAdapter({ loadModule = require, showConsentDialog = electro
   async function flushPendingRevoke() {
     const s = saved();
     if (!s || !s.revokePending) return;
-    const ok = await need().storeConsent(text.full, null, "revoke", metadata()).catch(() => false);
+    const ok = await storeConsent(s.sentText || text.full, "revoke", metadata());
     if (ok) save({ ...s, revokePending: false });
+  }
+
+  /** Texto e metadata do aceite que vai na EarnFM agora (Dephin, quando ligado; senão o diálogo). */
+  async function grantPayload() {
+    if (!consentSource) return { consent: text.full, meta: metadata() };
+    let c = null;
+    try {
+      c = await consentSource();
+    } catch {
+      c = null;
+    }
+    if (!c || typeof c.text !== "string" || !c.text) return null;
+    return {
+      consent: c.text,
+      meta: {
+        ...metadata(),
+        consent: "dephin",
+        dephin_ref: c.ref || null,
+        dephin_text_version: c.text_version || null,
+        dephin_partners_version: c.partners_version || null,
+        dephin_lang: c.lang || null,
+      },
+    };
   }
 
   return {
@@ -149,22 +209,64 @@ function createEarnFmAdapter({ loadModule = require, showConsentDialog = electro
         sdk = null;
         throw new Error("[vertal-node] earnfm: initialize() falhou (rede para *.earn.fm, chave ou plataforma)");
       }
+      if (!hasStoreConsent()) {
+        lastError = MISSING;
+        console.error(`[vertal-node] earnfm: o SDK carregado não tem storeConsent() (${MISSING}); o compartilhamento não vai iniciar.`);
+        return;
+      }
       await flushPendingRevoke();
+    },
+
+    /**
+     * Fonte do texto do aceite (aceite único do Dephin). async () => { text, ref, text_version,
+     * partners_version, lang } | null. Com ela, o grant na EarnFM leva o texto do Dephin e só acontece
+     * no start(), depois do registro no gateway; null = sem aceite valendo = não inicia.
+     */
+    setConsentSource(fn) {
+      consentSource = typeof fn === "function" ? fn : null;
+    },
+
+    /**
+     * Tela do aceite único do Dephin ({ title, body, display?, accept, later, full }, texto do gateway; display =
+     * body + lista de parceiros, só para mostrar). Com ela, o
+     * requestConsent mostra ESTE texto (um toque, sem tela da EarnFM em seguida). null volta ao texto da EarnFM.
+     */
+    /** Troca quem mostra a tela: wrap(args, anterior). args = { parent, text, screen (tela do Dephin ou null) }. */
+    setConsentDialog(wrap) {
+      if (typeof wrap !== "function") return;
+      const prev = dialogImpl;
+      dialogImpl = (args) => wrap(args, prev);
+    },
+
+    setHostConsentScreen(screen) {
+      hostScreen =
+        screen && typeof screen.title === "string" && typeof screen.body === "string" && screen.accept && screen.later ? screen : null;
     },
 
     /** Mostra o texto, registra a decisão na EarnFM e só então devolve true. */
     async requestConsent({ parent } = {}) {
-      const s = need();
+      need();
+      requireStoreConsent();
       if (optedIn()) return true;
-      const accepted = Boolean(await showConsentDialog({ parent, text, loadModule }));
+      const shown = hostScreen && consentSource
+        ? { ...text, title: hostScreen.title, body: [hostScreen.display || hostScreen.body], accept: hostScreen.accept, decline: hostScreen.later, full: hostScreen.full || `${hostScreen.title}\n${hostScreen.body}` }
+        : text;
+      const accepted = Boolean(await dialogImpl({ parent, text: shown, screen: hostScreen && consentSource ? hostScreen : null, loadModule }));
       if (!accepted) {
         // Recusa também é registrada (orientação da EarnFM); falha de rede aqui não muda nada.
-        await s.storeConsent(text.full, null, "revoke", metadata()).catch(() => false);
+        await storeConsent(shown.full, "revoke", metadata());
         save({ status: "declined", hash: text.hash, version: text.version, at: new Date().toISOString() });
         await emit();
         return false;
       }
-      const ok = await s.storeConsent(text.full, null, "grant", metadata());
+      if (consentSource) {
+        // Com o Dephin, o grant na EarnFM vai no start() com o texto registrado no gateway (o main.js
+        // grava o aceite do Dephin logo depois deste toque). Aqui só guarda o toque.
+        save({ status: "granted", hash: text.hash, version: text.version, at: new Date().toISOString() });
+        await emit();
+        return true;
+      }
+      const ok = await storeConsent(text.full, "grant", metadata());
       if (!ok) {
         // Sem registro na EarnFM o servidor recusa o aparelho: não marca como aceito.
         throw new Error("[vertal-node] earnfm: a EarnFM não registrou o consentimento; tente de novo");
@@ -185,13 +287,30 @@ function createEarnFmAdapter({ loadModule = require, showConsentDialog = electro
       const code = statusCode(raw);
       return {
         status: code === null ? (runningFlag ? "CONNECTED" : "STOPPED") : STATUS_LABEL[code] || String(code),
-        authCode: raw && typeof raw === "object" && raw.error ? String(raw.error) : null,
+        authCode: raw && typeof raw === "object" && raw.error ? String(raw.error) : lastError,
       };
     },
+    /** initialize() (no init) → storeConsent(texto exato, "grant") === true → startSdk(). */
     async start() {
       const s = need();
+      requireStoreConsent();
       if (!optedIn()) throw new Error("[vertal-node] sem consentimento: não é permitido iniciar");
-      if (!(await s.startSdk())) throw new Error("[vertal-node] earnfm: startSdk() falhou");
+      const p = await grantPayload();
+      if (!p) {
+        lastError = "dephin_consent_missing";
+        throw new Error("[vertal-node] earnfm: sem aceite do Dephin valendo no gateway; compartilhamento não iniciado");
+      }
+      if (!(await storeConsent(p.consent, "grant", p.meta))) {
+        lastError = "earnfm_consent_not_recorded";
+        throw new Error("[vertal-node] earnfm: a EarnFM não registrou o consentimento (storeConsent); compartilhamento não iniciado");
+      }
+      lastSentText = p.consent;
+      save({ ...(saved() || {}), sentText: p.consent, sentAt: new Date().toISOString() });
+      if (!(await s.startSdk())) {
+        lastError = "earnfm_start_failed";
+        throw new Error("[vertal-node] earnfm: startSdk() falhou");
+      }
+      lastError = null;
       runningFlag = true;
       await emit();
     },
@@ -208,7 +327,7 @@ function createEarnFmAdapter({ loadModule = require, showConsentDialog = electro
       const prev = saved() || {};
       save({ ...prev, status: "revoked", at: new Date().toISOString(), revokePending: true });
       // Texto junto (opcional no revoke, mas sempre aceito, mesmo se o hash nunca foi registrado).
-      const ok = await s.storeConsent(text.full, null, "revoke", metadata()).catch(() => false);
+      const ok = await storeConsent(lastSentText || prev.sentText || text.full, "revoke", metadata());
       if (ok) save({ ...saved(), revokePending: false });
       await emit();
     },

@@ -64,6 +64,18 @@ interface NodeSdk {
      * no boot e só religa se estava compartilhando quando o aparelho desligou. Padrão: não faz nada.
      */
     fun setStartOnBoot(context: android.content.Context, enabled: Boolean) = Unit
+
+    /**
+     * Confere o consentimento fora do app (ex.: aceite do Dephin revogado no site). Chamado no
+     * heartbeat, fora da thread principal. Revogado → manda o revoke ao parceiro e para. Padrão: nada.
+     */
+    fun syncConsent() = Unit
+
+    /**
+     * A tela do aceite deve abrir sozinha agora (primeira abertura, sem decisão para o texto atual)? Só o fluxo
+     * do aceite único do Dephin responde true; o resto nunca abre consentimento sem clique. Padrão: false.
+     */
+    fun shouldAskOnOpen(): Boolean = false
 }
 
 /** Provedores conhecidos, com a URL da doc. `enabled = false` = aguardando aprovação do parceiro. */

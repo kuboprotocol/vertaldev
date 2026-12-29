@@ -7,6 +7,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 const vertalNode = {
   /** Abre a tela de consentimento do SDK (se preciso) e inicia só se o usuário aceitou. */
   activate: (opts) => ipcRenderer.invoke("vertal-node:activate", opts && opts.consentRef ? { consentRef: String(opts.consentRef) } : undefined),
+  /** Primeira abertura: mostra a tela do aceite uma vez, só se ainda não houve decisão para o texto atual. */
+  firstRun: () => ipcRenderer.invoke("vertal-node:first-run"),
   start: () => ipcRenderer.invoke("vertal-node:start"),
   /** Pausar: para de compartilhar; não religa sozinho até o próximo activate(). */
   stop: () => ipcRenderer.invoke("vertal-node:stop"),
@@ -29,6 +31,22 @@ const vertalNode = {
   },
   /** Último deep link recebido antes do renderer montar (ou null). */
   pendingDeepLink: () => ipcRenderer.invoke("vertal-node:deep-link-pending"),
+  /**
+   * Aceite dentro da janela (renderer/dephinConsentBanner.js): o banner avisa que está montado (ready), recebe a
+   * pergunta (onShow) e devolve o clique (answer). Sem banner montado, o main usa o diálogo nativo.
+   */
+  consent: {
+    ready: () => ipcRenderer.send("vertal-node:consent-ui-ready"),
+    onShow: (callback) => {
+      ipcRenderer.on("vertal-node:consent-show", (_event, payload) => callback(payload));
+    },
+    answer: (id, accepted, partners) =>
+      ipcRenderer.send("vertal-node:consent-answer", {
+        id: Number(id),
+        accepted: accepted === true,
+        partners: Array.isArray(partners) ? partners.map(String).slice(0, 50) : undefined,
+      }),
+  },
 };
 
 contextBridge.exposeInMainWorld("vertalNode", vertalNode);

@@ -71,6 +71,10 @@ android {
             buildConfigField("String", "NODE_SDK_API_KEY", "\"${prop("EARNFM_API_KEY_ANDROID")}\"")
             // Desligado até a conta de fornecedor da EarnFM passar no KYC e o contrato ser assinado.
             buildConfigField("boolean", "NODE_SDK_EARNFM_APPROVED", (prop("NODE_SDK_EARNFM_APPROVED") == "1").toString())
+            // Aceite único do Dephin (desligado por padrão): o storeConsent da EarnFM leva o texto do
+            // aceite registrado no gateway (VERTAL_DEPHIN_GATEWAY_URL, https; não é segredo).
+            buildConfigField("boolean", "NODE_SDK_REQUIRE_DEPHIN_CONSENT", (prop("NODE_SDK_REQUIRE_DEPHIN_CONSENT") == "1").toString())
+            buildConfigField("String", "VERTAL_DEPHIN_GATEWAY_URL", "\"${prop("VERTAL_DEPHIN_GATEWAY_URL")}\"")
         }
     }
     // Texto de consentimento da EarnFM: mesmo arquivo do desktop (native/node-sdks/consent).
@@ -101,6 +105,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation("junit:junit:4.13.2") // DeepLinkTest (JVM puro): ./gradlew testCashravenDebugUnitTest
+    // org.json de verdade nos testes JVM (no android.jar é só stub): DephinConsentTest.
+    testImplementation("org.json:json:20240303")
 
     // Honeygain: hgsdk.aar do dashboard (scripts/fetch-sdk.sh honeygain android), NÃO commitado.
     "honeygainImplementation"(files("libs/hgsdk.aar"))

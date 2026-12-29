@@ -5,8 +5,11 @@
 // desligado até NODE_SDK_EARNFM_APPROVED=1; pawns/bright/infatica são stubs desligados). O pacote dos outros provedores nem é carregado.
 //
 // Regras comuns a todos os provedores:
-//   * consentimento primeiro: activate() abre a tela de consentimento DO SDK (que nomeia o
-//     fornecedor, como exigem os termos) e só inicia se o usuário aceitar;
+//   * consentimento primeiro: activate() abre a tela de consentimento e só inicia se o usuário aceitar;
+//   * com o aceite único do Dephin (NODE_SDK_REQUIRE_DEPHIN_CONSENT=1): a tela é a do Dephin, com o texto do
+//     gateway, UM toque ("Aceitar" / "Não"); firstRun() a mostra na primeira abertura e nunca mais
+//     depois de decidida (só se o texto do gateway mudar). Parceiro com tela própria no SDK (Cash Raven, Honeygain)
+//     ainda mostra a dele em seguida; a EarnFM não tem, então é um toque só. Cookies de site nunca ligam nada;
 //   * opt-out sempre fácil: o renderer mostra o interruptor "Compartilhar internet" → optOut();
 //   * nunca abre o consentimento sozinho; só retoma se o usuário já tinha aceitado.
 //
@@ -23,9 +26,11 @@ const crypto = require("node:crypto");
 const defaultConfig = require("./config");
 const { createAdapter } = require("./adapters");
 const { createDephinConsent, REF: DEPHIN_REF } = require("./dephin-consent");
+const { createConsentUi } = require("./consent-ui");
 
 const CH = {
   activate: "vertal-node:activate",
+  firstRun: "vertal-node:first-run",
   start: "vertal-node:start",
   stop: "vertal-node:stop",
   optOut: "vertal-node:opt-out",
@@ -98,7 +103,32 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
         })
       : null);
   if (dephin) void dephin.flushPendingRevoke().catch(() => {});
+
+  // Aceite dentro da janela (visual do aviso de cookies, resumo + "rolo" com o texto completo). Só quando o
+  // renderer montou o banner (dephinConsentBanner.js); senão, o diálogo nativo de sempre.
+  const consentUi = createConsentUi({ ipcMain, getWindow });
+
+  if (dephin && typeof dephin.useDialog === "function") {
+    // O parceiro deste build (um SDK por build): desmarcado em "Ver detalhes" = recusa.
+    dephin.useDialog((args, prev) =>
+      consentUi.ready() ? consentUi.show({ ...args, activePartner: provider }) : prev(args),
+    );
+  }
+  if (dephin && typeof sdk.setConsentDialog === "function") {
+    // EarnFM (tela do Dephin mostrada pelo adapter): mesmo banner; a decisão continua registrada pelo adapter.
+    sdk.setConsentDialog((args, prev) =>
+      consentUi.ready() && args && args.screen
+        ? consentUi.show({ screen: args.screen, partners: args.screen.partners || [], ui: dephin.ui || {}, activePartner: provider })
+        : prev(args),
+    );
+  }
   const dephinOk = () => !dephin || dephin.granted();
+  let dephinToggle = null;
+  // O parceiro registra o consentimento dele (EarnFM: storeConsent) com o texto EXATO do aceite do
+  // Dephin que o gateway gravou; sem aceite valendo no gateway, o adapter não chama startSdk().
+  if (dephin && typeof sdk.setConsentSource === "function" && typeof dephin.grantedText === "function") {
+    sdk.setConsentSource(() => dephin.grantedText());
+  }
 
   let accessToken = null;
   let timer = null;
@@ -134,6 +164,8 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
       signedIn: Boolean(accessToken),
       // Aceite único do Dephin: null = não exigido; true/false = registrado ou não.
       dephinConsent: dephin ? dephin.granted() : null,
+      // Rótulo do interruptor (do gateway, quando o Dephin é exigido).
+      toggleLabel: dephin && dephinToggle ? dephinToggle : null,
       // Pausado pelo usuário (Pausar / Desativar): não religa sozinho ao abrir o app.
       paused: kv.get("userPaused") === true,
     };
@@ -157,7 +189,22 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
     return s;
   }
 
+  /**
+   * Revogação feita fora do app (no site, ou parceiro novo que muda o escopo): o gateway diz que o
+   * aceite não vale mais → revoke no parceiro (storeConsent "revoke") e para. Sem rede: nada muda.
+   */
+  async function syncDephin() {
+    if (!dephin || typeof dephin.checkRevoked !== "function" || !sdk.enabled) return false;
+    await ready;
+    if (!(await dephin.checkRevoked().catch(() => false))) return false;
+    kv.set("userPaused", true);
+    await Promise.resolve(sdk.optOut()).catch(() => {});
+    void publish();
+    return true;
+  }
+
   async function heartbeat() {
+    await syncDephin().catch(() => false);
     if (!accessToken) return null;
     let s;
     try {
@@ -198,12 +245,23 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
     void heartbeat();
   }
 
+  /** Texto da tela do Dephin + lista de parceiros (só para mostrar; o texto do aceite é screen.full). */
+  function dephinScreen(list) {
+    const sc = dephin.screen(list);
+    if (!sc) return null;
+    const pt = String(safeCall(() => app.getLocale()) || "").toLowerCase().startsWith("pt");
+    const names = (list.partners || []).map((p) => `• ${p.name} (${p.operator}${p.country ? `, ${p.country}` : ""})`).join("\n");
+    return { ...sc, partners: list.partners || [], display: names ? `${sc.body}\n\n${pt ? "Parceiros" : "Partners"}:\n${names}` : sc.body };
+  }
+
   /**
-   * Ativar. Com o aceite do Dephin exigido, sempre UM toque visível no app:
-   *   - parceiro ainda não aceito: o diálogo do parceiro (que já nomeia o parceiro e a empresa) vale
-   *     também como confirmação do Dephin;
-   *   - parceiro já aceito, Dephin ainda não: o aviso curto do Dephin.
-   * `consentRef` (vc_... do deep link) só liga o registro do app ao aceite feito no site.
+   * Ativar. Com o aceite do Dephin exigido, a tela é a do Dephin (texto do gateway), UM toque:
+   *   - parceiro sem tela própria (EarnFM: setHostConsentScreen): o adapter mostra a tela do Dephin, e o toque
+   *     vale para os dois; recusa vai como revoke para o parceiro;
+   *   - parceiro já aceito antes: só a tela do Dephin;
+   *   - parceiro com tela própria no SDK: a tela do Dephin e, se aceitar, a do parceiro em seguida.
+   * O aceite só é gravado no gateway depois de todos os toques. "Não" fica lembrado para este texto.
+   * `consentRef` (vc_... de opt-ins antigos feitos no site) só liga o registro do app ao recibo do site.
    */
   async function activate(opts = {}) {
     await ready;
@@ -213,15 +271,29 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
       const list = await dephin.partners();
       if (!list) return { ...(await state()), error: "dephin_gateway_unreachable" };
       if (!dephin.granted()) {
+        const screen = dephinScreen(list);
+        if (!screen) return { ...(await state()), error: "dephin_text_missing" };
+        dephinToggle = screen.toggle;
         const ref = typeof opts.consentRef === "string" && DEPHIN_REF.test(opts.consentRef) ? opts.consentRef : null;
         const linkedRef = ref ? await dephin.siteRef(ref) : null;
         const partnerWasOptedIn = await sdk.isOptedIn();
-        const tapped = partnerWasOptedIn
-          ? await dephin.confirm({ parent: win || undefined, list, fromSite: Boolean(linkedRef) })
-          : await sdk.requestConsent({ parent: win || undefined });
-        if (!tapped) return (await publish()) || state();
+        let tapped;
+        if (partnerWasOptedIn) {
+          tapped = await dephin.confirm({ parent: win || undefined, list, fromSite: Boolean(linkedRef) });
+        } else if (typeof sdk.setHostConsentScreen === "function") {
+          sdk.setHostConsentScreen(screen);
+          tapped = await sdk.requestConsent({ parent: win || undefined });
+        } else {
+          tapped =
+            (await dephin.confirm({ parent: win || undefined, list, fromSite: Boolean(linkedRef) })) &&
+            (await sdk.requestConsent({ parent: win || undefined }));
+        }
+        if (!tapped) {
+          dephin.dismiss(list);
+          return (await publish()) || state();
+        }
         if (!(await dephin.recordGrant({ list, linkedRef }))) {
-          // Sem registro auditável não liga (a próxima tentativa mostra o aviso curto de novo).
+          // Sem registro auditável não liga (a próxima tentativa mostra a tela de novo).
           return { ...(await state()), error: "dephin_consent_unrecorded" };
         }
       }
@@ -233,6 +305,18 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
     }
     void heartbeat();
     return (await publish()) || state();
+  }
+
+  /**
+   * Primeira abertura: mostra a tela do aceite UMA vez, sozinha, só se nunca houve decisão para o texto atual.
+   * Chamar quando a janela estiver visível (o painel chama ao montar). Sem Dephin exigido, não faz nada.
+   */
+  async function firstRun() {
+    await ready;
+    if (!dephin || !sdk.enabled || dephin.granted()) return state();
+    const list = await dephin.partners();
+    if (!list || !dephin.shouldAsk(list)) return state();
+    return activate();
   }
 
   /** Pausar: para de compartilhar; o consentimento continua, mas não religa sozinho. */
@@ -254,6 +338,7 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
   }
 
   ipcMain.handle(CH.activate, (_e, opts) => activate(opts && typeof opts === "object" ? { consentRef: opts.consentRef } : {}));
+  ipcMain.handle(CH.firstRun, () => firstRun());
   ipcMain.handle(CH.start, async () => {
     await ready;
     if ((await sdk.isOptedIn()) && dephinOk()) {
@@ -284,6 +369,7 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
   // Retoma sozinho se o usuário já tinha aceitado e não pausou (nunca pede consentimento sem clique).
   void ready
     .then(async () => {
+      if (await syncDephin().catch(() => false)) return;
       if (kv.get("userPaused") === true) return;
       if (sdk.enabled && dephinOk() && (await sdk.isOptedIn()) && !(await sdk.isRunning())) await sdk.start();
       void publish();
@@ -302,6 +388,7 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
     deviceId,
     ready,
     activate,
+    firstRun,
     /**
      * Deep link do site com recibo (vertalnode://open?consent=vc_...): traz o aviso para o usuário
      * confirmar com um toque. Use no onLink do setupDeepLink. Nada liga sem o toque.
@@ -316,6 +403,7 @@ function setupVertalNode({ app, ipcMain, getWindow, config = defaultConfig, adap
       return () => stateListeners.delete(cb);
     },
     heartbeat,
+    syncDephin,
     setAccessToken: (token) => {
       accessToken = token || null;
       if (accessToken) schedule();

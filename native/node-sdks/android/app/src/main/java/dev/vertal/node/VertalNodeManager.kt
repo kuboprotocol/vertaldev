@@ -51,6 +51,8 @@ class VertalNodeManager(
     val lastError: Throwable? get() = sdk.lastError
     val consentDeclined: Boolean get() = sdk.consentDeclined
     val diagnostic: String? get() = sdk.diagnostic
+    /** Primeira abertura: abrir a tela do aceite sozinha (uma vez, só sem decisão para o texto atual). */
+    val shouldAskOnOpen: Boolean get() = sdk.enabled && runCatching { sdk.shouldAskOnOpen() }.getOrDefault(false)
 
     /** Última recusa do Android ao iniciar o serviço em primeiro plano (nome da exceção), ou null. */
     @Volatile
@@ -146,6 +148,8 @@ class VertalNodeManager(
 
     /** POST /functions/v1/vertal-node-heartbeat. Retorna o JSON da resposta ou null. */
     fun sendHeartbeat(): JSONObject? {
+        // Revogação fora do app (aceite do Dephin revogado no site): para e manda o revoke ao parceiro.
+        runCatching { sdk.syncConsent() }.onFailure { Log.w(TAG, "syncConsent falhou", it) }
         val token = accessToken ?: return null
         if (supabaseUrl.isBlank()) return null
         val body = JSONObject()
