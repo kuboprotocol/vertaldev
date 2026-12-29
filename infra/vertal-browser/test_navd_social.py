@@ -125,6 +125,7 @@ X_NEW = """<html><body>""" + COMMON_JS + """
   <button type=button aria-label="Add media" style="width:20px;height:20px"></button>
   <button type=button id=post disabled style="width:60px;height:30px"><span>Post</span></button>
 </div></form>
+<div id=feed></div>
 <section aria-live="polite" aria-label="Notifications" id=toasts style="width:300px;min-height:5px"></section>
 <script>
 const seg = location.pathname.split('/')[1];
@@ -136,10 +137,11 @@ ta && ta.addEventListener('input', () => { bt.disabled = seg === 'xkey' || !ta.v
 fi && fi.addEventListener('change', () => $('#f').insertAdjacentHTML('beforeend', '<img src="blob:https://x.com/1" width=40 height=40 alt="">'));
 function send() {
   if (seg === 'xstuck') return;
-  window.__posted = ta.value; sessionStorage.setItem('posted', ta.value);
+  window.__posted = ta.value; sessionStorage.setItem('posted', ta.value); ta.dataset.last = ta.value.replace('https://', '');
   if (location.search.includes('spam')) { show('<div>This request looks like it might be automated.</div>'); return; }
   ta.value = ''; bt.disabled = true;
-  if (seg !== 'xnotoast') $('#toasts').innerHTML = '<div role=status><span>Your post was sent.</span> <a href="/x/vertal/status/2001">View</a></div>';
+  if (seg === 'xfeed') $('#feed').insertAdjacentHTML('afterbegin', '<article style="display:block;width:400px;height:40px">VERTAL DEV @Vertaldev agora ' + ta.dataset.last + ' <a href="/xfeed/vertal/status/3003">agora</a></article>');
+  if (!['xnotoast', 'xlag', 'xfeed'].includes(seg)) $('#toasts').innerHTML = '<div role=status><span>Your post was sent.</span> <a href="/x/vertal/status/2001">View</a></div>';
 }
 bt && bt.addEventListener('click', () => { if (!bt.disabled) send(); });
 ta && ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && ta.value.trim()) { e.preventDefault(); send(); } });
@@ -173,7 +175,15 @@ $('[data-testid=tweetButton]').addEventListener('click',()=>{window.__posted='BA
     # botão "Post" type=button desabilitado até ter texto, Ctrl+Enter publica, toast numa região aria-live.
     # Variações pelo caminho: /x (toast com link), /xnotoast (só esvazia a caixa; link vem do perfil, com post fixado
     # antigo no topo), /xkey (botão nunca habilita: só Ctrl+Enter), /xstuck (clique não envia), /xchanged (logado, sem caixa).
-    "/x/home": X_NEW, "/xnotoast/home": X_NEW, "/xkey/home": X_NEW, "/xstuck/home": X_NEW, "/xchanged/home": X_NEW,
+    "/x/home": X_NEW, "/xnotoast/home": X_NEW, "/xlag/home": X_NEW, "/xfeed/home": X_NEW,
+    # perfil que só mostra o post novo depois de recarregar (atraso do X logo depois de publicar)
+    "/xlag/vertal": """<html><body><main id=m></main><script>
+const n = Number(sessionStorage.getItem('loads') || 0) + 1; sessionStorage.setItem('loads', String(n));
+const p = sessionStorage.getItem('posted') || '';
+document.getElementById('m').innerHTML = (n >= 2 ? '<article id=a2 style="display:block;width:400px;height:40px"><a href="/xlag/vertal/status/4004">agora</a></article>' : '')
+  + '<article style="display:block;width:400px;height:40px">Post antigo <a href="/xlag/vertal/status/101">1d</a></article>';
+if (n >= 2) document.getElementById('a2').prepend(document.createTextNode(p.replace('https://', '')));
+</script></body></html>""", "/xkey/home": X_NEW, "/xstuck/home": X_NEW, "/xchanged/home": X_NEW,
     "/xnotoast/vertal": """<html><body><main id=m></main><script>
 const p = sessionStorage.getItem('posted') || '';
 document.getElementById('m').innerHTML = '<article style="display:block;width:400px;height:40px">Fixado · Post fixado antigo <a href="/xnotoast/vertal/status/100">1d</a></article>'
@@ -358,6 +368,23 @@ class Simulated(unittest.TestCase):
         # pula o post fixado antigo do topo e tira o /analytics
         self.assertTrue(out["url"].endswith("/xnotoast/vertal/status/2002"), out)
 
+    def test_x_no_toast_profile_needs_reload(self):
+        self.x_url("/xlag/home")
+        text = "Toda segunda alguém abre a planilha à mão. https://vertal.dev #IA"
+        async def flow(p):
+            await p.goto(f"{self.base}/xlag/home")
+            await p.ev("sessionStorage.clear()")
+            return await SOC.post(p, {"network": "x", "text": text}, None)
+        out, posted = self.run_flow(flow)
+        self.assertTrue(out["ok"], out)
+        self.assertTrue(out["url"].endswith("/xlag/vertal/status/4004"), out)
+
+    def test_x_no_toast_link_from_home_timeline(self):
+        self.x_url("/xfeed/home")
+        out, posted = self.run_flow(lambda p: SOC.post(p, {"network": "x", "text": "Post novo no topo da home https://vertal.dev"}, None))
+        self.assertTrue(out["ok"], out)
+        self.assertTrue(out["url"].endswith("/xfeed/vertal/status/3003"), out)
+
     def test_x_ctrl_enter_when_button_never_enables(self):
         self.x_url("/xkey/home")
         SOC.FLOWS["x"]["steps"][3]["timeout"] = 2
@@ -486,6 +513,7 @@ class LiveLoggedOut(Simulated):
     test_x_new_site_never_clicks_nav_post_link = test_x_no_toast_link_from_profile_matching_text = test_x_ctrl_enter_when_button_never_enables = None
     test_x_click_that_does_not_send_is_not_success = test_x_logged_in_but_site_changed = test_x_check_login_new_site = None
     test_x_old_site_still_works = test_x_old_site_with_image_and_dry_run = None
+    test_x_no_toast_profile_needs_reload = test_x_no_toast_link_from_home_timeline = None
     test_x_mismatch_never_posts = test_x_logged_out = test_instagram_photo_caption = test_facebook_page = test_linkedin = test_threads = None
 
 

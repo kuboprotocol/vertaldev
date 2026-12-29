@@ -467,31 +467,50 @@ PROFILE_POSTS_JS = r"""
 """
 
 
+async def _match_on_page(page: Page, net: str, sel: str, want: str) -> str | None:
+    """Link do post (na página aberta) cujo texto começa como o publicado."""
+    base = _origin(FLOWS[net]["home"])
+    arts = await page.ev(f"({PROFILE_POSTS_JS})({json.dumps(sel)}, 8)") or []
+    for a in arts if isinstance(arts, list) else []:
+        if want and want in norm(a.get("text")):
+            url = pick_post_url(net, a.get("hrefs") or [], base)
+            if url:
+                return url
+    return None
+
+
 async def from_profile(page: Page, net: str, st: dict, text: str | None = None) -> str | None:
     """Plano B do link: abre o perfil e pega o post mais recente. Com profile_match, só o post cujo texto bate
-    com o publicado (um post fixado ou antigo no topo não vira link errado)."""
+    com o publicado (um post fixado ou antigo no topo não vira link errado): confere antes a página aberta (a home
+    do X põe o post novo no topo) e, no perfil, recarrega algumas vezes (logo depois de publicar o perfil ainda
+    pode vir sem o post novo — 1º post real da série 0763d51a, 28/12/2026, saiu sem link por isso)."""
     try:
         base = _origin(FLOWS[net]["home"])
+        match = bool(st.get("profile_match") and text)
+        want = match_prefix(text or "")
+        sel = st["profile_post"][0].split(" ", 1)[-1] if st["profile_post"][0].startswith("article ") else 'a[href]'
+        if match:
+            url = await _match_on_page(page, net, sel, want)
+            if url:
+                return url
         prof = next((h for h in await page.hrefs_of(st["profile"]) if h.startswith("/") or h.startswith(base)), None)
         if not prof:
             return None
-        await page.goto(prof if prof.startswith("http") else base + prof)
-        await asyncio.sleep(1.5)
-        if not (st.get("profile_match") and text):
-            return pick_post_url(net, await page.hrefs_of(st["profile_post"]), base)
-        want = match_prefix(text)
-        sel = st["profile_post"][0].split(" ", 1)[-1] if st["profile_post"][0].startswith("article ") else 'a[href]'
-        deadline = time.time() + 12
-        while True:
-            arts = await page.ev(f"({PROFILE_POSTS_JS})({json.dumps(sel)}, 8)") or []
-            for a in arts if isinstance(arts, list) else []:
-                if want and want in norm(a.get("text")):
-                    url = pick_post_url(net, a.get("hrefs") or [], base)
-                    if url:
-                        return url
-            if time.time() >= deadline:
-                return None
-            await asyncio.sleep(1.5)
+        prof = prof if prof.startswith("http") else base + prof
+        for attempt in range(3 if match else 1):
+            await page.goto(prof)  # recarrega a cada tentativa
+            await asyncio.sleep(1.5 + 1.5 * attempt)
+            if not match:
+                return pick_post_url(net, await page.hrefs_of(st["profile_post"]), base)
+            deadline = time.time() + 5
+            while True:
+                url = await _match_on_page(page, net, sel, want)
+                if url:
+                    return url
+                if time.time() >= deadline:
+                    break
+                await asyncio.sleep(1.0)
+        return None
     except Exception:
         return None
 
