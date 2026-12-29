@@ -175,6 +175,8 @@ export interface ApiChainOptions {
   effort: VcaEffort;
   maxTokens: number;
   temperature?: number;
+  /** Pede um objeto JSON ao modelo (response_format), nos que aceitam. */
+  json?: boolean;
   budgetMs?: number;
   /** Cada pedaço de texto (já limpo) assim que chega. Chamado só depois que um modelo foi escolhido. */
   onDelta?: (text: string) => void;
@@ -303,7 +305,7 @@ export async function runApiChain(o: ApiChainOptions, deps: ApiChainDeps): Promi
     let text = "";
     const clean = createLeadingCleaner();
     try {
-      const base = requestBody(m, o.messages, { effort: o.effort, json: false, maxTokens: providerMaxTokens(m, maxTokens), temperature: o.temperature });
+      const base = requestBody(m, o.messages, { effort: o.effort, json: !!o.json, maxTokens: providerMaxTokens(m, maxTokens), temperature: o.temperature });
       const body: Record<string, unknown> = { ...base, stream: true };
       if (m.provider === "openrouter") body.usage = { include: true };
       if (m.provider === "openrouter" || m.provider === "deepseek") body.stream_options = { include_usage: true };

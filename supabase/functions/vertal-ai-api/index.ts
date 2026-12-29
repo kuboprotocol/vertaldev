@@ -44,7 +44,7 @@ import { handleVideoApi, type MediaDeps } from "./video.ts";
 import { handleMusicApi } from "./music.ts";
 import { handleSingApi } from "./sing.ts";
 import { handleEditorApi } from "./editor.ts"; // VERTAL_EDITOR: o "Opus" da Vertal (features.video_edit)
-import { CompatError, completionResponse, completionSse, errorBody, modelsList, parseChatRequest, requestIdFrom, sseDelta, sseEnd, sseError, sseRole } from "../_shared/vertalCodeAi/openaiCompat.ts";
+import { apiJsonModeOn, CompatError, completionResponse, completionSse, errorBody, modelsList, parseChatRequest, requestIdFrom, sseDelta, sseEnd, sseError, sseRole, withJsonHint } from "../_shared/vertalCodeAi/openaiCompat.ts";
 // Anti-clone canary (VERTAL_CANARY_ENABLED, off by default): see docs/VERTAL-ANTICLONE.md.
 import { anticloneTrap } from "../_shared/anticlone/edge.ts";
 
@@ -296,7 +296,8 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
   }
 
   // 5) Modelo (grátis primeiro). O backend real nunca aparece na resposta.
-  const messages: ChatMessage[] = [{ role: "system", content: BRAND_SYSTEM }, ...parsed.messages];
+  const jsonMode = !!parsed.json && apiJsonModeOn(benvObj());
+  const messages: ChatMessage[] = [{ role: "system", content: BRAND_SYSTEM }, ...(jsonMode ? withJsonHint(parsed.messages) : parsed.messages)];
   const ctx: SettleCtx = { admin, row, rt, parsed, taskKind, requestId };
   const meta = { id: `chatcmpl-vtl-${requestId.replace(/[^A-Za-z0-9]/g, "").slice(0, 24)}`, model: parsed.model.id, created: Math.floor(Date.now() / 1000) };
   const busy = () => json(503, errorBody("Os modelos estão ocupados. Tente de novo em instantes.", "model_unavailable", "api_error"), { "Retry-After": "20" });
@@ -307,7 +308,7 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
     if (!parsed.stream) {
       let res: GatewayResult<string>;
       try {
-        res = await runApiChain({ chain, messages, effort: parsed.effort, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 125_000 }, deps);
+        res = await runApiChain({ chain, messages, effort: parsed.effort, maxTokens: parsed.maxTokens, temperature: parsed.temperature, json: jsonMode, budgetMs: 125_000 }, deps);
       } catch (e) {
         if (e instanceof GatewayError) return busy();
         throw e;
@@ -322,7 +323,7 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
     const first = new Promise<void>((r) => (firstSeen = r));
     const run = runApiChain(
       {
-        chain, messages, effort: parsed.effort, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 125_000,
+        chain, messages, effort: parsed.effort, maxTokens: parsed.maxTokens, temperature: parsed.temperature, json: jsonMode, budgetMs: 125_000,
         onDelta: (t) => {
           if (push) push(t);
           else queue.push(t);
@@ -375,7 +376,7 @@ async function chatCompletions(req: Request, admin: any): Promise<Response> {
     const attemptTimeoutMs = v2 ? (m: VcaModel, left: number, rest: VcaModel[]) => attemptTimeouts(m, left, rest, parsed.effort).totalMs : undefined;
     res = toolReq
       ? await callMeteredTools({ chain, env: cenv, messages, tools: toolReq, effort: parsed.effort, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 120_000, attemptTimeoutMs, quota: v2 ? quota : null })
-      : await callMetered({ chain, env: cenv, messages, effort: parsed.effort, parse: (raw) => raw, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 120_000 });
+      : await callMetered({ chain, env: cenv, messages, effort: parsed.effort, parse: (raw) => raw, json: jsonMode, maxTokens: parsed.maxTokens, temperature: parsed.temperature, budgetMs: 120_000 });
   } catch (e) {
     if (e instanceof GatewayError) return busy();
     throw e;
