@@ -9,7 +9,7 @@
 //   - o pedido vai com tools/tool_choice no formato OpenAI; a resposta volta com tool_calls;
 //   - os ids das chamadas são reescritos para `call_…` (nada do provedor real vaza);
 //   - tool_choice "required" ou uma função específica: resposta sem chamada → próximo da cadeia.
-import { shouldFallback, type VcaChatMessage, type VcaEffort, type VcaModel } from "./router.ts";
+import { shouldFallback, systemForModel, type VcaChatMessage, type VcaEffort, type VcaModel } from "./router.ts";
 import { GatewayError, estimateTokens, type GatewayResult, type Usage } from "./gateway.ts";
 import type { QuotaEvent } from "./freeQuota.ts";
 
@@ -147,7 +147,7 @@ export function toolRequestBody(
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: m.model,
-    messages: m.vision ? messages : messages.map(stripImagesAny),
+    messages: systemForModel(m, m.vision ? messages : messages.map(stripImagesAny)),
     max_tokens: m.maxOutputTokens ? Math.min(opts.maxTokens, m.maxOutputTokens) : opts.maxTokens,
     temperature: opts.temperature ?? 0.2,
     tools: t.tools,

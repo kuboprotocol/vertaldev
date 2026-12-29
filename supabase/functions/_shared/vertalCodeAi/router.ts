@@ -521,7 +521,7 @@ export function requestBody(
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: m.model,
-    messages: m.vision ? messages : messages.map(stripImages),
+    messages: systemForModel(m, m.vision ? messages : messages.map(stripImages)),
     max_tokens: m.budget
       ? Math.min(opts.maxTokens, m.budget.maxOutputTokens)
       : m.maxOutputTokens
@@ -537,6 +537,17 @@ export function requestBody(
   // Com orçamento, vem em streaming para podermos cortar se o 1º token demorar.
   if (m.provider === "ollama") body.stream = !!m.budget;
   return body;
+}
+
+/**
+ * O Gemini (endereço compatível com OpenAI) só aproveita UMA mensagem system: as outras somem sem erro.
+ * Junta todas numa só, na frente e na mesma ordem. Os outros provedores recebem como sempre.
+ */
+export function systemForModel(m: Pick<VcaModel, "provider">, messages: VcaChatMessage[]): VcaChatMessage[] {
+  const system = messages.filter((x) => x.role === "system");
+  if (m.provider !== "gemini" || system.length < 2) return messages;
+  const text = (c: VcaChatMessage["content"]) => (typeof c === "string" ? c : c.map((p) => (p.type === "text" ? p.text : "")).join("\n"));
+  return [{ role: "system", content: system.map((x) => text(x.content)).filter(Boolean).join("\n\n") }, ...messages.filter((x) => x.role !== "system")];
 }
 
 function stripImages(msg: VcaChatMessage): VcaChatMessage {
