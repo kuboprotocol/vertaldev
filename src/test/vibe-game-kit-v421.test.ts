@@ -9,7 +9,7 @@ const file = (p: string) => GAME_KIT_FILES.find((f) => f.path === p)?.content ??
 
 describe('v4.2.1 objective light column', () => {
   it('patch 4.2.1 is in the generated template', () => {
-    expect(VGK_PATCH).toMatch(/^4\.2\.[1-9]$/);
+    expect(VGK_PATCH).toMatch(/^4\.(2\.[1-9]|[3-9]\.\d+)$/);
     expect(file('src/engine/version.ts')).toMatch(/4\.2\.1/);
   });
   it('narrower column with a soft alpha ramp (no hard ring at its foot)', () => {

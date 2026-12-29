@@ -8,7 +8,7 @@ import { staticPlaytest } from "../vibeGameKit/playtest.ts";
 import { GAME_KIT_MARKER_PATH } from "../vibeGameKit/core.ts";
 import { VGK_QUOTA_DEFAULTS, vgkKilled, vgkQuotaLimit, type VgkKillFeature } from "../vibeGameKit/quota.ts";
 import {
-  cleanAgent, cleanBrief, flattenProblems, GAME_AGENT_LIMITS, GAME_AGENT_OPS, GAME_AGENT_QUEUE_STORES, GAME_AGENT_STORES,
+  cleanAgent, cleanBrief, flattenProblems, GAME_AGENT_ENGINE, GAME_AGENT_ENGINE_FEATURES, GAME_AGENT_LIMITS, GAME_AGENT_OPS, GAME_AGENT_QUEUE_STORES, GAME_AGENT_STORES,
   gameAgentAllowed, gameCreatePrompt, gameFixPrompt, isUuid, readVibeEvents, type GameAgentId, type GameAgentStore, type VibeStreamState,
 } from "./core.ts";
 
@@ -123,6 +123,7 @@ export async function gameAgentEdge(user: { id: string; email?: string | null },
     const kill = (f: VgkKillFeature) => vgkKilled(d.env, f);
     return d.json(200, {
       ok: true, agent, ops: GAME_AGENT_OPS,
+      engine: { version: GAME_AGENT_ENGINE, features: GAME_AGENT_ENGINE_FEATURES },
       stores: GAME_AGENT_STORES.map((s) => ({ store: s, queue: (GAME_AGENT_QUEUE_STORES as readonly string[]).includes(s), paused: kill(KILL_FOR[s]!) })),
       paused: { qa: kill("qa"), voices: kill("voices"), images: kill("images"), online: kill("online") },
       quotas: Object.fromEntries((Object.keys(VGK_QUOTA_DEFAULTS) as Array<keyof typeof VGK_QUOTA_DEFAULTS>).map((k) => [k, vgkQuotaLimit(d.env, k, user.id)])),

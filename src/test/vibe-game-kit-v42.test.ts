@@ -31,8 +31,8 @@ const play = (r: ReturnType<typeof buildCharacter>, secs: number, clamp: boolean
 
 describe('v4.2 upright heads', () => {
   it('version 4.2.0 with swing.ts in the generated template', () => {
-    expect(VGK_VERSION).toBe('4.2.0'); expect(VGK_PATCH).toMatch(/^4\.2\.\d+$/);
-    expect(file('src/engine/version.ts')).toMatch(/4\.2\.0/); expect(file('src/engine/swing.ts')).toMatch(/export class SwingBody/);
+    expect(VGK_VERSION).toMatch(/^4\.\d+\.0$/); expect(VGK_PATCH).toMatch(/^4\.\d+\.\d+$/); // 4.3 keeps every 4.2 feature
+    expect(file('src/engine/version.ts')).toMatch(/v4\.2\.0/); expect(file('src/engine/swing.ts')).toMatch(/export class SwingBody/);
   });
   it('the head roll starts from zero every frame: a tilt / scratch / shrug / think no longer leaves the head crooked', () => {
     for (const g of ['tilt', 'scratch', 'shrug', 'think'] as const) {
