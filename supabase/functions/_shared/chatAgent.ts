@@ -170,17 +170,17 @@ export type AgentAction =
   | { tool: "podcast_studio"; topic: string; duration?: number; style?: string }
   | { tool: "news_feed"; category?: string; timeRange?: "ultima_hora" | "hoje" | "ultima_semana"; location?: "local" | "regional" | "nacional" | "internacional" }
   | { tool: "news_weather"; location?: string }
-  | { tool: "gmail_search"; query: string; max: number }
-  | { tool: "gmail_send"; to: string; subject: string; body: string; thread?: string; in_reply_to?: string }
-  | { tool: "gmail_read"; thread: string }
+  | { tool: "gmail_search"; account?: string; query: string; max: number }
+  | { tool: "gmail_send"; account?: string; to: string; subject: string; body: string; thread?: string; in_reply_to?: string }
+  | { tool: "gmail_read"; account?: string; thread: string }
   // Gmail como secretário: rascunho, encaminhar, organizar (rótulos/arquivar/lido/lixeira) e ler anexo.
-  | { tool: "gmail_draft"; to: string; subject: string; body: string; cc?: string; thread?: string; in_reply_to?: string }
-  | { tool: "gmail_forward"; message: string; to: string; note: string; cc?: string }
-  | { tool: "gmail_modify"; op: GmailChatModifyOp; thread?: string; message?: string; labels?: string[] }
-  | { tool: "gmail_attachment"; message: string; attachment: string; thread: string }
+  | { tool: "gmail_draft"; account?: string; to: string; subject: string; body: string; cc?: string; thread?: string; in_reply_to?: string }
+  | { tool: "gmail_forward"; account?: string; message: string; to: string; note: string; cc?: string }
+  | { tool: "gmail_modify"; account?: string; op: GmailChatModifyOp; thread?: string; message?: string; labels?: string[] }
+  | { tool: "gmail_attachment"; account?: string; message: string; attachment: string; thread: string }
   // Ecossistema Gmail (VERTAL_GMAIL_ECOSYSTEM_*): rótulos da conta e esperar o e-mail de confirmação de um cadastro.
-  | { tool: "gmail_labels" }
-  | { tool: "gmail_wait_code"; from?: string; domain?: string; subject?: string; kind?: "code" | "link" | "any"; seconds?: number }
+  | { tool: "gmail_labels"; account?: string }
+  | { tool: "gmail_wait_code"; account?: string; from?: string; domain?: string; subject?: string; kind?: "code" | "link" | "any"; seconds?: number }
   | { tool: "spotify"; op: SpotifyChatOp; query?: string; max?: number }
   | { tool: "slack_send"; channel: string; text: string }
   | { tool: "channel_send"; channel: "instagram" | "whatsapp"; to: string; text: string }
@@ -932,7 +932,15 @@ export function parseNavigatorAction(a: Record<string, unknown>): Extract<AgentA
 }
 
 /** Valida uma ação. Devolve null quando não dá para executar com segurança. */
+/** Ações do Gmail aceitam "account" (e-mail da conta conectada) para escolher de qual caixa ler ou enviar. */
 export function parseAgentAction(raw: unknown): AgentAction | null {
+  const action = parseToolAction(raw);
+  if (!action || !action.tool.startsWith("gmail_")) return action;
+  const account = str((raw as Record<string, unknown>).account, 254);
+  return account && /^[^\s<>"',;]+$/.test(account) ? { ...action, account } as AgentAction : action;
+}
+
+function parseToolAction(raw: unknown): AgentAction | null {
   if (!raw || typeof raw !== "object") return null;
   const a = raw as Record<string, unknown>;
   const prompt = str(a.prompt, AGENT_LIMITS.maxPromptChars);

@@ -1058,9 +1058,31 @@ const NEWS_RECENCY = { ultima_hora: 'dia', hoje: 'dia', ultima_semana: 'semana' 
 
 const NOT_CONNECTED = (name: string) => `${name} não está conectado. O usuário conecta em Conectores.`;
 
-async function gmailAccount(): Promise<{ id: string; email: string } | null> {
-  const { data } = await supabase.from('gmail_accounts').select('id,email').limit(1);
-  return (data?.[0] as { id: string; email: string } | undefined) ?? null;
+type GmailAccount = { id: string; email: string };
+
+async function gmailAccounts(): Promise<GmailAccount[]> {
+  const { data } = await supabase.from('gmail_accounts').select('id,email').order('created_at', { ascending: true });
+  return (data ?? []) as GmailAccount[];
+}
+
+/**
+ * Contas em que a ação roda. Com "account": só ela (e-mail completo ou um trecho que aponte para uma só).
+ * Sem "account": a única conectada; com várias, todas quando `all` (leituras que juntam resultados),
+ * senão devolve a pergunta. Nunca escolhe sozinho a conta de onde sai um e-mail.
+ */
+async function resolveGmail(tool: AgentAction['tool'], wanted: string | undefined, all = false): Promise<{ accounts: GmailAccount[] } | { fail: ActionOutcome }> {
+  const connected = await gmailAccounts();
+  if (!connected.length) return { fail: { ...followUp(tool, false, NOT_CONNECTED('O Gmail')), panel: 'connectors' } };
+  const list = connected.map((a) => a.email).join(', ');
+  if (wanted) {
+    const w = wanted.trim().toLowerCase();
+    const exact = connected.filter((a) => a.email.toLowerCase() === w);
+    const found = exact.length ? exact : connected.filter((a) => a.email.toLowerCase().includes(w));
+    if (found.length === 1) return { accounts: found };
+    return { fail: followUp(tool, false, `A conta "${wanted}" não está entre as conectadas (${list}). Use uma delas em "account" ou peça para o usuário conectar em Conectores → Gmail.`) };
+  }
+  if (connected.length === 1 || all) return { accounts: connected };
+  return { fail: followUp(tool, false, `Há ${connected.length} contas Gmail conectadas: ${list}. Repita a ação com "account":"e-mail da conta" (a mesma em que a conversa apareceu). Se for enviar um e-mail novo e o usuário não disse de qual conta, pergunte antes.`) };
 }
 
 // ─── Spotify ──────────────────────────────────────────────────────────────
@@ -1089,19 +1111,27 @@ async function runSpotify(action: Extract<AgentAction, { tool: 'spotify' }>, ctx
 }
 
 async function runGmailSearch(action: Extract<AgentAction, { tool: 'gmail_search' }>): Promise<ActionOutcome> {
-  const account = await gmailAccount();
-  if (!account) return { ...followUp('gmail_search', false, NOT_CONNECTED('O Gmail')), panel: 'connectors' };
-  const { data, error } = await supabase.functions.invoke('gmail-list-messages', {
-    body: { accountId: account.id, chatCharge: crypto.randomUUID(), q: action.query || undefined, maxResults: action.max },
+  const target = await resolveGmail('gmail_search', action.account, true);
+  if ('fail' in target) return target.fail;
+  const results = await Promise.all(target.accounts.map(async (account) => {
+    const { data, error } = await supabase.functions.invoke('gmail-list-messages', {
+      body: { accountId: account.id, chatCharge: crypto.randomUUID(), q: action.query || undefined, maxResults: action.max },
+    });
+    return { account, data, error };
+  }));
+  const failed = results.filter((r) => r.error);
+  if (failed.length === results.length) return gmailFailure('gmail_search', failed[0].error, 'Não foi possível ler o Gmail agora.');
+  const blocks = results.map(({ account, data, error }) => {
+    if (error) return `Conta ${account.email}: não foi possível ler agora (reconectar em Conectores pode resolver).`;
+    const messages = ((data?.messages ?? []) as Array<{ id?: string; from?: string; subject?: string; date?: string; snippet?: string; threadId?: string; labelIds?: string[] }>);
+    // thread: para gmail_read / responder na mesma conversa. Marca importantes e não lidos.
+    const lines = messages.map((m, i) => {
+      const flags = [m.labelIds?.includes('UNREAD') ? 'não lido' : '', m.labelIds?.includes('IMPORTANT') ? 'importante' : ''].filter(Boolean).join(', ');
+      return `${i + 1}. De: ${m.from ?? '?'} | Assunto: ${m.subject ?? '(sem assunto)'} | ${m.date ?? ''}${flags ? ` | ${flags}` : ''}${m.threadId ? ` | thread: ${m.threadId}` : ''}${m.id ? ` | message: ${m.id}` : ''}\n   ${m.snippet ?? ''}`;
+    });
+    return `Conta ${account.email}. ${messages.length} e-mail(s):\n${lines.join('\n') || '(nenhum)'}`;
   });
-  if (error) return gmailFailure('gmail_search', error, 'Não foi possível ler o Gmail agora.');
-  const messages = ((data?.messages ?? []) as Array<{ id?: string; from?: string; subject?: string; date?: string; snippet?: string; threadId?: string; labelIds?: string[] }>);
-  // thread: para gmail_read / responder na mesma conversa. Marca importantes e não lidos.
-  const lines = messages.map((m, i) => {
-    const flags = [m.labelIds?.includes('UNREAD') ? 'não lido' : '', m.labelIds?.includes('IMPORTANT') ? 'importante' : ''].filter(Boolean).join(', ');
-    return `${i + 1}. De: ${m.from ?? '?'} | Assunto: ${m.subject ?? '(sem assunto)'} | ${m.date ?? ''}${flags ? ` | ${flags}` : ''}${m.threadId ? ` | thread: ${m.threadId}` : ''}${m.id ? ` | message: ${m.id}` : ''}\n   ${m.snippet ?? ''}`;
-  });
-  return followUp('gmail_search', true, `Conta ${account.email}. ${messages.length} e-mail(s):\n${lines.join('\n') || '(nenhum)'}`);
+  return followUp('gmail_search', true, blocks.join('\n\n'));
 }
 
 /** Texto de uma conversa do Gmail (gmail_read): remetente, data, Message-ID, corpo e se é convite. */
@@ -1128,16 +1158,18 @@ export function formatGmailThread(thread: { threadId?: string; messages?: Array<
 }
 
 async function runGmailRead(action: Extract<AgentAction, { tool: 'gmail_read' }>): Promise<ActionOutcome> {
-  const account = await gmailAccount();
-  if (!account) return { ...followUp('gmail_read', false, NOT_CONNECTED('O Gmail')), panel: 'connectors' };
+  const target = await resolveGmail('gmail_read', action.account);
+  if ('fail' in target) return target.fail;
+  const account = target.accounts[0];
   const { data, error } = await supabase.functions.invoke('gmail-get-thread', { body: { accountId: account.id, chatCharge: crypto.randomUUID(), threadId: action.thread } });
   if (error || !data) return gmailFailure('gmail_read', error, 'Não foi possível abrir essa conversa do Gmail agora.');
   return followUp('gmail_read', true, `Conta ${account.email}. ${formatGmailThread(data as { threadId?: string; messages?: Array<Record<string, unknown>> })}`);
 }
 
 async function runGmailSend(action: Extract<AgentAction, { tool: 'gmail_send' }>, ctx: ActionContext): Promise<ActionOutcome> {
-  const account = await gmailAccount();
-  if (!account) return { ...followUp('gmail_send', false, NOT_CONNECTED('O Gmail')), panel: 'connectors' };
+  const target = await resolveGmail('gmail_send', action.account);
+  if ('fail' in target) return target.fail;
+  const account = target.accounts[0];
   // O cartão mostra o texto EXATO que vai sair (até 4 mil caracteres) antes do "Aprovar".
   const ok = await ctx.approveApi({
     method: action.thread ? 'RESPONDER E-MAIL' : 'ENVIAR E-MAIL', url: `Para ${action.to} — "${action.subject}"`, host: `Gmail (${account.email})`,
@@ -1179,8 +1211,9 @@ const GMAIL_MODIFY_DONE: Record<GmailChatModifyOp, string> = {
 };
 
 async function runGmailDraft(action: Extract<AgentAction, { tool: 'gmail_draft' }>): Promise<ActionOutcome> {
-  const account = await gmailAccount();
-  if (!account) return { ...followUp('gmail_draft', false, NOT_CONNECTED('O Gmail')), panel: 'connectors' };
+  const target = await resolveGmail('gmail_draft', action.account);
+  if ('fail' in target) return target.fail;
+  const account = target.accounts[0];
   // Rascunho não sai da caixa: fica no Gmail para o usuário revisar e enviar.
   const { error } = await supabase.functions.invoke('gmail-send-message', {
     body: {
@@ -1195,8 +1228,9 @@ async function runGmailDraft(action: Extract<AgentAction, { tool: 'gmail_draft' 
 }
 
 async function runGmailForward(action: Extract<AgentAction, { tool: 'gmail_forward' }>, ctx: ActionContext): Promise<ActionOutcome> {
-  const account = await gmailAccount();
-  if (!account) return { ...followUp('gmail_forward', false, NOT_CONNECTED('O Gmail')), panel: 'connectors' };
+  const target = await resolveGmail('gmail_forward', action.account);
+  if ('fail' in target) return target.fail;
+  const account = target.accounts[0];
   const ok = await ctx.approveApi({
     method: 'ENCAMINHAR E-MAIL', url: `Para ${action.to}${action.cc ? ` (Cc ${action.cc})` : ''}`, host: `Gmail (${account.email})`,
     reason: action.note ? (action.note.length > 4_000 ? `${action.note.slice(0, 4_000)}…` : action.note) : '(encaminhar sem nota)', secrets: [], hasBody: true,
@@ -1210,8 +1244,9 @@ async function runGmailForward(action: Extract<AgentAction, { tool: 'gmail_forwa
 }
 
 async function runGmailModify(action: Extract<AgentAction, { tool: 'gmail_modify' }>, ctx: ActionContext): Promise<ActionOutcome> {
-  const account = await gmailAccount();
-  if (!account) return { ...followUp('gmail_modify', false, NOT_CONNECTED('O Gmail')), panel: 'connectors' };
+  const target = await resolveGmail('gmail_modify', action.account);
+  if ('fail' in target) return target.fail;
+  const account = target.accounts[0];
   const what = action.thread ? 'a conversa' : 'o e-mail';
   if (action.op === 'trash') {
     const ok = await ctx.approveApi({
@@ -1235,9 +1270,10 @@ async function runGmailModify(action: Extract<AgentAction, { tool: 'gmail_modify
 /** Ecossistema Gmail (VERTAL_GMAIL_ECOSYSTEM_*, só allowlist): resposta 403 gmail_ecosystem_off fora dela. */
 const GMAIL_ECO_OFF = 'Essa função do Gmail ainda não está liberada para esta conta.';
 
-async function runGmailLabels(): Promise<ActionOutcome> {
-  const account = await gmailAccount();
-  if (!account) return { ...followUp('gmail_labels', false, NOT_CONNECTED('O Gmail')), panel: 'connectors' };
+async function runGmailLabels(action: Extract<AgentAction, { tool: 'gmail_labels' }>): Promise<ActionOutcome> {
+  const target = await resolveGmail('gmail_labels', action.account);
+  if ('fail' in target) return target.fail;
+  const account = target.accounts[0];
   const { data, error } = await supabase.functions.invoke('gmail-list-messages', { body: { accountId: account.id, chatCharge: crypto.randomUUID(), labels: true } });
   if (error) return gmailFailure('gmail_labels', error, 'Não foi possível ler os rótulos do Gmail agora.');
   const labels = ((data?.labels ?? []) as Array<{ name: string; type: string }>);
@@ -1246,23 +1282,30 @@ async function runGmailLabels(): Promise<ActionOutcome> {
 }
 
 async function runGmailWaitCode(action: Extract<AgentAction, { tool: 'gmail_wait_code' }>): Promise<ActionOutcome> {
-  const account = await gmailAccount();
-  if (!account) return { ...followUp('gmail_wait_code', false, NOT_CONNECTED('O Gmail')), panel: 'connectors' };
-  const { data, error } = await supabase.functions.invoke('gmail-list-messages', {
-    body: {
-      accountId: account.id, chatCharge: crypto.randomUUID(),
-      waitCode: { from: action.from, domain: action.domain, subject: action.subject, kind: action.kind ?? 'any', timeoutSec: action.seconds ?? 40, sinceMs: Date.now() - 15 * 60_000 },
-    },
-  });
-  if (error) return gmailFailure('gmail_wait_code', error, 'Não foi possível ler o Gmail agora.');
-  const d = (data ?? {}) as { found?: boolean; code?: string | null; link?: string | null; from?: string; subject?: string; threadId?: string };
-  if (!d.found) return followUp('gmail_wait_code', true, `Nenhum e-mail de confirmação chegou ainda em ${account.email}. Peça ao site para reenviar e tente de novo.`);
-  return followUp('gmail_wait_code', true, `E-mail de ${d.from ?? '?'} ("${d.subject ?? ''}", thread: ${d.threadId ?? '?'}). ${d.code ? `Código: ${d.code}. ` : ''}${d.link ? `Link de confirmação: ${d.link}` : ''}`.trim());
+  const target = await resolveGmail('gmail_wait_code', action.account, true);
+  if ('fail' in target) return target.fail;
+  const results = await Promise.all(target.accounts.map(async (account) => {
+    const { data, error } = await supabase.functions.invoke('gmail-list-messages', {
+      body: {
+        accountId: account.id, chatCharge: crypto.randomUUID(),
+        waitCode: { from: action.from, domain: action.domain, subject: action.subject, kind: action.kind ?? 'any', timeoutSec: action.seconds ?? 40, sinceMs: Date.now() - 15 * 60_000 },
+      },
+    });
+    return { account, error, d: (data ?? {}) as { found?: boolean; code?: string | null; link?: string | null; from?: string; subject?: string; threadId?: string } };
+  }));
+  const hit = results.find((r) => !r.error && r.d.found);
+  if (!hit) {
+    if (results.every((r) => r.error)) return gmailFailure('gmail_wait_code', results[0].error, 'Não foi possível ler o Gmail agora.');
+    return followUp('gmail_wait_code', true, `Nenhum e-mail de confirmação chegou ainda em ${target.accounts.map((a) => a.email).join(', ')}. Peça ao site para reenviar e tente de novo.`);
+  }
+  const d = hit.d;
+  return followUp('gmail_wait_code', true, `Conta ${hit.account.email}. E-mail de ${d.from ?? '?'} ("${d.subject ?? ''}", thread: ${d.threadId ?? '?'}). ${d.code ? `Código: ${d.code}. ` : ''}${d.link ? `Link de confirmação: ${d.link}` : ''}`.trim());
 }
 
 async function runGmailAttachment(action: Extract<AgentAction, { tool: 'gmail_attachment' }>): Promise<ActionOutcome> {
-  const account = await gmailAccount();
-  if (!account) return { ...followUp('gmail_attachment', false, NOT_CONNECTED('O Gmail')), panel: 'connectors' };
+  const target = await resolveGmail('gmail_attachment', action.account);
+  if ('fail' in target) return target.fail;
+  const account = target.accounts[0];
   const { data, error } = await supabase.functions.invoke('gmail-get-thread', {
     body: { accountId: account.id, chatCharge: crypto.randomUUID(), threadId: action.thread, messageId: action.message, attachmentId: action.attachment },
   });
@@ -1633,7 +1676,7 @@ export async function runAction(action: AgentAction, ctx: ActionContext): Promis
       case 'gmail_attachment':
         return await runGmailAttachment(action);
       case 'gmail_labels':
-        return await runGmailLabels();
+        return await runGmailLabels(action);
       case 'gmail_wait_code':
         return await runGmailWaitCode(action);
       case 'slack_send':

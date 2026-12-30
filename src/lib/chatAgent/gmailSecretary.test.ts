@@ -104,3 +104,17 @@ describe('gmailOps (funções gmail-*)', () => {
     expect(isTextAttachment('image/png', 'foto.png')).toBe(false);
   });
 });
+
+describe('gmail com várias contas', () => {
+  const T2 = '18c2f0a1b2c3d4e5';
+  it('as ações do Gmail guardam a conta pedida', () => {
+    expect(parseAgentAction({ tool: 'gmail_read', thread: T2, account: 'a@b.com' })).toEqual({ tool: 'gmail_read', thread: T2, account: 'a@b.com' });
+    expect(parseAgentAction({ tool: 'gmail_send', to: 'x@y.com', subject: 's', body: 'b', account: 'a@b.com' })).toHaveProperty('account', 'a@b.com');
+    expect(parseAgentAction({ tool: 'gmail_search', account: 'a b\n' })).not.toHaveProperty('account');
+    expect(parseAgentAction({ tool: 'weather', account: 'a@b.com' })).not.toHaveProperty('account');
+  });
+  it('o prompt ensina o "account"', () => {
+    expect(EMAIL_RULES).toContain('"account"');
+    expect(buildAgentSystemPrompt({ secretNames: [], email: 'gmail' })).toContain('"account"');
+  });
+});
