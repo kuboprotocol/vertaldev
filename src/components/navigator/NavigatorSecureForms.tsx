@@ -213,18 +213,23 @@ function useGmailCode(pending: NavigatorPending, enabled: boolean, onCode: (code
     started.current = true;
     let alive = true;
     (async () => {
-      const { data: acc } = await supabase.from('gmail_accounts').select('id').limit(1);
-      const accountId = (acc?.[0] as { id?: string } | undefined)?.id;
-      if (!accountId) { if (alive) setState('off'); return; }
+      const { data: acc } = await supabase.from('gmail_accounts').select('id');
+      const ids = ((acc ?? []) as Array<{ id: string }>).map((a) => a.id);
+      if (!ids.length) { if (alive) setState('off'); return; }
       if (alive) setState('waiting');
-      const { data, error } = await supabase.functions.invoke('gmail-list-messages', {
-        body: { accountId, waitCode: { domain: pending.domain || pending.host || undefined, kind: 'code', timeoutSec: 40, sinceMs: Date.now() - 5 * 60_000 } },
-      });
-      if (!alive) return;
-      if (error) { setState('off'); return; }
-      const d = (data ?? {}) as { found?: boolean; code?: string | null; from?: string };
-      if (d.found && d.code) onCode(d.code, d.from ?? '');
-      else setState('none');
+      const sinceMs = Date.now() - 5 * 60_000;
+      // O código pode chegar em qualquer conta conectada: procura em todas e usa a primeira que achar.
+      let failed = 0;
+      let sent = false;
+      await Promise.all(ids.map(async (accountId) => {
+        const { data, error } = await supabase.functions.invoke('gmail-list-messages', {
+          body: { accountId, waitCode: { domain: pending.domain || pending.host || undefined, kind: 'code', timeoutSec: 40, sinceMs } },
+        });
+        if (error) { failed++; return; }
+        const d = (data ?? {}) as { found?: boolean; code?: string | null; from?: string };
+        if (alive && !sent && d.found && d.code) { sent = true; onCode(d.code, d.from ?? ''); }
+      }));
+      if (alive && !sent) setState(failed === ids.length ? 'off' : 'none');
     })().catch(() => { if (alive) setState('off'); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

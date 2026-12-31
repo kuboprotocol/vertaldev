@@ -80,7 +80,8 @@ Deno.serve(async (req) => {
       // Escopo de agenda só com GMAIL_OAUTH_CALENDAR_SCOPE_ENABLED + allowlist do Agendador (desligado por padrão).
       scope: gmailOAuthScopes(user.id, (k) => Deno.env.get(k)),
       access_type: 'offline',
-      prompt: 'consent',
+      // select_account: o Google deixa escolher outra conta em vez de reusar a que já está logada.
+      prompt: 'consent select_account',
       include_granted_scopes: 'true',
       state: nonce,
     })
