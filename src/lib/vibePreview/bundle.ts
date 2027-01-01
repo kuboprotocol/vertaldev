@@ -167,6 +167,9 @@ export async function bundleProject(files: PreviewFile[], entries: string[], esb
     },
   };
 
+  // Entrada citada no index.html e nunca criada (geração cortada): erro visível, nunca tela branca.
+  const absent = entries.filter((e) => !find(e));
+  if (absent.length) throw new Error(`Falta o arquivo ${absent.join(", ")}, que o index.html carrega. Peça ao agente no chat: "crie o arquivo ${absent.join(", ")}".`);
   const entryCode = entries.map((e) => `import ${JSON.stringify(`/${e}`)};`).join("\n");
   const res = await eb.build({
     stdin: { contents: entryCode, loader: "js", resolveDir: "/", sourcefile: "vertal-preview-entry.js" },
